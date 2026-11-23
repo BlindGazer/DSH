@@ -24,6 +24,13 @@ Take the first option that fully works:
 - Comment only the why the code cannot show, in one line.
 - A shortcut with a known limit gets a code comment in this form: `shortcut: <the limit>, <when to upgrade>`.
 
+## Remove unused code and keep documentation accurate
+
+- Do not retain unused code, styles, or files. Before deleting, check actual consumers, including executable examples, framework callbacks, dynamic registrations, and cross-plugin contracts. Preserve behavior required by OpenSpec or project rules.
+- Retain unused code only if the user explicitly requests it. Add a comment next to the retained code explaining why it was kept.
+- Exports, tests that only exercise the candidate itself, and illustrative mentions are not by themselves evidence of use.
+- In the same change, update or remove obsolete documentation. Do not leave references that describe deleted or nonexistent code, files, or behavior.
+
 ## Package directory layout
 
 - Store package documentation in `docs/`; keep the primary `README.md` in the package root.
