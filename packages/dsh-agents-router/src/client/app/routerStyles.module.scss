@@ -139,7 +139,6 @@
     .ar-inline,
     .ar-segments,
     .ar-rule,
-    .ar-rule-meta,
     .ar-chart-labels {
         display: flex;
         align-items: center;
@@ -747,8 +746,7 @@
     }
     .ar-list code,
     .ar-rule code,
-    .ar-log,
-    .ar-rule-meta {
+    .ar-log {
         font-family: ui-monospace, Consolas, monospace;
     }
     .ar-list li > span {
@@ -874,10 +872,6 @@
         max-height: 90vh;
         overflow: auto;
         padding: 12px;
-    }
-    .ar-close {
-        float: right;
-        margin-bottom: 8px;
     }
     @keyframes ar-pulse {
         50% {

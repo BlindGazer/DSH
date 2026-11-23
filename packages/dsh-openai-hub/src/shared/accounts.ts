@@ -43,7 +43,6 @@ export const Config = z
     .prefault({});
 export type AccountConfig = z.infer<typeof AccountConfigSchema>;
 export type ModelChoice = z.infer<typeof ModelChoiceSchema>;
-export type ModelSettings = readonly ModelChoice[];
 export type AuthMethod = z.infer<typeof AuthMethodSchema>;
 
 export function reconcileModels(saved: readonly ModelChoice[], ids: readonly string[]): ModelChoice[] {

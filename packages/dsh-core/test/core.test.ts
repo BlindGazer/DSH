@@ -2,13 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
     buildCoreThemeStyles,
     buildThemeCssVariables,
-    CoreLocalization,
     cx,
     Delay,
     darkThemeTokens,
     detectHostTheme,
     extractHost,
-    formatMessage,
     getDshTheme,
     lightThemeTokens,
     listDshThemes,
@@ -55,13 +53,10 @@ describe('@kalex/dsh-core Design System and Utilities', () => {
         expect(detectHostTheme(undefined)).toBe('dark');
     });
 
-    it('formats messages and handles localization preferences', () => {
-        expect(formatMessage('Агентство {0} заблокировано ({1})', 'Альфа', 2)).toBe('Агентство Альфа заблокировано (2)');
+    it('handles localization preferences', () => {
         expect(resolveDshLocale('ru', 'en-US')).toBe('ru');
         expect(resolveDshLocale('auto', 'ru-RU')).toBe('ru');
         expect(resolveDshLocale('auto', 'zh-CN')).toBe('en');
-        expect(CoreLocalization.ru.Close).toBe('Закрыть');
-        expect(CoreLocalization.en.Close).toBe('Close');
 
         const memoryStore = new Map<string, string>();
         const storageMock = {

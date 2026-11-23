@@ -4,7 +4,6 @@ import type { ModelChoice } from '../shared/accounts.ts';
 import { ProviderRoute } from '../shared/constants/runtime.ts';
 
 export type CodexModel = Model<'openai-codex-responses'>;
-export const DEFAULT_CODEX_REASONING_LEVEL = 'medium';
 export function createCodexProvider(models?: readonly CodexModel[], settings?: readonly ModelChoice[]): Provider<'openai-codex-responses'> {
     const provider = openaiCodexProvider();
     const catalog = models ?? provider.getModels();

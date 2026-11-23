@@ -2,7 +2,7 @@ export { Button, type ButtonProps, CollectionAddButton, type CollectionAddButton
 export { Checkbox, type CheckboxProps } from './Checkbox/index.ts';
 export { CodeDisclosure, type CodeDisclosureProps } from './CodeDisclosure/index.ts';
 export { CloseIcon, InfoIcon, RefreshIcon, SettingsIcon, TrashIcon } from './icons/index.ts';
-export { ChildrenLazy, type ChildrenLazyProps, ProgressBar, type ProgressBarProps, Skeleton, type SkeletonProps, Spinner, type SpinnerProps } from './Loader/index.ts';
+export { ProgressBar, type ProgressBarProps, Skeleton, type SkeletonProps, Spinner, type SpinnerProps } from './Loader/index.ts';
 export { Modal, type ModalProps } from './Modal/index.ts';
 export { Notification, type NotificationProps } from './Notification/Notification.tsx';
 export { Popover, type PopoverProps } from './Popover/index.ts';

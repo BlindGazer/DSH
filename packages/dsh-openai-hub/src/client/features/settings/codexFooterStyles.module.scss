@@ -280,12 +280,3 @@
         transform: rotate(-45deg);
     }
 }
-
-.modalContent {
-    box-sizing: border-box;
-    min-width: 0;
-    max-width: 100%;
-    padding: 20px 24px 24px;
-    max-height: calc(88dvh - 72px);
-    overflow-y: auto;
-}

@@ -26,11 +26,6 @@ export function buildCoreThemeStyles(rootSelectors: readonly string[] = ['.dsh-c
     return `${baseSelector}{${darkVars}}\n${lightSelectors}{${lightVars}}\n${customThemeRules}\n${coreStyleText}`;
 }
 
-/**
- * Экземпляр базовой таблицы стилей темы по умолчанию.
- */
-export const coreThemeStyles: string = buildCoreThemeStyles();
-
 const injectedCoreStyles = new Map<string, string | undefined>();
 let themeChangesSubscribed = false;
 

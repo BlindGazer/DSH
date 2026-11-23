@@ -2,7 +2,6 @@ import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import {
     Button,
-    ChildrenLazy,
     CircularProgress,
     CollectionAddButton,
     IconButton,
@@ -193,7 +192,5 @@ describe('@kalex/dsh-core UI Components', () => {
         expect(spinHtml).toContain(`data-testid="${TestId.Common.Loading}"`);
         const progHtml = renderToString(<ProgressBar />);
         expect(progHtml).toContain(`data-testid="${TestId.Common.Loading}"`);
-        const lazyHtml = renderToString(<ChildrenLazy variant="progress">Content</ChildrenLazy>);
-        expect(lazyHtml).toBeDefined();
     });
 });

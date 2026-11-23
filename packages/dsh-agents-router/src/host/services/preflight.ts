@@ -4,7 +4,6 @@ import { isRecord } from '../../shared/utils/validation.ts';
 import type { currentDirectory } from './sessionController.ts';
 
 const FILE_TOOLS = new Set(['read', 'read_image', 'write', 'edit', 'str_replace_editor']);
-const SEARCH_TOOLS = new Set(['glob', 'grep']);
 
 interface SessionContent {
     type: string;
@@ -46,10 +45,6 @@ interface FileBatch {
 
 export function isFileTool(name: string): boolean {
     return FILE_TOOLS.has(name);
-}
-
-export function isSearchTool(name: string): boolean {
-    return SEARCH_TOOLS.has(name);
 }
 
 /** Validate one known file call before any sibling in the same assistant batch runs. */

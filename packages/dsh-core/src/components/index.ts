@@ -13,8 +13,6 @@ export {
 } from './CodeDisclosure/index.ts';
 export { CloseIcon, InfoIcon, RefreshIcon, SettingsIcon, TrashIcon } from './icons/index.ts';
 export {
-    ChildrenLazy,
-    type ChildrenLazyProps,
     ProgressBar,
     type ProgressBarProps,
     Skeleton,

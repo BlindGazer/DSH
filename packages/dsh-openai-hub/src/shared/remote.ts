@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { AccountLabelSchema, AuthMethodSchema, ModelChoiceSchema, ModelSettingsSchema } from './accounts.ts';
 import { PackageId, RemoteNamespace, ServiceKey } from './constants/runtime.ts';
 
-export type { ModelChoice, ModelSettings } from './accounts.ts';
+export type { ModelChoice } from './accounts.ts';
 export { ModelChoiceSchema, ModelSettingsSchema } from './accounts.ts';
 
 const UiComponentIdSchema = z.string().min(1).max(200);
@@ -96,7 +96,6 @@ export interface OpenAIHubRemote {
     reportUiError(error: UiRenderError): Promise<true>;
     reportUiReady(componentId: UiComponentId): Promise<true>;
 }
-export type RemoteMethod = keyof OpenAIHubRemote;
 export function sanitizeUiRenderError(_error: UiRenderError): UiRenderError {
     // Текст стороннего исключения может содержать произвольные секреты, поэтому не переносим его через границу.
     return { name: 'UIError', message: 'OpenAI Hub UI render failed', stack: '', componentStack: '' };
@@ -167,4 +166,3 @@ export const TYPERT = Object.freeze({
     invocations: descriptors,
     model: Object.freeze({ services: Object.freeze([]), events: Object.freeze([]), objects: Object.freeze([]) })
 });
-export const parseSnapshot = (value: z.input<typeof SnapshotSchema>): OpenAICodexSnapshot => SnapshotSchema.parse(value);
