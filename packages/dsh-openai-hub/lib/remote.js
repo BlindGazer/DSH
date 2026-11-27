@@ -12,7 +12,7 @@ var AccountConfigSchema = z.object({
 	accountLabel: AccountLabelSchema,
 	authMethod: AuthMethodSchema,
 	credentialKey: z.string().regex(/^openai_hub_(device_code|browser_oauth)_[0-9a-f]{8}$/),
-	autoRefreshLimits: z.boolean().default(false),
+	autoRefreshLimits: z.boolean().default(true),
 	models: ModelSettingsSchema.default([]),
 	catalogLoaded: z.boolean().default(false),
 	catalogMetadata: z.array(z.object({

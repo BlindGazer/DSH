@@ -19,4 +19,4 @@ artifacts/
 **/*.tsbuildinfo
 
 # git workflow
-.worktrees
+.worktrees/

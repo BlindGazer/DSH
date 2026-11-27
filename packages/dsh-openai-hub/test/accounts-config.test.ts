@@ -24,6 +24,11 @@ describe('account configuration and model reconciliation', () => {
         expect(Config.safeParse({ accounts: [account(), account({ accountLabel: 'personal' })] }).success).toBe(false);
     });
 
+    it('enables quota auto-refresh unless the account explicitly disables it', () => {
+        expect(Config.parse({ accounts: [account({ autoRefreshLimits: undefined })] }).accounts[0]?.autoRefreshLimits).toBe(true);
+        expect(Config.parse({ accounts: [account()] }).accounts[0]?.autoRefreshLimits).toBe(false);
+    });
+
     it('validates distinct auth modes and SDK-compatible opaque credential references', () => {
         expect(
             Config.safeParse({
