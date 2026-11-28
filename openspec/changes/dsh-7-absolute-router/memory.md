@@ -10,9 +10,11 @@
 ## 3. Progress and Completed Tasks
 - `[x] 1.1`: Legacy and absolute settings tested with temporary store and no local instruction tree.
 
+- `[x] 1.2`: Invalid mode and path combinations leave the sidecar unchanged; missing absolute directories are accepted.
+
 ## 4. Current State and Open Tasks
 - **Status:** in-progress
-- **Open Tasks:** 1.2 through 5.2, as tracked in tasks.md.
+- **Open Tasks:** 2.1 through 5.2, as tracked in tasks.md.
 
 ## 5. Next Step for Resuming Agent
 - Review the worktree and subagent results. Verify each unfinished task and run all repository checks.
