@@ -14,6 +14,7 @@
 - `[x] 2.1`: separate instruction discovery roots and merge sources.
 - `[x] 2.2`: verify linked instructions and named skills.
 - `[x] 2.3`: preserve read isolation and route to selected root.
+- `[x] 3.1`: verify separate root context.
 
 ## 4. Current State and Open Tasks
 - **Status:** in-progress
