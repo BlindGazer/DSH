@@ -21,10 +21,13 @@ export function DiagnosticsTab({ data, t, inspect, inspectPath, setInspectPath, 
                 </h2>
                 {data.diagnostics.length ? (
                     <ul className="ar-list">
-                        {data.diagnostics.map((item: { key: string; path: string; code: string; message: string }) => (
+                        {data.diagnostics.map(item => (
                             <li key={item.key}>
-                                <span>
-                                    <code>{item.code}</code> {item.path}: {item.message}
+                                <span className={item.level === 'error' ? 'ar-error' : item.level === 'warning' ? 'ar-warning' : undefined}>
+                                    <code>{item.code}</code> {item.path}:{' '}
+                                    {item.code === 'instructions-root-unavailable' || item.code === 'instruction-file-missing'
+                                        ? t(item.code)
+                                        : item.message}
                                 </span>
                             </li>
                         ))}

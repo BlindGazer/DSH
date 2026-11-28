@@ -35,6 +35,6 @@ export class RouterViewBoundary extends Component<RouterViewProps, RouterViewBou
                 </main>
             );
         }
-        return <RouterView {...this.props} />;
+        return <RouterView key={this.props.sessionId} {...this.props} />;
     }
 }

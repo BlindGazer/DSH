@@ -6,6 +6,10 @@ import type { RouterStateResponse } from '../src/shared/models/RouterModels.ts';
 
 const data: RouterStateResponse = {
     sessionId: 'catalog-session',
+    workspaceRoot: '/repo',
+    resolverMode: 'relative',
+    instructionsRoot: 'agents',
+    resolvedInstructionsRoot: '/repo/agents',
     rules: [
         {
             source: 'agents/active.md',

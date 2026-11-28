@@ -11,9 +11,14 @@ const globalSettings: GlobalSettings = {
 
 const routerState: RouterStateResponse = {
     sessionId: 'session-1',
+    workspaceRoot: '/repo',
+    resolverMode: 'relative',
+    instructionsRoot: 'instructions',
+    resolvedInstructionsRoot: '/repo/instructions',
     rules: [],
     skills: [],
     settings: {
+        resolverMode: 'relative',
         instructionsRoot: 'instructions',
         rulesFolder: 'rules',
         skillsFolder: 'skills',

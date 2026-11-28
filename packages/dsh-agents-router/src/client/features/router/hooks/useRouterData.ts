@@ -4,7 +4,8 @@ import { routerApi } from '../services/routerApi.ts';
 
 export function useRouterData(sessionId: string) {
     const [data, setData] = useState<RouterStateResponse>();
-    const [settings, setSettings] = useState<ProjectSettings>();
+    const [draft, setSettings] = useState<ProjectSettings>();
+    const settings = draft ?? data?.settings;
     const [error, setError] = useState('');
     const [busy, setBusy] = useState(false);
     const [notice, setNotice] = useState('');
@@ -28,7 +29,6 @@ export function useRouterData(sessionId: string) {
                 if (controller.signal.aborted) return false;
                 setError('');
                 setData(body);
-                setSettings(body.settings);
                 setSlowPoll(false);
                 setPoints(current => [...current, { timestamp: Date.now(), tokens: body.metrics.estimatedTokens }].slice(-30));
                 return true;

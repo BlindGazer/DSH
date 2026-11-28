@@ -6,7 +6,9 @@ import type { RouterStateResponse } from '../src/shared/models/RouterModels.ts';
 
 const data: RouterStateResponse = {
     sessionId: 'project-settings-session',
-    projectRoot: 'C:/work/project',
+    workspaceRoot: 'C:/work/project',
+    resolverMode: 'relative',
+    instructionsRoot: '.agents',
     resolvedInstructionsRoot: 'C:/work/project/.agents',
     rules: [
         {
@@ -41,6 +43,7 @@ test('shows discovery mode and detected project sources for verification', () =>
             updateCategory={() => {}}
             updateProject={() => {}}
             saveProject={async event => event.preventDefault()}
+            cancelProject={() => {}}
             notice=""
             busy={false}
         />

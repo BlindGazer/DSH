@@ -33,7 +33,17 @@ export function RouterView({ sessionId, t, locale }: RouterViewProps): React.JSX
         useRouterData(sessionId);
     const hostVisible = useRouterVisibility(rootRef);
     const { auditText, setAuditText } = useRouterAuditLog(sessionId, tab === 'auditProject', setError);
-    const actions = useRouterActions({ settings, setSettings, post, run, auditText, setAuditText, setError, setNotice });
+    const actions = useRouterActions({
+        settings,
+        savedSettings: data?.settings,
+        setSettings,
+        post,
+        run,
+        auditText,
+        setAuditText,
+        setError,
+        setNotice
+    });
     const pollInterval = data?.globalSettings?.pollingIntervalMs ?? 3000;
     const pollActive = tab === 'memory' && hostVisible;
     const effectiveTheme = useEffectiveTheme(data?.globalSettings?.theme ?? 'auto', rootRef);
@@ -152,6 +162,7 @@ export function RouterView({ sessionId, t, locale }: RouterViewProps): React.JSX
                     updateCategory={actions.updateCategory}
                     updateProject={actions.updateProject}
                     saveProject={event => actions.saveProject(event, t('saved'))}
+                    cancelProject={actions.cancelProject}
                     notice={notice}
                     busy={busy}
                 />

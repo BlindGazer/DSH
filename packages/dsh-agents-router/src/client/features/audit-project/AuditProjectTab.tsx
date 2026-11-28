@@ -1,4 +1,4 @@
-import { ThemedSelect } from '@kalex/dsh-core';
+import { Button, ThemedSelect } from '@kalex/dsh-core';
 import type React from 'react';
 import type { ProjectSettings, RouterStateResponse } from '../../../shared/models/RouterModels.ts';
 import { parseNameList } from '../../utils/name-list.ts';
@@ -15,6 +15,7 @@ export interface AuditProjectTabProps {
     updateCategory: (category: 'events' | 'preflight' | 'rulesDiff' | 'workset', checked: boolean) => void;
     updateProject: <K extends keyof ProjectSettings>(key: K, value: ProjectSettings[K]) => void;
     saveProject: (event: React.FormEvent) => Promise<void>;
+    cancelProject: () => void;
     notice: string;
     busy: boolean;
 }
@@ -29,6 +30,7 @@ export function AuditProjectTab({
     updateCategory,
     updateProject,
     saveProject,
+    cancelProject,
     notice,
     busy
 }: AuditProjectTabProps): React.JSX.Element {
@@ -56,7 +58,7 @@ export function AuditProjectTab({
                             <input
                                 type="checkbox"
                                 checked={Boolean((settings.logCategories as Record<string, boolean>)[category])}
-                                disabled={!data.globalSettings.globalLogging || !settings.projectLogging}
+                                disabled={busy || !data.globalSettings.globalLogging || !settings.projectLogging}
                                 onChange={event => updateCategory(category, event.target.checked)}
                             />
                             {t(category)}
@@ -67,26 +69,50 @@ export function AuditProjectTab({
             </article>
             <article className="ar-card">
                 <h2>{t('projectSettings')}</h2>
-                <p className="ar-muted">
-                    {t('projectRoot')}: <code>{data.projectRoot ?? t('unknownProjectRoot')}</code>
-                </p>
-                <p className="ar-muted">
-                    {t('resolvedInstructionsRoot')}: <code>{data.resolvedInstructionsRoot ?? t('unknownProjectRoot')}</code>
-                </p>
+                <div className="ar-root-status ar-muted">
+                    <p>
+                        {t('projectRoot')}: <code>{data.workspaceRoot}</code>
+                    </p>
+                    <p>
+                        {t('savedResolverMode')}: {t(data.resolverMode === 'absolute' ? 'resolverAbsolute' : 'resolverRelative')}
+                    </p>
+                    <p>
+                        {t('configuredInstructionsRoot')}: <code>{data.instructionsRoot}</code>
+                    </p>
+                    <p>
+                        {t('resolvedInstructionsRoot')}: <code>{data.resolvedInstructionsRoot ?? t('unknownProjectRoot')}</code>
+                    </p>
+                </div>
                 <p className="ar-muted">
                     {t('discoveredRules')}: {data.rules.length}; {t('activeRules')}: {data.rules.filter(rule => rule.selected).length}
                 </p>
                 <form className="ar-form" onSubmit={saveProject}>
+                    <div className="ar-form-field">
+                        <span>{t('resolverMode')}</span>
+                        <ThemedSelect
+                            fullWidth
+                            value={settings.resolverMode}
+                            disabled={busy}
+                            onChange={value => updateProject('resolverMode', value)}
+                            options={[
+                                { value: 'relative', label: t('resolverRelative') },
+                                { value: 'absolute', label: t('resolverAbsolute') }
+                            ]}
+                        />
+                    </div>
                     <div className="ar-form-field">
                         <span>{t('discoveryMode')}</span>
                         <small>{t('discoveryModeHint')}</small>
                         <ThemedSelect
                             fullWidth
                             value={settings.discoveryMode ?? 'merge'}
+                            disabled={busy}
                             onChange={value => updateProject('discoveryMode', value)}
                             options={[
                                 { value: 'strict', label: t('discoveryStrict') },
-                                { value: 'fallback', label: t('discoveryFallback') },
+                                ...(settings.resolverMode === 'relative'
+                                    ? [{ value: 'fallback' as const, label: t('discoveryFallback') }]
+                                    : []),
                                 { value: 'merge', label: t('discoveryMerge') }
                             ]}
                         />
@@ -94,28 +120,44 @@ export function AuditProjectTab({
                     <label>
                         {t('instructionsRoot')}
                         <input
+                            disabled={busy}
                             value={settings.instructionsRoot}
                             onChange={event => updateProject('instructionsRoot', event.target.value)}
                         />
                     </label>
+                    <small>{t(settings.resolverMode === 'absolute' ? 'absoluteRootHint' : 'relativeRootHint')}</small>
+                    <small>{t('rootMappingHint')}</small>
                     <div className="ar-grid">
                         <label>
                             {t('rulesFolder')}
-                            <input value={settings.rulesFolder} onChange={event => updateProject('rulesFolder', event.target.value)} />
+                            <input
+                                disabled={busy}
+                                value={settings.rulesFolder}
+                                onChange={event => updateProject('rulesFolder', event.target.value)}
+                            />
                         </label>
                         <label>
                             {t('skillsFolder')}
-                            <input value={settings.skillsFolder} onChange={event => updateProject('skillsFolder', event.target.value)} />
+                            <input
+                                disabled={busy}
+                                value={settings.skillsFolder}
+                                onChange={event => updateProject('skillsFolder', event.target.value)}
+                            />
                         </label>
                     </div>
                     <div className="ar-grid">
                         <label>
                             {t('mainFile')}
-                            <input value={settings.mainFile} onChange={event => updateProject('mainFile', event.target.value)} />
+                            <input
+                                disabled={busy}
+                                value={settings.mainFile}
+                                onChange={event => updateProject('mainFile', event.target.value)}
+                            />
                         </label>
                         <label>
                             {t('softBudget')}
                             <input
+                                disabled={busy}
                                 type="number"
                                 min="1"
                                 step="1"
@@ -128,12 +170,12 @@ export function AuditProjectTab({
                         <input
                             type="checkbox"
                             checked={settings.projectLogging}
-                            disabled={!data.globalSettings.globalLogging}
+                            disabled={busy || !data.globalSettings.globalLogging}
                             onChange={event => updateProject('projectLogging', event.target.checked)}
                         />
                         {t('projectLogging')}
                     </label>
-                    <fieldset className="ar-categories ar-instruction-isolation">
+                    <fieldset className="ar-categories ar-instruction-isolation" disabled={busy}>
                         <legend>{t('instructionRedirection')}</legend>
                         <p className="ar-muted">{t('instructionRedirectionHint')}</p>
                         <label className="ar-check">
@@ -170,9 +212,14 @@ export function AuditProjectTab({
                         </label>
                     </fieldset>
                     <p className="ar-muted">{data.globalSettings.globalLogging ? t('loggingEnabled') : t('globalDisabled')}</p>
-                    <button className="ar-btn" disabled={busy} type="submit">
-                        {t('saveProject')}
-                    </button>
+                    <div className="ar-actions">
+                        <Button variant="primary" disabled={busy} type="submit">
+                            {t('saveProject')}
+                        </Button>
+                        <Button disabled={busy || JSON.stringify(settings) === JSON.stringify(data.settings)} onClick={cancelProject}>
+                            {t('cancelProject')}
+                        </Button>
+                    </div>
                 </form>
                 {notice ? <p className="ar-success">{notice}</p> : null}
             </article>

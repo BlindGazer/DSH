@@ -780,6 +780,10 @@
         height: 26px;
         padding: 4px 8px;
     }
+    .ar-root-status,
+    .ar-list li > span {
+        overflow-wrap: anywhere;
+    }
     .ar-form {
         display: grid;
         min-width: 0;

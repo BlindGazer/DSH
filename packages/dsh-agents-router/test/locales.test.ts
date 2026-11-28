@@ -3,10 +3,13 @@ import { assert, test } from 'vitest';
 import { locales } from '../src/shared/constants/localizations/RouterUiLocalization.ts';
 
 test('instruction redirection hint explains root-file and directory scope in both locales', () => {
-    assert.match(locales.en.instructionRedirectionHint, /directly in the project root/);
-    assert.match(locales.en.instructionRedirectionHint, /relative paths preserved/);
-    assert.match(locales.ru.instructionRedirectionHint, /непосредственно из корня проекта/);
-    assert.match(locales.ru.instructionRedirectionHint, /сохраняется относительный путь файла/);
+    assert.match(locales.en.instructionRedirectionHint, /workspace\/agents in relative mode and the configured folder in absolute mode/);
+    assert.match(locales.en.instructionRedirectionHint, /keep the path inside that directory/);
+    assert.match(
+        locales.ru.instructionRedirectionHint,
+        /workspace\/agents в относительном режиме и в настроенную папку в абсолютном режиме/
+    );
+    assert.match(locales.ru.instructionRedirectionHint, /сохраняют путь внутри каталога/);
 });
 
 test('Router global settings labels are translated in both supported locales', () => {

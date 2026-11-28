@@ -5,6 +5,7 @@ import { cleanNameList } from '../../../utils/name-list.ts';
 
 interface RouterActionOptions {
     settings: ProjectSettings | undefined;
+    savedSettings: ProjectSettings | undefined;
     setSettings: React.Dispatch<React.SetStateAction<ProjectSettings | undefined>>;
     post<T = void>(route: string, body?: RouterPostBody): Promise<T>;
     run(action: () => Promise<void>): Promise<void>;
@@ -14,23 +15,46 @@ interface RouterActionOptions {
     setNotice(value: string): void;
 }
 
-export function useRouterActions({ settings, setSettings, post, run, auditText, setAuditText, setError, setNotice }: RouterActionOptions) {
+export function useRouterActions({
+    settings,
+    savedSettings,
+    setSettings,
+    post,
+    run,
+    auditText,
+    setAuditText,
+    setError,
+    setNotice
+}: RouterActionOptions) {
     const [path, setPath] = useState('');
     const [inspectPath, setInspectPath] = useState('');
     const [diagnosis, setDiagnosis] = useState<DiagnosisData>();
 
     const updateProject = <K extends keyof ProjectSettings>(key: K, value: ProjectSettings[K]): void => {
-        setSettings(current => (current ? { ...current, [key]: value } : current));
+        setNotice('');
+        setSettings(draft => {
+            const current = draft ?? savedSettings;
+            if (!current) return undefined;
+            return {
+                ...current,
+                [key]: value,
+                ...(key === 'resolverMode' && value === 'absolute' && current.discoveryMode === 'fallback'
+                    ? { discoveryMode: 'merge' }
+                    : {})
+            };
+        });
     };
     const updateCategory = (category: keyof ProjectSettings['logCategories'], checked: boolean): void => {
-        setSettings(current =>
-            current
-                ? {
-                      ...current,
-                      logCategories: { ...current.logCategories, [category]: checked }
-                  }
-                : current
-        );
+        setNotice('');
+        setSettings(draft => {
+            const current = draft ?? savedSettings;
+            return current ? { ...current, logCategories: { ...current.logCategories, [category]: checked } } : undefined;
+        });
+    };
+    const cancelProject = (): void => {
+        setSettings(undefined);
+        setNotice('');
+        setError('');
     };
     const saveProject = (event: React.FormEvent, savedMessage: string): Promise<void> => {
         event.preventDefault();
@@ -44,6 +68,7 @@ export function useRouterActions({ settings, setSettings, post, run, auditText, 
                     instructionDirectoryNames: cleanNameList(settings.instructionDirectoryNames)
                 }
             });
+            setSettings(undefined);
             setNotice(savedMessage);
         });
     };
@@ -97,6 +122,7 @@ export function useRouterActions({ settings, setSettings, post, run, auditText, 
         updateProject,
         updateCategory,
         saveProject,
+        cancelProject,
         addPath,
         inspect,
         clearLog,
