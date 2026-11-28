@@ -19,6 +19,7 @@
 - `[x] 3.3`: verify unchanged Markdown and tool permissions.
 - `[x] 4.1`: add project resolver settings and diagnostics.
 - `[x] 4.2`: verify root diagnostics and recovery.
+- `[x] 4.3`: verify localized resolver guidance.
 
 ## 4. Current State and Open Tasks
 - **Status:** in-progress
