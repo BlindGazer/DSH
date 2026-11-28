@@ -44,6 +44,7 @@ var PACKAGE_ID = "@kalex/dsh-agents-router";
 var PREFIX = "/agents-router";
 var CLIENT_PLUGIN_ID = `${PLUGIN_ID}-client`;
 var AREA_CONTEXT = `${PLUGIN_ID}:areas`;
+var ROOTS_CONTEXT = `${PLUGIN_ID}:roots`;
 var RULE_CONTEXT = `${PLUGIN_ID}:rules`;
 var USAGE_SECTION = `${PLUGIN_ID}:usage`;
 var AREA_CONTEXT_ORDER = 140;
@@ -51,6 +52,7 @@ var RULE_CONTEXT_ORDER = 150;
 var USAGE_SECTION_ORDER = 850;
 var FILE_ERROR = "AGENTS_ROUTER_REPLAN_REQUIRED";
 var DEFAULT_PROJECT_SETTINGS = Object.freeze({
+	resolverMode: "relative",
 	instructionsRoot: "agents",
 	discoveryMode: "merge",
 	rulesFolder: "rules",
@@ -6075,7 +6077,9 @@ function validateProjectSettings(value = {}) {
 		...value
 	};
 	if (settings.discoveryMode !== "strict" && settings.discoveryMode !== "fallback" && settings.discoveryMode !== "merge") errors.push("discoveryMode must be strict, fallback, or merge");
-	const root = safeRelative(settings.instructionsRoot, "instructionsRoot", errors);
+	if (settings.resolverMode !== "relative" && settings.resolverMode !== "absolute") errors.push("resolverMode must be relative or absolute");
+	if (settings.resolverMode === "absolute" && settings.discoveryMode === "fallback") errors.push("absolute resolver mode requires strict or merge discovery");
+	const root = settings.resolverMode === "absolute" ? absoluteRoot(settings.instructionsRoot, errors) : safeRelative(settings.instructionsRoot, "instructionsRoot", errors);
 	const rulesFolder = singleName(settings.rulesFolder, "rulesFolder", errors);
 	const skillsFolder = singleName(settings.skillsFolder, "skillsFolder", errors);
 	const mainFile = singleName(settings.mainFile, "mainFile", errors);
@@ -6215,6 +6219,14 @@ function validProjectFilter(value) {
 	if (!raw || raw.startsWith("!")) return false;
 	const normalized = raw.replaceAll("\\", "/");
 	return !normalized.startsWith("/") && !/^[A-Za-z]:/.test(normalized) && !normalized.split("/").includes("..");
+}
+function absoluteRoot(value, errors) {
+	if (typeof value === "string" && !value.includes("\0")) {
+		const normalized = value.replaceAll("\\", "/");
+		if (globalThis.process?.platform === "win32" ? /^(?:[A-Za-z]:\/|\/\/[^/?.][^/]*\/[^/]+)/.test(normalized) : value.startsWith("/")) return value;
+	}
+	errors.push("instructionsRoot must be a fully qualified absolute path");
+	return DEFAULT_PROJECT_SETTINGS.instructionsRoot;
 }
 function safeRelative(value, field, errors) {
 	if (typeof value !== "string" || value.trim() === "") {
@@ -6532,24 +6544,23 @@ async function collectRules(directory, area, projectRoot, rules, diagnostics, op
 	for (const file of await collectMarkdown(directory, projectRoot, diagnostics)) await parseRuleFile(file, area, projectRoot, rules, diagnostics, options);
 }
 async function collectTopLevelRules(directory, area, projectRoot, rules, diagnostics, options = {}) {
-	const canonicalDirectory = await safeDirectory(directory, projectRoot, diagnostics, "rules-folder", true);
-	if (!canonicalDirectory) return;
+	if (!await safeDirectory(directory, projectRoot, diagnostics, "rules-folder", true)) return;
 	let entries;
 	try {
-		entries = await readdir(canonicalDirectory, { withFileTypes: true });
+		entries = await readdir(directory, { withFileTypes: true });
 	} catch (error) {
-		diagnostics.push(diagnostic("rules-folder", posixRelative(projectRoot, canonicalDirectory), `cannot list rules: ${error instanceof Error ? error.message : String(error)}`));
+		diagnostics.push(diagnostic("rules-folder", posixRelative(projectRoot, directory), `cannot list rules: ${error instanceof Error ? error.message : String(error)}`));
 		return;
 	}
-	const files = entries.filter((entry) => (entry.isFile() || entry.isSymbolicLink()) && /\.(?:md|mdc)$/i.test(entry.name)).map((entry) => path.join(canonicalDirectory, entry.name)).toSorted(compare);
+	const files = entries.filter((entry) => (entry.isFile() || entry.isSymbolicLink()) && /\.(?:md|mdc)$/i.test(entry.name)).map((entry) => path.join(directory, entry.name)).toSorted(compare);
 	for (const file of files) await parseRuleFile(file, area, projectRoot, rules, diagnostics, options);
 }
 async function parseRuleFile(filePath, area, projectRoot, rules, diagnostics, options) {
 	try {
 		const canonical = await realpath(filePath);
-		if (!inside(projectRoot, canonical)) throw new Error("symbolic link points outside the project");
-		if (options.seenFiles?.has(canonical)) return;
-		options.seenFiles?.add(canonical);
+		if (options.ruleKeyAllowed?.(filePath) === false) return;
+		const identity = await fileIdentity(canonical);
+		if (options.skipFile?.(filePath, canonical, identity) || options.seenFiles?.has(identity)) return;
 		const text = await readFile(canonical, "utf8");
 		const sourcePath = posixRelative(projectRoot, filePath);
 		const { metadata, content } = parseInstruction(text, "rule", {
@@ -6559,6 +6570,7 @@ async function parseRuleFile(filePath, area, projectRoot, rules, diagnostics, op
 			...options.defaultAlwaysApply === void 0 ? {} : { defaultAlwaysApply: options.defaultAlwaysApply }
 		});
 		const hash = digest(text);
+		options.seenFiles?.add(identity);
 		rules.push({
 			id: `${sourcePath}:${hash}`,
 			hash,
@@ -6570,15 +6582,15 @@ async function parseRuleFile(filePath, area, projectRoot, rules, diagnostics, op
 		});
 	} catch (error) {
 		const errorMessage = error instanceof Error ? error.message : String(error);
-		diagnostics.push(diagnostic("rule-file", posixRelative(projectRoot, filePath), errorMessage));
+		diagnostics.push(diagnostic(instructionErrorCode("rule-file", error instanceof Error ? error : void 0), posixRelative(projectRoot, filePath), errorMessage));
 	}
 }
-async function collectCommandSkills(directory, projectRoot, skills, diagnostics, seenFiles = /* @__PURE__ */ new Set()) {
+async function collectCommandSkills(directory, projectRoot, skills, diagnostics, seenFiles, skipFile) {
 	for (const filePath of await collectMarkdown(directory, projectRoot, diagnostics)) try {
 		const canonicalFile = await realpath(filePath);
-		if (!inside(projectRoot, canonicalFile)) throw new Error("symbolic link points outside the project");
-		if (seenFiles.has(canonicalFile)) continue;
-		seenFiles.add(canonicalFile);
+		const identity = await fileIdentity(canonicalFile);
+		if (skipFile?.(filePath, canonicalFile, identity) || seenFiles.has(identity)) continue;
+		seenFiles.add(identity);
 		const metadata = await readSkillMetadata(canonicalFile);
 		const fallbackName = path.relative(directory, filePath).replace(/\.(?:md|mdc)$/i, "").split(path.sep).join("-").toLowerCase();
 		const name = metadata.name ?? fallbackName;
@@ -6611,34 +6623,33 @@ async function collectCommandSkills(directory, projectRoot, skills, diagnostics,
 		diagnostics.push(diagnostic("skill-file", posixRelative(projectRoot, filePath), error instanceof Error ? error.message : String(error)));
 	}
 }
-async function collectSkills(directory, area, projectRoot, skills, diagnostics, seenFiles = /* @__PURE__ */ new Set()) {
-	const canonical = await safeDirectory(directory, projectRoot, diagnostics, "skills-folder", true);
-	if (!canonical) return;
+async function collectSkills(directory, area, projectRoot, skills, diagnostics, seenFiles, skipFile) {
+	if (!await safeDirectory(directory, projectRoot, diagnostics, "skills-folder", true)) return;
 	let entries;
 	try {
-		entries = await readdir(canonical, { withFileTypes: true });
+		entries = await readdir(directory, { withFileTypes: true });
 	} catch (error) {
-		if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) diagnostics.push(diagnostic("skills-folder", posixRelative(projectRoot, canonical), `cannot list skills: ${error instanceof Error ? error.message : String(error)}`));
+		if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) diagnostics.push(diagnostic("skills-folder", posixRelative(projectRoot, directory), `cannot list skills: ${error instanceof Error ? error.message : String(error)}`));
 		return;
 	}
 	for (const entry of entries.toSorted((a, b) => compare(a.name, b.name))) {
 		if (!entry.isDirectory() && !entry.isSymbolicLink()) continue;
 		if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(entry.name)) {
-			diagnostics.push(diagnostic("skill-name", posixRelative(projectRoot, path.join(canonical, entry.name)), "skill folder name must use lowercase letters, digits, and hyphens"));
+			diagnostics.push(diagnostic("skill-name", posixRelative(projectRoot, path.join(directory, entry.name)), "skill folder name must use lowercase letters, digits, and hyphens"));
 			continue;
 		}
-		const skillDir = await safeDirectory(path.join(canonical, entry.name), projectRoot, diagnostics, "skill-folder");
-		if (!skillDir) continue;
+		const skillDir = path.join(directory, entry.name);
+		if (!await safeDirectory(skillDir, projectRoot, diagnostics, "skill-folder")) continue;
 		const skillFile = await findCaseInsensitiveEntry(skillDir, "SKILL.md", diagnostics, projectRoot);
 		if (!skillFile) {
-			diagnostics.push(diagnostic("skill-file", posixRelative(projectRoot, skillDir), "missing SKILL.md; skill is ignored"));
+			diagnostics.push(diagnostic("instruction-file-missing", posixRelative(projectRoot, skillDir), "missing SKILL.md; skill is ignored"));
 			continue;
 		}
 		try {
 			const canonicalFile = await realpath(skillFile);
-			if (!inside(projectRoot, canonicalFile)) throw new Error("symbolic link points outside the project");
-			if (seenFiles.has(canonicalFile)) continue;
-			seenFiles.add(canonicalFile);
+			const identity = await fileIdentity(canonicalFile);
+			if (skipFile?.(skillFile, canonicalFile, identity) || seenFiles.has(identity)) continue;
+			seenFiles.add(identity);
 			const metadata = await readSkillMetadata(canonicalFile);
 			const fileInfo = await stat(canonicalFile);
 			const name = area === "global" ? entry.name : `${area.replaceAll("/", "-")}-${entry.name}`;
@@ -6696,12 +6707,11 @@ async function collectMarkdown(directory, projectRoot, diagnostics) {
 			}
 			if (entry.isSymbolicLink()) try {
 				const target = await realpath(candidate);
-				if (!inside(projectRoot, target)) throw new Error("symbolic link points outside the project");
 				const info = await stat(target);
 				if (info.isDirectory()) await walk(candidate, true);
 				else if (info.isFile()) await addFile(candidate, target);
 			} catch (error) {
-				diagnostics.push(diagnostic("symlink", posixRelative(projectRoot, candidate), error instanceof Error ? error.message : String(error)));
+				diagnostics.push(diagnostic(instructionErrorCode("symlink", error instanceof Error ? error : void 0), posixRelative(projectRoot, candidate), error instanceof Error ? error.message : String(error)));
 			}
 			else if (entry.isFile()) await addFile(candidate, candidate);
 		}
@@ -6710,7 +6720,6 @@ async function collectMarkdown(directory, projectRoot, diagnostics) {
 		if (!/\.(?:md|mdc)$/i.test(displayPath)) return;
 		try {
 			const canonical = await realpath(targetPath);
-			if (!inside(projectRoot, canonical)) throw new Error("symbolic link points outside the project");
 			if (seenFiles.has(canonical)) return;
 			seenFiles.add(canonical);
 			files.push(displayPath);
@@ -6722,11 +6731,10 @@ async function collectMarkdown(directory, projectRoot, diagnostics) {
 async function safeDirectory(candidate, projectRoot, diagnostics, code, quietMissing = false) {
 	try {
 		const canonical = await realpath(candidate);
-		if (!inside(projectRoot, canonical)) throw new Error("symbolic link points outside the project");
 		if (!(await stat(canonical)).isDirectory()) throw new Error("expected a directory");
 		return canonical;
 	} catch (error) {
-		if (!(quietMissing && error instanceof Error && "code" in error && error.code === "ENOENT")) diagnostics.push(diagnostic(code, posixRelative(projectRoot, candidate), error instanceof Error ? error.message : String(error)));
+		if (!(quietMissing && error instanceof Error && "code" in error && error.code === "ENOENT")) diagnostics.push(diagnostic(instructionErrorCode(code, error instanceof Error ? error : void 0), posixRelative(projectRoot, candidate), error instanceof Error ? error.message : String(error)));
 		return;
 	}
 }
@@ -6734,7 +6742,6 @@ async function findCaseInsensitiveEntry(directory, wanted, diagnostics, projectR
 	let entries;
 	try {
 		const canonicalDirectory = await realpath(directory);
-		if (!inside(projectRoot, canonicalDirectory)) throw new Error("symbolic link points outside the project");
 		if (!(await stat(canonicalDirectory)).isDirectory()) throw new Error("expected a directory");
 		entries = await readdir(canonicalDirectory);
 	} catch (error) {
@@ -6751,11 +6758,10 @@ async function findCaseInsensitiveEntry(directory, wanted, diagnostics, projectR
 	const filePath = path.join(directory, match);
 	try {
 		const canonical = await realpath(filePath);
-		if (!inside(projectRoot, canonical)) throw new Error("symbolic link points outside the project");
 		if (!(await stat(canonical)).isFile()) throw new Error("expected a file");
 		return filePath;
 	} catch (error) {
-		diagnostics.push(diagnostic("file-discovery", posixRelative(projectRoot, filePath), error instanceof Error ? error.message : String(error)));
+		diagnostics.push(diagnostic(instructionErrorCode("file-discovery", error instanceof Error ? error : void 0), posixRelative(projectRoot, filePath), error instanceof Error ? error.message : String(error)));
 		return;
 	}
 }
@@ -6764,10 +6770,24 @@ function inside(root, target) {
 	return rel === "" || rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
 }
 function posixRelative(root, target) {
-	return path.relative(root, target).split(path.sep).join("/");
+	return (inside(root, target) ? path.relative(root, target) : target).split(path.sep).join("/");
 }
 function areaOrder(area) {
 	return area === "global" ? "" : area;
+}
+async function fileIdentity(filePath) {
+	const info = await stat(filePath, { bigint: true });
+	if (!info.isFile()) throw new Error("expected a file");
+	return info.ino === 0n ? filePath : `${info.dev}:${info.ino}`;
+}
+function instructionErrorCode(code, error) {
+	if (code.startsWith("instructions-root")) return code;
+	if (error instanceof Error && "code" in error && [
+		"ENOENT",
+		"ENOTDIR",
+		"ELOOP"
+	].some((value) => value === error.code)) return "instruction-file-missing";
+	return code;
 }
 function digest(value) {
 	return createHash("sha256").update(value).digest("hex");
@@ -6847,18 +6867,13 @@ function filterRootInstructionMessages(messages, rootInstructionFileNames) {
 	});
 	return changed ? filtered : messages;
 }
-async function resolveInstructionDestination(projectRoot, relativeTarget) {
+async function resolveInstructionDestination(destinationRoot, relativeTarget) {
 	if (typeof relativeTarget !== "string" || !relativeTarget || path.isAbsolute(relativeTarget) || path.win32.isAbsolute(relativeTarget)) throw new Error("redirect destination is not a safe project-relative path");
 	const segments = relativeTarget.split("/");
 	if (segments.some((segment) => !segment || segment === "." || segment === ".." || segment.includes("\\") || segment.includes("\0"))) throw new Error("redirect destination is not a safe project-relative path");
-	const canonicalProject = await realpath(projectRoot);
-	const lexicalAgents = path.resolve(canonicalProject, "agents");
-	const canonicalAgents = await realpath(lexicalAgents);
-	if (!inside(canonicalProject, canonicalAgents)) throw new Error("agents directory resolves outside the project");
-	const lexicalTarget = path.resolve(lexicalAgents, ...segments);
-	if (!inside(lexicalAgents, lexicalTarget) || lexicalTarget === lexicalAgents) throw new Error("redirect destination escapes agents");
+	const lexicalTarget = path.resolve(destinationRoot, ...segments);
+	if (!inside(destinationRoot, lexicalTarget) || lexicalTarget === destinationRoot) throw new Error("redirect destination escapes the instruction root");
 	const canonicalTarget = await realpath(lexicalTarget);
-	if (!inside(canonicalAgents, canonicalTarget)) throw new Error("redirect destination resolves outside agents");
 	if (!(await stat(canonicalTarget)).isFile()) throw new Error("redirect destination is not a file");
 	return canonicalTarget;
 }
@@ -7440,9 +7455,10 @@ function normalizePath(value) {
 }
 // src/host/services/discovery.ts
 /** Discover configured project instructions without creating or modifying project files. */
-async function discoverProject(projectPath, settings = DEFAULT_PROJECT_SETTINGS) {
+async function discoverProject(projectPath, settings = DEFAULT_PROJECT_SETTINGS, retainIsolation = false) {
 	const diagnostics = [];
 	const snapshot = {
+		resolvedInstructionsRoot: null,
 		rules: [],
 		skills: [],
 		areas: /* @__PURE__ */ new Map(),
@@ -7469,23 +7485,37 @@ async function discoverProject(projectPath, settings = DEFAULT_PROJECT_SETTINGS)
 	}
 	snapshot.projectRoot = projectRoot;
 	const mode = settings.discoveryMode ?? "merge";
-	const configuredInstructionsRoot = await safeDirectory(path.resolve(projectRoot, ...settings.instructionsRoot.split("/")), projectRoot, diagnostics, "instructions-root", mode !== "strict");
+	const absolute = settings.resolverMode === "absolute";
+	const rootLexical = absolute ? settings.instructionsRoot : path.resolve(projectRoot, settings.instructionsRoot);
+	const configuredInstructionsRoot = await safeDirectory(rootLexical, projectRoot, diagnostics, absolute ? "instructions-root-unavailable" : "instructions-root", !absolute && mode !== "strict");
+	if (absolute) {
+		if (!configuredInstructionsRoot) return snapshot;
+		snapshot.resolvedInstructionsRoot = configuredInstructionsRoot;
+		try {
+			await readdir(configuredInstructionsRoot);
+		} catch (error) {
+			diagnostics.push(diagnostic("instructions-root-unavailable", rootLexical, error instanceof Error ? error.message : String(error)));
+			return snapshot;
+		}
+	}
 	let instructionsRoot = configuredInstructionsRoot;
-	if (!instructionsRoot && mode !== "strict" && settings.instructionsRoot === DEFAULT_PROJECT_SETTINGS.instructionsRoot) instructionsRoot = await safeDirectory(path.join(projectRoot, ".agents"), projectRoot, diagnostics, "instructions-root", true);
+	if (!absolute && !instructionsRoot && mode !== "strict" && settings.instructionsRoot === DEFAULT_PROJECT_SETTINGS.instructionsRoot) instructionsRoot = await safeDirectory(path.join(projectRoot, ".agents"), projectRoot, diagnostics, "instructions-root", true);
 	if (!instructionsRoot && mode === "strict") {
 		snapshot.rulesComplete = !diagnostics.some(({ message }) => /EACCES|EPERM|EIO|EMFILE|ENFILE/.test(message));
 		return snapshot;
 	}
 	const seenRuleFiles = /* @__PURE__ */ new Set();
 	const seenSkillFiles = /* @__PURE__ */ new Set();
+	const configuredRuleKeys = /* @__PURE__ */ new Set();
+	let skipFile = !instructionsRoot && retainIsolation ? await createIsolationFilter(projectRoot, settings) : void 0;
 	if (instructionsRoot) {
 		snapshot.instructionsRoot = instructionsRoot;
+		snapshot.resolvedInstructionsRoot = instructionsRoot;
 		const configDirectory = path.join(instructionsRoot, "dsh");
 		const configFile = await findCaseInsensitiveEntry(configDirectory, "agents-router.json", diagnostics, projectRoot);
 		let configText;
 		if (configFile) try {
 			const canonicalConfig = await realpath(configFile);
-			if (!inside(projectRoot, canonicalConfig)) throw new Error("symbolic link points outside the project");
 			configText = await readFile(canonicalConfig, "utf8");
 		} catch (error) {
 			const errorMessage = error instanceof Error ? error.message : String(error);
@@ -7500,22 +7530,38 @@ async function discoverProject(projectPath, settings = DEFAULT_PROJECT_SETTINGS)
 		for (const message of parsed.errors) diagnostics.push(diagnostic("area-config", posixRelative(projectRoot, configFile ?? path.join(configDirectory, "agents-router.json")), message));
 		await discoverAreaFolders(instructionsRoot, parsed.areas, settings, projectRoot, diagnostics);
 		snapshot.areas = parsed.areas;
+		if (snapshot.areasConfigValid) skipFile = await createIsolationFilter(projectRoot, settings);
 		const agentRules = {
 			sourceVendor: "agents",
-			seenFiles: seenRuleFiles
+			seenFiles: seenRuleFiles,
+			...skipFile ? { skipFile } : {}
 		};
 		await addRuleFile(path.join(instructionsRoot, settings.mainFile), "global", projectRoot, snapshot.rules, diagnostics, true, agentRules);
 		await collectRules(path.join(instructionsRoot, settings.rulesFolder), "global", projectRoot, snapshot.rules, diagnostics, agentRules);
-		await collectSkills(path.join(instructionsRoot, settings.skillsFolder), "global", projectRoot, snapshot.skills, diagnostics, seenSkillFiles);
+		await collectSkills(path.join(instructionsRoot, settings.skillsFolder), "global", projectRoot, snapshot.skills, diagnostics, seenSkillFiles, skipFile);
 		for (const [name, area] of [...parsed.areas].toSorted(([a], [b]) => compare(a, b))) {
 			if (!area.available || !area.enabled) continue;
 			const directory = path.join(instructionsRoot, ...name.split("/"));
 			await addRuleFile(path.join(directory, settings.mainFile), name, projectRoot, snapshot.rules, diagnostics, true, agentRules);
 			await collectRules(path.join(directory, settings.rulesFolder), name, projectRoot, snapshot.rules, diagnostics, agentRules);
-			await collectSkills(path.join(directory, settings.skillsFolder), name, projectRoot, snapshot.skills, diagnostics, seenSkillFiles);
+			await collectSkills(path.join(directory, settings.skillsFolder), name, projectRoot, snapshot.skills, diagnostics, seenSkillFiles, skipFile);
+		}
+		if (mode === "merge") for (const rule of snapshot.rules) {
+			const area = rule.area === "global" ? [] : rule.area.split("/");
+			const directory = path.join(instructionsRoot, ...area);
+			const rulesDirectory = path.join(directory, settings.rulesFolder);
+			const relative = path.relative(inside(rulesDirectory, rule.filePath) ? rulesDirectory : directory, rule.filePath);
+			configuredRuleKeys.add([...area, ...relative.split(path.sep)].join("-").replace(/\.(?:md|mdc)$/i, ""));
 		}
 	}
-	if (mode === "merge" || !configuredInstructionsRoot) await discoverWorkspaceSources(projectRoot, snapshot, diagnostics, seenRuleFiles, seenSkillFiles);
+	if (mode === "merge" || !configuredInstructionsRoot) {
+		const ruleOptions = {
+			seenFiles: seenRuleFiles,
+			...skipFile ? { skipFile } : {},
+			ruleKeyAllowed: (file) => !configuredRuleKeys.has(path.parse(file).name)
+		};
+		await discoverWorkspaceSources(projectRoot, snapshot, diagnostics, ruleOptions, seenSkillFiles);
+	}
 	snapshot.rules.sort((a, b) => compare(areaOrder(a.area), areaOrder(b.area)) || compare(a.sourcePath, b.sourcePath));
 	snapshot.skills.sort((a, b) => compare(a.name, b.name) || compare(a.sourcePath, b.sourcePath));
 	snapshot.complete = !diagnostics.some(({ code, message }) => [
@@ -7526,7 +7572,27 @@ async function discoverProject(projectPath, settings = DEFAULT_PROJECT_SETTINGS)
 	snapshot.rulesComplete = !diagnostics.some(({ code, message }) => ["rules-folder", "file-discovery"].includes(code) && /EACCES|EPERM|EIO|EMFILE|ENFILE/.test(message));
 	return snapshot;
 }
-async function discoverWorkspaceSources(projectRoot, snapshot, diagnostics, seenRuleFiles, seenSkillFiles) {
+async function createIsolationFilter(projectRoot, settings) {
+	const fileNames = settings.redirectRootInstructionFiles ? settings.rootInstructionFileNames : [];
+	const directoryNames = settings.redirectInstructionDirectories ? settings.instructionDirectoryNames : [];
+	const files = new Set(fileNames.map(nameKey));
+	const directories = new Set(directoryNames.map(nameKey));
+	const resolveNames = async (names) => (await Promise.all(names.map((name) => realpath(path.join(projectRoot, name)).catch(() => void 0)))).filter((candidate) => candidate !== void 0);
+	const canonicalFiles = await resolveNames(fileNames);
+	const originalPaths = new Set(canonicalFiles.map(nameKey));
+	const originalIdentities = new Set(await Promise.all(canonicalFiles.map((file) => fileIdentity(file).catch(() => void 0))));
+	const canonicalDirectories = await resolveNames(directoryNames);
+	return (lexical, canonical, identity) => {
+		if (originalPaths.has(nameKey(canonical)) || originalIdentities.has(identity) || canonicalDirectories.some((directory) => inside(directory, canonical))) return true;
+		if (!inside(projectRoot, lexical)) return false;
+		const [first = "", ...rest] = posixRelative(projectRoot, lexical).split("/");
+		return rest.length ? directories.has(nameKey(first)) : files.has(nameKey(first));
+	};
+}
+function nameKey(name) {
+	return process.platform === "win32" ? name.toLowerCase() : name;
+}
+async function discoverWorkspaceSources(projectRoot, snapshot, diagnostics, ruleOptions, seenSkillFiles) {
 	for (const name of [
 		"AGENTS.md",
 		"AGENT.md",
@@ -7535,51 +7601,44 @@ async function discoverWorkspaceSources(projectRoot, snapshot, diagnostics, seen
 	]) await addRuleFile(path.join(projectRoot, name), "global", projectRoot, snapshot.rules, diagnostics, true, {
 		sourceVendor: "root-file",
 		forceAlwaysApply: true,
-		seenFiles: seenRuleFiles
+		...ruleOptions
 	});
 	const cursor = path.join(projectRoot, ".cursor");
 	await collectRules(path.join(cursor, "rules"), "global", projectRoot, snapshot.rules, diagnostics, {
 		sourceVendor: "cursor",
-		seenFiles: seenRuleFiles
+		...ruleOptions
 	});
-	await collectSkills(path.join(cursor, "skills"), "global", projectRoot, snapshot.skills, diagnostics, seenSkillFiles);
+	await collectSkills(path.join(cursor, "skills"), "global", projectRoot, snapshot.skills, diagnostics, seenSkillFiles, ruleOptions.skipFile);
 	const claude = path.join(projectRoot, ".claude");
 	await addRuleFile(path.join(claude, "CLAUDE.md"), "global", projectRoot, snapshot.rules, diagnostics, true, {
 		sourceVendor: "claude",
 		forceAlwaysApply: true,
-		seenFiles: seenRuleFiles
+		...ruleOptions
 	});
 	await collectRules(path.join(claude, "rules"), "global", projectRoot, snapshot.rules, diagnostics, {
 		sourceVendor: "claude",
-		seenFiles: seenRuleFiles
+		...ruleOptions
 	});
-	await collectSkills(path.join(claude, "skills"), "global", projectRoot, snapshot.skills, diagnostics, seenSkillFiles);
-	await collectCommandSkills(path.join(claude, "commands"), projectRoot, snapshot.skills, diagnostics, seenSkillFiles);
+	await collectSkills(path.join(claude, "skills"), "global", projectRoot, snapshot.skills, diagnostics, seenSkillFiles, ruleOptions.skipFile);
+	await collectCommandSkills(path.join(claude, "commands"), projectRoot, snapshot.skills, diagnostics, seenSkillFiles, ruleOptions.skipFile);
 	const codex = path.join(projectRoot, ".codex");
 	const codexRules = {
 		sourceVendor: "codex",
 		defaultAlwaysApply: true,
-		seenFiles: seenRuleFiles
+		...ruleOptions
 	};
 	await collectRules(path.join(codex, "rules"), "global", projectRoot, snapshot.rules, diagnostics, codexRules);
 	await collectTopLevelRules(codex, "global", projectRoot, snapshot.rules, diagnostics, codexRules);
-	await collectSkills(path.join(codex, "skills"), "global", projectRoot, snapshot.skills, diagnostics, seenSkillFiles);
+	await collectSkills(path.join(codex, "skills"), "global", projectRoot, snapshot.skills, diagnostics, seenSkillFiles, ruleOptions.skipFile);
 }
 /** Load a skill's full body only after the native DSH loader asks for it. */
 async function loadSkillDefinition(projectRoot, settings, locator) {
-	let canonicalRoot;
-	try {
-		canonicalRoot = await realpath(projectRoot);
-	} catch {
-		return;
-	}
-	const matchingNames = (await discoverProject(canonicalRoot, settings)).skills.filter((skill) => skill.name === locator?.name && skill.enabled);
+	const matchingNames = (await discoverProject(projectRoot, settings)).skills.filter((skill) => skill.name === locator?.name && skill.enabled);
 	if (matchingNames.length !== 1) return void 0;
 	const current = matchingNames.find((skill) => skill.sourcePath === locator?.sourcePath);
-	if (!current) return void 0;
+	if (!current || locator?.filePath !== void 0 && current.filePath !== locator.filePath) return void 0;
 	try {
 		const canonicalFile = await realpath(current.filePath);
-		if (!inside(canonicalRoot, canonicalFile)) return void 0;
 		const { metadata, content } = parseInstruction(await readFile(canonicalFile, "utf8"), "skill");
 		if (!metadata.enabled) return void 0;
 		return {
@@ -7616,7 +7675,11 @@ async function refreshState(ctx, store, state) {
 	const session = await store.loadSession(state.sessionId, state.projectRoot);
 	state.settings = project.settings;
 	state.activePaths = state.forceEmptyWorkset ? [] : session.state.activePaths;
-	state.snapshot = await discoverProject(state.projectRoot, project.settings);
+	const isolationRoot = `${project.settings.resolverMode}:${project.settings.instructionsRoot}`;
+	const retainIsolation = state.validatedIsolationRoot === isolationRoot;
+	state.snapshot = await discoverProject(state.projectRoot, project.settings, retainIsolation);
+	if (state.snapshot.areasConfigValid) state.validatedIsolationRoot = isolationRoot;
+	else if (!retainIsolation || state.snapshot.resolvedInstructionsRoot !== null && !state.snapshot.diagnostics.some((item) => item.code === "instructions-root-unavailable")) state.validatedIsolationRoot = void 0;
 	state.runtimeDiagnostics = new Map(state.snapshot.diagnostics.map((item) => [diagnosticKey(item), item]));
 	state.areaText = renderAreas(state.snapshot);
 	state.rules = selectRules(state.snapshot, state.activePaths);
@@ -7632,7 +7695,7 @@ async function refreshState(ctx, store, state) {
 		message,
 		key: `restore-warning:${state.projectRoot}:${message}`
 	}));
-	if ((project.settings.redirectRootInstructionFiles || project.settings.redirectInstructionDirectories) && !state.snapshot.areasConfigValid) {
+	if ((project.settings.redirectRootInstructionFiles || project.settings.redirectInstructionDirectories) && !state.validatedIsolationRoot && !state.snapshot.diagnostics.some((item) => item.code === "instructions-root-unavailable")) {
 		const configPath = `${project.settings.instructionsRoot}/dsh/agents-router.json`;
 		warnings.push({
 			code: "instruction-redirection-config",
@@ -7643,6 +7706,14 @@ async function refreshState(ctx, store, state) {
 	}
 	await reportDiagnostics(ctx, store, state, [...state.snapshot.diagnostics, ...warnings]);
 	return state;
+}
+function renderInstructionRoots(state) {
+	const root = state.snapshot?.resolvedInstructionsRoot ?? (state.settings.resolverMode === "absolute" ? state.settings.instructionsRoot : path.resolve(state.projectRoot, state.settings.instructionsRoot));
+	return [
+		`@workspace/ and unprefixed relative paths refer to the workspace: ${state.projectRoot}`,
+		`@instructions/ refers to the instruction directory: ${root}`,
+		"These prefixes describe how to interpret paths, not file tool syntax or access permissions. Invoke skills by name."
+	].join("\n");
 }
 function findLiveState(ctx, states, sessionId) {
 	const agent = ctx.agents.list().find((item) => item.session.id === sessionId);
@@ -7771,8 +7842,10 @@ async function readRouterState(ctx, store, states, sessionId) {
 		status: agent.status,
 		canReset: isTrulyIdle(agent),
 		projectRoot: state.projectRoot,
+		workspaceRoot: state.projectRoot,
+		resolverMode: state.settings.resolverMode,
 		instructionsRoot: state.settings.instructionsRoot,
-		resolvedInstructionsRoot: snapshot.instructionsRoot,
+		resolvedInstructionsRoot: snapshot.resolvedInstructionsRoot,
 		areasConfigPath: path.posix.join(snapshot.instructionsRoot ? path.relative(state.projectRoot, snapshot.instructionsRoot).split(path.sep).join("/") : state.settings.instructionsRoot, "dsh", "agents-router.json"),
 		settings: state.settings,
 		activePaths: state.activePaths,
@@ -7945,14 +8018,20 @@ function createPreflightHook(ctx, store, states, pendingFeedback) {
 		}
 		let redirectPath;
 		const redirectEnabled = state.settings.redirectRootInstructionFiles || state.settings.redirectInstructionDirectories;
-		if (exec.name === "read" && redirectEnabled && snapshot.areasConfigValid) {
-			const relativeTarget = matchInstructionRedirect(currentPaths, state.settings);
+		if (exec.name === "read" && redirectEnabled && state.validatedIsolationRoot) {
+			const absolute = state.settings.resolverMode === "absolute";
+			const destinationRoot = absolute ? state.settings.instructionsRoot : path.join(state.projectRoot, "agents");
+			const original = exec.arguments.file_path;
+			const relativeTarget = original && absolute && inside(destinationRoot, path.resolve(cwd, original)) ? void 0 : matchInstructionRedirect(currentPaths, state.settings);
 			if (relativeTarget) {
-				paths.add(`agents/${relativeTarget}`);
+				if (!absolute) paths.add(`agents/${relativeTarget}`);
 				try {
-					redirectPath = await resolveInstructionDestination(state.projectRoot, relativeTarget);
+					if (absolute && snapshot.diagnostics.some((item) => item.code === "instructions-root-unavailable")) throw new Error("instructions-root-unavailable");
+					redirectPath = await resolveInstructionDestination(destinationRoot, relativeTarget);
+					const originalIdentity = original ? await fileIdentity(path.resolve(cwd, original)).catch(() => void 0) : void 0;
+					if (originalIdentity && originalIdentity === await fileIdentity(redirectPath)) throw new Error("instruction replacement is the protected original");
 				} catch (error) {
-					const reason = `agents-router could not safely redirect this read to agents/${relativeTarget}; file operation denied: ${error instanceof Error ? error.message : String(error)}`;
+					const reason = `agents-router could not safely redirect this read to ${destinationRoot}/${relativeTarget}; file operation denied: ${error instanceof Error ? error.message : String(error)}`;
 					await recordAudit(state, store, {
 						event: preflightEvent("preflight_intercept", exec.name, paths, calls),
 						workset: worksetChange,
@@ -7961,8 +8040,9 @@ function createPreflightHook(ctx, store, states, pendingFeedback) {
 					return denyCalls(calls, exec, pendingFeedback, state, reason);
 				}
 				const destinationRelative = path.relative(state.projectRoot, redirectPath).split(path.sep).join("/");
-				paths.add(destinationRelative);
-				if (!state.activePaths.some((value) => value.toLowerCase() === destinationRelative.toLowerCase())) {
+				const workspaceDestination = inside(state.projectRoot, redirectPath);
+				if (workspaceDestination) paths.add(destinationRelative);
+				if (workspaceDestination && !state.activePaths.some((value) => value.toLowerCase() === destinationRelative.toLowerCase())) {
 					try {
 						persisted = await store.updateSession(state.sessionId, state.projectRoot, (session) => ({
 							...session,
@@ -8233,6 +8313,13 @@ async function registerSkillsProvider(agent, rootContext, projectRoot, store, re
 					const { settings } = await store.loadProjectSettings(projectRoot);
 					const snapshot = await discoverProject(projectRoot, settings);
 					await reportDiagnostics(snapshot.diagnostics);
+					if (settings.resolverMode === "absolute" && !snapshot.instructionsRoot) {
+						lastGood = [];
+						return {
+							candidates: [],
+							complete: true
+						};
+					}
 					if (!snapshot.complete) return {
 						candidates: lastGood,
 						complete: false
@@ -8282,7 +8369,8 @@ async function registerSkillsProvider(agent, rootContext, projectRoot, store, re
 						rank: PROJECT_AGENTS_RANK,
 						locator: {
 							name: skill.name,
-							sourcePath: skill.sourcePath
+							sourcePath: skill.sourcePath,
+							filePath: skill.filePath
 						},
 						...skill.metadata ? { metadata: skill.metadata } : {}
 					}));
@@ -8814,6 +8902,13 @@ function apply(ctx) {
 				}))
 			});
 			agent.ctx.systemPrompt.context({
+				name: ROOTS_CONTEXT,
+				order: 139,
+				text: () => renderInstructionRoots(state),
+				required: true,
+				interpolate: false
+			});
+			agent.ctx.systemPrompt.context({
 				name: AREA_CONTEXT,
 				order: 140,
 				text: () => state.areaText,
@@ -8850,7 +8945,11 @@ function apply(ctx) {
 					}))
 				});
 				const result = await next();
-				const texts = /* @__PURE__ */ new Map([[AREA_CONTEXT, state.areaText], [RULE_CONTEXT, state.text]]);
+				const texts = /* @__PURE__ */ new Map([
+					[ROOTS_CONTEXT, renderInstructionRoots(state)],
+					[AREA_CONTEXT, state.areaText],
+					[RULE_CONTEXT, state.text]
+				]);
 				const contexts = result.contexts.map((item) => {
 					const text = texts.get(item.name);
 					return text === void 0 ? item : {
@@ -8872,7 +8971,7 @@ function apply(ctx) {
 			agent.ctx.on("agent/pre-step", async (_payload, next) => {
 				state.invalidateSkills();
 				const decision = await next();
-				if (decision.kind !== "enter" || !state.settings.redirectRootInstructionFiles || !state.snapshot?.areasConfigValid) return decision;
+				if (decision.kind !== "enter" || !state.settings.redirectRootInstructionFiles || !state.validatedIsolationRoot) return decision;
 				const messages = filterRootInstructionMessages(decision.messages, state.settings.rootInstructionFileNames);
 				return messages === decision.messages ? decision : {
 					...decision,
@@ -9006,4 +9105,4 @@ function apply(ctx) {
 		}), "agents-router: web routes");
 	});
 }
-export { AREA_CONTEXT, AREA_CONTEXT_ORDER, CLIENT_PLUGIN_ID, DEFAULT_GLOBAL_SETTINGS, DEFAULT_PROJECT_SETTINGS, FILE_ERROR, PACKAGE_ID, PLUGIN_ID, PREFIX, RULE_CONTEXT, RULE_CONTEXT_ORDER, RouterLocalization, USAGE_SECTION, USAGE_SECTION_ORDER, apply, inject, isRecord, name, parseAreasConfig, validProjectFilter, validateGlobalSettings, validateProjectSettings };
+export { AREA_CONTEXT, AREA_CONTEXT_ORDER, CLIENT_PLUGIN_ID, DEFAULT_GLOBAL_SETTINGS, DEFAULT_PROJECT_SETTINGS, FILE_ERROR, PACKAGE_ID, PLUGIN_ID, PREFIX, ROOTS_CONTEXT, RULE_CONTEXT, RULE_CONTEXT_ORDER, RouterLocalization, USAGE_SECTION, USAGE_SECTION_ORDER, apply, inject, isRecord, name, parseAreasConfig, validProjectFilter, validateGlobalSettings, validateProjectSettings };

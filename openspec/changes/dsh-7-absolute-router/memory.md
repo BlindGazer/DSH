@@ -21,10 +21,11 @@
 - `[x] 4.2`: verify root diagnostics and recovery.
 - `[x] 4.3`: verify localized resolver guidance.
 - `[x] 5.1`: document external instruction setup and recovery.
+- `[x] 5.2`: root fix, check, build, and test passed; 547 tests in 96 files. Router release verification passed.
 
 ## 4. Current State and Open Tasks
-- **Status:** in-progress
-- **Open Tasks:** 2.1 through 5.2, as tracked in tasks.md.
+- **Status:** ready-for-review
+- **Open Tasks:** none.
 
 ## 5. Next Step for Resuming Agent
-- Review the worktree and subagent results. Verify each unfinished task and run all repository checks.
+- Await review. Do not archive or modify the live DSH profile without a request.
