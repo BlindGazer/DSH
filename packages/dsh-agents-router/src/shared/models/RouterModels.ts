@@ -89,6 +89,7 @@ export interface RouterDiagnostic {
 export interface ProjectDiscoverySnapshot {
     projectRoot?: string | undefined;
     instructionsRoot?: string | undefined;
+    readonly resolvedInstructionsRoot: string | null;
     readonly rules: DiscoveredRule[];
     readonly skills: DiscoveredSkill[];
     readonly areas: Map<string, AreaDefinition>;
@@ -101,7 +102,10 @@ export interface ProjectDiscoverySnapshot {
 /**
  * Настройки изоляции инструкций и ограничений проекта.
  */
+export type ResolverMode = 'relative' | 'absolute';
+
 export interface ProjectSettings {
+    readonly resolverMode: ResolverMode;
     readonly instructionsRoot: string;
     readonly discoveryMode?: 'strict' | 'fallback' | 'merge';
     readonly rulesFolder: string;
@@ -209,7 +213,10 @@ export interface RouterStateResponse {
     readonly coverage: CoverageItem[];
     readonly auditWarning?: string;
     readonly projectRoot?: string;
-    readonly resolvedInstructionsRoot?: string;
+    readonly resolverMode: ResolverMode;
+    readonly workspaceRoot: string;
+    readonly instructionsRoot: string;
+    readonly resolvedInstructionsRoot: string | null;
     readonly status?: string;
     readonly canReset?: boolean;
     readonly activePaths?: readonly string[];

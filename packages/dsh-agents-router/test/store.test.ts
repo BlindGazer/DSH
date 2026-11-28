@@ -92,6 +92,53 @@ test('rejects audit files that have hard links outside the DSH home', async () =
     }
 });
 
+test('loads legacy project settings as relative without resetting other fields', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'dsh-router-legacy-project-'));
+    try {
+        const store = new RouterStore(path.join(root, 'home'));
+        const workspace = path.join(root, 'workspace');
+        await store.writeJson(store.projectFile(workspace), {
+            version: 1,
+            projectRoot: workspace,
+            settings: { discoveryMode: 'fallback', instructionsRoot: 'custom', tokenBudget: 9000 }
+        });
+        expect(await store.loadProjectSettings(workspace)).toMatchObject({
+            warning: undefined,
+            settings: { resolverMode: 'relative', discoveryMode: 'fallback', instructionsRoot: 'custom', tokenBudget: 9000 }
+        });
+    } finally {
+        await rm(root, { recursive: true });
+    }
+});
+
+test('persists an absent absolute source without local agents and protects saved settings on invalid input', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'dsh-router-absolute-project-'));
+    try {
+        const home = path.join(root, 'home');
+        const store = new RouterStore(home);
+        const workspace = path.join(root, 'workspace');
+        const instructionsRoot = path.join(root, 'missing-instructions');
+        await mkdir(workspace);
+        const input = { resolverMode: 'absolute', discoveryMode: 'strict', instructionsRoot };
+        expect(await store.saveProjectSettings(workspace, input)).toMatchObject({ saved: true, settings: input });
+        const reopened = new RouterStore(home);
+        expect(await reopened.loadProjectSettings(workspace)).toMatchObject({ warning: undefined, settings: input });
+        const file = reopened.projectFile(workspace);
+        const saved = await readFile(file, 'utf8');
+        for (const invalid of [
+            { ...input, discoveryMode: 'fallback' },
+            { ...input, instructionsRoot: 'agents' },
+            { ...input, resolverMode: 'relative' },
+            { ...input, resolverMode: 'invalid' }
+        ]) {
+            expect(await reopened.saveProjectSettings(workspace, invalid)).toMatchObject({ saved: false, settings: input });
+        }
+        expect(await readFile(file, 'utf8')).toBe(saved);
+    } finally {
+        await rm(root, { recursive: true });
+    }
+});
+
 test('stores project settings and per-session worksets outside the project root', async () => {
     const home = path.join(tmpdir(), `dsh-router-test-${randomUUID()}`);
     await mkdir(home);

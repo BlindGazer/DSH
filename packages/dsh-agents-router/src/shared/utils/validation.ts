@@ -50,7 +50,15 @@ export function validateProjectSettings(value: ConfigValue = {}): ValidationResu
     if (settings.discoveryMode !== 'strict' && settings.discoveryMode !== 'fallback' && settings.discoveryMode !== 'merge') {
         errors.push('discoveryMode must be strict, fallback, or merge');
     }
-    const root = safeRelative(settings.instructionsRoot, 'instructionsRoot', errors);
+    if (settings.resolverMode !== 'relative' && settings.resolverMode !== 'absolute') {
+        errors.push('resolverMode must be relative or absolute');
+    }
+    if (settings.resolverMode === 'absolute' && settings.discoveryMode === 'fallback') {
+        errors.push('absolute resolver mode requires strict or merge discovery');
+    }
+    const root = settings.resolverMode === 'absolute'
+        ? absoluteRoot(settings.instructionsRoot, errors)
+        : safeRelative(settings.instructionsRoot, 'instructionsRoot', errors);
     const rulesFolder = singleName(settings.rulesFolder, 'rulesFolder', errors);
     const skillsFolder = singleName(settings.skillsFolder, 'skillsFolder', errors);
     const mainFile = singleName(settings.mainFile, 'mainFile', errors);
@@ -179,6 +187,18 @@ export function validProjectFilter(value: ConfigValue): value is string {
     if (!raw || raw.startsWith('!')) return false;
     const normalized = raw.replaceAll('\\', '/');
     return !normalized.startsWith('/') && !/^[A-Za-z]:/.test(normalized) && !normalized.split('/').includes('..');
+}
+
+function absoluteRoot(value: ConfigValue, errors: string[]): string {
+    if (typeof value === 'string' && !value.includes('\0')) {
+        const normalized = value.replaceAll('\\', '/');
+        const absolute = globalThis.process?.platform === 'win32'
+            ? /^(?:[A-Za-z]:\/|\/\/[^/?.][^/]*\/[^/]+)/.test(normalized)
+            : value.startsWith('/');
+        if (absolute) return value;
+    }
+    errors.push('instructionsRoot must be a fully qualified absolute path');
+    return DEFAULT_PROJECT_SETTINGS.instructionsRoot;
 }
 
 function safeRelative(value: ConfigValue, field: 'instructionsRoot', errors: string[]): string {
