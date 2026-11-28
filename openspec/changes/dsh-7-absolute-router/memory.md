@@ -11,6 +11,7 @@
 - `[x] 1.1`: Legacy and absolute settings tested with temporary store and no local instruction tree.
 
 - `[x] 1.2`: Invalid mode and path combinations leave the sidecar unchanged; missing absolute directories are accepted.
+- `[x] 2.1`: separate instruction discovery roots and merge sources.
 
 ## 4. Current State and Open Tasks
 - **Status:** in-progress

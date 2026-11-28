@@ -21,7 +21,11 @@ interface ProjectSkillCandidate {
     readonly provider: string;
     readonly resourceBase: { readonly kind: 'directory'; readonly path: string };
     readonly rank: number;
-    readonly locator: { readonly name: string; readonly sourcePath: string };
+    readonly locator: {
+        readonly name: string;
+        readonly sourcePath: string;
+        readonly filePath?: string;
+    };
     readonly metadata?: DiscoveredSkill['metadata'];
 }
 
@@ -52,7 +56,10 @@ interface SkillProviderScope {
         registerProvider(
             factory: (control: SkillProviderControl) => {
                 readonly name: string;
-                list(options: ProviderOptions): Promise<{ readonly candidates: ProjectSkillCandidate[]; readonly complete: boolean }>;
+                list(options: ProviderOptions): Promise<{
+                    readonly candidates: ProjectSkillCandidate[];
+                    readonly complete: boolean;
+                }>;
                 get(candidate: ProjectSkillCandidate, options: ProviderOptions): Promise<ProjectSkill | undefined>;
             }
         ): void;
@@ -67,10 +74,13 @@ export interface ScopedAgent {
 
 interface SkillHostContext {
     readonly skills: {
-        list(options: {
-            readonly cwd: string;
-            readonly signal?: CancellationSignal | undefined;
-        }): Promise<{ readonly name: string; readonly provider?: string; readonly path?: string }[]>;
+        list(options: { readonly cwd: string; readonly signal?: CancellationSignal | undefined }): Promise<
+            {
+                readonly name: string;
+                readonly provider?: string;
+                readonly path?: string;
+            }[]
+        >;
     };
 }
 
@@ -95,12 +105,26 @@ export async function registerSkillsProvider(
                     const { settings } = await store.loadProjectSettings(projectRoot);
                     const snapshot = await discoverProject(projectRoot, settings);
                     await reportDiagnostics(snapshot.diagnostics);
+                    if (settings.resolverMode === 'absolute' && !snapshot.instructionsRoot) {
+                        lastGood = [];
+                        return { candidates: [], complete: true };
+                    }
                     if (!snapshot.complete) return { candidates: lastGood, complete: false };
 
                     // The unscoped view is global-only; the provider itself is Agent-scoped.
-                    const globalSkills = await rootContext.skills.list({ cwd: projectRoot, signal: options.signal });
+                    const globalSkills = await rootContext.skills.list({
+                        cwd: projectRoot,
+                        signal: options.signal
+                    });
                     options.signal?.throwIfAborted();
-                    const globalByName = new Map<string, { readonly name: string; readonly provider?: string; readonly path?: string }[]>();
+                    const globalByName = new Map<
+                        string,
+                        {
+                            readonly name: string;
+                            readonly provider?: string;
+                            readonly path?: string;
+                        }[]
+                    >();
                     for (const skill of globalSkills) {
                         const list = globalByName.get(skill.name) ?? [];
                         list.push(skill);
@@ -146,9 +170,16 @@ export async function registerSkillsProvider(
                             invocation: skill.invocation,
                             source: 'project-agents',
                             provider: PROVIDER_NAME,
-                            resourceBase: { kind: 'directory', path: path.dirname(skill.filePath) },
+                            resourceBase: {
+                                kind: 'directory',
+                                path: path.dirname(skill.filePath)
+                            },
                             rank: PROJECT_AGENTS_RANK,
-                            locator: { name: skill.name, sourcePath: skill.sourcePath },
+                            locator: {
+                                name: skill.name,
+                                sourcePath: skill.sourcePath,
+                                filePath: skill.filePath
+                            },
                             ...(skill.metadata ? { metadata: skill.metadata } : {})
                         }));
                     return { candidates: lastGood, complete: true };
@@ -156,7 +187,10 @@ export async function registerSkillsProvider(
                 async get(candidate, options) {
                     options.signal?.throwIfAborted();
                     control.signal.throwIfAborted();
-                    const globalSkills = await rootContext.skills.list({ cwd: projectRoot, signal: options.signal });
+                    const globalSkills = await rootContext.skills.list({
+                        cwd: projectRoot,
+                        signal: options.signal
+                    });
                     if (globalSkills.some(skill => skill.name === candidate.name)) return undefined;
                     const { settings } = await store.loadProjectSettings(projectRoot);
                     const definition = await loadSkillDefinition(projectRoot, settings, candidate.locator);
@@ -170,7 +204,10 @@ export async function registerSkillsProvider(
                         invocation: definition.invocation,
                         source: 'project-agents',
                         provider: PROVIDER_NAME,
-                        resourceBase: { kind: 'directory', path: path.dirname(definition.filePath) },
+                        resourceBase: {
+                            kind: 'directory',
+                            path: path.dirname(definition.filePath)
+                        },
                         content: definition.content,
                         ...(definition.metadata ? { metadata: definition.metadata } : {})
                     };

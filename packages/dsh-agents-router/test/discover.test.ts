@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { link, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -198,7 +198,10 @@ test('loads the full skill body only on native provider request', async () => {
     assert.ok(skill);
     assert.equal(Object.hasOwn(skill, 'content'), false);
     const settings: ProjectSettings = DEFAULT_PROJECT_SETTINGS;
-    const definition = await loadSkillDefinition(demo, settings, { name: skill.name, sourcePath: skill.sourcePath });
+    const definition = await loadSkillDefinition(demo, settings, {
+        name: skill.name,
+        sourcePath: skill.sourcePath
+    });
     assert.ok(definition);
     assert.ok(definition.content);
     assert.match(definition.content, /Review the supplied diff/);
@@ -298,7 +301,10 @@ test('default merge discovers .agents, root AGENTS.md and Cursor rules together'
         assert.ok(selectRulesForPaths(snapshot, ['src/app.ts']).some(rule => rule.sourcePath === '.cursor/rules/cursor.mdc'));
         assert.equal(snapshot.rulesComplete, true);
 
-        const fallback = await discoverProject(project, { ...DEFAULT_PROJECT_SETTINGS, discoveryMode: 'fallback' });
+        const fallback = await discoverProject(project, {
+            ...DEFAULT_PROJECT_SETTINGS,
+            discoveryMode: 'fallback'
+        });
         assert.ok(fallback.rules.some(rule => rule.sourcePath === '.agents/rules/legacy.md'));
         assert.ok(fallback.rules.some(rule => rule.sourcePath === '.cursor/rules/cursor.mdc'));
     } finally {
@@ -319,17 +325,26 @@ test('uses configured discovery mode to choose fallback versus merged sources', 
         await writeFile(cursorRule, 'Cursor rule', 'utf8');
         await writeFile(cursorSkill, '---\ndescription: Duplicate skill\n---\nBody', 'utf8');
 
-        const fallback = await discoverProject(project, { ...DEFAULT_PROJECT_SETTINGS, discoveryMode: 'fallback' });
+        const fallback = await discoverProject(project, {
+            ...DEFAULT_PROJECT_SETTINGS,
+            discoveryMode: 'fallback'
+        });
         assert.deepEqual(
             fallback.rules.map(({ sourcePath }) => sourcePath),
             ['agents/rules/internal.md']
         );
-        const strict = await discoverProject(project, { ...DEFAULT_PROJECT_SETTINGS, discoveryMode: 'strict' });
+        const strict = await discoverProject(project, {
+            ...DEFAULT_PROJECT_SETTINGS,
+            discoveryMode: 'strict'
+        });
         assert.deepEqual(
             strict.rules.map(({ sourcePath }) => sourcePath),
             ['agents/rules/internal.md']
         );
-        const merged = await discoverProject(project, { ...DEFAULT_PROJECT_SETTINGS, discoveryMode: 'merge' });
+        const merged = await discoverProject(project, {
+            ...DEFAULT_PROJECT_SETTINGS,
+            discoveryMode: 'merge'
+        });
         assert.deepEqual(merged.rules.map(({ sourcePath }) => sourcePath).toSorted(), [
             '.cursor/rules/cursor.mdc',
             'agents/rules/internal.md'
@@ -384,5 +399,148 @@ allowed-tools: ["filesystem/write", "filesystem/read"]
         assert.deepEqual(skill['allowed-tools'], ['filesystem/write', 'filesystem/read']);
     } finally {
         await rm(project, { recursive: true, force: true });
+    }
+});
+
+async function writeFixtures(root: string, fixtures: Record<string, string>): Promise<void> {
+    for (const [name, content] of Object.entries(fixtures)) {
+        const file = path.join(root, name);
+        await mkdir(path.dirname(file), { recursive: true });
+        await writeFile(file, content);
+    }
+}
+
+test.each(['relative', 'absolute'] as const)('%s discovers strict and merged sources with configured key priority', async resolverMode => {
+    const fixture = await mkdtemp(path.join(tmpdir(), 'dsh-discovery-roots-'));
+    try {
+        const workspace = path.join(fixture, 'workspace');
+        const source = path.join(resolverMode === 'relative' ? workspace : fixture, 'instructions');
+        await writeFixtures(workspace, {
+            'AGENTS.md': 'Workspace root',
+            'agents/rules/unused.md': 'Unselected local tree',
+            '.cursor/rules/nested/front-rule.mdc': 'Shadowed area rule',
+            '.cursor/rules/different.mdc': 'Independent Cursor rule',
+            '.claude/CLAUDE.md': 'Independent Claude rule',
+            '.codex/rules/codex.md': 'Independent Codex rule'
+        });
+        await writeFixtures(source, {
+            'dsh/agents-router.json': JSON.stringify({
+                areas: { front: { path: ['src/'] } }
+            }),
+            'front/rules/rule.md': 'Configured area rule',
+            'rules/global.md': 'Configured global rule'
+        });
+        await link(path.join(source, 'rules/global.md'), path.join(workspace, '.cursor/rules/physical-copy.md'));
+        const settings = {
+            ...DEFAULT_PROJECT_SETTINGS,
+            resolverMode,
+            instructionsRoot: resolverMode === 'relative' ? 'instructions' : source
+        };
+        const strict = await discoverProject(workspace, {
+            ...settings,
+            discoveryMode: 'strict'
+        });
+        const merged = await discoverProject(workspace, {
+            ...settings,
+            discoveryMode: 'merge'
+        });
+
+        assert.equal(strict.resolvedInstructionsRoot, await realpath(source));
+        assert.deepEqual(
+            strict.rules.map(({ content }) => content),
+            ['Configured global rule', 'Configured area rule']
+        );
+        assert.deepEqual(merged.rules.map(({ content }) => content).toSorted(), [
+            'Configured area rule',
+            'Configured global rule',
+            'Independent Claude rule',
+            'Independent Codex rule',
+            'Independent Cursor rule',
+            'Workspace root'
+        ]);
+        assert.ok(selectRulesForPaths(merged, ['src/app.ts']).some(({ content }) => content === 'Configured area rule'));
+    } finally {
+        await rm(fixture, { recursive: true, force: true });
+    }
+});
+
+test.each(['relative', 'absolute'] as const)('%s follows a linked rules directory and skips a broken link', async resolverMode => {
+    const fixture = await mkdtemp(path.join(tmpdir(), 'dsh-discovery-links-'));
+    try {
+        const workspace = path.join(fixture, 'workspace');
+        const source = path.join(resolverMode === 'relative' ? workspace : fixture, 'instructions');
+        const external = path.join(fixture, 'external');
+        await mkdir(workspace);
+        await writeFixtures(source, { 'agents.md': 'Configured main' });
+        await writeFixtures(external, { 'valid.md': 'Linked rule' });
+        const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+        await symlink(external, path.join(source, 'rules'), linkType);
+        await symlink(path.join(fixture, 'missing'), path.join(external, 'broken'), linkType);
+        const snapshot = await discoverProject(workspace, {
+            ...DEFAULT_PROJECT_SETTINGS,
+            resolverMode,
+            instructionsRoot: resolverMode === 'relative' ? 'instructions' : source,
+            discoveryMode: 'strict'
+        });
+
+        assert.deepEqual(
+            snapshot.rules.map(({ content }) => content),
+            ['Configured main', 'Linked rule']
+        );
+        assert.deepEqual(
+            snapshot.diagnostics.map(({ code }) => code),
+            ['instruction-file-missing']
+        );
+        assert.ok(snapshot.diagnostics[0]?.target?.endsWith('rules/broken'));
+    } finally {
+        await rm(fixture, { recursive: true, force: true });
+    }
+});
+
+test('absolute merge excludes protected project rules and recovers after losing the external root', async () => {
+    const fixture = await mkdtemp(path.join(tmpdir(), 'dsh-discovery-recovery-'));
+    try {
+        const workspace = path.join(fixture, 'workspace');
+        const source = path.join(fixture, 'instructions');
+        await writeFixtures(workspace, {
+            'AGENTS.md': 'Protected root content',
+            '.cursor/rules/secret.mdc': 'Protected directory content',
+            '.claude/rules/retained.md': 'Independent project rule'
+        });
+        const instructions = {
+            'dsh/agents-router.json': '{"areas":{}}',
+            'agents.md': 'Replacement main',
+            'rules/alternate.md': 'Independent configured rule'
+        };
+        await writeFixtures(source, instructions);
+        await link(path.join(workspace, 'AGENTS.md'), path.join(source, 'rules', 'alias-of-protected.md'));
+        const settings: ProjectSettings = {
+            ...DEFAULT_PROJECT_SETTINGS,
+            resolverMode: 'absolute',
+            instructionsRoot: source,
+            discoveryMode: 'merge',
+            redirectRootInstructionFiles: true,
+            rootInstructionFileNames: ['AGENTS.md'],
+            redirectInstructionDirectories: true,
+            instructionDirectoryNames: ['.cursor']
+        };
+        const expected = ['Independent configured rule', 'Independent project rule', 'Replacement main'];
+        assert.deepEqual((await discoverProject(workspace, settings)).rules.map(({ content }) => content).toSorted(), expected);
+
+        await rm(source, { recursive: true });
+        const missing = await discoverProject(workspace, settings);
+        assert.equal(missing.resolvedInstructionsRoot, null);
+        assert.deepEqual(missing.rules, []);
+        assert.deepEqual(
+            missing.diagnostics.map(({ code }) => code),
+            ['instructions-root-unavailable']
+        );
+
+        await writeFixtures(source, instructions);
+        const restored = await discoverProject(workspace, settings);
+        assert.deepEqual(restored.rules.map(({ content }) => content).toSorted(), expected);
+        assert.deepEqual(restored.diagnostics, []);
+    } finally {
+        await rm(fixture, { recursive: true, force: true });
     }
 });
