@@ -20,6 +20,7 @@
 - `[x] 4.1`: add project resolver settings and diagnostics.
 - `[x] 4.2`: verify root diagnostics and recovery.
 - `[x] 4.3`: verify localized resolver guidance.
+- `[x] 5.1`: document external instruction setup and recovery.
 
 ## 4. Current State and Open Tasks
 - **Status:** in-progress
