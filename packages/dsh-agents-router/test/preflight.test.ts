@@ -77,18 +77,18 @@ test('resolves only files inside the project agents directory', async () => {
         await mkdir(path.join(agents, 'rules'), { recursive: true });
         const destination = path.join(agents, 'rules', 'example.mdc');
         await writeFile(destination, 'target content', 'utf8');
-        assert.equal(await resolveInstructionDestination(project, 'rules/example.mdc'), await realpath(destination));
-        await expect(resolveInstructionDestination(project, '../outside.md')).rejects.toThrow(/safe project-relative path/);
-        await expect(resolveInstructionDestination(project, path.join(path.parse(project).root, 'outside.md'))).rejects.toThrow(
+        assert.equal(await resolveInstructionDestination(agents, 'rules/example.mdc'), await realpath(destination));
+        await expect(resolveInstructionDestination(agents, '../outside.md')).rejects.toThrow(/safe project-relative path/);
+        await expect(resolveInstructionDestination(agents, path.join(path.parse(project).root, 'outside.md'))).rejects.toThrow(
             /safe project-relative path/
         );
-        await expect(resolveInstructionDestination(project, 'missing.md')).rejects.toMatchObject({ code: 'ENOENT' });
+        await expect(resolveInstructionDestination(agents, 'missing.md')).rejects.toMatchObject({ code: 'ENOENT' });
     } finally {
         await rm(project, { recursive: true, force: true });
     }
 });
 
-test('rejects a destination symlink that escapes agents', async context => {
+test('follows a destination junction outside the instruction tree', async context => {
     const temporary = await mkdtemp(path.join(tmpdir(), `dsh-router-redirect-link-${randomUUID()}-`));
     const project = path.join(temporary, 'project');
     const agents = path.join(project, 'agents');
@@ -111,7 +111,7 @@ test('rejects a destination symlink that escapes agents', async context => {
                 return context.skip('directory junctions are unavailable');
             throw error;
         }
-        await expect(resolveInstructionDestination(project, 'linked/secret.md')).rejects.toThrow(/outside agents/);
+        expect(await resolveInstructionDestination(agents, 'linked/secret.md')).toBe(await realpath(path.join(outside, 'secret.md')));
     } finally {
         await rm(link, { recursive: true, force: true });
         await rm(temporary, { recursive: true, force: true });

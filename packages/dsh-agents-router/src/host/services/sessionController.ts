@@ -38,6 +38,7 @@ export interface RouterState {
     activePaths: string[];
     areaText: string;
     snapshot: ProjectDiscoverySnapshot | undefined;
+    validatedIsolationRoot?: string | undefined;
     rules: ReturnType<typeof selectRules>;
     text: string;
     readonly source: string;
@@ -95,7 +96,17 @@ export async function refreshState(ctx: RouterHostContext, store: RouterStore, s
     const session = await store.loadSession(state.sessionId, state.projectRoot);
     state.settings = project.settings;
     state.activePaths = state.forceEmptyWorkset ? [] : session.state.activePaths;
-    state.snapshot = await discoverProject(state.projectRoot, project.settings);
+    const isolationRoot = `${project.settings.resolverMode}:${project.settings.instructionsRoot}`;
+    const retainIsolation = state.validatedIsolationRoot === isolationRoot;
+    state.snapshot = await discoverProject(state.projectRoot, project.settings, retainIsolation);
+    if (state.snapshot.areasConfigValid) state.validatedIsolationRoot = isolationRoot;
+    else if (
+        !retainIsolation ||
+        (state.snapshot.resolvedInstructionsRoot !== null &&
+            !state.snapshot.diagnostics.some(item => item.code === 'instructions-root-unavailable'))
+    ) {
+        state.validatedIsolationRoot = undefined;
+    }
     state.runtimeDiagnostics = new Map(state.snapshot.diagnostics.map(item => [diagnosticKey(item), item]));
     state.areaText = renderAreas(state.snapshot);
     state.rules = selectRules(state.snapshot, state.activePaths);
@@ -117,7 +128,8 @@ export async function refreshState(ctx: RouterHostContext, store: RouterStore, s
         }));
     if (
         (project.settings.redirectRootInstructionFiles || project.settings.redirectInstructionDirectories) &&
-        !state.snapshot.areasConfigValid
+        !state.validatedIsolationRoot &&
+        !state.snapshot.diagnostics.some(item => item.code === 'instructions-root-unavailable')
     ) {
         const configPath = `${project.settings.instructionsRoot}/dsh/agents-router.json`;
         warnings.push({
@@ -129,6 +141,19 @@ export async function refreshState(ctx: RouterHostContext, store: RouterStore, s
     }
     await reportDiagnostics(ctx, store, state, [...state.snapshot.diagnostics, ...warnings]);
     return state;
+}
+
+export function renderInstructionRoots(state: RouterState): string {
+    const root =
+        state.snapshot?.resolvedInstructionsRoot ??
+        (state.settings.resolverMode === 'absolute'
+            ? state.settings.instructionsRoot
+            : path.resolve(state.projectRoot, state.settings.instructionsRoot));
+    return [
+        `@workspace/ and unprefixed relative paths refer to the workspace: ${state.projectRoot}`,
+        `@instructions/ refers to the instruction directory: ${root}`,
+        'These prefixes describe how to interpret paths, not file tool syntax or access permissions. Invoke skills by name.'
+    ].join('\n');
 }
 
 export function findLiveState(
@@ -314,8 +339,10 @@ export async function readRouterState(
         status: agent.status,
         canReset: isTrulyIdle(agent),
         projectRoot: state.projectRoot,
+        workspaceRoot: state.projectRoot,
+        resolverMode: state.settings.resolverMode,
         instructionsRoot: state.settings.instructionsRoot,
-        resolvedInstructionsRoot: snapshot.instructionsRoot,
+        resolvedInstructionsRoot: snapshot.resolvedInstructionsRoot,
         areasConfigPath: path.posix.join(
             snapshot.instructionsRoot
                 ? path.relative(state.projectRoot, snapshot.instructionsRoot).split(path.sep).join('/')

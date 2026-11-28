@@ -19,6 +19,7 @@ type HookNext<TResult> = () => Promise<TResult>;
 type HookDenyResult = Awaited<ReturnType<typeof denyCalls>> | { kind: 'deny'; reason: string };
 
 import { recordAudit, shouldSkipBatchAudit } from './auditLogger.ts';
+import { fileIdentity, inside } from './discoveryFs.ts';
 import { matchInstructionRedirect, resolveInstructionDestination } from './instructionRedirection.ts';
 import { fileBatch, isFileTool, projectPaths } from './preflight.ts';
 import { renderRules, selectRules } from './ruleSelector.ts';
@@ -140,14 +141,27 @@ export function createPreflightHook<TResult>(
 
         let redirectPath: string | undefined;
         const redirectEnabled = state.settings.redirectRootInstructionFiles || state.settings.redirectInstructionDirectories;
-        if (exec.name === 'read' && redirectEnabled && snapshot.areasConfigValid) {
-            const relativeTarget = matchInstructionRedirect(currentPaths, state.settings);
+        if (exec.name === 'read' && redirectEnabled && state.validatedIsolationRoot) {
+            const absolute = state.settings.resolverMode === 'absolute';
+            const destinationRoot = absolute ? state.settings.instructionsRoot : path.join(state.projectRoot, 'agents');
+            const original = exec.arguments.file_path;
+            const relativeTarget =
+                original && absolute && inside(destinationRoot, path.resolve(cwd, original))
+                    ? undefined
+                    : matchInstructionRedirect(currentPaths, state.settings);
             if (relativeTarget) {
-                paths.add(`agents/${relativeTarget}`);
+                if (!absolute) paths.add(`agents/${relativeTarget}`);
                 try {
-                    redirectPath = await resolveInstructionDestination(state.projectRoot, relativeTarget);
+                    if (absolute && snapshot.diagnostics.some(item => item.code === 'instructions-root-unavailable')) {
+                        throw new Error('instructions-root-unavailable');
+                    }
+                    redirectPath = await resolveInstructionDestination(destinationRoot, relativeTarget);
+                    const originalIdentity = original ? await fileIdentity(path.resolve(cwd, original)).catch(() => undefined) : undefined;
+                    if (originalIdentity && originalIdentity === (await fileIdentity(redirectPath))) {
+                        throw new Error('instruction replacement is the protected original');
+                    }
                 } catch (error) {
-                    const reason = `agents-router could not safely redirect this read to agents/${relativeTarget}; file operation denied: ${error instanceof Error ? error.message : String(error)}`;
+                    const reason = `agents-router could not safely redirect this read to ${destinationRoot}/${relativeTarget}; file operation denied: ${error instanceof Error ? error.message : String(error)}`;
                     await recordAudit(state, store, {
                         event: preflightEvent('preflight_intercept', exec.name, paths, calls),
                         workset: worksetChange,
@@ -156,8 +170,9 @@ export function createPreflightHook<TResult>(
                     return denyCalls(calls, exec, pendingFeedback, state, reason);
                 }
                 const destinationRelative = path.relative(state.projectRoot, redirectPath).split(path.sep).join('/');
-                paths.add(destinationRelative);
-                if (!state.activePaths.some(value => value.toLowerCase() === destinationRelative.toLowerCase())) {
+                const workspaceDestination = inside(state.projectRoot, redirectPath);
+                if (workspaceDestination) paths.add(destinationRelative);
+                if (workspaceDestination && !state.activePaths.some(value => value.toLowerCase() === destinationRelative.toLowerCase())) {
                     try {
                         persisted = await store.updateSession(state.sessionId, state.projectRoot, session => ({
                             ...session,

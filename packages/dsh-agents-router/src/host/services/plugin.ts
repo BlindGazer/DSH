@@ -27,6 +27,7 @@ import {
     AREA_CONTEXT_ORDER,
     DEFAULT_PROJECT_SETTINGS,
     PLUGIN_ID,
+    ROOTS_CONTEXT,
     RULE_CONTEXT,
     RULE_CONTEXT_ORDER,
     USAGE_SECTION,
@@ -46,7 +47,14 @@ import {
     saveRouterSettings,
     updateRouterWorkset
 } from './sessionActions.ts';
-import { claimPendingFeedback, currentDirectory, readRouterState, refreshState, reportDiagnostics } from './sessionController.ts';
+import {
+    claimPendingFeedback,
+    currentDirectory,
+    readRouterState,
+    refreshState,
+    renderInstructionRoots,
+    reportDiagnostics
+} from './sessionController.ts';
 import { registerSkillsProvider } from './skillsProvider.ts';
 import { RouterStore } from './store.ts';
 
@@ -220,6 +228,13 @@ export function apply(ctx: PluginContext): void {
                 diagnostics: [...state.runtimeDiagnostics.values()].map(item => ({ ...item, path: item.path ?? item.target ?? '' }))
             });
             agent.ctx.systemPrompt.context({
+                name: ROOTS_CONTEXT,
+                order: AREA_CONTEXT_ORDER - 1,
+                text: () => renderInstructionRoots(state),
+                required: true,
+                interpolate: false
+            });
+            agent.ctx.systemPrompt.context({
                 name: AREA_CONTEXT,
                 order: AREA_CONTEXT_ORDER,
                 text: () => state.areaText,
@@ -257,6 +272,7 @@ export function apply(ctx: PluginContext): void {
                     });
                     const result = await next();
                     const texts = new Map([
+                        [ROOTS_CONTEXT, renderInstructionRoots(state)],
                         [AREA_CONTEXT, state.areaText],
                         [RULE_CONTEXT, state.text]
                     ]);
@@ -278,7 +294,7 @@ export function apply(ctx: PluginContext): void {
                 async (_payload, next) => {
                     state.invalidateSkills();
                     const decision = await next();
-                    if (decision.kind !== 'enter' || !state.settings.redirectRootInstructionFiles || !state.snapshot?.areasConfigValid)
+                    if (decision.kind !== 'enter' || !state.settings.redirectRootInstructionFiles || !state.validatedIsolationRoot)
                         return decision;
                     const messages = filterRootInstructionMessages(decision.messages, state.settings.rootInstructionFileNames);
                     return messages === decision.messages ? decision : { ...decision, messages };

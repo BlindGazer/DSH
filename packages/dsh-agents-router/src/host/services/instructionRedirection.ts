@@ -104,7 +104,7 @@ export function filterRootInstructionMessages(
     return changed ? filtered : messages;
 }
 
-export async function resolveInstructionDestination(projectRoot: string, relativeTarget: string): Promise<string> {
+export async function resolveInstructionDestination(destinationRoot: string, relativeTarget: string): Promise<string> {
     if (typeof relativeTarget !== 'string' || !relativeTarget || path.isAbsolute(relativeTarget) || path.win32.isAbsolute(relativeTarget)) {
         throw new Error('redirect destination is not a safe project-relative path');
     }
@@ -112,14 +112,11 @@ export async function resolveInstructionDestination(projectRoot: string, relativ
     if (segments.some(segment => !segment || segment === '.' || segment === '..' || segment.includes('\\') || segment.includes('\0'))) {
         throw new Error('redirect destination is not a safe project-relative path');
     }
-    const canonicalProject = await realpath(projectRoot);
-    const lexicalAgents = path.resolve(canonicalProject, 'agents');
-    const canonicalAgents = await realpath(lexicalAgents);
-    if (!inside(canonicalProject, canonicalAgents)) throw new Error('agents directory resolves outside the project');
-    const lexicalTarget = path.resolve(lexicalAgents, ...segments);
-    if (!inside(lexicalAgents, lexicalTarget) || lexicalTarget === lexicalAgents) throw new Error('redirect destination escapes agents');
+    const lexicalTarget = path.resolve(destinationRoot, ...segments);
+    if (!inside(destinationRoot, lexicalTarget) || lexicalTarget === destinationRoot) {
+        throw new Error('redirect destination escapes the instruction root');
+    }
     const canonicalTarget = await realpath(lexicalTarget);
-    if (!inside(canonicalAgents, canonicalTarget)) throw new Error('redirect destination resolves outside agents');
     if (!(await stat(canonicalTarget)).isFile()) throw new Error('redirect destination is not a file');
     return canonicalTarget;
 }

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { link as hardLink, mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { assert, test } from 'vitest';
@@ -14,7 +14,7 @@ import type {
     RouterMessage,
     RouterState
 } from '../src/host/services/sessionController.ts';
-import { claimPendingFeedback, denyCalls } from '../src/host/services/sessionController.ts';
+import { claimPendingFeedback, denyCalls, readRouterState, renderInstructionRoots } from '../src/host/services/sessionController.ts';
 import { RouterStore } from '../src/host/services/store.ts';
 import { RULE_CONTEXT } from '../src/shared/constants/index.ts';
 import { DEFAULT_PROJECT_SETTINGS } from '../src/shared/index.ts';
@@ -71,13 +71,13 @@ async function createHarness(options: { settings?: Record<string, boolean | stri
     await writeFile(path.join(projectRoot, '.claude', 'rules', 'example.mdc'), 'private claude content', 'utf8');
     await writeFile(path.join(projectRoot, '.other', 'rules', 'unmapped.mdc'), 'private unmapped content', 'utf8');
     await writeFile(path.join(projectRoot, 'agents', 'rules', 'example.mdc'), 'isolated directory content', 'utf8');
-    const initialSnapshot = await discoverProject(projectRoot);
-    const initialRuleContext = initialSnapshot.rules
+    const projectSettings = { ...DEFAULT_PROJECT_SETTINGS, mainFile: 'router.md', ...settings };
+    const initialSnapshot = await discoverProject(projectRoot, projectSettings);
+    let initialRuleContext = initialSnapshot.rules
         .map(({ hash }) => (hash ? `Revision: ${hash}` : ''))
         .filter(Boolean)
         .join('\n');
 
-    const projectSettings = { ...DEFAULT_PROJECT_SETTINGS, mainFile: 'router.md', ...settings };
     let currentExec: TestToolExecution | undefined;
     const toolCall = () => ({
         type: 'tool-call',
@@ -154,7 +154,19 @@ async function createHarness(options: { settings?: Record<string, boolean | stri
         currentExec = execution;
         return activeHook(execution, next ? async () => next() : async () => readFile(execution.arguments.file_path, 'utf8'));
     };
-    return { projectRoot, state, ctx, store, hook, run, pendingFeedback, dispose: () => rm(projectRoot, { recursive: true, force: true }) };
+    return {
+        projectRoot,
+        state,
+        ctx,
+        store,
+        hook,
+        run,
+        pendingFeedback,
+        acknowledgeRules: () => {
+            initialRuleContext = state.text;
+        },
+        dispose: () => rm(projectRoot, { recursive: true, force: true })
+    };
 }
 
 test('claims one replan notice for concurrent calls in the same file batch', async () => {
@@ -365,7 +377,7 @@ test('denies a matching read when its destination is missing without reading the
     }
 });
 
-test('denies a matching read when its destination symlink escapes agents', async context => {
+test('follows a redirected read through a directory junction', async context => {
     const harness = await createHarness({
         settings: {
             redirectInstructionDirectories: true,
@@ -393,17 +405,113 @@ test('denies a matching read when its destination symlink escapes agents', async
                 return context.skip('directory junctions are unavailable');
             throw error;
         }
-        let nextCalls = 0;
-        const result = await harness.run('read', path.join(sourceDirectory, 'secret.mdc'), harness.hook, () => {
-            nextCalls++;
-            return 'private source content';
-        });
-        assert.ok(typeof result !== 'string');
-        assert.equal(result.kind, 'deny');
-        assert.equal(nextCalls, 0);
-        assert.equal(result.reason.includes('private source content'), false);
+        const request = path.join(sourceDirectory, 'secret.mdc');
+        const first = await harness.run('read', request);
+        assert.isObject(first);
+        harness.acknowledgeRules();
+        assert.equal(await harness.run('read', request), 'outside destination content');
     } finally {
         await rm(link, { recursive: true, force: true });
+        await harness.dispose();
+    }
+});
+
+test('keeps absolute read isolation while the instruction root is unavailable and recovers without saving', async () => {
+    const harness = await createHarness();
+    const external = await mkdtemp(path.join(tmpdir(), 'dsh-router-external-'));
+    try {
+        const setup = async () => {
+            await mkdir(path.join(external, 'dsh'), { recursive: true });
+            await writeFile(path.join(external, 'dsh', 'agents-router.json'), '{}');
+            await writeFile(path.join(external, 'AGENTS.md'), 'external replacement');
+        };
+        await setup();
+        const settings = {
+            resolverMode: 'absolute',
+            discoveryMode: 'merge',
+            instructionsRoot: external,
+            redirectRootInstructionFiles: true,
+            mainFile: 'router.md'
+        };
+        assert.equal((await harness.store.saveProjectSettings(harness.projectRoot, settings)).saved, true);
+        const original = path.join(harness.projectRoot, 'AGENTS.md');
+        assert.equal(await harness.run('read', original), 'external replacement');
+        assert.notInclude(harness.state.text, 'private root content');
+        await rm(external, { recursive: true });
+        const denied = await harness.run('read', original);
+        assert.isObject(denied);
+        if (typeof denied !== 'string') assert.include(denied.reason, 'instructions-root-unavailable');
+        assert.isTrue(Boolean(harness.state.validatedIsolationRoot));
+        assert.notInclude(harness.state.text, 'private root content');
+        assert.equal(harness.state.snapshot?.resolvedInstructionsRoot, null);
+        assert.equal(await harness.run('write', original), 'private root content');
+        assert.equal(await harness.run('edit', original), 'private root content');
+        await setup();
+        assert.equal(await harness.run('read', original), 'external replacement');
+        assert.isFalse([...harness.state.runtimeDiagnostics.values()].some(item => item.code === 'instructions-root-unavailable'));
+    } finally {
+        await rm(external, { recursive: true, force: true });
+        await harness.dispose();
+    }
+});
+
+test('does not expose protected originals when the relative discovery root disappears', async () => {
+    const harness = await createHarness({ settings: { redirectRootInstructionFiles: true } });
+    try {
+        const original = path.join(harness.projectRoot, 'AGENTS.md');
+        const agents = path.join(harness.projectRoot, 'agents');
+        const replacement = path.join(agents, 'AGENTS.md');
+        assert.equal(await harness.run('read', original), 'isolated root content');
+        await rm(replacement);
+        await hardLink(original, replacement);
+        const alias = await harness.run('read', original);
+        if (typeof alias === 'string') assert.fail('read returned an alias of the protected original');
+        assert.include(alias.reason, 'protected original');
+        await rename(agents, path.join(harness.projectRoot, 'away'));
+        const absent = await harness.run('read', original);
+        if (typeof absent === 'string') assert.fail('read returned original after root loss');
+        assert.include(absent.reason, 'could not safely redirect');
+        assert.notInclude(harness.state.text, 'private root content');
+    } finally {
+        await harness.dispose();
+    }
+});
+
+test('matches an external rule against a workspace file without rewriting relative Markdown', async () => {
+    const harness = await createHarness();
+    const external = await mkdtemp(path.join(tmpdir(), 'dsh-router-context-'));
+    try {
+        await mkdir(path.join(external, 'dsh'));
+        await mkdir(path.join(external, 'front', 'rules'), { recursive: true });
+        await writeFile(path.join(external, 'dsh', 'agents-router.json'), JSON.stringify({ areas: { front: { path: ['src/'] } } }));
+        const markdown = '[Компоненты](src/components/)\n\nпроверь src/components/';
+        await writeFile(path.join(external, 'front', 'rules', 'paths.md'), `---\nglobs: 'src/components/**'\n---\n${markdown}`);
+        await mkdir(path.join(harness.projectRoot, 'src', 'components'), { recursive: true });
+        await writeFile(path.join(harness.projectRoot, 'src', 'components', 'demo.ts'), 'project content');
+        await harness.store.saveProjectSettings(harness.projectRoot, {
+            resolverMode: 'absolute',
+            discoveryMode: 'strict',
+            instructionsRoot: external
+        });
+        const result = await harness.run('read', path.join('src', 'components', 'demo.ts'));
+        assert.isObject(result);
+        assert.include(harness.state.text, markdown);
+        assert.notInclude(harness.state.text, '@instructions/');
+        const roots = renderInstructionRoots(harness.state);
+        assert.include(roots, '@workspace/ and unprefixed relative paths');
+        assert.include(roots, harness.projectRoot);
+        assert.include(roots, '@instructions/');
+        assert.include(roots, external);
+        assert.include(roots, 'not file tool syntax or access permissions');
+        const api = await readRouterState(
+            harness.ctx,
+            harness.store,
+            new Map([[harness.state.agent.id, harness.state]]),
+            harness.state.sessionId
+        );
+        assert.include(api, { resolverMode: 'absolute', workspaceRoot: harness.projectRoot, instructionsRoot: external });
+    } finally {
+        await rm(external, { recursive: true, force: true });
         await harness.dispose();
     }
 });

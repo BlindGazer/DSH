@@ -56,9 +56,10 @@ export function validateProjectSettings(value: ConfigValue = {}): ValidationResu
     if (settings.resolverMode === 'absolute' && settings.discoveryMode === 'fallback') {
         errors.push('absolute resolver mode requires strict or merge discovery');
     }
-    const root = settings.resolverMode === 'absolute'
-        ? absoluteRoot(settings.instructionsRoot, errors)
-        : safeRelative(settings.instructionsRoot, 'instructionsRoot', errors);
+    const root =
+        settings.resolverMode === 'absolute'
+            ? absoluteRoot(settings.instructionsRoot, errors)
+            : safeRelative(settings.instructionsRoot, 'instructionsRoot', errors);
     const rulesFolder = singleName(settings.rulesFolder, 'rulesFolder', errors);
     const skillsFolder = singleName(settings.skillsFolder, 'skillsFolder', errors);
     const mainFile = singleName(settings.mainFile, 'mainFile', errors);
@@ -192,9 +193,8 @@ export function validProjectFilter(value: ConfigValue): value is string {
 function absoluteRoot(value: ConfigValue, errors: string[]): string {
     if (typeof value === 'string' && !value.includes('\0')) {
         const normalized = value.replaceAll('\\', '/');
-        const absolute = globalThis.process?.platform === 'win32'
-            ? /^(?:[A-Za-z]:\/|\/\/[^/?.][^/]*\/[^/]+)/.test(normalized)
-            : value.startsWith('/');
+        const absolute =
+            globalThis.process?.platform === 'win32' ? /^(?:[A-Za-z]:\/|\/\/[^/?.][^/]*\/[^/]+)/.test(normalized) : value.startsWith('/');
         if (absolute) return value;
     }
     errors.push('instructionsRoot must be a fully qualified absolute path');

@@ -13,6 +13,7 @@
 - `[x] 1.2`: Invalid mode and path combinations leave the sidecar unchanged; missing absolute directories are accepted.
 - `[x] 2.1`: separate instruction discovery roots and merge sources.
 - `[x] 2.2`: verify linked instructions and named skills.
+- `[x] 2.3`: preserve read isolation and route to selected root.
 
 ## 4. Current State and Open Tasks
 - **Status:** in-progress
