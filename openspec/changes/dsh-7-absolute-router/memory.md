@@ -18,6 +18,7 @@
 - `[x] 3.2`: verify workspace relative rule matching.
 - `[x] 3.3`: verify unchanged Markdown and tool permissions.
 - `[x] 4.1`: add project resolver settings and diagnostics.
+- `[x] 4.2`: verify root diagnostics and recovery.
 
 ## 4. Current State and Open Tasks
 - **Status:** in-progress
