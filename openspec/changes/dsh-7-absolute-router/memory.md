@@ -15,6 +15,7 @@
 - `[x] 2.2`: verify linked instructions and named skills.
 - `[x] 2.3`: preserve read isolation and route to selected root.
 - `[x] 3.1`: verify separate root context.
+- `[x] 3.2`: verify workspace relative rule matching.
 
 ## 4. Current State and Open Tasks
 - **Status:** in-progress
