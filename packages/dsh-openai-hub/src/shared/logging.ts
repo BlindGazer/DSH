@@ -28,6 +28,8 @@ export const OpenAIHubOAuthServerErrorSchema = z.enum([
     'server_error',
     'invalid_scope',
     'expired_token',
+    'unsupported_country_region_territory',
+    'account_deactivated',
     'other'
 ]);
 export const OAuthExceptionNameSchema = z.enum([
@@ -175,6 +177,7 @@ const OpenAIHubLogFieldsSchema = z
             ])
             .optional(),
         networkError: OpenAIHubNetworkErrorSchema.optional(),
+        oauthResponseKind: z.enum(['challenge', 'json', 'html', 'other']).optional(),
         oauthServerError: OpenAIHubOAuthServerErrorSchema.optional(),
         callbackError: z
             .enum([

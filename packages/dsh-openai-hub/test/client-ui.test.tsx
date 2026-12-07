@@ -723,6 +723,8 @@ describe('OpenAI Hub account settings', () => {
         render(<CodexSettingsPanel controller={controller} text={text} />);
         fireEvent.click(await screen.findByRole('button', { name: 'Add an account to OpenAI Hub' }));
         const dialog = await screen.findByTestId('dsh-modal-card');
+        expect(within(dialog).getByRole('link', { name: 'Open verification page' }).getAttribute('href')).toBe(waiting.verificationUri);
+        expect(within(dialog).getByText('Or scan the QR code').nextElementSibling?.tagName).toBe('svg');
         fireEvent.change(within(dialog).getByLabelText('Paste the full redirect URL'), { target: { value: callbackUrl } });
         fireEvent.click(within(dialog).getByRole('button', { name: 'Complete sign-in' }));
         await waitFor(() => expect(api.submitCallbackUrl).toHaveBeenCalledWith({ url: callbackUrl }));

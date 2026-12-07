@@ -8,9 +8,11 @@ import type { LlmAdapter, StreamChunk } from '@deepseek-ai/dsh-llm';
 import type { AssistantMessage, AuthInteraction, Provider } from '@earendil-works/pi-ai';
 import { createAssistantMessageEventStream } from '@earendil-works/pi-ai';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { currentNetworkProvider } from '../../dsh-proxy-provider/src/host/services/providerNetwork.ts';
 import { BrowserLoginError } from '../src/host/browser-login-error.ts';
 import type * as CatalogModule from '../src/host/catalog.ts';
 import type { OAuthCredential } from '../src/host/credentials.ts';
+import { hubFetch } from '../src/host/network.ts';
 import type { CodexModel } from '../src/host/provider.ts';
 import type { AccountConfig } from '../src/shared/accounts.ts';
 import { credentialRefForAccount, PackageId, ProviderRoute, ServiceKey } from '../src/shared/constants/runtime.ts';
@@ -275,7 +277,11 @@ describe('OpenAI Hub host integration', () => {
         const fresh: OAuthCredential = { ...expired, access: 'new-access', refresh: 'new-refresh', expires: Date.now() + 3600000 };
         const host = harness({ [account.credentialKey]: JSON.stringify(expired) });
         const refresh = deferred<OAuthCredential>();
-        mocks.oauthRefresh.mockReturnValueOnce(refresh.promise);
+        mocks.oauthRefresh.mockImplementationOnce(async () => {
+            await Promise.resolve();
+            expect(currentNetworkProvider()).toBe(ProviderRoute);
+            return refresh.promise;
+        });
         const { OpenAICodexAuthService } = await import('../src/host/index.ts');
         void new OpenAICodexAuthService(host.ctx, { accounts: [account] });
         const usage = remote().refreshUsage({ accountLabel: 'work' });
@@ -352,6 +358,8 @@ describe('OpenAI Hub host integration', () => {
             expect(chunkType).toBeDefined();
         }
         expect(mocks.providerStream.mock.calls.at(-1)?.[0]).toMatchObject({ id: 'gpt-beta', provider: ProviderRoute });
+        expect(mocks.providerStream.mock.calls.at(-1)?.[2]).toMatchObject({ transport: 'sse', fetch: hubFetch });
+        expect(currentNetworkProvider()).toBeUndefined();
         expect(host.calls.resolved).toContain(personal.credentialKey);
     });
 
@@ -419,6 +427,8 @@ describe('OpenAI Hub host integration', () => {
         });
         const pendingGrant = deferred<OAuthCredential>();
         mocks.oauthLogin.mockImplementationOnce(async interaction => {
+            await Promise.resolve();
+            expect(currentNetworkProvider()).toBe(ProviderRoute);
             interaction.notify({ type: 'device_code', userCode: 'TEST-CODE', verificationUri: 'https://auth.openai.com/codex/device' });
             return pendingGrant.promise;
         });
@@ -858,9 +868,13 @@ describe('OpenAI Hub host integration', () => {
         expect(JSON.stringify(await remote().snapshot())).not.toContain('test');
     });
 
-    it.each(['', '&scope=openid+profile+email+offline_access', '&scope=openid&iss=https%3A%2F%2Fauth.openai.com'])(
-        'passes a validated localhost callback URL with metadata %s through the browser OAuth prompt',
-        async metadata => {
+    it.each([
+        ['http://', ''],
+        ['http://', '&scope=openid+profile+email+offline_access'],
+        ['', '&scope=openid+profile+email+offline_access&iss=https%3A%2F%2Fauth.openai.com']
+    ])(
+        'passes a validated localhost callback with prefix %j and metadata %s through the browser OAuth prompt',
+        async (prefix, metadata) => {
             const host = harness();
             let sdkReceived = '';
             mocks.oauthLogin.mockImplementation(async interaction => {
@@ -909,10 +923,10 @@ describe('OpenAI Hub host integration', () => {
             } finally {
                 vi.useRealTimers();
             }
-            const callbackUrl = `http://localhost:1455/auth/callback?code=sample&state=state-sample${metadata}`;
-            await remote().submitCallbackUrl({ url: callbackUrl });
+            const callback = `localhost:1455/auth/callback?code=sample&state=state-sample${metadata}`;
+            await remote().submitCallbackUrl({ url: `${prefix}${callback}` });
             await vi.waitFor(async () => expect((await remote().snapshot()).status).toBe('done'));
-            expect(sdkReceived).toBe(callbackUrl);
+            expect(sdkReceived).toBe(`http://${callback}`);
             expect(JSON.stringify(await remote().snapshot())).not.toContain('sample');
         }
     );

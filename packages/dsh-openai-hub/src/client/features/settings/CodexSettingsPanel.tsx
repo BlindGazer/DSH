@@ -8,6 +8,7 @@ import {
     RadioCardGroup,
     TextField
 } from '@kalex/dsh-core';
+import { QRCodeSVG } from 'qrcode.react';
 import type { AuthMethod } from '../../../shared/accounts.ts';
 import type { OpenAICodexText } from '../../../shared/constants/localizations/OpenAICodexLocalization.ts';
 import { TestId } from '../../../shared/constants/testId.ts';
@@ -25,6 +26,23 @@ export interface CodexSettingsPanelProps {
 }
 export function CodexSettingsPanel({ controller, text, reauthenticateAccount, onReauthenticationClose }: CodexSettingsPanelProps) {
     const panel = useCodexSettingsPanel(controller, text, reauthenticateAccount, onReauthenticationClose);
+    const uri = panel.snapshot?.verificationUri;
+    const verification =
+        panel.snapshot?.status === 'waiting' && uri ? (
+            <>
+                <div className={styles.verificationLink}>
+                    <a href={uri} target="_blank" rel="noreferrer">
+                        {text('openVerification')}
+                    </a>
+                    <IconButton tooltip={text('copyVerificationLink')} onClick={() => void panel.copyVerificationLink()}>
+                        <span className={styles.copyIcon} />
+                    </IconButton>
+                    <span>{panel.copyFeedback}</span>
+                </div>
+                <p>{text('scanVerification')}</p>
+                <QRCodeSVG value={uri} size={256} marginSize={4} className={styles.verificationQr} />
+            </>
+        ) : undefined;
     return (
         <section className={styles.panel} data-testid={TestId.OpenAIHub.Settings}>
             {!panel.snapshot?.accounts.length ? (
@@ -45,17 +63,7 @@ export function CodexSettingsPanel({ controller, text, reauthenticateAccount, on
                 <div className={styles.card}>
                     <p>{text('waiting')}</p>
                     <code data-testid={TestId.OpenAIHub.DeviceCode}>{panel.snapshot.deviceCode}</code>
-                    {panel.snapshot.verificationUri ? (
-                        <div className={styles.verificationLink}>
-                            <a href={panel.snapshot.verificationUri} target="_blank" rel="noreferrer">
-                                {text('openVerification')}
-                            </a>
-                            <IconButton tooltip={text('copyVerificationLink')} onClick={() => void panel.copyVerificationLink()}>
-                                <span className={styles.copyIcon} />
-                            </IconButton>
-                            <span>{panel.copyFeedback}</span>
-                        </div>
-                    ) : undefined}
+                    {verification}
                 </div>
             ) : undefined}
             {panel.snapshot?.status === 'error' && !panel.loginOpen ? (
@@ -80,19 +88,7 @@ export function CodexSettingsPanel({ controller, text, reauthenticateAccount, on
                             <div className={styles.card}>
                                 <p>{text('waiting')}</p>
                                 {panel.snapshot.deviceCode ? <code>{panel.snapshot.deviceCode}</code> : undefined}
-                                {panel.snapshot.verificationUri ? (
-                                    <div className={styles.verificationLink}>
-                                        <a href={panel.snapshot.verificationUri} target="_blank" rel="noreferrer">
-                                            {text('openVerification')}
-                                        </a>
-                                        <IconButton
-                                            tooltip={text('copyVerificationLink')}
-                                            onClick={() => void panel.copyVerificationLink()}>
-                                            <span className={styles.copyIcon} />
-                                        </IconButton>
-                                        <span>{panel.copyFeedback}</span>
-                                    </div>
-                                ) : undefined}
+                                {verification}
                             </div>
                             {panel.snapshot.callbackUrlRequested ? (
                                 <div className={styles.card}>

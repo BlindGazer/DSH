@@ -68,6 +68,8 @@ export function compileRoutingTable(
     }
 
     for (const provider of allProviders) {
+        // Hub помечает свои запросы: его привязка не должна становиться правилом для всего домена.
+        if (provider.id === 'openai-hub') continue;
         const rawProfileId = bindings[provider.id] ?? null;
         const validProfile = rawProfileId && profilesById.has(rawProfileId) ? (profilesById.get(rawProfileId) ?? null) : null;
         const effectiveProfileId = validProfile ? validProfile.id : null;

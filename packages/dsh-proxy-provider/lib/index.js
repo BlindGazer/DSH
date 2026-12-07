@@ -6,6 +6,7 @@ import net from "node:net";
 import tls from "node:tls";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
+import "node:async_hooks";
 // ../dsh-logger-core/src/types.ts
 var NOOP_LOGGER = Object.freeze({ record: () => void 0 });
 // ../dsh-logger-core/src/factory.ts
@@ -1525,6 +1526,12 @@ async function discoverProviders(ctx, extraProviders = {}) {
 	}
 	return Array.from(byId.values());
 }
+// src/host/services/providerNetwork.ts
+var networkKey = Symbol.for("@kalex/dsh/provider-network/v1");
+var host = globalThis;
+function currentNetworkProvider() {
+	return host[networkKey]?.getStore();
+}
 // src/host/services/providerRouting.ts
 function profileSettingsSignature(profile) {
 	if (!profile) return "direct";
@@ -1565,6 +1572,7 @@ function compileRoutingTable(providers, config) {
 		}
 	}
 	for (const provider of allProviders) {
+		if (provider.id === "openai-hub") continue;
 		const rawProfileId = bindings[provider.id] ?? null;
 		const validProfile = rawProfileId && profilesById.has(rawProfileId) ? profilesById.get(rawProfileId) ?? null : null;
 		const effectiveProfileId = validProfile ? validProfile.id : null;
@@ -1752,8 +1760,12 @@ function createProviderProxyController(options = {}) {
 		}
 	}
 	async function wrappedFetch(input, init) {
-		if (init && typeof init === "object" && init.dispatcher) return underlyingFetch.call(fetchTarget, input, init);
-		const profile = resolveProfileForUrl(input);
+		const provider = currentNetworkProvider();
+		let profile;
+		if (provider !== void 0) {
+			const binding = currentConfig.providerBindings[provider];
+			profile = currentConfig.profiles.find((candidate) => candidate.id === binding);
+		} else if (!init?.dispatcher) profile = resolveProfileForUrl(input);
 		if (!profile) return underlyingFetch.call(fetchTarget, input, init);
 		return dispatchWithUndiciFetch(input, init, await dispatcherManager.getDispatcher(profile));
 	}

@@ -31,6 +31,7 @@ import { BrowserLoginError } from './browser-login-error.ts';
 import { catalogForIds, localCatalog, mergeCatalog, requestCatalog } from './catalog.ts';
 import { AccountCredentials, type OAuthCredential, OAuthCredentialSchema } from './credentials.ts';
 import type { HubLogger } from './logging.ts';
+import { hubFetch, withHubNetwork } from './network.ts';
 import { withOAuthNetworkDiagnostics } from './oauth-network-diagnostics.ts';
 import { oauthNetworkFailure } from './oauth-network-error.ts';
 import { type CodexModel, createCodexProvider } from './provider.ts';
@@ -292,7 +293,8 @@ export class AccountsRuntime {
                 ? (interaction: ProviderAuthInteraction) =>
                       loginBrowser(interaction, fetch, report, (error, signal) => this.waitForOAuthRetry(error, signal))
                 : oauth.login;
-        const login = (interaction: ProviderAuthInteraction) => withOAuthNetworkDiagnostics(() => invokeLogin(interaction), report);
+        const login = (interaction: ProviderAuthInteraction) =>
+            withOAuthNetworkDiagnostics(() => withHubNetwork(() => invokeLogin(interaction)), report);
         report({ event: 'login', phase: 'started', diagnosticVersion: 3 });
         let notifyReady: (() => void) | undefined;
         const ready = new Promise<void>(resolve => {
@@ -602,7 +604,8 @@ export class AccountsRuntime {
         };
         const parsed = SubmitCallbackUrlRequestSchema.safeParse(input);
         if (!parsed.success) return reject('invalid_url');
-        const rawUrl = parsed.data.url.trim();
+        const pastedUrl = parsed.data.url.trim();
+        const rawUrl = pastedUrl.startsWith('localhost:1455/auth/callback?') ? `http://${pastedUrl}` : pastedUrl;
         let url: URL;
         try {
             url = new URL(rawUrl);
@@ -703,7 +706,7 @@ export class AccountsRuntime {
             account.catalogFlight = (async () => {
                 try {
                     const credential = await this.credentials.valid(account.config, () => this.current(account, accountLabel));
-                    const remoteCatalog = await requestCatalog(credential, globalThis.fetch, diagnostic => {
+                    const remoteCatalog = await requestCatalog(credential, hubFetch, diagnostic => {
                         void this.logging({
                             event: 'catalog_refresh',
                             phase: 'completed',
@@ -771,7 +774,7 @@ export class AccountsRuntime {
                 try {
                     const credential = await this.credentials.valid(account.config, current);
                     const [usage, cards] = await Promise.allSettled([
-                        requestCodexUsage(credential, globalThis.fetch, Date.now(), diagnostic => {
+                        requestCodexUsage(credential, hubFetch, Date.now(), diagnostic => {
                             void this.logging({
                                 event: 'usage_refresh',
                                 phase: 'completed',
@@ -781,7 +784,7 @@ export class AccountsRuntime {
                                 responseJson: diagnostic.responseJson
                             });
                         }),
-                        requestResetCredits(credential)
+                        requestResetCredits(credential, hubFetch)
                     ]);
                     if (!current()) return;
                     if (cards.status === 'fulfilled') {
@@ -832,7 +835,7 @@ export class AccountsRuntime {
         account.view.resetResult = await account.redeem(
             credential,
             { creditId: request.creditId, idempotencyKey: request.idempotencyKey, confirmed: true },
-            globalThis.fetch,
+            hubFetch,
             () => this.current(account, request.accountLabel)
         );
         if (this.current(account, request.accountLabel)) return this.refreshUsage({ accountLabel: request.accountLabel });

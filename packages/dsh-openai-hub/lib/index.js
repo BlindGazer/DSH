@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { openaiCodexProvider } from "@earendil-works/pi-ai/providers/openai-codex";
 import { AsyncLocalStorage } from "node:async_hooks";
+import { openaiCodexProvider } from "@earendil-works/pi-ai/providers/openai-codex";
 import { channel } from "node:diagnostics_channel";
 import { lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -5643,6 +5643,8 @@ var OpenAIHubOAuthServerErrorSchema = _enum([
 	"server_error",
 	"invalid_scope",
 	"expired_token",
+	"unsupported_country_region_territory",
+	"account_deactivated",
 	"other"
 ]);
 var OAuthExceptionNameSchema = _enum([
@@ -5822,6 +5824,12 @@ object({
 		"account_config"
 	]).optional(),
 	networkError: OpenAIHubNetworkErrorSchema.optional(),
+	oauthResponseKind: _enum([
+		"challenge",
+		"json",
+		"html",
+		"other"
+	]).optional(),
 	oauthServerError: OpenAIHubOAuthServerErrorSchema.optional(),
 	callbackError: _enum([
 		"invalid_url",
@@ -8075,6 +8083,18 @@ function credentialRef(value) {
 function isCredentialRefName(value) {
 	return REF_PATTERN.test(value);
 }
+// ../dsh-proxy-provider/src/host/services/providerNetwork.ts
+var networkKey = Symbol.for("@kalex/dsh/provider-network/v1");
+var host = globalThis;
+function runWithProviderNetwork(providerId, action) {
+	host[networkKey] ??= new AsyncLocalStorage();
+	return host[networkKey].run(providerId, action);
+}
+// src/host/network.ts
+function withHubNetwork(action) {
+	return runWithProviderNetwork(ProviderRoute, action);
+}
+var hubFetch = (input, init) => withHubNetwork(() => globalThis.fetch(input, init));
 // src/host/provider.ts
 function createCodexProvider(models, settings) {
 	const provider = openaiCodexProvider();
@@ -8096,14 +8116,22 @@ function createCodexProvider(models, settings) {
 			}
 		},
 		stream(model, context, options) {
-			const clean = { ...options };
+			const clean = {
+				...options,
+				transport: "sse",
+				fetch: hubFetch
+			};
 			delete clean.temperature;
-			return provider.stream(model, context, clean);
+			return withHubNetwork(() => provider.stream(model, context, clean));
 		},
 		streamSimple(model, context, options) {
-			const clean = { ...options };
+			const clean = {
+				...options,
+				transport: "sse",
+				fetch: hubFetch
+			};
 			delete clean.temperature;
-			return provider.streamSimple(model, context, clean);
+			return withHubNetwork(() => provider.streamSimple(model, context, clean));
 		},
 		getModels() {
 			if (!settings) return catalog.map((model) => ({
@@ -8163,7 +8191,8 @@ var AccountCredentials = class {
 			if (!credential) throw new Error("OpenAI Hub account requires sign-in");
 			if (credential.expires < Date.now() + 6e4) {
 				if (!oauth) throw new Error("OpenAI Hub OAuth is unavailable");
-				const refreshed = OAuthCredentialSchema.parse(await oauth.refresh(credential, new AbortController().signal));
+				const previous = credential;
+				const refreshed = OAuthCredentialSchema.parse(await withHubNetwork(() => oauth.refresh(previous, new AbortController().signal)));
 				if (!current() || refreshed.accountId !== credential.accountId) throw new Error("Stale OpenAI Hub account");
 				await this.ctx.credentials.set(credentialRef(account.credentialKey), JSON.stringify(refreshed));
 				credential = refreshed;
@@ -8370,13 +8399,17 @@ async function loginBrowser(interaction, request = fetch, report = () => void 0,
 		}
 	}
 	if (!response.ok) {
-		const envelope = object({ error: union([OpenAIHubOAuthServerErrorSchema, object({ code: OpenAIHubOAuthServerErrorSchema })]) }).safeParse(await response.json().catch(() => void 0));
+		const payload = await response.json().catch(() => void 0);
+		const mime = response.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
+		const oauthResponseKind = response.headers.get("cf-mitigated") === "challenge" ? "challenge" : payload !== void 0 ? "json" : mime === "text/html" ? "html" : "other";
+		const envelope = object({ error: union([OpenAIHubOAuthServerErrorSchema, object({ code: OpenAIHubOAuthServerErrorSchema })]) }).safeParse(payload);
 		interaction.signal?.throwIfAborted();
 		const oauthServerError = envelope.success ? typeof envelope.data.error === "string" ? envelope.data.error : envelope.data.error.code : "other";
 		throw fail(`OpenAI Hub token exchange failed (HTTP ${response.status}, ${oauthServerError}). Start sign-in again.`, {
 			loginStage: "token_exchange",
 			httpStatus: response.status,
 			oauthServerError,
+			oauthResponseKind,
 			durationMs: Date.now() - startedAt
 		});
 	}
@@ -9140,7 +9173,7 @@ var AccountsRuntime = class {
 			});
 		};
 		const invokeLogin = request.authMethod === "browser-oauth" ? (interaction) => loginBrowser(interaction, fetch, report, (error, signal) => this.waitForOAuthRetry(error, signal)) : oauth.login;
-		const login = (interaction) => withOAuthNetworkDiagnostics(() => invokeLogin(interaction), report);
+		const login = (interaction) => withOAuthNetworkDiagnostics(() => withHubNetwork(() => invokeLogin(interaction)), report);
 		report({
 			event: "login",
 			phase: "started",
@@ -9438,7 +9471,8 @@ var AccountsRuntime = class {
 		};
 		const parsed = SubmitCallbackUrlRequestSchema.safeParse(input);
 		if (!parsed.success) return reject("invalid_url");
-		const rawUrl = parsed.data.url.trim();
+		const pastedUrl = parsed.data.url.trim();
+		const rawUrl = pastedUrl.startsWith("localhost:1455/auth/callback?") ? `http://${pastedUrl}` : pastedUrl;
 		let url;
 		try {
 			url = new URL(rawUrl);
@@ -9540,7 +9574,7 @@ var AccountsRuntime = class {
 			});
 			account.catalogFlight = (async () => {
 				try {
-					const catalog = mergeCatalog(await requestCatalog(await this.credentials.valid(account.config, () => this.current(account, accountLabel)), globalThis.fetch, (diagnostic) => {
+					const catalog = mergeCatalog(await requestCatalog(await this.credentials.valid(account.config, () => this.current(account, accountLabel)), hubFetch, (diagnostic) => {
 						this.logging({
 							event: "catalog_refresh",
 							phase: "completed",
@@ -9611,7 +9645,7 @@ var AccountsRuntime = class {
 				account.view.usageStatus = "loading";
 				try {
 					const credential = await this.credentials.valid(account.config, current);
-					const [usage, cards] = await Promise.allSettled([requestCodexUsage(credential, globalThis.fetch, Date.now(), (diagnostic) => {
+					const [usage, cards] = await Promise.allSettled([requestCodexUsage(credential, hubFetch, Date.now(), (diagnostic) => {
 						this.logging({
 							event: "usage_refresh",
 							phase: "completed",
@@ -9620,7 +9654,7 @@ var AccountsRuntime = class {
 							requestJson: diagnostic.requestJson,
 							responseJson: diagnostic.responseJson
 						});
-					}), requestResetCredits(credential)]);
+					}), requestResetCredits(credential, hubFetch)]);
 					if (!current()) return;
 					if (cards.status === "fulfilled") {
 						account.view.resetCards = cards.value.cards;
@@ -9680,7 +9714,7 @@ var AccountsRuntime = class {
 			creditId: request.creditId,
 			idempotencyKey: request.idempotencyKey,
 			confirmed: true
-		}, globalThis.fetch, () => this.current(account, request.accountLabel));
+		}, hubFetch, () => this.current(account, request.accountLabel));
 		if (this.current(account, request.accountLabel)) return this.refreshUsage({ accountLabel: request.accountLabel });
 		return this.snapshot();
 	}

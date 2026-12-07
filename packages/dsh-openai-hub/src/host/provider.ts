@@ -3,6 +3,8 @@ import { openaiCodexProvider } from '@earendil-works/pi-ai/providers/openai-code
 import type { ModelChoice } from '../shared/accounts.ts';
 import { ProviderRoute } from '../shared/constants/runtime.ts';
 
+import { hubFetch, withHubNetwork } from './network.ts';
+
 export type CodexModel = Model<'openai-codex-responses'>;
 export const DEFAULT_CODEX_REASONING_LEVEL = 'medium';
 export function createCodexProvider(models?: readonly CodexModel[], settings?: readonly ModelChoice[]): Provider<'openai-codex-responses'> {
@@ -24,14 +26,14 @@ export function createCodexProvider(models?: readonly CodexModel[], settings?: r
             }
         },
         stream(model, context, options) {
-            const clean = { ...options };
+            const clean = { ...options, transport: 'sse' as const, fetch: hubFetch };
             delete clean.temperature;
-            return provider.stream<'openai-codex-responses'>(model, context, clean);
+            return withHubNetwork(() => provider.stream<'openai-codex-responses'>(model, context, clean));
         },
         streamSimple(model, context, options) {
-            const clean = { ...options };
+            const clean = { ...options, transport: 'sse' as const, fetch: hubFetch };
             delete clean.temperature;
-            return provider.streamSimple(model, context, clean);
+            return withHubNetwork(() => provider.streamSimple(model, context, clean));
         },
         getModels() {
             if (!settings) return catalog.map(model => ({ ...model, provider: ProviderRoute }));

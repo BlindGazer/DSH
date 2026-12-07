@@ -4,7 +4,7 @@
 
 > [GitHub BlindGazer/DSH](https://github.com/BlindGazer/DSH)
 
-A DeepSeek Harness (DSH) plugin for connecting model providers through proxies. In model settings, you can create HTTP, HTTPS, or SOCKS5 profiles, test the connection, and assign a profile to a provider. Routes are based on destination addresses, not providers. Different ports on the same host can use different routes.
+A DeepSeek Harness (DSH) plugin for connecting model providers through proxies. In model settings, you can create HTTP, HTTPS, or SOCKS5 profiles, test the connection, and assign a profile to a provider. OpenAI Hub requests use the profile assigned to `openai-hub` regardless of destination. Requests without a provider context still use destination-based routes. Different ports on the same host can use different routes.
 
 ## Installation
 

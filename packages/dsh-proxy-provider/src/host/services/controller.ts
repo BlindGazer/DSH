@@ -24,6 +24,7 @@ import { dispatchWithUndiciFetch, type RequestLikeInput, testProxyConnection } f
 import { fileMasterKeyProvider } from './cryptoStore.ts';
 import { DispatcherManager } from './profileDispatcher.ts';
 import { discoverProviders, type HostDiscoveryContext, type ProviderInfoCandidate } from './providerDiscovery.ts';
+import { currentNetworkProvider } from './providerNetwork.ts';
 import { compileRoutingTable } from './providerRouting.ts';
 import { fileProxyConfigStorage, resolveStoragePath } from './storage.ts';
 
@@ -178,10 +179,14 @@ export function createProviderProxyController(options: ControllerOptions = {}): 
     }
 
     async function wrappedFetch(input: RequestInfo | URL, init?: RequestInit & { readonly dispatcher?: object }): Promise<Response> {
-        if (init && typeof init === 'object' && init.dispatcher) {
-            return underlyingFetch.call(fetchTarget, input, init);
+        const provider = currentNetworkProvider();
+        let profile: ProxyProfile | null | undefined;
+        if (provider !== undefined) {
+            const binding = currentConfig.providerBindings[provider];
+            profile = currentConfig.profiles.find(candidate => candidate.id === binding);
+        } else if (!init?.dispatcher) {
+            profile = resolveProfileForUrl(input);
         }
-        const profile = resolveProfileForUrl(input as string | URL | { readonly url?: string });
         if (!profile) {
             return underlyingFetch.call(fetchTarget, input, init);
         }
