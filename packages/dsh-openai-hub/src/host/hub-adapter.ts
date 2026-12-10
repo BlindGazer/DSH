@@ -1,5 +1,12 @@
 import type { Context } from '@deepseek-ai/cordis';
-import type { GenerateOptions, LlmModelInfo, LlmResolvedModelInfo, PreparedAdapterCall, StreamChunk } from '@deepseek-ai/dsh-llm';
+import type {
+    GenerateOptions,
+    LlmFailure,
+    LlmModelInfo,
+    LlmResolvedModelInfo,
+    PreparedAdapterCall,
+    StreamChunk
+} from '@deepseek-ai/dsh-llm';
 import { LlmAdapter, LlmError, resolveRetryPolicy } from '@deepseek-ai/dsh-llm';
 import type { ResolvedPiAiProviderProfile } from '@deepseek-ai/dsh-llm-pi-ai';
 import { PiAiAdapter } from '@deepseek-ai/dsh-llm-pi-ai';
@@ -8,6 +15,44 @@ import { ProviderRoute } from '../shared/constants/runtime.ts';
 import type { AccountsRuntime } from './accounts-runtime.ts';
 import type { HubLogger } from './logging.ts';
 import { createCodexProvider } from './provider.ts';
+
+const failureDescriptions = new Map([
+    ['ABORTED', 'request was cancelled'],
+    ['AUTH', 'OpenAI rejected authorization; sign in again or check account access'],
+    ['MISSING_CREDENTIAL', 'account requires sign-in'],
+    ['QUOTA_EXCEEDED', 'ChatGPT usage quota was reached'],
+    ['RATE_LIMIT', 'OpenAI rate limit was reached'],
+    ['TIMEOUT', 'request or response stream timed out'],
+    ['TRANSPORT', 'network connection failed or was interrupted'],
+    ['SERVER', 'OpenAI or the gateway reported a server error'],
+    ['INVALID_REQUEST', 'OpenAI rejected the request'],
+    ['CONTEXT_WINDOW_EXCEEDED', 'request exceeds the model context window'],
+    ['EMPTY_RESPONSE', 'model returned an empty response'],
+    ['STREAM_CLOSED', 'response stream closed before completion'],
+    ['MALFORMED_RESPONSE', 'model returned an invalid response'],
+    ['REQUEST_HEADERS', 'could not prepare request headers'],
+    ['UNSUPPORTED_CONTENT', 'model or provider cannot handle the request content'],
+    ['UNSUPPORTED_OPTION', 'provider does not support a request option'],
+    ['UNSUPPORTED_REASONING_EFFORT', 'model does not support the selected reasoning effort']
+]);
+
+function publicRequestFailure({ code, status, message, providerRetryAfterMs, offloadImages }: LlmFailure): LlmFailure {
+    // Ответ провайдера может содержать токены или данные запроса, поэтому наружу идут только готовые описания и HTTP-статус.
+    const httpStatus = status ?? Number(/^([45]\d{2})(?:\s|:|$)/.exec(message)?.[1]);
+    const statusLabel = Number.isInteger(httpStatus) && httpStatus >= 400 && httpStatus <= 599 ? `HTTP ${httpStatus}` : '';
+    const description =
+        failureDescriptions.get(code) ??
+        (/^Failed to extract accountId from token$/.test(message) ? 'cannot identify the account; sign in again' : undefined) ??
+        (/^No response body$/.test(message) ? 'server returned no response body' : undefined);
+    const detail = [statusLabel, description].filter(Boolean).join(' - ');
+    return {
+        code,
+        message: `OpenAI Hub request failed: ${detail || 'provider did not return a recognized error reason'}`,
+        ...(status === undefined ? {} : { status }),
+        ...(providerRetryAfterMs === undefined ? {} : { providerRetryAfterMs }),
+        ...(offloadImages === undefined ? {} : { offloadImages })
+    };
+}
 
 export class HubAdapter extends LlmAdapter {
     constructor(
@@ -142,15 +187,7 @@ export class HubAdapter extends LlmAdapter {
                         ...chunk,
                         reason: {
                             ...chunk.reason,
-                            failure: {
-                                code: failure.code,
-                                message: 'OpenAI Hub request failed',
-                                ...(failure.status === undefined ? {} : { status: failure.status }),
-                                ...(failure.providerRetryAfterMs === undefined
-                                    ? {}
-                                    : { providerRetryAfterMs: failure.providerRetryAfterMs }),
-                                ...(failure.offloadImages === undefined ? {} : { offloadImages: failure.offloadImages })
-                            }
+                            failure: publicRequestFailure(failure)
                         }
                     };
                 } else yield chunk;
@@ -162,7 +199,7 @@ export class HubAdapter extends LlmAdapter {
                     durationMs: Date.now() - startedAt,
                     accountLabel
                 });
-        } catch {
+        } catch (error) {
             await this.logging({
                 event: 'provider_request',
                 phase: 'failed',
@@ -170,13 +207,9 @@ export class HubAdapter extends LlmAdapter {
                 durationMs: Date.now() - startedAt,
                 accountLabel
             });
-            void this.logging({
-                event: 'provider_request',
-                phase: 'failed',
-                errorCode: 'request_failed',
-                accountLabel
-            });
-            throw new LlmError('OpenAI Hub request failed', 'PI_AI_ERROR');
+            const failure =
+                error instanceof LlmError ? error.failure : { code: 'PI_AI_ERROR', message: error instanceof Error ? error.message : '' };
+            throw LlmError.fromFailure(publicRequestFailure(failure));
         }
     }
     override async *stream(options: GenerateOptions): AsyncIterable<StreamChunk> {

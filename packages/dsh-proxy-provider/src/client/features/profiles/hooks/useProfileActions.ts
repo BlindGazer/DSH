@@ -168,7 +168,7 @@ export function useProfileActions(snap: ProxyClientSnapshot): ProfileActionsStat
                 ok: false,
                 tcpOk: false,
                 httpOk: false,
-                error: 'Please enter a valid Host and Port (1–65535) before testing.'
+                failureReason: 'testInvalidProxyAddress'
             });
             return;
         }
@@ -176,13 +176,12 @@ export function useProfileActions(snap: ProxyClientSnapshot): ProfileActionsStat
         setTestResult(null);
         try {
             setTestResult(await proxyStore.testConnection(candidate, testUrl));
-        } catch (err) {
-            const errorObj = err as { message?: string };
+        } catch {
             setTestResult({
                 ok: false,
                 tcpOk: false,
                 httpOk: false,
-                error: errorObj?.message || 'Connection test request failed'
+                failureReason: 'testRequestFailed'
             });
         } finally {
             setTesting(false);

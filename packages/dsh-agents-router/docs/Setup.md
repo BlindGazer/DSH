@@ -2,19 +2,33 @@
 
 Требуется DSH `0.2.2-rc.5` или новее.
 
-В DSH Desktop откройте **Плагины**, нажмите **Добавить плагин** и вставьте:
+## Из релиза GitHub
+
+Используйте ссылку ниже, только если последний стабильный релиз GitHub содержит архив `.tgz` этого плагина. В релизе `1.0.0` архива нет; установите плагин из [локальной сборки](#из-локальной-копии).
+
+В DSH Desktop откройте **Плагины** > **Добавить плагин** и введите источник:
 
 ```text
-github:BlindGazer/DSH#path:packages/dsh-agents-router
+https://github.com/BlindGazer/DSH/releases/latest/download/dsh-agents-router.tgz
 ```
 
-Для профиля CLI, например `web`, выполните:
+Нажмите **Установить**, а после установки **Включить сейчас**. Если DSH запросит перезапуск для активации, перезапустите приложение. Общие шаги описаны в [руководстве по установке DSH Desktop](../../../README.md#dsh-desktop).
+
+Для отдельного профиля CLI, например `web`, выполните:
 
 ```powershell
-dsh plugin --profile web add github:BlindGazer/DSH#path:packages/dsh-agents-router
+dsh plugin --profile web add https://github.com/BlindGazer/DSH/releases/latest/download/dsh-agents-router.tgz
 ```
 
-Для установки из локальной копии выполните `pnpm install` и `pnpm build` из корня репозитория. Вместо строки `github:...` укажите абсолютный путь к каталогу `packages/dsh-agents-router`.
+## Из локальной копии
+
+Сначала выполните `pnpm install` и `pnpm build` из корня репозитория. В DSH Desktop повторите шаги выше, но вместо ссылки на архив введите абсолютный путь к каталогу `packages/dsh-agents-router`.
+
+Для отдельного CLI-профиля подставьте путь к своей локальной копии:
+
+```powershell
+dsh plugin --profile web add C:/git/DSH/packages/dsh-agents-router
+```
 
 ## Разработка
 

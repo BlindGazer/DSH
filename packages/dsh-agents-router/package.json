@@ -1,6 +1,6 @@
 {
   "name": "@kalex/dsh-agents-router",
-  "version": "2.0.0",
+  "version": "1.0.1",
   "description": "Project-aware rules and skills routing for DeepSeek Harness",
   "icon": "assets/icon.svg",
   "type": "module",

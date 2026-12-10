@@ -1,6 +1,6 @@
 {
   "name": "@kalex/dsh-plugins",
-  "version": "2.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "Reference monorepo for DeepSeek Harness (DSH) plugins and shared UI/core library",
   "type": "module",
@@ -17,6 +17,7 @@
     "verify": "pnpm -r run verify && node scripts/verify-release-content.ts",
     "verify:tree-shaking": "node scripts/verify-tree-shaking.ts",
     "verify:code-sharing": "node scripts/verify-code-sharing.ts",
+    "version:sync": "node scripts/version-sync.ts",
     "demo-core": "pnpm --filter @kalex/dsh-core demo --host 127.0.0.1"
   },
   "devDependencies": {

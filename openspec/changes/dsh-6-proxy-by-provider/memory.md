@@ -20,7 +20,8 @@
 - Status: planning.
 - Investigate actual DSH and OAuth transport extension points before specifying the API.
 - Clarify direct routing, legacy fallback, standard-provider coverage, deletion/reuse of bindings, and transport lifecycle.
-- dsh-5-multiple-openai remains dependent on this unresolved contract.
+- Q: Include reset-card routing in the future regression plan? -> A: Yes; see the Hub scenario in [the draft](draft.md#минимальные-сценарии-автоматизированной-проверки).
+- Open: first sign-in before an account binding exists. See [open question 10](draft.md#открытые-вопросы-для-будущего-согласования); the owner deferred the design.
 
 ## 5. Next Step for Resuming Agent
 - Read draft.md, investigate feasibility, and ask clarification questions one at a time. Create full OpenSpec artifacts only when requested; do not implement from this draft.

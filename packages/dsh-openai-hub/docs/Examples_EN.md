@@ -2,19 +2,34 @@
 
 ## Two-account model list
 
-Suppose two accounts are labeled `work` and `personal`. Their models appear under the single provider group `OpenAI Hub`, for example `work/gpt-6.2-sol` and `personal/gpt-6-astra`. Each account has a separate information block and model settings modal. For a request to `work/gpt-6.2-sol`, the plugin uses the `work` account's credentials and sends `gpt-6.2-sol` to the API.
+Suppose two accounts are labeled `work` and `personal`. Their models appear under the single provider group `OpenAI Hub`, for example `work/gpt-6.2-sol` and `personal/gpt-6-astra`. For a request to `work/gpt-6.2-sol`, the plugin uses the `work` account's credentials and sends `gpt-6.2-sol` to the API.
 
 ## Add an account
 
-1. Open Settings -> Models and choose Add account.
-2. Enter a unique [account label](Features_EN.md), such as `work`, before OAuth.
-3. Complete the displayed ChatGPT authorization flow.
-4. Review the account's models and refresh the catalog if needed.
+Open **Settings** > **Models** and select **Add an account to OpenAI Hub**. Enter a unique [account label](Features_EN.md#accounts-and-sign-in), such as `work`, and choose a sign-in method:
 
-The catalog is fetched through the authenticated API. If refreshing fails, the last successful catalog remains available; before the first successful fetch the local catalog is used with an error indication.
+### Sign in by link
+
+1. Select **Sign in by link**, click **Sign in with ChatGPT**, then **Open verification page**. Sign in to ChatGPT and approve access in the browser.
+2. After the redirect, copy the full address from the address bar even if the `localhost` page does not load.
+3. Paste it only into **Paste the full redirect URL** in the Hub dialog and click **Complete sign-in**. Wait for the connection confirmation.
+
+### Device code
+
+1. Select **Device code** and click **Sign in with ChatGPT**.
+2. Click **Open verification page** or scan the QR code. Sign in to ChatGPT and enter the code shown in the Hub dialog. This method also works with a remote Host.
+3. Keep the Hub dialog open. Sign-in completes automatically after verification on the page; no redirect URL is needed.
+
+## Edit and refresh the model list
+
+In **Settings** > **Models**, click the gear next to the OpenAI Hub account. Select **Edit models** to change display names, model order, and which models are enabled. Keep at least one model enabled and click **Save**. The **Refresh models** icon in account settings refreshes only that account's catalog.
+
+On a successful refresh, API models supplement the local catalog. If the API succeeds but returns an empty list, only the local catalog remains. If refresh fails, the last available list stays in use, or the local catalog if there has not been a successful fetch. See [Combined model catalog](Features_EN.md#combined-model-catalog).
 
 ## Quotas
 
-Quota auto-refresh is on by default and can be disabled per account. It normally polls every five minutes; the currently selected account/model polls every minute when its nearest applicable remaining limit is below 25%. Polling pauses while the DSH page is hidden and resumes with one refresh when visible. The chat status bar shows the selected account's quota only for an OpenAI Hub model.
+Select an OpenAI Hub model in chat. The quota indicator appears when at least one limit window is available for its account. If no data is available yet, click **Refresh usage** in that account's settings. Missing data or a missing indicator does not mean zero remaining quota and does not by itself indicate a model selection problem. [Auto-refresh](Features_EN.md#quota-display-and-refresh) is enabled by default and can be configured per account.
 
-See [Installation and acceptance](Setup_EN.md) for the migration and manual validation checklist.
+If an account has an available card under **Reset cards**, you can click **Reset limit**. Before confirming, note that this may consume a reset card for the entire ChatGPT account and cannot be undone. Click **Confirm reset** only if you accept that. If the result is uncertain, select **Retry same reset** rather than starting a new request.
+
+See [Installation and verification](Setup_EN.md) for setup and manual checks.

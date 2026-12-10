@@ -4,8 +4,10 @@ import { resolve } from 'node:path';
 import { buildCoreThemeStyles, getDshTheme } from '@kalex/dsh-core';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { startAccountPolling } from '../src/client/features/settings/accountPollingLifetime.ts';
 import { CodexModelsFooterEntry } from '../src/client/features/settings/CodexModelsFooterEntry.tsx';
 import { CodexSettingsPanel } from '../src/client/features/settings/CodexSettingsPanel.tsx';
+import { CodexUsageNotification } from '../src/client/features/settings/CodexUsageNotification.tsx';
 import type { OpenAICodexRemote } from '../src/client/features/settings/openAICodexRuntime.ts';
 import { OpenAICodexController } from '../src/client/features/settings/openAICodexRuntime.ts';
 import { translateOpenAICodex } from '../src/shared/constants/localizations/OpenAICodexLocalization.ts';
@@ -69,6 +71,29 @@ afterEach(() => {
     document.documentElement.removeAttribute('data-theme');
 });
 describe('OpenAI Hub account settings', () => {
+    it.each([
+        ['en', 'Usage response has missing or incomplete credit data', 'The usage response contains missing or incomplete credit data.'],
+        ['ru', 'Usage response has missing or incomplete credit data', 'В ответе отсутствуют или неполны данные о кредитах.'],
+        ['ru', 'OpenAI Codex usage request failed (403)', 'Сервис статистики вернул HTTP 403.'],
+        ['ru', 'unexpected server details', 'Хост не вернул корректные данные об использовании.']
+    ] as const)('shows a safe %s background failure without settings: %s', async (locale, reason, expected) => {
+        const t = translateOpenAICodex.bind(undefined, locale);
+        const work = { ...account('work'), autoRefreshLimits: true, usageCredits: '12.50' };
+        const api = makeRemote({ ...snapshot, accounts: [work] });
+        vi.mocked(api.refreshUsage).mockResolvedValue({ ...snapshot, accounts: [{ ...work, usageStatus: 'error', usageError: reason }] });
+        const controller = new OpenAICodexController(api);
+        render(<CodexUsageNotification controller={controller} text={t} />);
+        const stop = startAccountPolling(controller);
+        try {
+            const message = await screen.findByText(expected);
+            expect(message.closest('aside')?.dataset.severity).toBe('error');
+            expect(api.refreshUsage).toHaveBeenCalledWith({ accountLabel: 'work' });
+            fireEvent.click(screen.getByRole('button', { name: t('close') }));
+            expect(screen.queryByText(expected)).toBeNull();
+        } finally {
+            stop();
+        }
+    });
     it.each([
         ['en', 'light'],
         ['en', 'dark'],
@@ -519,7 +544,22 @@ describe('OpenAI Hub account settings', () => {
         expect(within(dialog).getByText('Weekly limit')).toBeTruthy();
         expect(within(dialog).getByText('No data')).toBeTruthy();
         expect(within(dialog).queryByText('0%')).toBeNull();
+        expect(within(dialog).queryByText(/^Credits:/)).toBeNull();
         expect(dialog.querySelectorAll('.dsh-linear-progress')).toHaveLength(0);
+    });
+    it.each([
+        { balance: '12.50', unlimited: false, expected: 'Credits: 12.5' },
+        { balance: '0', unlimited: false, expected: 'Credits: 0' },
+        { balance: '', unlimited: true, expected: 'Credits: Unlimited' }
+    ])('shows $expected without limit windows', async ({ balance, unlimited, expected }) => {
+        const withCredits = { ...account('work'), usageCredits: balance, usageCreditsUnlimited: unlimited };
+        const controller = new OpenAICodexController(makeRemote({ ...snapshot, accounts: [withCredits] }));
+        render(<CodexModelsFooterEntry controller={controller} locale="en" text={text} />);
+        fireEvent.click(settingsButton(await screen.findByTestId('openai-hub-models-footer-work')));
+
+        const usage = within(await screen.findByTestId('openai-hub-usage-work'));
+        expect(usage.getByText('No data')).toBeTruthy();
+        expect(usage.getByText(expected)).toBeTruthy();
     });
     it('keeps a known exhausted weekly limit at 0%', async () => {
         const exhausted: AccountSnapshot = {

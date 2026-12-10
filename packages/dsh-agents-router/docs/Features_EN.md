@@ -7,14 +7,14 @@ The DeepSeek Harness plugin loads project instructions according to configured r
 ## How it works
 
 1. When an agent is created, the plugin binds the session to the project root (`cwd`).
-2. It scans the project and discovers rules (`.md`) and skills (`SKILL.md`) in responsibility areas.
-3. It resolves areas from `agents/dsh/agents-router.json` (paths and keywords).
-4. Based on the active files and the session's working set, it selects relevant rules and skills.
-5. It loads them into the agent's system prompt as separate contexts (`areas` and `rules`).
+2. It scans the project and discovers rules (`.md`) and skills (`SKILL.md`).
+3. It reads areas from `agents/dsh/agents-router.json` and selects rules using the current workset paths and the rule conditions.
+4. It passes area hints (`areas`) and selected rules (`rules`) to the agent as separate contexts.
+5. It makes project skills available to invoke through DSH. Mentioning a keyword does not invoke a skill.
 
 ## Responsibility areas
 
-Areas are defined in `agents/dsh/agents-router.json`. Each area has paths and keywords:
+Areas are defined in `agents/dsh/agents-router.json`. Each area has paths and optional keywords:
 
 ```json
 {
@@ -34,14 +34,23 @@ Areas are defined in `agents/dsh/agents-router.json`. Each area has paths and ke
 }
 ```
 
-Rules and skills of an area activate when the agent works with files under the given paths or mentions the keywords in the task. Areas can be nested (`front` and `front/admin`).
+`keywords` help the agent find the relevant area but do not activate rules. Areas can be nested (`front` and `front/admin`).
 
-## Rule activation modes
+## How rules are selected
 
-- `always` - the rule always applies.
-- `glob` - the rule applies by a glob pattern from the frontmatter (`glob`, `globs`, `path`, `paths`, `alwaysApply`).
-- `agent-requested` - the rule is loaded on agent request.
-- `manual` - the rule is enabled manually.
+- Unconditional global rules are included even when the workset is empty.
+- Filtered rules are selected by path. Rule conditions can include and exclude patterns.
+- An area rule needs a workset path that matches the rule, the area, and all its parent areas. The area and its parents must be available and enabled.
+
+To apply a rule to `src/` but not to `src/ClientApp/`, add this YAML front matter at the start of the rule file:
+
+```yaml
+---
+paths:
+  - src/
+  - "!src/ClientApp/"
+---
+```
 
 ## Soft token budget
 
@@ -54,16 +63,22 @@ The plugin estimates instruction size and reports when it exceeds `tokenBudget` 
 
 ## Diagnostics
 
-- The diagnostics tab shows which rules are active, where they came from, and why.
-- For any file, you can run path diagnostics to see which rules apply.
+- In the session, open **Router** > **Memory and Workset** > **Connected rules** to see the active rules.
+- Use the **Diagnostics** tab to see which rules would apply to a path without adding it to the workset.
 
 ## Audit log
 
-The plugin keeps a log of routing events: session initialization, prompt assembly, working set changes. The log can be viewed and cleared in the UI.
+The routing event log is available on the **Log and Project** tab. Logging requires both switches: `globalLogging` (**Global logging (master switch)**) and `projectLogging` (**Logging for this project**).
+
+On the **Log and Project** tab, click **Delete session logs**. This clears only the current session's log. Other sessions' logs and your logging settings stay unchanged.
+
+**Before saving:** `globalLogging=false` stops logging and deletes Router logs for all projects. Saving `projectLogging=false` stops logging and deletes logs for the current project only.
+
+To pause logging for the project without deleting its history, leave both switches on, clear all checkboxes under **Logged categories**, and click **Save project settings**. To resume, select the categories you want and save the settings again.
 
 ## Project settings
 
-Managed in the plugin settings (Plugins page):
+In the session, open **Router** > **Log and Project** > **Current project settings**:
 
 - `instructionsRoot` - instructions root (`agents`).
 - `discoveryMode` - discovery mode (`strict`, `fallback`, `merge`).

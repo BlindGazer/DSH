@@ -8,14 +8,16 @@
 
 ## Установка
 
-**DSH Desktop:** откройте **Плагины**, нажмите **Добавить плагин** и вставьте: `github:BlindGazer/DSH#path:packages/dsh-workspace-manager`.
+Используйте ссылку ниже, только если последний стабильный релиз GitHub содержит архив `.tgz` этого плагина. В релизе `1.0.0` архива нет; установите плагин из [локальной сборки](https://github.com/BlindGazer/DSH/blob/main/packages/dsh-workspace-manager/docs/Setup.md#из-локальной-копии).
+
+**DSH Desktop:** откройте **Плагины** > **Добавить плагин**, вставьте `https://github.com/BlindGazer/DSH/releases/latest/download/dsh-workspace-manager.tgz`, нажмите **Установить**, затем **Включить сейчас**. Если DSH запросит перезапуск, перезапустите приложение. Для локальной сборки вместо ссылки на архив введите в то же поле абсолютный путь к каталогу пакета.
 
 **Терминал:** вместо `web` укажите имя своего профиля CLI. Профилем `desktop` управляет приложение.
 
 ```powershell
-dsh plugin --profile web add github:BlindGazer/DSH#path:packages/dsh-workspace-manager
+dsh plugin --profile web add https://github.com/BlindGazer/DSH/releases/latest/download/dsh-workspace-manager.tgz
 ```
 
 Стек: TypeScript, React, Cordis, Git, Vite и Vitest.
 
-[Примеры в DSH](https://github.com/BlindGazer/DSH/tree/main/packages/dsh-workspace-manager/docs/Examples.md) | [Возможности](https://github.com/BlindGazer/DSH/tree/main/packages/dsh-workspace-manager/docs/Features.md) | [Установка и команды](https://github.com/BlindGazer/DSH/tree/main/packages/dsh-workspace-manager/docs/Setup.md) | [English](https://github.com/BlindGazer/DSH/tree/main/packages/dsh-workspace-manager/docs/Readme_EN.md)
+[Примеры в DSH](https://github.com/BlindGazer/DSH/tree/main/packages/dsh-workspace-manager/docs/Examples.md) | [Возможности](https://github.com/BlindGazer/DSH/tree/main/packages/dsh-workspace-manager/docs/Features.md) | [Установка и команды](https://github.com/BlindGazer/DSH/tree/main/packages/dsh-workspace-manager/docs/Setup.md) | [English](https://github.com/BlindGazer/DSH/tree/main/packages/dsh-workspace-manager/docs/README_EN.md)

@@ -1,5 +1,6 @@
 # build/packages
 **/node_modules/
+/packages/*/lib/
 coverage/
 .DS_Store
 .pnpm-store/

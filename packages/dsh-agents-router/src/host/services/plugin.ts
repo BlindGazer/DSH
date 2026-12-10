@@ -158,7 +158,19 @@ export function apply(ctx: PluginContext): void {
     const states = new Map<string, RouterState>();
     const pendingFeedback = new Map<string, PendingFeedback>();
     const logger = createHostLogger(createOptionalLogger(ctx, '@kalex/dsh-agents-router'));
-    const scopedContext: PluginContext = { ...ctx, scopedLogger: logger };
+    // Cordis-сервисы читаются из исходного контекста, а локальный логгер не является сервисом Cordis.
+    const scopedContext: RouterHostContext = {
+        scopedLogger: logger,
+        get agents() {
+            return ctx.agents;
+        },
+        get workingDirectory() {
+            return ctx.workingDirectory;
+        },
+        get skills() {
+            return ctx.skills;
+        }
+    };
 
     const initializeAgent = async ({ agent, source, signal }: AgentCreatedEvent): Promise<void> => {
         try {
@@ -243,7 +255,7 @@ export function apply(ctx: PluginContext): void {
             state.invalidateSkills = await registerSkillsProvider(agent, ctx, projectRoot, store, items =>
                 reportDiagnostics(scopedContext, store, state, items)
             );
-            agent.ctx.tools.register(makePathTool(ctx, store, state, { refreshState, currentDirectory }));
+            agent.ctx.tools.register(makePathTool(scopedContext, store, state, { refreshState, currentDirectory }));
 
             agent.ctx.on(
                 'system-prompt/assemble',
@@ -310,7 +322,7 @@ export function apply(ctx: PluginContext): void {
 
     ctx.on('agent/disposed', ({ agent }) => states.delete(agent.id));
 
-    ctx.on('tools/pre-execute', createPreflightHook(ctx, store, states, pendingFeedback));
+    ctx.on('tools/pre-execute', createPreflightHook(scopedContext, store, states, pendingFeedback));
 
     ctx.on('tools/post-execute', async (exec, _result, next) => {
         const agentId = exec.agent?.id;
@@ -344,15 +356,15 @@ export function apply(ctx: PluginContext): void {
 
     ctx.inject(['webServer'], scope => {
         const actions = {
-            state: (sessionId: string) => readRouterState(ctx, store, states, sessionId),
+            state: (sessionId: string) => readRouterState(scopedContext, store, states, sessionId),
             reinitialize: async (sessionId: string) => {
                 const agent = ctx.agents.list().find(item => item.session.id === sessionId);
                 if (!agent) return { ok: false, status: 404, error: 'session is not active in this DSH process' };
                 if (!states.has(agent.id)) await initializeAgent({ agent, source: 'resume' });
-                return readRouterState(ctx, store, states, sessionId);
+                return readRouterState(scopedContext, store, states, sessionId);
             },
             saveSettings: (sessionId: string, settings: Record<string, unknown>) =>
-                saveRouterSettings(ctx, store, states, sessionId, settings),
+                saveRouterSettings(scopedContext, store, states, sessionId, settings),
             globalSettings: async () => ({ settings: { ...(await store.loadGlobalSettings()).settings } }),
             saveGlobalSettings: (settings: Record<string, unknown>) =>
                 store
@@ -360,11 +372,11 @@ export function apply(ctx: PluginContext): void {
                     .then(result =>
                         result.saved ? { ok: true, settings: result.settings } : { ok: false, status: 400, error: result.errors.join('; ') }
                     ),
-            audit: (sessionId: string) => readAuditLog(ctx, store, states, sessionId),
-            deleteAudit: (sessionId: string) => deleteAuditLog(ctx, store, states, sessionId),
-            refresh: (sessionId: string) => refreshRouterProject(ctx, store, states, sessionId),
-            reset: (sessionId: string) => resetRouterWorkset(ctx, store, states, sessionId),
-            diagnose: (sessionId: string, filePath: string) => diagnoseRouterPath(ctx, store, states, sessionId, filePath),
+            audit: (sessionId: string) => readAuditLog(scopedContext, store, states, sessionId),
+            deleteAudit: (sessionId: string) => deleteAuditLog(scopedContext, store, states, sessionId),
+            refresh: (sessionId: string) => refreshRouterProject(scopedContext, store, states, sessionId),
+            reset: (sessionId: string) => resetRouterWorkset(scopedContext, store, states, sessionId),
+            diagnose: (sessionId: string, filePath: string) => diagnoseRouterPath(scopedContext, store, states, sessionId, filePath),
             openFile: async (sessionId: string, filePath: string) => {
                 const agent = ctx.agents.list().find(item => item.session.id === sessionId);
                 const state = agent === undefined ? undefined : states.get(agent.id);
@@ -380,7 +392,7 @@ export function apply(ctx: PluginContext): void {
                 }
             },
             workset: (sessionId: string, action: string, filePath: string) =>
-                updateRouterWorkset(ctx, store, states, sessionId, action, filePath)
+                updateRouterWorkset(scopedContext, store, states, sessionId, action, filePath)
         };
         scope.effect(
             () =>

@@ -10,7 +10,7 @@
 
 | Пакет                                                                                                                | Что делает                                                                                                                                      |
 | -------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| [@kalex/dsh-agents-router](https://github.com/BlindGazer/DSH/blob/main/packages/dsh-agents-router/README.md)         | Подключает правила и навыки проекта по настройкам маршрутизации, путям файлов и ключевым словам.                                                |
+| [@kalex/dsh-agents-router](https://github.com/BlindGazer/DSH/blob/main/packages/dsh-agents-router/README.md)         | Выбирает правила проекта по путям и настроенным условиям. Навыки доступны для вызова через DSH; ключевые слова служат подсказками.                                                |
 | [@kalex/dsh-proxy-provider](https://github.com/BlindGazer/DSH/blob/main/packages/dsh-proxy-provider/README.md)       | Настраивает HTTP-, HTTPS- или SOCKS5-прокси отдельно для каждого провайдера моделей и проверяет соединение.                                     |
 | [@kalex/dsh-workspace-manager](https://github.com/BlindGazer/DSH/blob/main/packages/dsh-workspace-manager/README.md) | Подключает дополнительные каталоги к рабочей области, в том числе в режиме только для чтения. Создаёт, открывает и удаляет рабочие деревья Git. |
 | [@kalex/dsh-openai-hub](https://github.com/BlindGazer/DSH/blob/main/packages/dsh-openai-hub/README.md)               | Подключает аккаунты ChatGPT для доступа к моделям Codex, настраивает список моделей и показывает лимиты аккаунтов.                              |
@@ -20,25 +20,51 @@
 
 ## Установка
 
-В DSH Desktop откройте **Плагины**, нажмите **Добавить плагин** и вставьте одну из строк:
+### DSH Desktop
+
+В DSH Desktop откройте **Плагины** > **Добавить плагин**. В поле **Название или адрес пакета** вставьте ссылку на архив нужного плагина.
+
+Ссылки `latest` заработают после публикации первого стабильного выпуска с готовыми `.tgz`. Если в [последнем выпуске](https://github.com/BlindGazer/DSH/releases/latest) архивов плагинов ещё нет, воспользуйтесь установкой из локальной сборки ниже.
 
 ![Добавление плагина в DSH Desktop](https://github.com/user-attachments/assets/fe3f5650-f18e-43dc-a613-dc05d3b38c5a)
 
 ```text
-github:BlindGazer/DSH#path:packages/dsh-agents-router
-github:BlindGazer/DSH#path:packages/dsh-proxy-provider
-github:BlindGazer/DSH#path:packages/dsh-workspace-manager
-github:BlindGazer/DSH#path:packages/dsh-openai-hub
-github:BlindGazer/DSH#path:packages/dsh-logger
+https://github.com/BlindGazer/DSH/releases/latest/download/dsh-agents-router.tgz
+https://github.com/BlindGazer/DSH/releases/latest/download/dsh-proxy-provider.tgz
+https://github.com/BlindGazer/DSH/releases/latest/download/dsh-workspace-manager.tgz
+https://github.com/BlindGazer/DSH/releases/latest/download/dsh-openai-hub.tgz
+https://github.com/BlindGazer/DSH/releases/latest/download/dsh-logger.tgz
 ```
 
-Для профиля, которым управляет CLI, используйте `dsh plugin`. В примере `web` - имя профиля:
+Нажмите **Установить**. После завершения установки нажмите **Включить сейчас**. Если DSH запросит перезапуск для применения изменений, перезапустите приложение.
+
+Для установки из локальной копии сначала выполните `pnpm install` и `pnpm build` из корня репозитория. В то же поле **Название или адрес пакета** введите абсолютный путь к каталогу пакета вместо ссылки на архив, например `C:\git\DSH\packages\dsh-proxy-provider`. Нажмите **Установить**, затем **Включить сейчас**. Если DSH запросит перезапуск, перезапустите приложение.
+
+### CLI
+
+Для отдельного профиля, которым управляет CLI, используйте `dsh plugin`. В примере `web` - имя профиля:
 
 ```powershell
-dsh plugin --profile web add github:BlindGazer/DSH#path:packages/dsh-proxy-provider
+dsh plugin --profile web add 'https://github.com/BlindGazer/DSH/releases/latest/download/dsh-proxy-provider.tgz'
 ```
 
-Профиль `desktop` управляется приложением: не передавайте его в `dsh plugin`. Чтобы установить плагин из локальной копии репозитория, сначала выполните `pnpm install` и `pnpm build` из корня. Затем укажите абсолютный путь к каталогу пакета вместо строки `github:...`, например `C:\git\DSH\packages\dsh-proxy-provider`.
+Профиль `desktop` управляется приложением: не передавайте его в `dsh plugin`.
+
+### Версии из GitHub
+
+На примере Router: первая строка выбирает последний стабильный выпуск, вторая - конкретный стабильный выпуск `1.0.1`, третья - последнюю успешно опубликованную сборку из PR ветки `feature/versions-support` для версии `1.0.1`.
+
+```text
+https://github.com/BlindGazer/DSH/releases/latest/download/dsh-agents-router.tgz
+https://github.com/BlindGazer/DSH/releases/download/1.0.1/dsh-agents-router.tgz
+https://github.com/BlindGazer/DSH/releases/download/versions-support-v1.0.1/dsh-agents-router.tgz
+```
+
+Вставьте полный URL в **Название или адрес пакета**. Две последние ссылки показывают формат: копируйте фактический адрес архива из опубликованного выпуска или из итогов проверки PR. `latest` не выбирает сборки из PR и не включает автоматическое обновление.
+
+Обе библиотеки тоже доступны в разделе **Assets** стабильного выпуска. Их подключают к проекту, а не устанавливают в DSH.
+
+Подробнее: [версионирование и выпуск пакетов](docs/Versioning.md).
 
 ## Разработка
 

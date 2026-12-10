@@ -1,10 +1,29 @@
 # Settings in DSH
 
-1. Open the "DSH logger" section in DSH settings.
-2. Enable logging. Set a minimum level, directory, and file size limit if needed, then save the settings.
-3. To set a different level or limit for a package, open its settings. The list shows registered packages and packages with saved settings, not all installed plugins.
-4. When changing directories, review which files will be deleted from the old directory. Back up any logs you need before confirming.
+1. In DSH settings, open **DSH logger**. Turn on the switch under **Global settings** and set **Default level** to `Info`.
+2. Keep the default directory (`dsh-logger` inside the profile directory) or enter an absolute path in **Log directory**.
+3. If needed, set **Maximum file size, MiB**, for example `1`. The minimum is 1 KiB (1,024 bytes). Under **Connected plugins**, check that logging for your package is not disabled and that its own level, if set, allows `info`. The list shows registered packages and packages with saved settings, not all installed plugins.
+4. Click **Save**. If you are changing directories, review the **Will be deleted** list and back up any logs you need before clicking **Change**.
 
-By default, files are stored in the `dsh-logger` subdirectory of the profile directory. For example, `@kalex/dsh-agents-router` writes to `@kalex-dsh-agents-router.jsonl`.
+### Check the first record
+
+After saving, send a safe `info` event from an already connected Host plugin. For example, if your test package is named `@example/logger-demo`, make this call in a test action handler after the logger connects:
+
+```ts
+import { createOptionalLogger } from '@kalex/dsh-logger-core';
+
+// In the Host plugin: context is its Cordis context.
+const logger = createOptionalLogger(context, '@example/logger-demo');
+// In the action handler after saving the settings:
+logger.record({ event: 'logger-check', level: 'info' });
+```
+
+In the directory shown as **Resolved path**, open `@example-logger-demo.jsonl`. If this is the first record in the file, its first line should be this JSON object:
+
+```json
+{"event":"logger-check","level":"info","packageName":"@example/logger-demo","source":"host"}
+```
+
+If the file already contained records, look for `logger-check` among the new lines. It is normal for the file not to exist before the first matching event.
 
 [Русский](Examples.md)

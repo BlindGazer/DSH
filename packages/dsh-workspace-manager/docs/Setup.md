@@ -2,12 +2,16 @@
 
 Требуется DSH `>=0.2.2-rc.5`. Для сборки из исходников нужны Node.js и pnpm. Для операций с worktree на машине DSH Host нужен Git и репозиторий с хотя бы одним коммитом.
 
-## Из GitHub
+## Из релиза GitHub
 
-В DSH Desktop откройте менеджер плагинов и добавьте источник `github:BlindGazer/DSH#path:packages/dsh-workspace-manager`. Для отдельного CLI-профиля (например, `web`):
+Используйте ссылку ниже, только если последний стабильный релиз GitHub содержит архив `.tgz` этого плагина. В релизе `1.0.0` архива нет; установите плагин из [локальной сборки](#из-локальной-копии).
+
+**DSH Desktop:** откройте **Плагины** > **Добавить плагин**, вставьте `https://github.com/BlindGazer/DSH/releases/latest/download/dsh-workspace-manager.tgz`, нажмите **Установить**, затем **Включить сейчас**. Если приложение попросит перезапустить DSH, сделайте это. См. также [общие инструкции](../../../README.md#установка).
+
+**Отдельный CLI-профиль** (например, `web`):
 
 ```powershell
-dsh plugin --profile web add github:BlindGazer/DSH#path:packages/dsh-workspace-manager
+dsh plugin --profile web add https://github.com/BlindGazer/DSH/releases/latest/download/dsh-workspace-manager.tgz
 ```
 
 ## Из локальной копии
@@ -17,10 +21,15 @@ dsh plugin --profile web add github:BlindGazer/DSH#path:packages/dsh-workspace-m
 ```powershell
 pnpm install
 pnpm --filter @kalex/dsh-workspace-manager build
-dsh plugin --profile web add C:/git/DSH/packages/dsh-workspace-manager
 ```
 
-Для Desktop выберите собранный локальный пакет в менеджере плагинов вместо последней команды.
+**DSH Desktop:** повторите шаги выше, но в то же поле вставьте абсолютный путь к каталогу собранного пакета, например `C:/git/DSH/packages/dsh-workspace-manager`.
+
+**Отдельный CLI-профиль:**
+
+```powershell
+dsh plugin --profile web add C:/git/DSH/packages/dsh-workspace-manager
+```
 
 ## Команды пакета
 

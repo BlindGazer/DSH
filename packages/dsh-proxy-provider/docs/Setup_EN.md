@@ -2,12 +2,16 @@
 
 Requires DSH `>=0.2.2-rc.5`. Building from source requires Node.js and pnpm.
 
-## From GitHub
+## From a GitHub release
 
-In DSH Desktop, open the plugin manager and add `github:BlindGazer/DSH#path:packages/dsh-proxy-provider`. For a separate CLI profile (for example, `web`):
+Use the URL below only if the latest stable GitHub release includes this plugin's `.tgz` archive. Release `1.0.0` has no such archive; install from a [local build](#from-a-local-checkout) instead.
+
+In DSH Desktop, open **Plugins** > **Add plugin**, paste `https://github.com/BlindGazer/DSH/releases/latest/download/dsh-proxy-provider.tgz`, then select **Install** > **Enable now**. Restart the app if DSH prompts you to. See the [repository README](../../../docs/README_EN.md) for shared installation instructions.
+
+For a separate CLI profile (for example, `web`):
 
 ```powershell
-dsh plugin --profile web add github:BlindGazer/DSH#path:packages/dsh-proxy-provider
+dsh plugin --profile web add https://github.com/BlindGazer/DSH/releases/latest/download/dsh-proxy-provider.tgz
 ```
 
 ## From a local checkout
@@ -17,10 +21,15 @@ Install dependencies and build the package from the repository root:
 ```powershell
 pnpm install
 pnpm --filter @kalex/dsh-proxy-provider build
-dsh plugin --profile web add C:/git/DSH/packages/dsh-proxy-provider
 ```
 
-For Desktop, select the built local package in the plugin manager instead of running the last command.
+In DSH Desktop, open **Plugins** > **Add plugin**, enter the path to the built package in the same source field, for example `C:/git/DSH/packages/dsh-proxy-provider`, then select **Install** > **Enable now**. Restart the app if DSH prompts you to.
+
+For a separate CLI profile:
+
+```powershell
+dsh plugin --profile web add C:/git/DSH/packages/dsh-proxy-provider
+```
 
 ## Package commands
 

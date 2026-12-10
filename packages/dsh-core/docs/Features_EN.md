@@ -17,8 +17,9 @@ The `--dsh-ui-*` CSS variables define colors, borders, shadows, and status color
 ## Hooks and utilities
 
 - `useDebouncedValue` updates a value after changes have stopped for a given interval.
-- `useLocalePreference`, `useEffectiveTheme`, and `useDshThemeRevision` provide the locale preference, current theme, and theme revision.
-- `classNames` combines CSS class names; `formatMessage` replaces positional placeholders such as `{0}` and `{1}`.
+- `readSavedLocale` and `persistLocale` read and save the language preference. `resolveDshLocale` determines the interface language from an explicit choice or the shell language.
+- `useEffectiveTheme` and `useDshThemeRevision` provide the current theme and its revision.
+- `cx` combines CSS class names; `formatMessage` replaces positional placeholders such as `{0}` and `{1}`.
 - `sanitizeHostInput` normalizes a host address entered by the user. `extractHost` extracts the host and any non-default port from a URL or returns `null` on failure.
 
 The package groups components, themes, hooks, utilities, types, and constants; it has no Host service or plugin entry point. Components use React and TypeScript with Sass styles. Vite builds the library, and Vitest runs the tests.

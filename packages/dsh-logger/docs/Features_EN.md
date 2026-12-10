@@ -1,6 +1,12 @@
 # Features
 
-The plugin writes structured records to a separate JSONL file for each participating package. If a new record would put the file over its size limit, the plugin drops the oldest records.
+The plugin writes structured records to JSONL files. File names replace `/` with `-`: for example, records from `@scope-a/b` and `@scope/a-b` can share `@scope-a-b.jsonl`. Each record keeps the exact package name in `packageName`.
+
+- If the new line fits on its own (including after truncation) but would put the file over its limit, the plugin drops whole lines, oldest first.
+- If the new line exceeds the limit on its own, the plugin tries to shorten `data` and marks it with `[Truncated]`.
+- If the line still does not fit, the plugin skips the record and leaves the old lines in the file.
+
+Enter the limit in MiB in settings. The minimum is 1 KiB (1,024 bytes).
 
 - `shared`: settings schemas and data masking rules.
 - `host`: the Cordis service `dshLoggerService`, settings storage through Config Editor, filtering, and writing to disk.

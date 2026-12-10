@@ -6,7 +6,7 @@
 
 A library of React components, themes, hooks, and utilities for DeepSeek Harness (DSH) plugins. Plugins can share buttons, inputs, and loading indicators, for example.
 
-This is not a DSH plugin. To use it in an external project, build the library and install its archive as described below. The archive includes JavaScript, styles, and TypeScript declarations.
+This is not a DSH plugin. To use it in an external project, install the ready-to-use archive from GitHub Releases or build it locally as described below. The archive includes JavaScript, styles, and TypeScript declarations.
 
 Stack: TypeScript, React, Sass, Vite, and Vitest.
 

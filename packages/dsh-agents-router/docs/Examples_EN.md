@@ -1,16 +1,12 @@
 # Examples in DSH
 
-## Plugin settings
+## Project settings
 
-On the **Plugins** page, select **Agent Instructions Router**. The settings are below the description.
-
-![Plugin settings](../assets/examples/plugin-settings.png)
+In the session, open **Router** > **Log and Project**. The options are under **Current project settings**. The **Plugin settings** button in the Router header opens global settings, not project settings.
 
 ## Active rules in a session
 
-Open **Router** and select **Active Rules** to see the instructions for the current workset.
-
-![Active rules in a session](../assets/examples/router_tab_rules.png)
+Open **Router** > **Memory and Workset**. **Connected rules** lists the instructions for the current workset and the unconditional global rules.
 
 ## Project instructions
 
@@ -20,4 +16,6 @@ Open the [demo project](../examples/demo-project/README.md) as a DSH working dir
 
 The **Memory and Workset** tab shows the estimated instruction token count and indicates when it exceeds the budget.
 
-![Token estimates and budget](../assets/examples/router_tab_memory.png)
+The screenshot below shows an earlier version of the interface.
+
+![Example token estimates and budget](../assets/examples/router_tab_memory.png)

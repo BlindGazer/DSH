@@ -106,17 +106,19 @@ export async function testProxyConnection(
             ok: false,
             tcpOk: false,
             httpOk: false,
-            error: 'Proxy host and port are required'
+            failureReason: 'testInvalidProxyAddress'
         };
     }
 
-    const tcp = await checkTcpReachability(profile.host, Number(profile.port), 5000);
+    const tcpTimeoutMs = 5000;
+    const tcp = await checkTcpReachability(profile.host, Number(profile.port), tcpTimeoutMs);
     if (!tcp.ok) {
         return {
             ok: false,
             tcpOk: false,
             httpOk: false,
-            error: `TCP connection to proxy ${profile.host}:${profile.port} failed (timeout 5000ms or connection refused)`
+            failureReason: 'testTcpUnreachable',
+            tcpTimeoutMs
         };
     }
 
@@ -129,6 +131,10 @@ export async function testProxyConnection(
             latencyMs: tcp.latencyMs,
             tcpLatencyMs: tcp.latencyMs
         };
+    }
+
+    if (!/^https?:\/\//i.test(trimmedUrl) || !URL.canParse(trimmedUrl)) {
+        return { ok: false, tcpOk: true, httpOk: false, tcpLatencyMs: tcp.latencyMs, failureReason: 'testInvalidUrl' };
     }
 
     let dispatcher: UndiciDispatcherLike | undefined;
@@ -162,7 +168,7 @@ export async function testProxyConnection(
                 status: 407,
                 latencyMs,
                 tcpLatencyMs: tcp.latencyMs,
-                error: 'Proxy Authentication Required (407): check username and password'
+                failureReason: 'testProxyAuthRequired'
             };
         }
 
@@ -179,40 +185,20 @@ export async function testProxyConnection(
         try {
             await (dispatcher as { close?: () => Promise<void> })?.close?.();
         } catch {}
-        const errorObj = err as { message?: string; cause?: { message?: string; code?: string } };
+        const errorObj = err as (NodeJS.ErrnoException & { cause?: NodeJS.ErrnoException }) | undefined;
+        const errors = [errorObj, errorObj?.cause];
+        const timedOut = errors.some(
+            error => error?.name === 'TimeoutError' || /^(ETIMEDOUT|UND_ERR_(CONNECT|HEADERS|BODY)_TIMEOUT)$/.test(error?.code ?? '')
+        );
+        const socksRefused = errors.some(error => error?.code === 'SOCKS_CONNECT_REJECTED');
         const rawMsg = [errorObj?.message, errorObj?.cause?.message, errorObj?.cause?.code].filter(Boolean).join(' - ');
 
-        if (/407|Proxy Authentication Required/i.test(rawMsg)) {
-            return {
-                ok: false,
-                tcpOk: true,
-                httpOk: false,
-                status: 407,
-                latencyMs,
-                tcpLatencyMs: tcp.latencyMs,
-                error: 'Proxy Authentication Required (407): check username and password'
-            };
-        }
-
-        if (/CERT_|certificate|UNABLE_TO_VERIFY|SELF_SIGNED|TLS/i.test(rawMsg)) {
-            return {
-                ok: false,
-                tcpOk: true,
-                httpOk: false,
-                latencyMs,
-                tcpLatencyMs: tcp.latencyMs,
-                error: `SSL/TLS certificate error (${rawMsg}). Enable "Ignore SSL / TLS certificate errors" if your proxy uses a corporate root CA.`
-            };
-        }
-
-        return {
-            ok: false,
-            tcpOk: true,
-            httpOk: false,
-            latencyMs,
-            tcpLatencyMs: tcp.latencyMs,
-            error: `HTTP request through proxy failed: ${rawMsg || String(err)}`
-        };
+        const failed = { ok: false, tcpOk: true, httpOk: false, latencyMs, tcpLatencyMs: tcp.latencyMs };
+        if (timedOut) return { ...failed, failureReason: 'testHttpTimeout' };
+        if (socksRefused) return { ...failed, failureReason: 'testSocksRefused' };
+        if (/407|Proxy Authentication Required/i.test(rawMsg)) return { ...failed, status: 407, failureReason: 'testProxyAuthRequired' };
+        if (/CERT_|certificate|UNABLE_TO_VERIFY|SELF_SIGNED|TLS/i.test(rawMsg)) return { ...failed, failureReason: 'testTlsError' };
+        return { ...failed, failureReason: 'testHttpRequestFailed' };
     } finally {
         try {
             await (dispatcher as { destroy?: () => Promise<void> })?.destroy?.();

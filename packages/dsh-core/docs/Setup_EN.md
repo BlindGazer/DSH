@@ -29,4 +29,4 @@ Within the monorepo, import components and utilities from the package:
 import { Button, ThemedSelect, SwitchControl, buildCoreThemeStyles } from '@kalex/dsh-core';
 ```
 
-Use the same import in external projects. The package is not published to the public npm registry: run `pnpm pack` in the library directory after building it, then install the archive with `pnpm add <path-to-archive>` in the consuming project.
+Use the same import in external projects. The package is not published to npm: download `dsh-core.tgz` from **Assets** in the desired [stable release](https://github.com/BlindGazer/DSH/releases) and install it with `pnpm add <path-to-archive>` from the consuming project. If the archive is missing, run `pnpm pack` in the library directory after building and install the resulting archive with the same command.

@@ -148,7 +148,7 @@ test('3. End-to-end HTTP Proxy (Basic Auth + 407) and Test Connection', async ()
         assert.equal(badResult.tcpOk, true);
         assert.equal(badResult.httpOk, false);
         assert.equal(badResult.status, 407);
-        assert.match(badResult.error, /407/);
+        assert.equal(badResult.failureReason, 'testProxyAuthRequired');
 
         // 3b. Correct password -> 404 from target is treated as success!
         const okResult = await testProxyConnection(
@@ -419,7 +419,7 @@ test('4. End-to-end SOCKS5 Proxy (RFC 1928 + RFC 1929 Auth) and globalThis.fetch
         );
         assert.equal(closedPortRes.ok, false);
         assert.equal(closedPortRes.tcpOk, false);
-        assert.match(closedPortRes.error, /TCP connection to proxy/);
+        assert.equal(closedPortRes.failureReason, 'testTcpUnreachable');
     } finally {
         await controller.dispose();
         socksServer.close();

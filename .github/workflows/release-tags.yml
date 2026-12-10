@@ -1,0 +1,146 @@
+name: Plugin packages and releases
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize, edited]
+  pull_request_target:
+    types: [closed, edited]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    if: github.event_name != 'pull_request_target' && (github.event.action != 'edited' || github.event.changes.base.ref.from != null)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 1 }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: '26.12.1'
+          package-manager-cache: false
+      - name: Check stable versions and release notes before packaging
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          node scripts/release-tags.ts check-stable "$BASE_SHA" "$GITHUB_SHA"
+          node scripts/release-tags.ts check-notes "$GITHUB_SHA"
+          node scripts/release-tags.ts check-notes "$HEAD_SHA"
+          node scripts/version-sync.ts --check
+          git checkout --detach "$HEAD_SHA"
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm version:sync --check
+      - run: pnpm build
+      - run: pnpm check
+      - run: pnpm test
+      - run: pnpm verify
+      - run: node scripts/pack-release.ts
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: plugin-packages
+          path: artifacts/release/*.tgz
+          if-no-files-found: error
+          overwrite: true
+
+  preview:
+    needs: verify
+    if: >-
+      ${{ !cancelled() && github.event.pull_request.head.repo.full_name == github.repository &&
+          (startsWith(github.event.pull_request.head.ref, 'feature/') || startsWith(github.event.pull_request.head.ref, 'bugfix/')) &&
+          github.event_name == 'pull_request' && needs.verify.result == 'success' }}
+    runs-on: ubuntu-latest
+    concurrency:
+      group: plugin-preview-tags
+      queue: max
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          # Публикуем только тот коммит внутреннего PR, который прошёл verify.
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: '26.12.1'
+          package-manager-cache: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: plugin-packages
+          path: artifacts/release
+      - name: Publish packages for the verified PR commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.number }}
+          VERIFIED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/release-tags.ts preview-versioned "$PR_NUMBER" "$GITHUB_REPOSITORY" "$VERIFIED_HEAD"
+
+  cleanup-preview:
+    if: >-
+      ${{ github.event_name == 'pull_request_target' &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          (startsWith(github.event.pull_request.head.ref, 'feature/') || startsWith(github.event.pull_request.head.ref, 'bugfix/')) &&
+          (github.event.action == 'closed' ||
+           (github.event.action == 'edited' && github.event.changes.base.ref.from == 'main')) }}
+    runs-on: ubuntu-latest
+    concurrency:
+      group: plugin-preview-tags
+      queue: max
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          # Очистка с pull_request_target никогда не исполняет код из PR.
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: '26.12.1'
+          package-manager-cache: false
+      - name: Remove preview tags for an ineligible PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.number }}
+        run: node scripts/release-tags.ts cleanup-preview "$PR_NUMBER" "$GITHUB_REPOSITORY"
+
+  stable:
+    needs: verify
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: plugin-stable-release
+      queue: max
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: '26.12.1'
+          package-manager-cache: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: plugin-packages
+          path: artifacts/release
+      - name: Publish the stable release and assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+        run: node scripts/release-tags.ts stable "$BEFORE" "$GITHUB_SHA"

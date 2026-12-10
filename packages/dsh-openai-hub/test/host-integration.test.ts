@@ -58,7 +58,7 @@ vi.mock('@earendil-works/pi-ai/providers/openai-codex', () => ({
     })
 }));
 vi.mock('../src/host/browser-login.ts', () => ({ loginBrowser: mocks.oauthLogin }));
-vi.mock('../src/host/usage.ts', () => ({ requestCodexUsage: mocks.usage }));
+vi.mock(import('../src/host/usage.ts'), async original => ({ ...(await original()), requestCodexUsage: mocks.usage }));
 vi.mock('../src/host/reset-credits.ts', () => ({
     createResetRedeemer: () => vi.fn(async () => 'reset'),
     requestResetCredits: mocks.resetCards
@@ -361,6 +361,48 @@ describe('OpenAI Hub host integration', () => {
         expect(mocks.providerStream.mock.calls.at(-1)?.[2]).toMatchObject({ transport: 'sse', fetch: hubFetch });
         expect(currentNetworkProvider()).toBeUndefined();
         expect(host.calls.resolved).toContain(personal.credentialKey);
+    });
+
+    it.each([
+        ['503 private response data', 'SERVER', 'HTTP 503 - OpenAI or the gateway reported a server error'],
+        ['Failed to extract accountId from token', 'PI_AI_ERROR', 'cannot identify the account; sign in again'],
+        ['private response data', 'PI_AI_ERROR', 'provider did not return a recognized error reason']
+    ])('shows a safe reason for a provider failure (%s)', async (errorMessage, code, detail) => {
+        const work = config('work', 'account-work');
+        const host = harness({ [work.credentialKey]: oauth('account-work') });
+        const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+        void new OpenAICodexAuthService(host.ctx, { accounts: [work] });
+        mocks.providerStream.mockImplementationOnce(() => {
+            const stream = createAssistantMessageEventStream();
+            const error = { ...assistantMessage, stopReason: 'error' as const, errorMessage };
+            stream.push({ type: 'error', reason: 'error', error });
+            stream.end(error);
+            return stream;
+        });
+
+        const chunks: StreamChunk[] = [];
+        for await (const chunk of registeredAdapter(host).stream({ provider: ProviderRoute, model: 'work/gpt-alpha', messages: [] })) {
+            chunks.push(chunk);
+        }
+
+        expect(chunks.at(-1)).toMatchObject({
+            type: 'finish',
+            reason: { kind: 'error', failure: { code, message: `OpenAI Hub request failed: ${detail}` } }
+        });
+    });
+
+    it('keeps the sign-in error when credential resolution fails before streaming', async () => {
+        const work = config('work', 'account-work');
+        const host = harness();
+        const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+        void new OpenAICodexAuthService(host.ctx, { accounts: [work] });
+
+        const stream = registeredAdapter(host).stream({ provider: ProviderRoute, model: 'work/gpt-alpha', messages: [] });
+
+        await expect(stream[Symbol.asyncIterator]().next()).rejects.toMatchObject({
+            code: 'MISSING_CREDENTIAL',
+            message: 'OpenAI Hub request failed: account requires sign-in'
+        });
     });
 
     it('persists renames without changing credential identity and removes only the selected account', async () => {
@@ -1000,7 +1042,32 @@ describe('OpenAI Hub host integration', () => {
         expect(JSON.stringify(result)).not.toContain('new-refresh-secret');
     });
 
-    it('restores only the last successful quota after a Host restart and rename', async () => {
+    it.each([
+        { balance: '12.50', unlimited: false },
+        { balance: '', unlimited: true }
+    ])('updates credits without limit windows (unlimited: $unlimited)', async ({ balance, unlimited }) => {
+        const work = config('work', 'work-id');
+        const host = harness({ [work.credentialKey]: oauth('work-id') });
+        const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+        void new OpenAICodexAuthService(host.ctx, { accounts: [work] });
+        try {
+            mocks.usage.mockResolvedValueOnce({ limited: false, limits: [], credits: { hasCredits: true, unlimited, balance } });
+            const available = await remote().refreshUsage({ accountLabel: 'work' });
+            expect(available.accounts[0]).toMatchObject({
+                usageStatus: 'ready',
+                usageLimits: [],
+                usageCredits: balance,
+                usageCreditsUnlimited: unlimited
+            });
+
+            const missing = await remote().refreshUsage({ accountLabel: 'work' });
+            expect(missing.accounts[0]).toMatchObject({ usageLimits: [], usageCredits: '', usageCreditsUnlimited: false });
+        } finally {
+            host.dispose();
+        }
+    });
+
+    it('restores the last successful windows and latest credits after a Host restart and rename', async () => {
         const home = mkdtempSync(join(tmpdir(), 'dsh-quota-'));
         const profile = join(home, 'profile');
         const cache = join(home, 'dsh', 'openai-hub');
@@ -1016,12 +1083,27 @@ describe('OpenAI Hub host integration', () => {
             const limits = [{ name: 'Codex', usedPercent: 42, windowSeconds: 18000, resetAt: Date.now() + 1000 }];
             mocks.usage.mockResolvedValueOnce({ limited: false, limits, credits: { hasCredits: true, unlimited: false, balance: '7' } });
             mocks.resetCards.mockResolvedValueOnce({ availableCount: 1, cards: [{ id: 'action-card-id' }] });
-            const success = await remote().refreshUsage({ accountLabel: 'work' });
+            await remote().refreshUsage({ accountLabel: 'work' });
             mocks.usage.mockRejectedValueOnce(new Error('Usage unavailable'));
             const failure = await remote().refreshUsage({ accountLabel: 'work' });
-            expect(failure.accounts[0]).toMatchObject({ usageStatus: 'error', usageLimits: limits });
-            const empty = await remote().refreshUsage({ accountLabel: 'work' });
-            expect(empty.accounts[0]).toMatchObject({ usageStatus: 'ready', usageLimits: limits });
+            expect(failure.accounts[0]).toMatchObject({ usageStatus: 'error', usageLimits: limits, usageCredits: '7' });
+            mocks.usage.mockResolvedValueOnce({
+                limited: false,
+                limits: [],
+                credits: { hasCredits: true, unlimited: false, balance: '0' }
+            });
+            mocks.resetCards.mockResolvedValueOnce({ availableCount: 1, cards: [{ id: 'action-card-id' }] });
+            const creditsOnly = await remote().refreshUsage({ accountLabel: 'work' });
+            expect(creditsOnly.accounts[0]).toMatchObject({ usageStatus: 'ready', usageLimits: limits, usageCredits: '0' });
+            mocks.resetCards.mockResolvedValueOnce({ availableCount: 1, cards: [] });
+            mocks.usage.mockResolvedValueOnce({ limited: false, limits, credits: undefined });
+            const partial = await remote().refreshUsage({ accountLabel: 'work' });
+            expect(partial.accounts[0]).toMatchObject({
+                usageStatus: 'error',
+                usageLimits: limits,
+                usageCredits: '0',
+                usageError: expect.stringContaining('incomplete credit data')
+            });
             first.remountAfterConfigEdit(nextConfig => {
                 first.dispose();
                 void new OpenAICodexAuthService(first.ctx, nextConfig);
@@ -1041,14 +1123,14 @@ describe('OpenAI Hub host integration', () => {
                     autoRefreshLimits: false,
                     usageStatus: 'ready',
                     usageLimits: limits,
-                    usageCredits: '7',
+                    usageCredits: '0',
                     usageResetCredits: 1,
                     resetCards: [],
-                    usageUpdatedAt: success.accounts[0]?.usageUpdatedAt
+                    usageUpdatedAt: partial.accounts[0]?.usageUpdatedAt
                 },
                 { accountLabel: 'neighbor', usageStatus: 'idle', usageLimits: [], usageUpdatedAt: 0 }
             ]);
-            expect(mocks.usage).toHaveBeenCalledTimes(3);
+            expect(mocks.usage).toHaveBeenCalledTimes(4);
             expect(readdirSync(profile)).toStrictEqual([]);
             const contents = readdirSync(cache).map(file => readFileSync(join(cache, file), 'utf8'));
             expect(contents).toHaveLength(1);

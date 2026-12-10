@@ -1,0 +1,61 @@
+# Versioning and releasing DSH packages
+
+[Русский](Versioning.md)
+
+Five plugins and two libraries share the version in the [root manifest](../package.json). The [GitHub Actions workflow](../.github/workflows/release-tags.yml) builds and verifies all seven packages, then publishes a separate `.tgz` for each in [GitHub Releases](https://github.com/BlindGazer/DSH/releases). Nothing is published to npm. `pnpm build` generates `lib/` for local installation; these files are not tracked in Git or included in PRs.
+
+## Set up GitHub Actions
+
+Enable GitHub Actions and allow the workflow to create and update the required tags and releases. Release notes do not require CI permission to write to branches or create PRs.
+
+Preview releases from internal branches use repository write access, so allow only trusted contributors to push to those branches. Preview cleanup runs code from `main`. If the workflow is not on `main` during the transition or repository policy blocks cleanup, manually remove only the preview release and tag for the closed or retargeted PR. If tagging a commit that changes workflow files fails with `403`, check the [GitHub token restrictions](https://github.com/orgs/community/discussions/116660).
+
+## Preview a branch
+
+1. Push a `feature/` or `bugfix/` branch to this repository and open a PR into `main`. Do not bump the version just for a preview. PRs from forks and branches in other categories do not get a preview release.
+2. Wait for the [PR check](https://github.com/BlindGazer/DSH/actions/workflows/release-tags.yml) to pass. The temporary release tag uses `<branch-suffix>-v<version>`: for example, `feature/versions-support` with root version `1.0.1` yields `versions-support-v1.0.1`. The archive is named `<slug>.tgz`, where `slug` is the package directory name.
+3. Copy the archive URL from the check summary. After a new commit passes checks, CI updates the archives and notes from that SHA, keeping the same URLs as long as the version in the tag stays the same. The run summary shows the SHA. Failed checks leave the previous build and notes available, and a late run for an outdated commit cannot overwrite the new preview. Replacing an archive does not update an installed plugin. CI removes the preview release and tag when the PR closes or is retargeted away from `main`. Do not use preview URLs for long-term installs.
+
+## Publish a stable version
+
+1. From the repository root, run `pnpm version:sync` to bump the patch version and synchronize all seven packages. To set a different version, edit the root version and run `pnpm version:sync --sync-only`. To check without writing, run `pnpm version:sync --check`.
+2. Review the [current release notes](#current-release-notes). Run `pnpm build`, `pnpm check`, `pnpm test`, and `pnpm verify`. Include the manifest changes and notes in the release PR, but not `lib/`.
+3. After the root version change merges into `main` and checks pass, CI publishes one stable release with a tag equal to the root version, such as `1.0.1` (without `v`). The release contains all seven `<slug>.tgz` archives and notes in Russian and English. If publishing fails, check the log in [Actions](https://github.com/BlindGazer/DSH/actions/workflows/release-tags.yml). For a temporary failure, rerun the original run.
+
+The transition uses `1.0.1`, the next release after the published `1.0.0`, rather than bumping the previous `2.0.0` manifest value.
+
+## Current release notes
+
+Keep one bilingual note in Git: [current-release.md](current-release.md). At the start of the first task on a new branch, reset the file to the two headings once. Do not reset it on a later push or when resuming the task. After implementing and verifying the change, add at least one non-empty item in each language and include the file in the PR before merging. Describe the result for users, not how it was implemented.
+
+```markdown
+## Русский
+
+- Кратко опишите изменение или исправление.
+
+## English
+
+- Briefly describe the same change or fix.
+```
+
+Before packaging, CI checks the notes in the PR head and the proposed merge commit. To validate committed notes locally, run `node scripts/release-tags.ts check-notes <SHA>`. The prerelease reads the file from the verified PR commit; the stable release reads it from the commit being released on `main`. CI does not edit the notes or create a commit, branch, or PR to clear them.
+
+Normally one PR corresponds to one release. Combine notes from multiple PRs manually only at the owner's explicit request. There is no automatic aggregation.
+
+## Choose a DSH install reference
+
+Use the `.tgz` from the release's **Assets**. GitHub's **Source code** archives are not installable packages. If the required `.tgz` is missing, [build and install the package locally](README_EN.md#dsh-desktop).
+
+| What to install | Example URL for Router |
+| --- | --- |
+| Latest stable release | `https://github.com/BlindGazer/DSH/releases/latest/download/dsh-agents-router.tgz` |
+| Specific stable release or rollback | `https://github.com/BlindGazer/DSH/releases/download/1.0.1/dsh-agents-router.tgz` |
+| Latest published build from the `feature/versions-support` PR for `1.0.1` | `https://github.com/BlindGazer/DSH/releases/download/versions-support-v1.0.1/dsh-agents-router.tgz` |
+
+`latest` selects the latest stable release at install time but does not enable automatic updates. For a specific version or a preview, copy the actual URL from the release or the PR check summary.
+
+In DSH Desktop, open **Plugins** > **Add plugin**, paste the full URL without quotes, select **Install**, and then select **Enable now**. Restart if DSH prompts you. Example for the separate `web` CLI profile:
+
+```powershell
+dsh plugin --profile web add 'https://github.com/BlindGazer/DSH/releases/download/1.0.1/dsh-agents-router.tgz'
+```

@@ -4,16 +4,24 @@
 
 > [GitHub BlindGazer/DSH](https://github.com/BlindGazer/DSH)
 
-A DeepSeek Harness (DSH) plugin for connecting model providers through proxies. In model settings, you can create HTTP, HTTPS, or SOCKS5 profiles, test the connection, and assign a profile to a provider. OpenAI Hub requests use the profile assigned to `openai-hub` regardless of destination. Requests without a provider context still use destination-based routes. Different ports on the same host can use different routes.
+A DeepSeek Harness (DSH) plugin for connecting model providers through proxies. In model settings, you can create HTTP, HTTPS, or SOCKS5 profiles, test the connection, and assign a profile to a provider.
+
+For an ordinary request, the plugin looks for an exact destination route (host and port) first, then falls back to the hostname. Different ports on the same host can use different routes. A conflict occurs when providers have the same address key but different connection settings.
+
+## OpenAI Hub exception
+
+[OpenAI Hub](../../dsh-openai-hub/docs/README_EN.md) works without this plugin. To route Hub requests through a proxy, assign a profile in the **OpenAI Hub** (`openai-hub`) row. Without that binding, Proxy does not assign a proxy for Hub, even if another provider has a route to the same host. If the assigned proxy is unavailable, Proxy does not retry directly. The Hub binding does not create hostname routes or change browser network settings.
 
 ## Installation
 
-**DSH Desktop:** open **Plugins**, select **Add plugin**, and paste: `github:BlindGazer/DSH#path:packages/dsh-proxy-provider`.
+Use the URL below only if the latest stable GitHub release includes this plugin's `.tgz` archive. Release `1.0.0` has no such archive; install from a [local build](Setup_EN.md#from-a-local-checkout) instead.
+
+**DSH Desktop:** open **Plugins** > **Add plugin**, paste `https://github.com/BlindGazer/DSH/releases/latest/download/dsh-proxy-provider.tgz`, then select **Install** > **Enable now**. Restart the app if DSH prompts you to. For a local build, enter the absolute path to the package directory in the same field instead of the archive URL.
 
 **Terminal:** replace `web` with your CLI profile name. The Desktop app manages the `desktop` profile.
 
 ```powershell
-dsh plugin --profile web add github:BlindGazer/DSH#path:packages/dsh-proxy-provider
+dsh plugin --profile web add https://github.com/BlindGazer/DSH/releases/latest/download/dsh-proxy-provider.tgz
 ```
 
 Stack: TypeScript, React, Cordis, undici, Vite, and Vitest.

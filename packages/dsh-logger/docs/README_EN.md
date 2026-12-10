@@ -4,16 +4,18 @@
 
 > [GitHub BlindGazer/DSH](../../../README.md)
 
-A DeepSeek Harness (DSH) plugin that writes logs for participating packages to separate JSONL files. Set the directory, log level, and size limit in DSH settings. Logging is off by default.
+A DeepSeek Harness (DSH) plugin that writes logs for participating packages to JSONL files. File names replace `/` with `-`, so two packages can share a file: `@scope-a/b` and `@scope/a-b` both write to `@scope-a-b.jsonl`. Set the directory, log level, and size limit in DSH settings. Logging is off by default.
 
 ## Installation
 
-**DSH Desktop:** open **Plugins**, select **Add plugin**, and paste: `github:BlindGazer/DSH#path:packages/dsh-logger`.
+Use the URL below only if the latest stable GitHub release includes this plugin's `.tgz` archive. Release `1.0.0` has no such archive; install from a [local build](Setup_EN.md#from-a-local-checkout) instead.
+
+**DSH Desktop:** open **Plugins**, select **Add plugin**, and enter `https://github.com/BlindGazer/DSH/releases/latest/download/dsh-logger.tgz` or the absolute path to the local build's package directory in the same field. Click **Install**, then **Enable now**. Restart DSH if prompted. Turn on logging separately in [DSH logger settings](Examples_EN.md).
 
 **Terminal:** replace `web` with your CLI profile name. The Desktop app manages the `desktop` profile.
 
 ```powershell
-dsh plugin --profile web add github:BlindGazer/DSH#path:packages/dsh-logger
+dsh plugin --profile web add https://github.com/BlindGazer/DSH/releases/latest/download/dsh-logger.tgz
 ```
 
 Stack: TypeScript, Cordis, React, Vite, and Vitest. To connect your own package, use `@kalex/dsh-logger-core`.

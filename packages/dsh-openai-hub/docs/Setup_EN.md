@@ -2,35 +2,40 @@
 
 Requires DSH `>=0.2.2-rc.5`, Node.js `>=22.19.0` for CLI installation, and a ChatGPT account with Codex access.
 
-## From GitHub
+## From a GitHub release
 
-In DSH Desktop, open the plugin manager and add `github:BlindGazer/DSH#path:packages/dsh-openai-hub`. For a separate CLI profile (for example, `web`):
+Use the URL below only if the latest stable GitHub release includes this plugin's `.tgz` archive. Release `1.0.0` has no such archive; install from a [local build](#from-a-local-checkout) instead.
+
+In DSH Desktop, open **Plugins** > **Add plugin**, enter `https://github.com/BlindGazer/DSH/releases/latest/download/dsh-openai-hub.tgz`, select **Install**, then **Enable now**. Restart DSH if prompted. See the [general Desktop installation instructions](../../../docs/README_EN.md#dsh-desktop).
+
+For a separate CLI profile (for example, `web`):
 
 ```powershell
-dsh plugin --profile web add github:BlindGazer/DSH#path:packages/dsh-openai-hub
+dsh plugin --profile web add https://github.com/BlindGazer/DSH/releases/latest/download/dsh-openai-hub.tgz
 ```
 
 ## From a local checkout
 
-Run from the repository root:
+Build the package from the repository root:
 
 ```powershell
 pnpm install
 pnpm --filter @kalex/dsh-openai-hub build
+```
+
+For Desktop, open **Plugins** > **Add plugin**, enter the built package's absolute path in the same field instead of the archive URL, select **Install**, then **Enable now**. Restart DSH if prompted.
+
+For a separate CLI profile, use the path to your local checkout:
+
+```powershell
 dsh plugin --profile web add C:/git/DSH/packages/dsh-openai-hub
 ```
 
-For Desktop, select the built local package in the plugin manager instead of running the last command. Restart DSH if required after installation.
-
-## Switching from the legacy OpenAI Codex plugin
-
-Back up any profile settings you need, sign out of the old plugin, and remove it from the profile. Install OpenAI Hub and sign in again. Credentials and settings are not guaranteed to migrate. Installing or removing a plugin in one profile does not change another profile.
-
 ## Manual checks
 
-1. In model settings, add two accounts with different labels. In the `OpenAI Hub` group, check that models appear as `<label>/<model ID>` and that each account card opens its own model list.
-2. Refresh the catalog. If refresh fails, the previous catalog remains available; before the first successful fetch, the local catalog is used.
-3. Verify that automatic quota refresh is enabled for new accounts. Check that the chat status shows the quota for the account of the selected OpenAI Hub model.
+1. In **Settings** > **Models**, [add two accounts](Examples_EN.md#add-an-account) with different labels. In the `OpenAI Hub` group, check that models appear as `<label>/<model ID>` and that each account card opens its own model list.
+2. Use **Refresh models** in account settings. If refresh fails, the last available list stays in use; before the first successful fetch, the local catalog is used.
+3. Verify that automatic quota refresh is enabled for new accounts. Select an OpenAI Hub model in chat and expect the indicator once at least one limit window is available for its account. If needed, click **Refresh usage** in account settings. The indicator may be absent while there is no data: this does not mean zero remaining quota or a model selection error.
 4. After renaming a label, select the model again. Remove one account and check that the other account's catalog remains available. Remove the last account and check that the add-account prompt returns.
 
 Use DSH manually to verify real sign-in. Automated tests do not require real tokens.
