@@ -1,6 +1,6 @@
 {
 	"name": "@kalex/dsh-core",
-	"version": "1.0.1",
+	"version": "1.0.2",
 	"description": "Shared UI components, DSH + Google Material 3 design system, hooks, localization, and core contracts for DeepSeek Harness plugins",
 	"type": "module",
 	"main": "./lib/index.js",

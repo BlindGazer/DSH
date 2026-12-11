@@ -1,6 +1,6 @@
 {
   "name": "@kalex/dsh-plugins",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "private": true,
   "description": "Reference monorepo for DeepSeek Harness (DSH) plugins and shared UI/core library",
   "type": "module",

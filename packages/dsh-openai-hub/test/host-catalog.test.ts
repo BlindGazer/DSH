@@ -1,7 +1,21 @@
 import { describe, expect, it, vi } from 'vitest';
 import { CATALOG_URL, localCatalog, requestCatalog } from '../src/host/catalog.ts';
 
+function withRegistry(catalogFetch: typeof fetch) {
+    return vi.fn<typeof fetch>((url, options) =>
+        url === 'https://registry.npmjs.org/@openai%2fcodex/latest'
+            ? Promise.resolve(Response.json({ version: '1.23.45' }))
+            : catalogFetch(url, options)
+    );
+}
+
 describe('authenticated Codex catalog', () => {
+    it('does not send account credentials if the version is missing or invalid', async () => {
+        const fetchImpl = vi.fn<typeof fetch>(async () => Response.json({ version: 'latest' }));
+        await expect(requestCatalog({ access: 'synthetic-access', accountId: 'synthetic-account-id' }, fetchImpl)).rejects.toThrow();
+        expect(fetchImpl).toHaveBeenCalledTimes(1);
+        expect(fetchImpl.mock.calls[0]?.[1]?.headers).toBeUndefined();
+    });
     it('loads synthetic Sol/Astra 6.2 entries and uses protected headers only on the upstream request', async () => {
         const fetchImpl = vi.fn<typeof fetch>(
             async () =>
@@ -17,8 +31,10 @@ describe('authenticated Codex catalog', () => {
                 )
         );
         const diagnostics: Array<{ endpoint: string; httpStatus: number; responseShape: string; count: number }> = [];
-        const models = await requestCatalog({ access: 'synthetic-access', accountId: 'synthetic-account-id' }, fetchImpl, value =>
-            diagnostics.push(value)
+        const models = await requestCatalog(
+            { access: 'synthetic-access', accountId: 'synthetic-account-id' },
+            withRegistry(fetchImpl),
+            value => diagnostics.push(value)
         );
         expect(models.map(model => [model.id, model.contextWindow, model.maxTokens])).toEqual(
             expect.arrayContaining([
@@ -38,7 +54,7 @@ describe('authenticated Codex catalog', () => {
             }
         ]);
         expect(fetchImpl).toHaveBeenCalledWith(
-            CATALOG_URL,
+            `${CATALOG_URL}?client_version=1.23.45`,
             expect.objectContaining({
                 redirect: 'error',
                 headers: {
@@ -53,23 +69,25 @@ describe('authenticated Codex catalog', () => {
     });
     it('accepts the API data/id envelope and retains the local baseline for empty remote data', async () => {
         const fetchImpl = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ data: [{ id: 'gpt-6.2-sol' }] })));
-        const remote = await requestCatalog({ access: 'synthetic-access', accountId: 'synthetic-account-id' }, fetchImpl);
+        const remote = await requestCatalog({ access: 'synthetic-access', accountId: 'synthetic-account-id' }, withRegistry(fetchImpl));
         expect(remote.map(model => model.id)).toContain('gpt-6.2-sol');
         fetchImpl.mockResolvedValueOnce(new Response('{"models":[]}'));
-        const empty = await requestCatalog({ access: 'synthetic-access', accountId: 'synthetic-account-id' }, fetchImpl);
+        const empty = await requestCatalog({ access: 'synthetic-access', accountId: 'synthetic-account-id' }, withRegistry(fetchImpl));
         expect(empty.map(model => model.id)).toEqual(localCatalog().map(model => model.id));
     });
     it('does not copy failed response bodies into diagnostics', async () => {
         const fetchImpl = vi.fn<typeof fetch>(async () => new Response('private-upstream-response', { status: 503 }));
-        await expect(requestCatalog({ access: 'synthetic-access', accountId: 'synthetic-account-id' }, fetchImpl)).rejects.toThrow(
-            'OpenAI Hub catalog request failed'
-        );
+        await expect(
+            requestCatalog({ access: 'synthetic-access', accountId: 'synthetic-account-id' }, withRegistry(fetchImpl))
+        ).rejects.toThrow('OpenAI Hub catalog request failed');
     });
     it('records safe metadata when the response body is not valid JSON', async () => {
         const fetchImpl = vi.fn<typeof fetch>(async () => new Response('not-json'));
         const diagnostics: Array<{ endpoint: string; httpStatus: number; responseShape: string; count: number }> = [];
         await expect(
-            requestCatalog({ access: 'synthetic-access', accountId: 'synthetic-account-id' }, fetchImpl, value => diagnostics.push(value))
+            requestCatalog({ access: 'synthetic-access', accountId: 'synthetic-account-id' }, withRegistry(fetchImpl), value =>
+                diagnostics.push(value)
+            )
         ).rejects.toThrow('OpenAI Hub catalog response was invalid');
         expect(diagnostics).toEqual([
             {
@@ -86,7 +104,9 @@ describe('authenticated Codex catalog', () => {
         const fetchImpl = vi.fn<typeof fetch>(async () => new Response('null'));
         const diagnostics: Array<{ endpoint: string; httpStatus: number; responseShape: string; count: number }> = [];
         await expect(
-            requestCatalog({ access: 'synthetic-access', accountId: 'synthetic-account-id' }, fetchImpl, value => diagnostics.push(value))
+            requestCatalog({ access: 'synthetic-access', accountId: 'synthetic-account-id' }, withRegistry(fetchImpl), value =>
+                diagnostics.push(value)
+            )
         ).rejects.toThrow('OpenAI Hub catalog response was invalid');
         expect(diagnostics).toEqual([
             {
@@ -101,10 +121,14 @@ describe('authenticated Codex catalog', () => {
     });
     it('rejects malformed or oversized catalogs rather than replacing the last successful set', async () => {
         const fetchImpl = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ models: [{ slug: 'invalid model id' }] })));
-        await expect(requestCatalog({ access: 'synthetic-access', accountId: 'synthetic-account-id' }, fetchImpl)).rejects.toThrow();
+        await expect(
+            requestCatalog({ access: 'synthetic-access', accountId: 'synthetic-account-id' }, withRegistry(fetchImpl))
+        ).rejects.toThrow();
         fetchImpl.mockResolvedValueOnce(
             new Response(JSON.stringify({ models: Array.from({ length: 101 }, (_, i) => ({ slug: `model-${i}` })) }))
         );
-        await expect(requestCatalog({ access: 'synthetic-access', accountId: 'synthetic-account-id' }, fetchImpl)).rejects.toThrow();
+        await expect(
+            requestCatalog({ access: 'synthetic-access', accountId: 'synthetic-account-id' }, withRegistry(fetchImpl))
+        ).rejects.toThrow();
     });
 });
