@@ -56,7 +56,11 @@ export function apply(ctx: CordisHostPluginContext, config: Partial<KalexProvide
             controller.dispose().catch(() => {});
         });
     }
-    registerHttpRoutes(ctx, controller);
+    registerHttpRoutes(ctx, controller, () => {
+        const message = `[${name}] Connection test request failed`;
+        console.error(message);
+        logger.error(message, { event: 'connection_test_request_failed', operation: 'test_connection' });
+    });
 }
 
 export {

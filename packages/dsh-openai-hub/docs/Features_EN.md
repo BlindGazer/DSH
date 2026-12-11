@@ -2,17 +2,23 @@
 
 ## Accounts and sign-in
 
-Add an account in Settings -> Models. Before starting OAuth, enter a unique label of 1 to 32 characters. Start with a lowercase ASCII letter and use only lowercase ASCII letters, digits, or hyphens for the remaining characters. The label can be changed on the account card. Browser OAuth and device-code sign-in are available. If the browser sign-in dialog asks for a callback URL, paste the full redirected URL into that dialog only.
+Add an account in **Settings** > **Models**. Before signing in, enter a unique label of 1 to 32 characters. Start with a lowercase ASCII letter and use only lowercase ASCII letters, digits, or hyphens for the remaining characters. You can change the label in the account card. You can [sign in by link or device code](Examples_EN.md#add-an-account). If the account is already connected using the same method, use **Sign in** on the existing entry to keep its settings.
 
 ## Combined model catalog
 
-OpenAI Hub registers a single static provider route, `openai-hub`, grouped as `OpenAI Hub`. After login and on manual refresh, the plugin loads the authenticated API catalog and combines models from all configured accounts. Model IDs/names use `<accountLabel>/<upstreamModelId>`. A request uses the matching account's credentials and sends the original model ID to the API. If catalog loading fails, the last successful catalog is retained; until the first success the bundled local `pi-ai` catalog is used and the refresh error is shown.
+OpenAI Hub registers one `openai-hub` route for all accounts under `OpenAI Hub`. Public model IDs use `<label>/<upstream ID>`. For a request, the plugin uses the matching account's credentials and sends the original model ID to the API.
 
-Each account has its own information block and model modal. Renaming a label rebuilds that account's public model IDs; old history references are stale and history is not rewritten.
+After sign-in and on manual refresh, Hub fetches the catalog through the API on behalf of the account. Hub merges it with the local `pi-ai` catalog by ID: local models stay in the list, and the API can add models and update metadata for matching models, such as the context window and output token limit. For models not in the local catalog, Hub uses the Codex metadata template and applies the API token limits when supplied. A successful empty API response yields the local catalog, not an empty list. If refresh fails, Hub keeps the last available list, or the local catalog if no fetch has succeeded yet. The Host records a separate refresh error status.
+
+Each account has its own model list settings. Refresh preserves display names, order, and enabled state for models that remain in the merged catalog. New models are enabled by default, and models no longer in the merged catalog are removed from the list. Renaming a label changes public IDs without rewriting history, so you may need to select a model again in an existing conversation.
 
 ## Quota display and refresh
 
-Quota is shown for the selected OpenAI Hub model/account only, and hidden for another provider or stale selection. Automatic quota refresh is persisted separately per account and enabled by default. Polling normally runs every five minutes. For the account/model selected in chat, polling runs every minute if the nearest applicable remaining quota is below 25%. Applicable window priority is hourly, then five-hour, then daily. Polling pauses while the DSH page is hidden and runs once when it becomes visible again.
+The chat indicator is shown only for the selected OpenAI Hub model and its account, when at least one limit window is available. It is hidden for another provider, a stale selection, or missing data. Missing data does not mean zero remaining quota.
+
+Automatic quota refresh is configured per account and enabled by default. If no limit windows are available when auto-refresh is enabled, Hub requests them immediately, even if the credit balance is already known. It then normally polls every five minutes. For the account of the selected chat model, it runs every minute if less than 25% of the applicable quota remains. Window priority for choosing the interval is hourly, then five-hour, then daily. Polling pauses while the DSH page is hidden and runs once when it becomes visible again.
+
+Turning off auto-refresh does not discard the last known limits. The Host saves them per account and restores them on startup; a failed refresh or a response without limit windows does not replace the saved windows. If the response omits credit information, Hub keeps the last known balance and shows an error notification. An explicit response that there are no credits clears the old balance without an error. [Manual refresh and reset cards](Examples_EN.md#quotas) apply to the selected account.
 
 ## Account removal
 
@@ -26,4 +32,4 @@ The plugin uses DSH's network route and does not configure a proxy itself.
 - `src/host/`: Cordis plugin, OAuth, model catalog, quotas, and pi-ai adapter.
 - `src/client/`: React settings and quota indicator. Vite builds the package and Vitest runs the tests.
 
-See the [workflow](Workflow.md) and [manual checks](Setup_EN.md).
+See the [English-language technical reference](Workflow.md) and [manual checks](Setup_EN.md).

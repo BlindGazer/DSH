@@ -70,7 +70,7 @@ export function establishSocks5Tunnel(
         };
 
         const timer = setTimeout(() => {
-            fail(new Error(`SOCKS5 connection to ${proxyProfile.host}:${proxyProfile.port} timed out (${timeoutMs}ms)`));
+            fail(Object.assign(new Error('SOCKS5 connection timed out'), { code: 'ETIMEDOUT' }));
         }, timeoutMs);
 
         let buffer = Buffer.alloc(0);
@@ -139,7 +139,11 @@ export function establishSocks5Tunnel(
                         return;
                     }
                     if (rep !== 0x00) {
-                        fail(new Error(`SOCKS5 CONNECT failed with reply code 0x${rep.toString(16)}`));
+                        fail(
+                            Object.assign(new Error(`SOCKS5 CONNECT failed with reply code 0x${rep.toString(16)}`), {
+                                code: 'SOCKS_CONNECT_REJECTED'
+                            })
+                        );
                         return;
                     }
 

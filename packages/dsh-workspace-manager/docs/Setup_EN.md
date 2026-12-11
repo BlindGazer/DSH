@@ -2,12 +2,16 @@
 
 Requires DSH `>=0.2.2-rc.5`. Building from source requires Node.js and pnpm. Worktree operations require Git on the DSH Host and a repository with at least one commit.
 
-## From GitHub
+## From a GitHub release
 
-In DSH Desktop, open the plugin manager and add `github:BlindGazer/DSH#path:packages/dsh-workspace-manager`. For a separate CLI profile (for example, `web`):
+Use the URL below only if the latest stable GitHub release includes this plugin's `.tgz` archive. Release `1.0.0` has no such archive; install from a [local build](#from-a-local-checkout) instead.
+
+**DSH Desktop:** open **Plugins** > **Add plugin**, paste `https://github.com/BlindGazer/DSH/releases/latest/download/dsh-workspace-manager.tgz`, select **Install**, then **Enable now**. Restart DSH if prompted. See also the [general instructions](../../../docs/README_EN.md#installation).
+
+**Separate CLI profile** (for example, `web`):
 
 ```powershell
-dsh plugin --profile web add github:BlindGazer/DSH#path:packages/dsh-workspace-manager
+dsh plugin --profile web add https://github.com/BlindGazer/DSH/releases/latest/download/dsh-workspace-manager.tgz
 ```
 
 ## From a local checkout
@@ -17,10 +21,15 @@ Install dependencies and build the package from the repository root:
 ```powershell
 pnpm install
 pnpm --filter @kalex/dsh-workspace-manager build
-dsh plugin --profile web add C:/git/DSH/packages/dsh-workspace-manager
 ```
 
-For Desktop, select the built local package in the plugin manager instead of running the last command.
+**DSH Desktop:** follow the same steps above, but paste the absolute path to the built package directory into the same field, for example `C:/git/DSH/packages/dsh-workspace-manager`.
+
+**Separate CLI profile:**
+
+```powershell
+dsh plugin --profile web add C:/git/DSH/packages/dsh-workspace-manager
+```
 
 ## Package commands
 

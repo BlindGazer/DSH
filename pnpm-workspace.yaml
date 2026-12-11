@@ -1,5 +1,7 @@
 packages:
   - "packages/*"
+# Одинаковые имена каталогов зависимостей нужны для сравнения сборок Windows и Linux.
+virtualStoreDirMaxLength: 60
 allowBuilds:
   '@google/genai': true
   '@parcel/watcher': true

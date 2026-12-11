@@ -82,7 +82,7 @@ export function CodexAccountCard({ account, controller, locale, text }: CodexAcc
                         ) : undefined}
                     </div>
                     {account.usageLimited ? <p>{text('usageLimited')}</p> : undefined}
-                    {account.usageCredits ? (
+                    {account.usageCreditsUnlimited || account.usageCredits !== '' ? (
                         <p>
                             {text('credits')}:{' '}
                             {account.usageCreditsUnlimited

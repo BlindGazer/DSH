@@ -4,6 +4,7 @@ import { TYPERT_REMOTE } from '../shared/remote.ts';
 import { startAccountPolling } from './features/settings/accountPollingLifetime.ts';
 import { CodexModelsFooterEntry } from './features/settings/CodexModelsFooterEntry.tsx';
 import { CodexQuotaDock } from './features/settings/CodexQuotaDock.tsx';
+import { CodexUsageNotification } from './features/settings/CodexUsageNotification.tsx';
 import { ensureCodexFooterStyles } from './features/settings/codexFooterStyles.ts';
 import type { OpenAICodexClientContext } from './features/settings/openAICodexRuntime.ts';
 import { OpenAICodexController, registerCodexSlot } from './features/settings/openAICodexRuntime.ts';
@@ -41,6 +42,14 @@ export async function apply(context: OpenAICodexClientContext): Promise<() => Pr
         { name: 'conversation.composer.dock', id: 'openai-hub-quota', order: 2, locale: namespace },
         CodexQuotaDock,
         { controller, directories: context.modelDirectories },
+        error => remote.reportUiError(error),
+        componentId => remote.reportUiReady(componentId)
+    );
+    registerCodexSlot(
+        context,
+        { name: 'shell.overlay', id: 'openai-hub-usage-error', locale: namespace },
+        CodexUsageNotification,
+        { controller },
         error => remote.reportUiError(error),
         componentId => remote.reportUiReady(componentId)
     );

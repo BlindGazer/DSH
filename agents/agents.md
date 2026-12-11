@@ -21,6 +21,12 @@ The agent's base role is defined by the active profile and system instructions; 
 - Perform commit, amend, push, and PR operations only at a person's explicit request (exception: when closing a completed item in OpenSpec `tasks.md`, the agent commits the stage through the [commit](/agents/skills/commit/SKILL.md) skill). Do not bypass hooks or force-push to `main` or `master`.
 - Run `pnpm fix` and `pnpm check` for code validation and automatic fixes instead of manual formatting.
 
+## Current release notes
+
+- At the start of the first task on a new task branch, reset the tracked [current release notes](/docs/current-release.md) once to the `## Русский` and `## English` headings. Do not reset the file on a later push or when resuming the task.
+- After implementing and verifying the task, write at least one non-empty user-facing item per language and include the file in Git before the PR is merged. Follow the [release note format](/docs/Versioning_EN.md#current-release-notes).
+- Normally one PR corresponds to one release. Combine notes from multiple PRs only at the owner's explicit request. CI reads the notes and never edits or clears them.
+
 ## Language and reports
 
 - Follow the rules in [human-communication](/agents/rules/human-communication.md) and [no-fancy-symbols](/agents/rules/no-fancy-symbols.md).

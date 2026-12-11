@@ -1,6 +1,6 @@
 {
   "name": "@kalex/dsh-logger",
-  "version": "2.0.0",
+  "version": "1.0.1",
   "description": "Centralizes logging and log settings for integrated DSH plugins.",
   "icon": "assets/icon.svg",
   "repository": {

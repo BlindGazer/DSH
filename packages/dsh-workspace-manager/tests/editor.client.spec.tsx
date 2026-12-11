@@ -1,21 +1,37 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { WorkspaceAddirModal, type WorkspaceEditorProps } from '../src/client/features/manage-workspaces/components/WorkspaceAddirModal.tsx'
-import { fetchWorkspaceDirectories, replaceWorkspaceDirectories } from '../src/client/features/manage-workspaces/services/addirApi.ts'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import type { WorkspaceEditorProps } from '../src/client/features/manage-workspaces/components/WorkspaceAddirModal.tsx'
+import type * as AddirApi from '../src/client/features/manage-workspaces/services/addirApi.ts'
 import { ru } from '../src/shared/constants/localizations/WorkspaceManagerLocalization.ts'
 import { ensureWorkspaceManagerStyles } from '../src/client/features/manage-workspaces/workspaceManagerStyles.ts'
 
-vi.mock('../src/client/features/manage-workspaces/services/addirApi.ts', () => ({ fetchWorkspaceDirectories: vi.fn(), replaceWorkspaceDirectories: vi.fn() }))
-afterEach(() => { cleanup(); vi.resetAllMocks(); document.documentElement.removeAttribute('data-theme') })
+const api = '../src/client/features/manage-workspaces/services/addirApi.ts'
+const fetchWorkspaceDirectories = vi.fn<typeof AddirApi.fetchWorkspaceDirectories>()
+const replaceWorkspaceDirectories = vi.fn<typeof AddirApi.replaceWorkspaceDirectories>()
 
-function editor(overrides: Partial<WorkspaceEditorProps> = {}) {
+afterEach(() => {
+  cleanup()
+  vi.doUnmock(api)
+  vi.resetModules()
+  fetchWorkspaceDirectories.mockReset()
+  replaceWorkspaceDirectories.mockReset()
+  document.documentElement.removeAttribute('data-theme')
+})
+
+async function editor(overrides: Partial<WorkspaceEditorProps> = {}) {
+  // Общий кеш Vitest может уже содержать редактор, импортированный другим тестом.
+  vi.resetModules()
+  vi.doMock(api, () => ({ fetchWorkspaceDirectories, replaceWorkspaceDirectories }))
+  const { WorkspaceAddirModal } = await import('../src/client/features/manage-workspaces/components/WorkspaceAddirModal.tsx')
   const props: WorkspaceEditorProps = {
     target: { workspaceId: 'project', displayTitle: 'Project', path: '/projects/main' },
     onClose: vi.fn(), rename: vi.fn(async () => {}), removeWorkspace: vi.fn(async () => {}),
     pick: vi.fn(async () => '/projects/shared'), t: key => ru[key], ...overrides,
   }
-  render(<WorkspaceAddirModal {...props} />)
+  await act(async () => {
+    render(<WorkspaceAddirModal {...props} />)
+  })
   return props
 }
 async function loaded() { await waitFor(() => expect(screen.getByRole('button', { name: 'Сохранить' }).hasAttribute('disabled')).toBe(false)) }
@@ -25,7 +41,7 @@ describe('project editor', () => {
     document.documentElement.dataset.theme = theme
     vi.mocked(fetchWorkspaceDirectories).mockResolvedValue([])
     ensureWorkspaceManagerStyles()
-    editor()
+    await editor()
     await loaded()
 
     const dialog = screen.getByTestId('dsh-modal-card')
@@ -40,7 +56,7 @@ describe('project editor', () => {
   it('calls the native picker directly and commits the complete draft only on Save', async () => {
     vi.mocked(fetchWorkspaceDirectories).mockResolvedValue([])
     vi.mocked(replaceWorkspaceDirectories).mockResolvedValue()
-    const props = editor()
+    const props = await editor()
     await loaded()
     fireEvent.click(screen.getByRole('button', { name: 'Добавить каталог' }))
     await screen.findByText('shared')
@@ -57,7 +73,7 @@ describe('project editor', () => {
 
   it('leaves saved associations unchanged when selection or editing is cancelled', async () => {
     vi.mocked(fetchWorkspaceDirectories).mockResolvedValue([{ path: '/projects/saved', alias: 'saved', readOnly: false }])
-    const props = editor({ pick: vi.fn(async () => undefined) })
+    const props = await editor({ pick: vi.fn(async () => undefined) })
     await loaded()
     fireEvent.click(screen.getByRole('button', { name: 'Добавить каталог' }))
     await waitFor(() => expect(screen.getByRole('button', { name: 'Добавить каталог' }).hasAttribute('disabled')).toBe(false))
@@ -72,7 +88,7 @@ describe('project editor', () => {
   it('keeps the draft open and restores the title when association persistence fails', async () => {
     vi.mocked(fetchWorkspaceDirectories).mockResolvedValue([])
     vi.mocked(replaceWorkspaceDirectories).mockRejectedValue(new Error('Disk is unavailable'))
-    const props = editor()
+    const props = await editor()
     await loaded()
     fireEvent.change(screen.getByDisplayValue('Project'), { target: { value: 'Updated' } })
     fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }))
@@ -84,7 +100,7 @@ describe('project editor', () => {
 
   it('blocks Save after a load failure instead of replacing unread associations with an empty list', async () => {
     vi.mocked(fetchWorkspaceDirectories).mockRejectedValue(new Error('HTTP 404'))
-    editor()
+    await editor()
     expect(await screen.findByText('HTTP 404')).toHaveProperty('textContent', 'HTTP 404')
     expect(screen.getByRole('button', { name: 'Сохранить' }).hasAttribute('disabled')).toBe(true)
     expect(screen.getByRole('button', { name: 'Повторить' })).toBeTruthy()

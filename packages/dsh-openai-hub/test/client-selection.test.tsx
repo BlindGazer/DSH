@@ -94,10 +94,13 @@ describe('selected OpenAI Hub account', () => {
         await vi.advanceTimersByTimeAsync(300000);
         expect(h.remote.refreshUsage).toHaveBeenCalledOnce();
     });
-    it('fetches missing quota immediately when automatic refresh is enabled and stops the timer when disabled', async () => {
+    it.each([
+        { usageCredits: '', usageUpdatedAt: 0 },
+        { usageCredits: '10', usageUpdatedAt: 123456789 }
+    ])('fetches missing windows immediately on enable with usageUpdatedAt=$usageUpdatedAt and stops on disable', async usage => {
         vi.useFakeTimers();
         Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
-        const empty = { ...account('work'), usageStatus: 'idle' as const, usageLimits: [], usageUpdatedAt: 0 };
+        const empty = { ...account('work'), usageStatus: 'idle' as const, usageLimits: [], ...usage };
         const h = harness([empty]);
         const stop = startAccountPolling(h.controller);
         try {

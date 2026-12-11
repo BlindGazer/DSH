@@ -1,6 +1,6 @@
 {
   "name": "@kalex/dsh-workspace-manager",
-  "version": "2.0.0",
+  "version": "1.0.1",
   "description": "Multi-directory workspaces for DeepSeek Harness",
   "icon": "assets/icon.svg",
   "repository": {

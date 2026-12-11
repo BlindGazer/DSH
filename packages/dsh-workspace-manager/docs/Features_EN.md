@@ -2,9 +2,9 @@
 
 ## Linked directories
 
-Open the directory editor from the workspace menu. For each directory, enter an absolute path on the DSH Host, an alias, and an optional description. Enable read-only access if needed.
+Open the directory editor from the workspace menu. For each directory, enter an absolute path on the DSH Host, an alias, and an optional description. Turn on **Read only** if needed.
 
-Access checks use canonical paths, including symbolic link targets. The plugin rejects writes through DSH file tools to a directory marked as read-only. This setting does not change filesystem permissions.
+In the global plugin settings, **Read-only protection** is on by default. It blocks writes to marked directories through the built-in DSH tools (`write`, `edit`, `write_file`, `edit_file`) and checks canonical paths, including symbolic link targets. If the primary directory is inside a linked parent directory, the parent's flag does not apply within the primary directory. This protection does not change OS permissions or restrict arbitrary processes.
 
 ## Git worktrees
 
@@ -12,7 +12,9 @@ Choose **New worktree session** from the `...` menu. You can create a branch fro
 
 By default, the plugin creates worktrees under `.worktrees` in the workspace directory. You can change the base path. When creating a worktree in the default location, the plugin adds `/.worktrees/` to `.gitignore` if Git does not already ignore that directory.
 
-**Delete worktree** is available in the main workspace menu when additional worktrees exist. Select a worktree by branch and path. You can also request a branch merge and deletion in the dialog. Archiving a session does not remove its worktree. Move important ignored files elsewhere before deletion: they do not block removal and may be lost.
+Before deleting a worktree, move important files that Git ignores elsewhere: they do not block removal and may be lost. Uncommitted changes and untracked files that Git does not ignore do block removal.
+
+**Delete worktree** is available in the main workspace menu when additional worktrees exist. Select a worktree by branch and path. You can also request a branch merge and deletion in the dialog. Archiving a session does not remove its worktree.
 
 ## VS Code
 

@@ -1,7 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import http from 'node:http';
 import net from 'node:net';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { registerHttpRoutes } from '../src/host/api/httpRoutes.ts';
 import type { MasterKeyProvider, ProfileDispatcherLifecycle, ProxyConfigStorage } from '../src/host/models/ProxyServiceContracts.ts';
 import { normalizeProxyConfig, sanitizeConfigForClient, serializeConfigForDisk } from '../src/host/services/configNormalizer.ts';
 import { testProxyConnection } from '../src/host/services/connectionTest.ts';
@@ -98,10 +99,129 @@ describe('proxy regression coverage', () => {
             expect(receivedAuthorization).toContain(expectedAuthorization);
             expect(accepted.ok).toBe(true);
             expect(accepted.status).toBe(404);
-            expect(rejected.status).toBe(407);
-            expect(rejected.error).toContain('407');
+            expect(rejected).toMatchObject({ ok: false, tcpOk: true, httpOk: false, status: 407, failureReason: 'testProxyAuthRequired' });
         } finally {
             await closeServer(proxyServer);
+        }
+    });
+
+    it('returns a safe HTTP error when the connection test handler throws', async () => {
+        const { controller } = createMemoryController(randomBytes(32));
+        const backendMessage = 'Fixture private diagnostic';
+        const onTestError = vi.fn();
+        const server = http.createServer();
+        registerHttpRoutes(
+            {
+                inject: (_deps, callback) =>
+                    callback({
+                        effect: setup => setup(),
+                        webServer: { register: route => server.on('request', route.handler) }
+                    })
+            },
+            {
+                ...controller,
+                testConnection: async () => {
+                    throw new Error(backendMessage);
+                }
+            },
+            onTestError
+        );
+        const port = await listen(server);
+        try {
+            const response = await fetch(`http://127.0.0.1:${port}/api/dsh-proxy-provider/test`, {
+                method: 'POST',
+                headers: { 'sec-fetch-site': 'same-origin', 'Content-Type': 'application/json', 'user-agent': 'Mozilla/5.0' },
+                body: JSON.stringify({ profile: { host: 'proxy.test', port: 8080 } })
+            });
+            const result = await response.json();
+
+            expect(response.status).toBe(500);
+            expect(result).toStrictEqual({ ok: false, tcpOk: false, httpOk: false, failureReason: 'testRequestFailed' });
+            expect(onTestError).toHaveBeenCalledExactlyOnceWith();
+        } finally {
+            await closeServer(server);
+            await controller.dispose();
+        }
+    });
+
+    it.each([
+        { message: 'Proxy Authentication Required', reason: 'testProxyAuthRequired', status: 407 },
+        { message: 'SELF_SIGNED certificate', reason: 'testTlsError', status: undefined },
+        { message: 'Deadline reached', name: 'TimeoutError', reason: 'testHttpTimeout', status: undefined },
+        { message: 'Connection expired', code: 'UND_ERR_CONNECT_TIMEOUT', reason: 'testHttpTimeout', status: undefined },
+        { message: 'Request failed', reason: 'testHttpRequestFailed', status: undefined }
+    ])('returns $reason without forwarding exception details', async ({ message, reason, status, name, code }) => {
+        const server = net.createServer();
+        const port = await listen(server);
+        const profile: ProxyProfile = {
+            id: 'proxy',
+            name: 'Proxy',
+            protocol: 'http',
+            host: '127.0.0.1',
+            port,
+            ignoreSslErrors: false
+        };
+        const target = 'https://target.test/private-probe-path';
+        try {
+            const result = await testProxyConnection(profile, target, async () => {
+                throw new Error('Fetch failed', {
+                    cause: Object.assign(new Error(`${message}: ${target}`), { name: name ?? 'Error', code })
+                });
+            });
+
+            expect(result).toMatchObject({ ok: false, tcpOk: true, httpOk: false, failureReason: reason });
+            expect(result.status).toBe(status);
+            expect(result).not.toHaveProperty('error');
+            expect(JSON.stringify(result)).not.toContain(target);
+        } finally {
+            await closeServer(server);
+        }
+    });
+
+    it.each(['https://[invalid/private-path', 'file:///private-path', 'private-path'])(
+        'rejects invalid test URL %s before HTTP dispatch',
+        async target => {
+            const server = net.createServer();
+            const port = await listen(server);
+            const profile: ProxyProfile = { id: 'proxy', name: 'Proxy', protocol: 'http', host: '127.0.0.1', port, ignoreSslErrors: false };
+            const fetchImpl = vi.fn(async () => ({ status: 200 }));
+            try {
+                const result = await testProxyConnection(profile, target, fetchImpl);
+                expect(result).toStrictEqual({
+                    ok: false,
+                    tcpOk: true,
+                    httpOk: false,
+                    tcpLatencyMs: expect.any(Number),
+                    failureReason: 'testInvalidUrl'
+                });
+                expect(fetchImpl).not.toHaveBeenCalled();
+            } finally {
+                await closeServer(server);
+            }
+        }
+    );
+
+    it('reports a SOCKS5 CONNECT refusal without returning the target or reply details', async () => {
+        const server = net.createServer(socket => {
+            socket.once('data', () => {
+                socket.write(Buffer.from([5, 0]));
+                socket.once('data', () => socket.end(Buffer.from([5, 5, 0, 1, 0, 0, 0, 0, 0, 0])));
+            });
+        });
+        const port = await listen(server);
+        const profile: ProxyProfile = { id: 'proxy', name: 'Proxy', protocol: 'socks5', host: '127.0.0.1', port, ignoreSslErrors: false };
+        try {
+            const result = await testProxyConnection(profile, 'http://target.test/private-path');
+            expect(result).toStrictEqual({
+                ok: false,
+                tcpOk: true,
+                httpOk: false,
+                tcpLatencyMs: expect.any(Number),
+                latencyMs: expect.any(Number),
+                failureReason: 'testSocksRefused'
+            });
+        } finally {
+            await closeServer(server);
         }
     });
 

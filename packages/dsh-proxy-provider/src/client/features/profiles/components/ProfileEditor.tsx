@@ -1,5 +1,5 @@
-import type { DshLocalizedSlotProps } from '@kalex/dsh-core';
-import { ThemedSelect } from '@kalex/dsh-core';
+import { Button, Checkbox, type DshLocalizedSlotProps, TextField, ThemedSelect } from '@kalex/dsh-core';
+import { useId } from 'react';
 
 import { DEFAULT_TEST_URL } from '../../../../shared/constants/endpoints.ts';
 import type { ProfileDraft, ProxyProtocol, TestConnectionResult } from '../../../../shared/models/ProxyModels.ts';
@@ -46,21 +46,27 @@ export function ProfileEditor({
     handleSaveDraft,
     saving
 }: ProfileEditorProps) {
+    const editorId = useId();
+    const nameId = `${editorId}-name`;
+    const hostId = `${editorId}-host`;
+    const authId = `${editorId}-auth`;
+    const sslId = `${editorId}-ssl`;
+    const testUrlId = `${editorId}-test-url`;
+    const numberFormat = new Intl.NumberFormat(active);
     return (
         <div className={proxyClasses('form')}>
-            <div style={{ fontWeight: 600, fontSize: '13px' }}>
+            <div className={proxyClasses('profileEditorTitle')}>
                 {isNewDraft ? t('Create Proxy Profile') : t('editProfile', { name: editingDraft.name })}
             </div>
             {formError ? <div className={proxyClasses('alert', 'alertError')}>{t(formError)}</div> : undefined}
             <div className={proxyClasses('grid')}>
-                <label className={proxyClasses('field')}>
+                <label htmlFor={nameId} className={proxyClasses('field')}>
                     <span className={proxyClasses('label')}>{t('Profile Name')}</span>
-                    <input
-                        type="text"
-                        className={proxyClasses('input')}
+                    <TextField
+                        id={nameId}
                         placeholder={t('e.g. Corporate Proxy')}
                         value={editingDraft.name}
-                        onChange={e => setEditingDraft({ ...editingDraft, name: e.target.value })}
+                        onChange={name => setEditingDraft({ ...editingDraft, name })}
                     />
                 </label>
                 <div className={proxyClasses('field')}>
@@ -90,31 +96,20 @@ export function ProfileEditor({
                     />
                 </label>
             </div>
-            <label className={proxyClasses('field')}>
+            <label htmlFor={hostId} className={proxyClasses('field')}>
                 <span className={proxyClasses('label')}>{t('Host (IP or domain, scheme stripped automatically)')}</span>
-                <input
-                    type="text"
-                    className={proxyClasses('input')}
+                <TextField
+                    id={hostId}
                     placeholder={t('proxy.corp.local or 127.0.0.1')}
                     value={editingDraft.host}
-                    onChange={e =>
-                        setEditingDraft({
-                            ...editingDraft,
-                            host: sanitizeHostInput(e.target.value)
-                        })
-                    }
+                    onChange={host => setEditingDraft({ ...editingDraft, host: sanitizeHostInput(host) })}
                 />
             </label>
-            <label className={proxyClasses('checkboxRow')}>
-                <input
-                    type="checkbox"
+            <label htmlFor={authId} className={proxyClasses('checkboxRow')}>
+                <Checkbox
+                    id={authId}
                     checked={editingDraft.authEnabled}
-                    onChange={e =>
-                        setEditingDraft({
-                            ...editingDraft,
-                            authEnabled: e.target.checked
-                        })
-                    }
+                    onChange={authEnabled => setEditingDraft({ ...editingDraft, authEnabled })}
                 />
                 <span>{t('Requires authentication (Basic / SOCKS5 Username & Password)')}</span>
             </label>
@@ -127,80 +122,66 @@ export function ProfileEditor({
                     setShowPassword={setShowPassword}
                 />
             ) : undefined}
-            <label className={proxyClasses('checkboxRow')}>
-                <input
-                    type="checkbox"
+            <label htmlFor={sslId} className={proxyClasses('checkboxRow')}>
+                <Checkbox
+                    id={sslId}
                     checked={editingDraft.ignoreSslErrors}
-                    onChange={e =>
-                        setEditingDraft({
-                            ...editingDraft,
-                            ignoreSslErrors: e.target.checked
-                        })
-                    }
+                    onChange={ignoreSslErrors => setEditingDraft({ ...editingDraft, ignoreSslErrors })}
                 />
                 <span>{t('Ignore SSL / TLS certificate errors (rejectUnauthorized: false)')}</span>
             </label>
-            <div
-                style={{
-                    paddingTop: '8px',
-                    borderTop: '1px solid var(--dsh-ui-border)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '8px'
-                }}>
+            <div className={proxyClasses('profileTest')}>
                 <span className={proxyClasses('label')}>{t('Test Connection (5000ms TCP + HTTP check)')}</span>
-                <div style={{ display: 'flex', gap: '8px' }}>
-                    <input
-                        type="text"
-                        className={proxyClasses('input')}
+                <div className={proxyClasses('profileTestRow')}>
+                    <label htmlFor={testUrlId} className={proxyClasses('label')}>
+                        {t('testUrl')}
+                    </label>
+                    <TextField
+                        id={testUrlId}
+                        type="url"
+                        className={proxyClasses('profileTestInput')}
                         placeholder={DEFAULT_TEST_URL}
                         value={testUrl}
-                        onChange={e => setTestUrl(e.target.value)}
+                        onChange={setTestUrl}
                     />
-                    <button
-                        type="button"
-                        className={proxyClasses('button')}
+                    <Button
                         disabled={testing}
                         onClick={() => {
                             handleRunTest().catch(() => {});
                         }}>
                         {t(testing ? 'Testing...' : 'Test')}
-                    </button>
+                    </Button>
                 </div>
                 {testResult ? (
-                    <div className={testResult.ok ? proxyClasses('alert', 'alertOk') : proxyClasses('alert', 'alertError')}>
+                    <div className={proxyClasses('alert', testResult.ok ? 'alertOk' : 'alertError')}>
                         {testResult.ok
                             ? t('testSuccess', {
-                                  tcp: new Intl.NumberFormat(active).format(testResult.tcpLatencyMs ?? 0),
+                                  tcp: numberFormat.format(testResult.tcpLatencyMs ?? 0),
                                   status: testResult.status ?? 'OK',
-                                  http: new Intl.NumberFormat(active).format(testResult.latencyMs ?? 0)
+                                  http: numberFormat.format(testResult.latencyMs ?? 0)
                               })
                             : t(testResult.tcpOk ? 'testHttpFailure' : 'testFailure', {
-                                  error: t(testResult.error || 'Connection test failed'),
-                                  tcp: new Intl.NumberFormat(active).format(testResult.tcpLatencyMs ?? 0)
+                                  error: t(testResult.failureReason ?? 'testRequestFailed', {
+                                      ...(testResult.status === undefined ? {} : { status: testResult.status }),
+                                      ...(testResult.tcpTimeoutMs === undefined
+                                          ? {}
+                                          : { timeout: numberFormat.format(testResult.tcpTimeoutMs) })
+                                  }),
+                                  tcp: numberFormat.format(testResult.tcpLatencyMs ?? 0)
                               })}
                     </div>
                 ) : undefined}
             </div>
-            <div
-                style={{
-                    display: 'flex',
-                    justifyContent: 'flex-end',
-                    gap: '8px',
-                    marginTop: '4px'
-                }}>
-                <button type="button" className={proxyClasses('button')} onClick={cancelEditProfile}>
-                    {t('Cancel')}
-                </button>
-                <button
-                    type="button"
-                    className={proxyClasses('button', 'buttonPrimary')}
+            <div className={proxyClasses('profileEditorActions')}>
+                <Button onClick={cancelEditProfile}>{t('Cancel')}</Button>
+                <Button
+                    variant="primary"
                     disabled={saving}
                     onClick={() => {
                         handleSaveDraft().catch(() => {});
                     }}>
                     {t(saving ? 'Saving...' : 'Save Profile')}
-                </button>
+                </Button>
             </div>
         </div>
     );

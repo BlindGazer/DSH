@@ -10,9 +10,9 @@ This repository contains five plugins and two libraries for DeepSeek Harness (DS
 
 | Package | What it does |
 | --- | --- |
-| [@kalex/dsh-agents-router](../packages/dsh-agents-router/docs/README_EN.md) | Loads project rules and skills based on routing settings, file paths, and keywords. |
+| [@kalex/dsh-agents-router](../packages/dsh-agents-router/docs/README_EN.md) | Selects project rules by path and configured conditions. Skills can be invoked through DSH; keywords are hints. |
 | [@kalex/dsh-proxy-provider](../packages/dsh-proxy-provider/docs/README_EN.md) | Configures an HTTP, HTTPS, or SOCKS5 proxy per model provider and tests the connection. |
-| [@kalex/dsh-workspace-manager](../packages/dsh-workspace-manager/docs/Readme_EN.md) | Links additional directories to a workspace, with optional read-only access. Creates, opens, and removes Git worktrees. |
+| [@kalex/dsh-workspace-manager](../packages/dsh-workspace-manager/docs/README_EN.md) | Links additional directories to a workspace, with optional read-only access. Creates, opens, and removes Git worktrees. |
 | [@kalex/dsh-openai-hub](../packages/dsh-openai-hub/docs/README_EN.md) | Connects ChatGPT accounts to use Codex models, controls which models are listed, and shows account limits. |
 | [@kalex/dsh-logger](../packages/dsh-logger/docs/README_EN.md) | Configures and collects logs from plugins that use `dsh-logger-core`. |
 | [@kalex/dsh-core](../packages/dsh-core/docs/README_EN.md) | Library of React components, themes, and localization utilities. |
@@ -20,25 +20,51 @@ This repository contains five plugins and two libraries for DeepSeek Harness (DS
 
 ## Installation
 
-In DSH Desktop, open **Plugins**, select **Add plugin**, and paste one of these package references:
+### DSH Desktop
+
+In DSH Desktop, open **Plugins** > **Add plugin**. In **Package name or address**, paste the archive URL for the plugin you want.
+
+The `latest` URLs will work after the first stable release with ready-to-install `.tgz` files is published. If the [latest release](https://github.com/BlindGazer/DSH/releases/latest) does not have plugin archives yet, use the local build instructions below.
 
 ![Adding a plugin in DSH Desktop](https://github.com/user-attachments/assets/fe3f5650-f18e-43dc-a613-dc05d3b38c5a)
 
 ```text
-github:BlindGazer/DSH#path:packages/dsh-agents-router
-github:BlindGazer/DSH#path:packages/dsh-proxy-provider
-github:BlindGazer/DSH#path:packages/dsh-workspace-manager
-github:BlindGazer/DSH#path:packages/dsh-openai-hub
-github:BlindGazer/DSH#path:packages/dsh-logger
+https://github.com/BlindGazer/DSH/releases/latest/download/dsh-agents-router.tgz
+https://github.com/BlindGazer/DSH/releases/latest/download/dsh-proxy-provider.tgz
+https://github.com/BlindGazer/DSH/releases/latest/download/dsh-workspace-manager.tgz
+https://github.com/BlindGazer/DSH/releases/latest/download/dsh-openai-hub.tgz
+https://github.com/BlindGazer/DSH/releases/latest/download/dsh-logger.tgz
 ```
 
-For a CLI-managed profile, use `dsh plugin`. In this example, `web` is the profile name:
+Select **Install**. When installation finishes, select **Enable now**. If DSH asks you to restart to apply the change, restart the app.
+
+To install from a local checkout, first run `pnpm install` and `pnpm build` from the repository root. In the same **Package name or address** field, enter the absolute path to the package directory instead of the archive URL, for example `C:\git\DSH\packages\dsh-proxy-provider`. Select **Install**, then **Enable now**. If DSH asks you to restart, restart the app.
+
+### CLI
+
+For a separate CLI-managed profile, use `dsh plugin`. In this example, `web` is the profile name:
 
 ```powershell
-dsh plugin --profile web add github:BlindGazer/DSH#path:packages/dsh-proxy-provider
+dsh plugin --profile web add 'https://github.com/BlindGazer/DSH/releases/latest/download/dsh-proxy-provider.tgz'
 ```
 
-The Desktop app manages the `desktop` profile; do not pass it to `dsh plugin`. To install from a local checkout, first run `pnpm install` and `pnpm build` from the repository root. Then use the absolute path to the package directory instead of the `github:...` reference, for example `C:\git\DSH\packages\dsh-proxy-provider`.
+The Desktop app manages the `desktop` profile; do not pass it to `dsh plugin`.
+
+### Versions from GitHub
+
+For Router, the first URL selects the latest stable release, the second selects stable release `1.0.1`, and the third selects the latest successfully published build from the `feature/versions-support` PR for version `1.0.1`.
+
+```text
+https://github.com/BlindGazer/DSH/releases/latest/download/dsh-agents-router.tgz
+https://github.com/BlindGazer/DSH/releases/download/1.0.1/dsh-agents-router.tgz
+https://github.com/BlindGazer/DSH/releases/download/versions-support-v1.0.1/dsh-agents-router.tgz
+```
+
+Paste the full URL into **Package name or address**. The last two URLs illustrate the format: copy the actual archive URL from the published release or the PR check summary. `latest` does not select PR builds or enable automatic updates.
+
+Both libraries are also available under **Assets** in the stable release. Add them to a project, not to DSH.
+
+For details, see [Versioning and releasing DSH packages](Versioning_EN.md).
 
 ## Development
 

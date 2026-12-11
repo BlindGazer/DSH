@@ -6,14 +6,22 @@
 
 A DeepSeek Harness (DSH) plugin for signing into ChatGPT accounts and using their available OpenAI Codex models without an OpenAI Platform API key. Models from all accounts appear in the `OpenAI Hub` group; settings and quotas are separate for each account. Based on [gooosie/dsh-openai-codex-auth](https://github.com/gooosie/dsh-openai-codex-auth).
 
+## Proxy for OpenAI Hub requests
+
+In a compatible proxy plugin such as [DSH Proxy Provider](../../dsh-proxy-provider/docs/README_EN.md), select a proxy profile only on the **OpenAI Hub** (`openai-hub`) row. This is the provider ID, not the proxy profile name. You do not need to assign the same profile to the `openai` or `openai-codex` rows.
+
+Hub tags its server-side requests with `openai-hub`, including sign-in, token exchange and refresh, model catalog and quotas, limit resets, and model requests. DSH Proxy Provider uses only the `openai-hub` binding. Without that binding, requests use the Host's normal network path, not another provider's domain binding. If the assigned proxy is unavailable, the request is not retried directly. Hub does not read proxy settings or require a proxy plugin. The verification page on a computer or phone uses the browser's network settings.
+
 ## Installation
 
-**DSH Desktop:** open **Plugins**, select **Add plugin**, and paste: `github:BlindGazer/DSH#path:packages/dsh-openai-hub`.
+Use the URL below only if the latest stable GitHub release includes this plugin's `.tgz` archive. Release `1.0.0` has no such archive; install from a [local build](Setup_EN.md#from-a-local-checkout) instead.
+
+**DSH Desktop:** open **Plugins** > **Add plugin**, paste `https://github.com/BlindGazer/DSH/releases/latest/download/dsh-openai-hub.tgz`, select **Install**, then **Enable now**. Restart DSH if prompted. For a built local package, enter its absolute path in the same field instead of the archive URL. See the [general Desktop installation instructions](../../../docs/README_EN.md#dsh-desktop).
 
 **Terminal:** replace `web` with your CLI profile name. The Desktop app manages the `desktop` profile.
 
 ```powershell
-dsh plugin --profile web add github:BlindGazer/DSH#path:packages/dsh-openai-hub
+dsh plugin --profile web add https://github.com/BlindGazer/DSH/releases/latest/download/dsh-openai-hub.tgz
 ```
 
 Stack: TypeScript, React, Cordis, pi-ai, Vite, and Vitest.

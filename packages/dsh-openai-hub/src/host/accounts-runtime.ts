@@ -36,7 +36,7 @@ import { withOAuthNetworkDiagnostics } from './oauth-network-diagnostics.ts';
 import { oauthNetworkFailure } from './oauth-network-error.ts';
 import { type CodexModel, createCodexProvider } from './provider.ts';
 import { createResetRedeemer, requestResetCredits } from './reset-credits.ts';
-import { requestCodexUsage } from './usage.ts';
+import { requestCodexUsage, UsageRequestError } from './usage.ts';
 import { UsageCache } from './usage-cache.ts';
 
 interface LoginStatus {
@@ -795,28 +795,32 @@ export class AccountsRuntime {
                         account.view.resetCards = [];
                         account.view.resetCardsStatus = 'error';
                     }
-                    if (usage.status !== 'fulfilled') throw new Error('Usage unavailable');
+                    if (usage.status === 'rejected') {
+                        throw usage.reason instanceof UsageRequestError ? usage.reason : new UsageRequestError('Usage request failed');
+                    }
                     account.view.usageStatus = 'ready';
                     account.view.usageError = '';
-                    if (usage.value.limits.length > 0) {
-                        Object.assign(account.view, {
-                            usageLimited: usage.value.limited,
-                            usageLimits: usage.value.limits,
-                            usageCredits: usage.value.credits.hasCredits ? usage.value.credits.balance : '',
-                            usageCreditsUnlimited: usage.value.credits.unlimited,
-                            usageUpdatedAt: Date.now()
-                        });
+                    const { credits, limited, limits } = usage.value;
+                    if (limits.length > 0) {
+                        account.view.usageLimited = limited;
+                        account.view.usageLimits = limits;
+                    }
+                    const usageCredits = credits ? credits.balance : account.view.usageCredits;
+                    const usageCreditsUnlimited = credits ? credits.unlimited : account.view.usageCreditsUnlimited;
+                    if (limits.length > 0 || credits) {
+                        Object.assign(account.view, { usageCredits, usageCreditsUnlimited, usageUpdatedAt: Date.now() });
                         try {
                             this.usageCache.write(key, account.view);
                         } catch {
                             this.diagnostic('Unable to save cached usage');
                         }
                     }
+                    if (!credits) throw new UsageRequestError('Usage response has missing or incomplete credit data');
                     await this.logging({ event: 'usage_refresh', phase: 'completed', accountLabel });
-                } catch {
+                } catch (error) {
                     if (current()) {
                         account.view.usageStatus = 'error';
-                        account.view.usageError = 'OpenAI Hub usage refresh failed';
+                        account.view.usageError = error instanceof UsageRequestError ? error.message : 'Usage authentication failed';
                         await this.logging({ event: 'usage_refresh', phase: 'failed', errorCode: 'usage_failed', accountLabel });
                         this.diagnostic('Usage refresh failed');
                     }

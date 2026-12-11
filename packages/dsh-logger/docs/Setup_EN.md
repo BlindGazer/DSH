@@ -1,14 +1,22 @@
 # Setup and commands
 
-Requires DSH `>=0.2.2-rc.5`. In DSH Desktop, add the package on the Plugins page using `github:BlindGazer/DSH#path:packages/dsh-logger` as the source.
+Requires DSH `>=0.2.2-rc.5`.
+
+## From a GitHub release
+
+Use the URL below only if the latest stable GitHub release includes this plugin's `.tgz` archive. Release `1.0.0` has no such archive; install from a [local build](#from-a-local-checkout) instead.
+
+In DSH Desktop, open **Plugins**, select **Add plugin**, and enter `https://github.com/BlindGazer/DSH/releases/latest/download/dsh-logger.tgz` as the source. Click **Install**, then **Enable now**. Restart DSH if prompted. Enabling the plugin does not turn on logging automatically: turn it on separately in [DSH logger settings](Examples_EN.md).
 
 For a CLI-managed profile, use the command below. `web` is an example profile name, not the DSH Desktop profile.
 
 ```powershell
-dsh plugin --profile web add github:BlindGazer/DSH#path:packages/dsh-logger
+dsh plugin --profile web add https://github.com/BlindGazer/DSH/releases/latest/download/dsh-logger.tgz
 ```
 
-For local development, install dependencies, build the package, and run tests from the checkout root:
+## From a local checkout
+
+Install dependencies and build the package from the checkout root. For local development, also run the tests and checks:
 
 ```sh
 pnpm install
@@ -17,7 +25,7 @@ pnpm --filter @kalex/dsh-logger test
 pnpm check
 ```
 
-The package tests read build artifacts, so run `build` before `test`. To install a local build in Desktop, specify the package directory on the Plugins page. For the CLI, use the command below with the path to your checkout:
+The package tests read build artifacts, so run `build` before `test`. For a local build, enter the absolute path to the package directory in the same field instead of the archive URL and follow the same steps to enable the plugin. For the CLI, use the command below with the path to your checkout:
 
 ```powershell
 dsh plugin --profile web add C:\git\DSH\packages\dsh-logger

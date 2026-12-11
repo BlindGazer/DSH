@@ -2,12 +2,16 @@
 
 Требуется DSH `>=0.2.2-rc.5`. Для сборки из исходников нужны Node.js и pnpm.
 
-## Из GitHub
+## Из релиза GitHub
 
-В DSH Desktop откройте менеджер плагинов и добавьте источник `github:BlindGazer/DSH#path:packages/dsh-proxy-provider`. Для отдельного CLI-профиля (например, `web`):
+Используйте ссылку ниже, только если последний стабильный релиз GitHub содержит архив `.tgz` этого плагина. В релизе `1.0.0` архива нет; установите плагин из [локальной сборки](#из-локальной-копии).
+
+В DSH Desktop откройте **Плагины** > **Добавить плагин**, вставьте `https://github.com/BlindGazer/DSH/releases/latest/download/dsh-proxy-provider.tgz`, затем нажмите **Установить** > **Включить сейчас**. Если DSH попросит, перезапустите приложение. Общие шаги установки описаны в [README репозитория](../../../README.md).
+
+Для отдельного CLI-профиля (например, `web`):
 
 ```powershell
-dsh plugin --profile web add github:BlindGazer/DSH#path:packages/dsh-proxy-provider
+dsh plugin --profile web add https://github.com/BlindGazer/DSH/releases/latest/download/dsh-proxy-provider.tgz
 ```
 
 ## Из локальной копии
@@ -17,10 +21,15 @@ dsh plugin --profile web add github:BlindGazer/DSH#path:packages/dsh-proxy-provi
 ```powershell
 pnpm install
 pnpm --filter @kalex/dsh-proxy-provider build
-dsh plugin --profile web add C:/git/DSH/packages/dsh-proxy-provider
 ```
 
-Для Desktop выберите собранный локальный пакет в менеджере плагинов вместо последней команды.
+В DSH Desktop откройте **Плагины** > **Добавить плагин**, в то же поле источника введите путь к собранному пакету, например `C:/git/DSH/packages/dsh-proxy-provider`, и нажмите **Установить** > **Включить сейчас**. Если DSH попросит, перезапустите приложение.
+
+Для отдельного CLI-профиля:
+
+```powershell
+dsh plugin --profile web add C:/git/DSH/packages/dsh-proxy-provider
+```
 
 ## Команды пакета
 

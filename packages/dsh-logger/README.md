@@ -4,16 +4,18 @@
 
 > [GitHub BlindGazer/DSH](https://github.com/BlindGazer/DSH)
 
-Плагин DeepSeek Harness (DSH), который пишет журналы подключенных пакетов в отдельные файлы JSONL. Из настроек DSH можно задать каталог, уровень записи и лимит размера. По умолчанию запись выключена.
+Плагин DeepSeek Harness (DSH), который пишет журналы подключённых пакетов в файлы JSONL. В имени файла `/` заменяется на `-`, поэтому два пакета могут писать в один файл: для `@scope-a/b` и `@scope/a-b` это `@scope-a-b.jsonl`. В настройках DSH можно задать каталог, уровень записи и лимит размера. По умолчанию запись выключена.
 
 ## Установка
 
-**DSH Desktop:** откройте **Плагины**, нажмите **Добавить плагин** и вставьте: `github:BlindGazer/DSH#path:packages/dsh-logger`.
+Используйте ссылку ниже, только если последний стабильный релиз GitHub содержит архив `.tgz` этого плагина. В релизе `1.0.0` архива нет; установите плагин из [локальной сборки](https://github.com/BlindGazer/DSH/blob/main/packages/dsh-logger/docs/Setup.md#из-локальной-копии).
+
+**DSH Desktop:** откройте **Плагины**, нажмите **Добавить плагин** и введите источник `https://github.com/BlindGazer/DSH/releases/latest/download/dsh-logger.tgz` или абсолютный путь к каталогу локальной сборки в то же поле. Нажмите **Установить**, затем **Включить сейчас**. Если DSH попросит перезапуск, перезапустите приложение. Запись включается отдельно в [настройках DSH logger](https://github.com/BlindGazer/DSH/blob/main/packages/dsh-logger/docs/Examples.md).
 
 **Терминал:** вместо `web` укажите имя своего профиля CLI. Профилем `desktop` управляет приложение.
 
 ```powershell
-dsh plugin --profile web add github:BlindGazer/DSH#path:packages/dsh-logger
+dsh plugin --profile web add https://github.com/BlindGazer/DSH/releases/latest/download/dsh-logger.tgz
 ```
 
 Стек: TypeScript, Cordis, React, Vite и Vitest. Для подключения своего пакета используйте `@kalex/dsh-logger-core`.

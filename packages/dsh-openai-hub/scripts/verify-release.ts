@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { access, readdir, readFile } from 'node:fs/promises';
+import { access, glob, readdir, readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -29,7 +29,12 @@ for (const requiredFile of ['README.md', 'LICENSE', 'cordis.patch.yml', 'docs/Se
 
 const exportTargets = Object.values(packageJson.exports).flatMap(entry => (typeof entry === 'string' ? [entry] : Object.values(entry)));
 for (const target of exportTargets) {
-    await access(resolve(packageRoot, target));
+    if (target.includes('*')) {
+        const matches = await Array.fromAsync(glob(target, { cwd: packageRoot }));
+        assert.ok(matches.length > 0, `${target} must match at least one file`);
+    } else {
+        await access(resolve(packageRoot, target));
+    }
 }
 
 execFileSync(process.execPath, ['--check', resolve(packageRoot, 'lib/index.js')]);

@@ -98,7 +98,7 @@ export interface WebServerHostContext {
 /**
  * Регистрирует HTTP-маршруты управления прокси (/api/dsh-proxy-provider/*) в веб-сервере DSH.
  */
-export function registerHttpRoutes(ctx: WebServerHostContext, controller: ProviderProxyController): void {
+export function registerHttpRoutes(ctx: WebServerHostContext, controller: ProviderProxyController, onTestError?: () => void): void {
     let activeGuiToken: string | null = null;
     if (typeof ctx.inject !== 'function') return;
 
@@ -198,7 +198,7 @@ export function registerHttpRoutes(ctx: WebServerHostContext, controller: Provid
                                     ok: false,
                                     tcpOk: false,
                                     httpOk: false,
-                                    error: 'Valid proxy host and port (1-65535) are required'
+                                    failureReason: 'testInvalidProxyAddress'
                                 });
                                 return;
                             }
@@ -211,7 +211,13 @@ export function registerHttpRoutes(ctx: WebServerHostContext, controller: Provid
                             error: `Unknown endpoint "${action}"`
                         });
                     } catch (error) {
-                        writeJson(res, error instanceof InvalidJsonBodyError ? 400 : 500, {
+                        const status = error instanceof InvalidJsonBodyError ? 400 : 500;
+                        if (action === 'test' && req.method === 'POST') {
+                            if (status === 500) onTestError?.();
+                            writeJson(res, status, { ok: false, tcpOk: false, httpOk: false, failureReason: 'testRequestFailed' });
+                            return;
+                        }
+                        writeJson(res, status, {
                             ok: false,
                             error: error instanceof Error ? error.message : String(error)
                         });

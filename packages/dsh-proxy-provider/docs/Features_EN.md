@@ -2,9 +2,13 @@
 
 ## Routing
 
-In DSH settings, select a proxy profile for a detected model provider or leave it on a direct connection. The plugin maps the provider's hostnames to the selected profile and routes requests to them through an undici dispatcher. Requests to hosts without a proxy assignment go directly.
+In DSH settings, select a proxy profile for a detected model provider or leave it on a direct connection. For requests with neither a provider tag nor their own network dispatcher, the plugin looks for an exact destination route (host and port) first, then for the hostname without the port. If neither route matches, Proxy does not assign a proxy.
 
-The plugin looks for a host-and-port route first, then a hostname route. If providers use the same destination address with different settings, the plugin reports a conflict and uses the first assigned profile. That route also applies to a provider set to connect directly to the same address.
+Different ports on the same host can use different routes. A conflict occurs when providers use the same address key (the same host and port or the same hostname without a port) but have different connection settings. The plugin reports the conflict and applies the first assigned proxy profile for that key, including when one provider selected **Direct (No proxy)**.
+
+### OpenAI Hub
+
+OpenAI Hub does not require Proxy. If both plugins are enabled, Proxy selects a profile for Hub requests only from the separate `openai-hub` binding in the **OpenAI Hub** row, regardless of destination. That binding does not create a hostname route. If no binding exists, Proxy does not fall back to another provider's hostname route; if the assigned proxy is unavailable, it does not retry directly. The browser uses its own network settings.
 
 ## Profiles and connection tests
 

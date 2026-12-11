@@ -101,6 +101,17 @@ export interface HostConflict {
     readonly appliedProfileName: string;
 }
 
+type TestConnectionFailureReason =
+    | 'testInvalidProxyAddress'
+    | 'testTcpUnreachable'
+    | 'testProxyAuthRequired'
+    | 'testTlsError'
+    | 'testInvalidUrl'
+    | 'testHttpTimeout'
+    | 'testSocksRefused'
+    | 'testHttpRequestFailed'
+    | 'testRequestFailed';
+
 /**
  * Результат двухэтапной проверки соединения через прокси (TCP + HTTP).
  */
@@ -111,7 +122,8 @@ export interface TestConnectionResult {
     readonly status?: number;
     readonly latencyMs?: number;
     readonly tcpLatencyMs?: number;
-    readonly error?: string;
+    readonly failureReason?: TestConnectionFailureReason;
+    readonly tcpTimeoutMs?: number;
 }
 
 /**

@@ -29,6 +29,7 @@ export interface CodexClientState {
     readonly status: 'loading' | 'ready' | 'error';
     readonly snapshot?: OpenAICodexSnapshot;
     readonly error?: string;
+    readonly usageNotice?: { accountLabel: string; reason: string } | undefined;
 }
 
 export class OpenAICodexController {
@@ -44,7 +45,7 @@ export class OpenAICodexController {
     };
     getSnapshot = (): CodexClientState => this.state;
     private publish(state: CodexClientState): void {
-        this.state = state;
+        this.state = { ...(this.state.usageNotice ? { usageNotice: this.state.usageNotice } : {}), ...state };
         for (const listener of this.listeners) listener();
     }
     private readonly logger = createClientLogger();
@@ -175,10 +176,21 @@ export class OpenAICodexController {
             this.remote.refreshCatalog({ accountLabel })
         );
     }
-    refreshUsage(accountLabel: string): Promise<OpenAICodexSnapshot> {
-        return this.act({ event: 'usage_refresh', operation: 'refreshUsage', accountLabel }, () =>
-            this.remote.refreshUsage({ accountLabel })
-        );
+    dismissUsageNotice = (): void => this.publish({ ...this.state, usageNotice: undefined });
+    async refreshUsage(accountLabel: string): Promise<OpenAICodexSnapshot> {
+        try {
+            const snapshot = await this.act({ event: 'usage_refresh', operation: 'refreshUsage', accountLabel }, () =>
+                this.remote.refreshUsage({ accountLabel })
+            );
+            const account = snapshot.accounts.find(candidate => candidate.accountLabel === accountLabel);
+            if (account?.usageStatus === 'error') {
+                this.publish({ ...this.state, usageNotice: { accountLabel, reason: account.usageError } });
+            } else if (this.state.usageNotice?.accountLabel === accountLabel) this.dismissUsageNotice();
+            return snapshot;
+        } catch (error) {
+            this.publish({ ...this.state, usageNotice: { accountLabel, reason: '' } });
+            throw error;
+        }
     }
     saveModels(accountLabel: string, models: readonly ModelChoice[]): Promise<OpenAICodexSnapshot> {
         return this.act({ event: 'models_save', operation: 'saveModels', accountLabel }, () =>
