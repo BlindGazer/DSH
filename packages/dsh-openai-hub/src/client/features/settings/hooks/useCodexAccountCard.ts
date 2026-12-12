@@ -99,14 +99,14 @@ export function useCodexAccountCard(
         [resetCard, setResetCard] = useState('');
     const [pendingReset, setPendingReset] = useState<ResetRequest | undefined>(() => readPendingReset(account.accountLabel));
     useCodexAccountPolling(account, controller);
-    const run = async (action: () => Promise<OpenAICodexSnapshot>): Promise<boolean> => {
+    const run = async (action: () => Promise<OpenAICodexSnapshot>, showError = true): Promise<boolean> => {
         setBusy(true);
         setError(undefined);
         try {
             await action();
             return true;
         } catch {
-            setError('actionFailed');
+            if (showError) setError('actionFailed');
             return false;
         } finally {
             setBusy(false);
@@ -149,7 +149,7 @@ export function useCodexAccountCard(
     const setAutoRefresh = (value: boolean) => {
         void run(() => controller.updateAccount(account.accountLabel, account.accountLabel, value));
     };
-    const refreshCatalog = () => run(() => controller.refreshCatalog(account.accountLabel));
+    const refreshCatalog = () => run(() => controller.refreshCatalog(account.accountLabel, 'manual'), false);
     const refreshUsage = () => run(() => controller.refreshUsage(account.accountLabel));
     const [rejectedIds, setRejectedIds] = useState<readonly string[]>([]);
     const duplicateIds = duplicateModelIds(draft);

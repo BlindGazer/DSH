@@ -19,6 +19,7 @@ import type { OpenAIHubLogEvent } from '../shared/logging.ts';
 import type {
     AccountRequest,
     AccountSnapshot,
+    CatalogRequest,
     LoginRequest,
     OpenAICodexSnapshot,
     ResetRequest,
@@ -28,6 +29,7 @@ import type {
 } from '../shared/remote.ts';
 import {
     AccountRequestSchema,
+    CatalogRequestSchema,
     LoginRequestSchema,
     ResetRequestSchema,
     SaveModelsRequestSchema,
@@ -514,6 +516,9 @@ export class AccountsRuntime {
                         existingAccount.config = config;
                         existingAccount.view.loggedIn = true;
                         existingAccount.view.expiresAt = credential.expires;
+                        existingAccount.catalogFlight = undefined;
+                        existingAccount.view.catalogStatus = 'fallback';
+                        existingAccount.view.catalogError = '';
                         if (previousConfig && previousConfig.credentialKey !== config.credentialKey) {
                             delete existingAccount.view.usageResetCredits;
                             delete existingAccount.view.resetResult;
@@ -551,7 +556,7 @@ export class AccountsRuntime {
                         authMethod: config.authMethod
                     });
                     if (!this.disposed) {
-                        void this.refreshCatalog({ accountLabel: config.accountLabel }).catch(() => undefined);
+                        void this.refreshCatalog({ accountLabel: config.accountLabel, afterLogin: true }).catch(() => undefined);
                         if (existingAccount) void this.refreshUsage({ accountLabel: config.accountLabel }).catch(() => undefined);
                     }
                 });
@@ -747,14 +752,17 @@ export class AccountsRuntime {
         });
         return this.snapshot();
     }
-    async refreshCatalog(input: AccountRequest): Promise<OpenAICodexSnapshot> {
-        const { accountLabel } = AccountRequestSchema.parse(input);
+    async refreshCatalog(input: CatalogRequest): Promise<OpenAICodexSnapshot> {
+        const { accountLabel, afterLogin } = CatalogRequestSchema.parse(input);
         const account = this.find(accountLabel);
         if (!account.catalogFlight) {
+            // Первый запрос мог завершиться между получением снимка входа и подключением клиента.
+            if (afterLogin && account.view.catalogStatus !== 'fallback') return this.snapshot();
             void this.logging({ event: 'catalog_refresh', phase: 'started', accountLabel });
-            account.catalogFlight = (async () => {
+            const flight = Promise.resolve().then(async () => {
+                const current = (): boolean => this.current(account, accountLabel) && account.catalogFlight === flight;
                 try {
-                    const credential = await this.credentials.valid(account.config, () => this.current(account, accountLabel));
+                    const credential = await this.credentials.valid(account.config, current);
                     const remoteCatalog = await requestCatalog(credential, hubFetch, diagnostic => {
                         void this.logging({
                             event: 'catalog_refresh',
@@ -770,7 +778,7 @@ export class AccountsRuntime {
                     });
                     const catalog = mergeCatalog(remoteCatalog);
                     await this.serialized(async () => {
-                        if (!this.current(account, accountLabel)) return;
+                        if (!current()) return;
                         const next = {
                             ...account.config,
                             models: reconcileModels(
@@ -792,7 +800,7 @@ export class AccountsRuntime {
                     });
                     await this.logging({ event: 'catalog_refresh', phase: 'completed', accountLabel });
                 } catch {
-                    if (this.current(account, accountLabel)) {
+                    if (current()) {
                         account.view.catalogStatus = 'error';
                         account.view.catalogError = 'OpenAI Hub catalog refresh failed; retained previous models';
                         await this.logging({
@@ -804,9 +812,10 @@ export class AccountsRuntime {
                         this.diagnostic('Catalog refresh failed');
                     }
                 } finally {
-                    account.catalogFlight = undefined;
+                    if (account.catalogFlight === flight) account.catalogFlight = undefined;
                 }
-            })();
+            });
+            account.catalogFlight = flight;
         }
         await account.catalogFlight;
         return this.snapshot();

@@ -71,25 +71,21 @@ afterEach(() => {
     document.documentElement.removeAttribute('data-theme');
 });
 describe('OpenAI Hub account settings', () => {
-    it.each([
-        ['en', 'Usage response has missing or incomplete credit data', 'The usage response contains missing or incomplete credit data.'],
-        ['ru', 'Usage response has missing or incomplete credit data', 'В ответе отсутствуют или неполны данные о кредитах.'],
-        ['ru', 'OpenAI Codex usage request failed (403)', 'Сервис статистики вернул HTTP 403.'],
-        ['ru', 'unexpected server details', 'Хост не вернул корректные данные об использовании.']
-    ] as const)('shows a safe %s background failure without settings: %s', async (locale, reason, expected) => {
-        const t = translateOpenAICodex.bind(undefined, locale);
+    it('retains usage diagnostics without showing a notification during polling or when opening settings later', async () => {
+        const reason = 'Usage response has missing or incomplete credit data';
         const work = { ...account('work'), autoRefreshLimits: true, usageCredits: '12.50' };
         const api = makeRemote({ ...snapshot, accounts: [work] });
         vi.mocked(api.refreshUsage).mockResolvedValue({ ...snapshot, accounts: [{ ...work, usageStatus: 'error', usageError: reason }] });
         const controller = new OpenAICodexController(api);
-        render(<CodexUsageNotification controller={controller} text={t} />);
+        render(<CodexUsageNotification controller={controller} text={text} />);
         const stop = startAccountPolling(controller);
         try {
-            const message = await screen.findByText(expected);
-            expect(message.closest('aside')?.dataset.severity).toBe('error');
+            await waitFor(() => expect(controller.getSnapshot().snapshot?.accounts[0]?.usageError).toBe(reason));
             expect(api.refreshUsage).toHaveBeenCalledWith({ accountLabel: 'work' });
-            fireEvent.click(screen.getByRole('button', { name: t('close') }));
-            expect(screen.queryByText(expected)).toBeNull();
+            expect(document.querySelector('aside')).toBeNull();
+            render(<CodexModelsFooterEntry controller={controller} locale="en" text={text} />);
+            fireEvent.click(settingsButton(await screen.findByTestId('openai-hub-models-footer-work')));
+            expect(document.querySelector('aside')).toBeNull();
         } finally {
             stop();
         }
@@ -292,7 +288,7 @@ describe('OpenAI Hub account settings', () => {
 
         const result = await controller.startLogin('alpha', 'device-code');
 
-        expect(api.refreshCatalog).toHaveBeenCalledWith({ accountLabel: 'alpha' });
+        expect(api.refreshCatalog).toHaveBeenCalledWith({ accountLabel: 'alpha', afterLogin: true });
         expect(result.accounts[0]?.catalogStatus).toBe('ready');
     });
     it('shows localized remaining percentages in the Core circular progress tooltips', async () => {

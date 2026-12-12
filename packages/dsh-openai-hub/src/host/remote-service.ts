@@ -3,6 +3,7 @@ import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol';
 import { RemoteNamespace, ServiceKey } from '../shared/constants/runtime.ts';
 import type {
     AccountRequest,
+    CatalogRequest,
     LoginRequest,
     OpenAICodexSnapshot,
     OpenAIHubRemote,
@@ -42,7 +43,7 @@ export class OpenAICodexRemoteService extends TypertRemoteService {
     @Remote deleteAccount(input: AccountRequest): Promise<OpenAICodexSnapshot> {
         return this.handlers.deleteAccount(input);
     }
-    @Remote refreshCatalog(input: AccountRequest): Promise<OpenAICodexSnapshot> {
+    @Remote refreshCatalog(input: CatalogRequest): Promise<OpenAICodexSnapshot> {
         return this.handlers.refreshCatalog(input);
     }
     @Remote refreshUsage(input: AccountRequest): Promise<OpenAICodexSnapshot> {

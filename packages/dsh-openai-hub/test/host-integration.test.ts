@@ -766,6 +766,9 @@ describe('OpenAI Hub host integration', () => {
             catalogError: expect.stringContaining('retained previous models')
         });
         expect(JSON.stringify(failed)).not.toContain('private catalog response secret');
+        const joined = await remote().refreshCatalog({ accountLabel: 'work', afterLogin: true });
+        expect(joined.accounts[0]?.catalogStatus).toBe('error');
+        expect(mocks.catalog).toHaveBeenCalledTimes(1);
         const fresh = await remote().refreshCatalog({ accountLabel: 'work' });
         expect(fresh.accounts[0]).toMatchObject({ catalogStatus: 'ready', catalogError: '' });
         expect(fresh.accounts[0]?.models).toEqual([choice('gpt-alpha', 'Friendly', false), choice('gpt-beta')]);

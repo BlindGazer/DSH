@@ -79,6 +79,7 @@ export const LoginRequestSchema = z
     .refine(request => !request.reauthenticate || AccountLabelSchema.safeParse(request.accountLabel).success);
 export const SubmitCallbackUrlRequestSchema = z.object({ url: z.string().min(1).max(4096) }).strict();
 export const AccountRequestSchema = z.object({ accountLabel: AccountLabelSchema }).strict();
+export const CatalogRequestSchema = AccountRequestSchema.extend({ afterLogin: z.literal(true).optional() });
 export const UpdateAccountRequestSchema = z
     .object({
         accountLabel: AccountLabelSchema,
@@ -97,6 +98,7 @@ export type OpenAICodexSnapshot = z.infer<typeof SnapshotSchema>;
 export type LoginRequest = z.infer<typeof LoginRequestSchema>;
 export type SubmitCallbackUrlRequest = z.infer<typeof SubmitCallbackUrlRequestSchema>;
 export type AccountRequest = z.infer<typeof AccountRequestSchema>;
+export type CatalogRequest = z.infer<typeof CatalogRequestSchema>;
 export type UpdateAccountRequest = z.infer<typeof UpdateAccountRequestSchema>;
 export type SaveModelsRequest = z.infer<typeof SaveModelsRequestSchema>;
 export interface OpenAIHubRemote {
@@ -107,7 +109,7 @@ export interface OpenAIHubRemote {
     submitCallbackUrl(input: SubmitCallbackUrlRequest): Promise<OpenAICodexSnapshot>;
     updateAccount(input: UpdateAccountRequest): Promise<OpenAICodexSnapshot>;
     deleteAccount(input: AccountRequest): Promise<OpenAICodexSnapshot>;
-    refreshCatalog(input: AccountRequest): Promise<OpenAICodexSnapshot>;
+    refreshCatalog(input: CatalogRequest): Promise<OpenAICodexSnapshot>;
     refreshUsage(input: AccountRequest): Promise<OpenAICodexSnapshot>;
     saveModels(input: SaveModelsRequest): Promise<OpenAICodexSnapshot>;
     consumeReset(input: ResetRequest): Promise<OpenAICodexSnapshot>;
@@ -132,7 +134,7 @@ const inputs = {
     submitCallbackUrl: codec('SubmitCallbackUrlRequest', SubmitCallbackUrlRequestSchema),
     updateAccount: codec('UpdateAccountRequest', UpdateAccountRequestSchema),
     deleteAccount: codec('AccountRequest', AccountRequestSchema),
-    refreshCatalog: codec('AccountRequest', AccountRequestSchema),
+    refreshCatalog: codec('CatalogRequest', CatalogRequestSchema),
     refreshUsage: codec('AccountRequest', AccountRequestSchema),
     saveModels: codec('SaveModelsRequest', SaveModelsRequestSchema),
     consumeReset: codec('ResetRequest', ResetRequestSchema),

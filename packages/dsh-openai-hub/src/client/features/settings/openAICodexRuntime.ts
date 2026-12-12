@@ -25,11 +25,19 @@ export interface OpenAICodexClientContext extends DshLocalizedClientContext {
     get(name: string): OpenAIHubWireRemote | undefined;
     effect(callback: () => undefined | (() => void), label?: string): void;
 }
+interface CatalogNotice {
+    readonly accountLabel: string;
+    readonly reason: 'catalogRequestFailed' | 'catalogResponseFailed';
+}
+interface CatalogFlight {
+    readonly request: Promise<OpenAICodexSnapshot>;
+    notify: boolean;
+}
 export interface CodexClientState {
     readonly status: 'loading' | 'ready' | 'error';
     readonly snapshot?: OpenAICodexSnapshot;
     readonly error?: string;
-    readonly usageNotice?: { accountLabel: string; reason: string } | undefined;
+    readonly catalogNotices?: readonly CatalogNotice[];
 }
 
 export class OpenAICodexController {
@@ -38,6 +46,8 @@ export class OpenAICodexController {
     private generation = 0;
     private inFlight: Promise<void> | undefined;
     private reconcileAfterFlight = false;
+    private pendingLogin: string | undefined;
+    private readonly catalogFlights = new Map<string, CatalogFlight>();
     constructor(private readonly remote: OpenAIHubRemote) {}
     subscribe = (listener: () => void): (() => void) => {
         this.listeners.add(listener);
@@ -45,7 +55,11 @@ export class OpenAICodexController {
     };
     getSnapshot = (): CodexClientState => this.state;
     private publish(state: CodexClientState): void {
-        this.state = { ...(this.state.usageNotice ? { usageNotice: this.state.usageNotice } : {}), ...state };
+        const notices = state.catalogNotices ?? this.state.catalogNotices;
+        const catalogNotices = notices?.filter(
+            notice => !state.snapshot || state.snapshot.accounts.some(account => account.accountLabel === notice.accountLabel)
+        );
+        this.state = catalogNotices ? { ...state, catalogNotices } : state;
         for (const listener of this.listeners) listener();
     }
     private readonly logger = createClientLogger();
@@ -65,7 +79,10 @@ export class OpenAICodexController {
         this.inFlight = (async () => {
             try {
                 const snapshot = await this.remote.snapshot();
-                if (generation === this.generation) this.publish({ status: 'ready', snapshot });
+                if (generation === this.generation) {
+                    this.publish({ status: 'ready', snapshot });
+                    await this.afterLogin(snapshot);
+                }
             } catch {
                 this.log({ event: 'snapshot', phase: 'failed', operation: 'snapshot', errorCode: 'request_failed' });
                 if (generation === this.generation)
@@ -99,8 +116,10 @@ export class OpenAICodexController {
         try {
             const snapshot = await action();
             beforePublish?.(snapshot);
-            if (generation === this.generation) this.publish({ status: 'ready', snapshot });
-            else this.reconcile();
+            if (generation === this.generation) {
+                this.publish({ status: 'ready', snapshot });
+                if (details.event !== 'login') void this.afterLogin(snapshot);
+            } else this.reconcile();
             this.log({ ...details, phase: 'completed', durationMs: Date.now() - startedAt });
             return snapshot;
         } catch {
@@ -120,6 +139,7 @@ export class OpenAICodexController {
         reauthenticate = false,
         displayName?: string
     ): Promise<OpenAICodexSnapshot> {
+        this.pendingLogin = undefined;
         const snapshot = await this.act({ event: 'login', operation: 'startLogin', accountLabel, authMethod }, () =>
             this.remote.startLogin({
                 accountLabel,
@@ -127,17 +147,32 @@ export class OpenAICodexController {
                 ...(reauthenticate ? { reauthenticate: true } : displayName ? { displayName } : {})
             })
         );
+        this.pendingLogin = accountLabel;
+        return this.afterLogin(snapshot);
+    }
+    private async afterLogin(snapshot: OpenAICodexSnapshot): Promise<OpenAICodexSnapshot> {
+        const accountLabel = this.pendingLogin;
+        if (!accountLabel || snapshot.status === 'starting' || snapshot.status === 'waiting' || snapshot.retryAvailable) return snapshot;
+        this.pendingLogin = undefined;
+        if (snapshot.status !== 'done' || snapshot.loginErrors) return snapshot;
         const account = snapshot.accounts.find(candidate => candidate.accountLabel === accountLabel);
-        return snapshot.status === 'done' && account && account.catalogStatus !== 'ready' ? this.refreshCatalog(accountLabel) : snapshot;
+        if (!account?.loggedIn) return snapshot;
+        // Хост мог закончить загрузку до первого опроса. Ее сбой не отменяет успешный вход.
+        if (account.catalogStatus === 'fallback') return this.refreshCatalog(accountLabel, 'login').catch(() => snapshot);
+        if (account.catalogStatus === 'error') this.catalogFailure(accountLabel, 'catalogResponseFailed');
+        return snapshot;
     }
     cancelLogin(): Promise<OpenAICodexSnapshot> {
+        this.pendingLogin = undefined;
         return this.act({ event: 'login', operation: 'cancelLogin' }, () => this.remote.cancelLogin());
     }
-    retryLogin(): Promise<OpenAICodexSnapshot> {
-        return this.act({ event: 'login', operation: 'retryLogin' }, () => this.remote.retryLogin());
+    async retryLogin(): Promise<OpenAICodexSnapshot> {
+        return this.afterLogin(await this.act({ event: 'login', operation: 'retryLogin' }, () => this.remote.retryLogin()));
     }
-    submitCallbackUrl(url: string): Promise<OpenAICodexSnapshot> {
-        return this.act({ event: 'login', operation: 'submitCallbackUrl' }, () => this.remote.submitCallbackUrl({ url }));
+    async submitCallbackUrl(url: string): Promise<OpenAICodexSnapshot> {
+        return this.afterLogin(
+            await this.act({ event: 'login', operation: 'submitCallbackUrl' }, () => this.remote.submitCallbackUrl({ url }))
+        );
     }
     updateAccount(
         accountLabel: string,
@@ -186,26 +221,43 @@ export class OpenAICodexController {
             this.remote.deleteAccount({ accountLabel })
         );
     }
-    refreshCatalog(accountLabel: string): Promise<OpenAICodexSnapshot> {
-        return this.act({ event: 'catalog_refresh', operation: 'refreshCatalog', accountLabel }, () =>
-            this.remote.refreshCatalog({ accountLabel })
-        );
-    }
-    dismissUsageNotice = (): void => this.publish({ ...this.state, usageNotice: undefined });
-    async refreshUsage(accountLabel: string): Promise<OpenAICodexSnapshot> {
-        try {
-            const snapshot = await this.act({ event: 'usage_refresh', operation: 'refreshUsage', accountLabel }, () =>
-                this.remote.refreshUsage({ accountLabel })
-            );
-            const account = snapshot.accounts.find(candidate => candidate.accountLabel === accountLabel);
-            if (account?.usageStatus === 'error') {
-                this.publish({ ...this.state, usageNotice: { accountLabel, reason: account.usageError } });
-            } else if (this.state.usageNotice?.accountLabel === accountLabel) this.dismissUsageNotice();
-            return snapshot;
-        } catch (error) {
-            this.publish({ ...this.state, usageNotice: { accountLabel, reason: '' } });
-            throw error;
+    refreshCatalog(accountLabel: string, source: 'background' | 'login' | 'manual' = 'background'): Promise<OpenAICodexSnapshot> {
+        const notify = source !== 'background';
+        const current = this.catalogFlights.get(accountLabel);
+        if (current) {
+            current.notify ||= notify;
+            return current.request;
         }
+        const request = this.act({ event: 'catalog_refresh', operation: 'refreshCatalog', accountLabel }, () =>
+            this.remote.refreshCatalog(source === 'login' ? { accountLabel, afterLogin: true } : { accountLabel })
+        ).then(
+            snapshot => {
+                const account = snapshot.accounts.find(candidate => candidate.accountLabel === accountLabel);
+                this.finishCatalog(accountLabel, account?.catalogStatus === 'error' ? 'catalogResponseFailed' : undefined);
+                return snapshot;
+            },
+            error => {
+                this.finishCatalog(accountLabel, 'catalogRequestFailed');
+                throw error;
+            }
+        );
+        this.catalogFlights.set(accountLabel, { request, notify });
+        return request;
+    }
+    private finishCatalog(accountLabel: string, reason?: CatalogNotice['reason']): void {
+        const flight = this.catalogFlights.get(accountLabel);
+        this.catalogFlights.delete(accountLabel);
+        if (reason && flight?.notify) this.catalogFailure(accountLabel, reason);
+    }
+    private catalogFailure(accountLabel: string, reason: CatalogNotice['reason']): void {
+        const others = this.state.catalogNotices?.filter(notice => notice.accountLabel !== accountLabel) ?? [];
+        this.publish({ ...this.state, catalogNotices: [...others, { accountLabel, reason }] });
+    }
+    dismissCatalogNotice = (): void => this.publish({ ...this.state, catalogNotices: this.state.catalogNotices?.slice(1) ?? [] });
+    refreshUsage(accountLabel: string): Promise<OpenAICodexSnapshot> {
+        return this.act({ event: 'usage_refresh', operation: 'refreshUsage', accountLabel }, () =>
+            this.remote.refreshUsage({ accountLabel })
+        );
     }
     saveModels(accountLabel: string, models: readonly ModelChoice[]): Promise<OpenAICodexSnapshot> {
         return this.act({ event: 'models_save', operation: 'saveModels', accountLabel }, () =>
