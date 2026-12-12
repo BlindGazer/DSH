@@ -1,8 +1,9 @@
-import { useId, useState } from 'react';
+import { useState } from 'react';
 import { AccountLabelSchema } from '../../../../shared/accounts.ts';
 import type { OpenAICodexText } from '../../../../shared/constants/localizations/OpenAICodexLocalization.ts';
 import type { AccountSnapshot, ModelChoice, OpenAICodexSnapshot, ResetRequest } from '../../../../shared/remote.ts';
 import type { OpenAICodexController } from '../openAICodexRuntime.ts';
+import { useAccountIdentity } from './useAccountIdentity.ts';
 import { useCodexAccountPolling } from './useCodexAccountPolling.ts';
 
 const RESET_PREFIX = '@kalex/dsh-openai-hub.pending-reset';
@@ -54,22 +55,23 @@ export interface UseCodexAccountCardResult {
     readonly labelId: string;
     readonly modelModalOpen: boolean;
     readonly deleteModalOpen: boolean;
-    readonly editingLabel: boolean;
-    readonly label: string;
+    readonly renameOpen: boolean;
+    readonly identity: ReturnType<typeof useAccountIdentity>;
+    readonly validLabel: boolean;
     readonly draft: readonly ModelChoice[];
     readonly error: string;
     readonly busy: boolean;
     readonly resetCard: string;
     readonly pendingReset: ResetRequest | undefined;
     readonly resetResult: string;
-    setLabel(value: string): void;
+    openRename(): void;
+    cancelRename(): void;
     setModelModalOpen(value: boolean): void;
     setDeleteModalOpen(value: boolean): void;
-    setEditingLabel(value: boolean): void;
     setResetCard(value: string): void;
     updateModel(index: number, patch: Partial<ModelChoice>): void;
     moveModel(fromIndex: number, toIndex: number): void;
-    saveLabel(): Promise<void>;
+    saveRename(): Promise<void>;
     setAutoRefresh(value: boolean): void;
     run(action: () => Promise<OpenAICodexSnapshot>): Promise<boolean>;
     openModels(): void;
@@ -82,13 +84,14 @@ export interface UseCodexAccountCardResult {
 export function useCodexAccountCard(
     account: AccountSnapshot,
     controller: OpenAICodexController,
-    text: (key: OpenAICodexText) => string
+    text: (key: OpenAICodexText) => string,
+    onRenamed: (previousLabel: string, newLabel: string) => void
 ): UseCodexAccountCardResult {
-    const labelId = useId();
+    const identity = useAccountIdentity(account);
+    const validLabel = AccountLabelSchema.safeParse(identity.label).success;
     const [modelModalOpen, setModelModalOpen] = useState(false),
         [deleteModalOpen, setDeleteModalOpen] = useState(false);
-    const [editingLabel, setEditingLabel] = useState(false),
-        [label, setLabel] = useState(account.accountLabel);
+    const [renameOpen, setRenameOpen] = useState(false);
     const [draft, setDraft] = useState<ModelChoice[]>(account.models.map(model => ({ ...model })));
     const [error, setError] = useState<OpenAICodexText>(),
         [busy, setBusy] = useState(false),
@@ -108,28 +111,38 @@ export function useCodexAccountCard(
             setBusy(false);
         }
     };
-    const saveLabel = async () => {
-        const checked = AccountLabelSchema.safeParse(label);
-        if (!checked.success) {
-            setError('labelInvalid');
-            return;
-        }
-        if (
-            await run(() =>
-                controller.updateAccount(account.accountLabel, checked.data, account.autoRefreshLimits, result => {
-                    if (
-                        checked.data === account.accountLabel ||
-                        !result.accounts.some(candidate => candidate.accountLabel === checked.data)
-                    )
-                        return;
-                    // Host подтвердил переименование того же credential; переносим retry до монтирования карточки с новой меткой.
-                    clearPendingReset(checked.data);
-                    if (pendingReset) savePendingReset({ ...pendingReset, accountLabel: checked.data });
-                    clearPendingReset(account.accountLabel);
-                })
+    const openRename = () => {
+        identity.reset();
+        setError(undefined);
+        setRenameOpen(true);
+    };
+    const cancelRename = () => {
+        if (busy) return;
+        setError(undefined);
+        setRenameOpen(false);
+    };
+    const saveRename = async () => {
+        if (busy || !validLabel) return;
+        const { label, displayName } = identity;
+        await run(() =>
+            controller.updateAccount(
+                account.accountLabel,
+                label,
+                account.autoRefreshLimits,
+                result => {
+                    if (result.accountErrors || !result.accounts.some(candidate => candidate.accountLabel === label)) return;
+                    if (label !== account.accountLabel) {
+                        // Переносим повтор сброса и выбор записи до монтирования карточки с новой меткой.
+                        clearPendingReset(label);
+                        if (pendingReset) savePendingReset({ ...pendingReset, accountLabel: label });
+                        clearPendingReset(account.accountLabel);
+                        onRenamed(account.accountLabel, label);
+                    }
+                    setRenameOpen(false);
+                },
+                displayName
             )
-        )
-            setEditingLabel(false);
+        );
     };
     const setAutoRefresh = (value: boolean) => {
         void run(() => controller.updateAccount(account.accountLabel, account.accountLabel, value));
@@ -210,25 +223,26 @@ export function useCodexAccountCard(
         }
     })();
     return {
-        labelId,
+        labelId: identity.labelId,
         modelModalOpen,
         deleteModalOpen,
-        editingLabel,
-        label,
+        renameOpen,
+        identity,
+        validLabel,
         draft,
         error: error ? text(error) : '',
         busy,
         resetCard,
         pendingReset,
         resetResult,
-        setLabel,
+        openRename,
+        cancelRename,
         setModelModalOpen,
         setDeleteModalOpen,
-        setEditingLabel,
         setResetCard,
         updateModel,
         moveModel,
-        saveLabel,
+        saveRename,
         setAutoRefresh,
         run,
         openModels,

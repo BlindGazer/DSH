@@ -13,6 +13,7 @@ import type { AuthMethod } from '../../../shared/accounts.ts';
 import type { OpenAICodexText } from '../../../shared/constants/localizations/OpenAICodexLocalization.ts';
 import { TestId } from '../../../shared/constants/testId.ts';
 import type { AccountSnapshot } from '../../../shared/remote.ts';
+import { AccountIdentityFields } from './AccountIdentityFields.tsx';
 import { CodexLoginProgress } from './CodexLoginProgress.tsx';
 import styles from './codexStyles.module.scss';
 import { useCodexSettingsPanel } from './hooks/useCodexSettingsPanel.ts';
@@ -66,7 +67,7 @@ export function CodexSettingsPanel({ controller, text, reauthenticateAccount, on
                     {verification}
                 </div>
             ) : undefined}
-            {panel.snapshot?.status === 'error' && !panel.loginOpen ? (
+            {panel.snapshot?.status === 'error' && !panel.snapshot.loginErrors && !panel.loginOpen ? (
                 <div className={styles.card}>
                     <p>{panel.snapshotLoginError}</p>
                 </div>
@@ -108,7 +109,7 @@ export function CodexSettingsPanel({ controller, text, reauthenticateAccount, on
                                 </div>
                             ) : undefined}
                         </>
-                    ) : panel.snapshot?.status === 'error' && panel.snapshot.retryAvailable ? null : panel.loginStarted &&
+                    ) : panel.snapshot?.status === 'error' && panel.retryAvailable ? null : panel.loginStarted &&
                       panel.snapshot?.status === 'done' &&
                       !panel.busy ? (
                         <p>{text('connected')}</p>
@@ -118,14 +119,7 @@ export function CodexSettingsPanel({ controller, text, reauthenticateAccount, on
                         </div>
                     ) : (
                         <>
-                            <label htmlFor={panel.labelId}>{text('accountLabel')}</label>
-                            <TextField
-                                id={panel.labelId}
-                                value={panel.label}
-                                maxLength={32}
-                                onChange={panel.setLabel}
-                                error={panel.labelError}
-                            />
+                            <AccountIdentityFields identity={panel.identity} text={text} disabled={panel.busy} />
                             <RadioCardGroup<AuthMethod>
                                 name={`${panel.labelId}-auth-method`}
                                 label={text('authMethod')}
@@ -159,7 +153,7 @@ export function CodexSettingsPanel({ controller, text, reauthenticateAccount, on
                         <Button onClick={panel.closeLogin}>
                             {text(panel.loginStarted && panel.snapshot?.status === 'done' && !panel.busy ? 'close' : 'cancel')}
                         </Button>
-                        {panel.signingIn ? undefined : panel.snapshot?.retryAvailable ? (
+                        {panel.signingIn ? undefined : panel.retryAvailable ? (
                             <Button
                                 data-testid={TestId.OpenAIHub.Login}
                                 variant="primary"

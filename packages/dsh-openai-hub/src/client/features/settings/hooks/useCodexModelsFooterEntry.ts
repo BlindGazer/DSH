@@ -35,6 +35,9 @@ export function useCodexModelsFooterEntry(controller: OpenAICodexController) {
             document.removeEventListener('visibilitychange', visibility);
         };
     }, [controller, initializing]);
+    const onAccountRenamed = (previousLabel: string, newLabel: string) => {
+        setOpenAccountLabel(current => (current === previousLabel ? newLabel : current));
+    };
     const reauthenticate = (account: AccountSnapshot) =>
         setReauthenticateAccount({ accountLabel: account.accountLabel, authMethod: account.authMethod });
     const requestDeleteAccount = (accountLabel: string) => {
@@ -73,6 +76,7 @@ export function useCodexModelsFooterEntry(controller: OpenAICodexController) {
         accounts,
         openAccountLabel,
         setOpenAccountLabel,
+        onAccountRenamed,
         autoRefreshPendingLabel,
         autoRefreshErrorLabel,
         accountActionPendingLabel,

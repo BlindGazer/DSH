@@ -18,11 +18,11 @@
 - The owner requested side-by-side name and ID fields in both forms, with the name first, and confirmed the other decisions. Keep stacked labels on account panels.
 - Offline component preview for review: docs/backlog/files/dsh-8-preview.html. Simulated actions only, not verified in a running DSH instance. Planning artifacts complete and strict validation passed.
 - `[x] 1.1`: Optional displayName, effective-name uniqueness, typed login/update conflicts, recheck before credential writes. Verified legacy data, remount, reauthentication and an OAuth race (56 tests, pnpm fix and check). Release notes reset once.
+- `[x] 1.2`: Shared name and ID fields, suggestions, ID warning, separate rename dialog and return to settings. Verified add, edit, cancel, keyboard and pending reset migration (56 UI tests, fix and check).
 
 ## 4. Current State and Open Tasks
 - **Status:** in-progress
 - **Open Tasks:**
-  - `[ ] 1.2`: CodexSettingsPanel and CodexAccountCard need linked name and ID fields.
   - `[ ] 1.3`: replace generic field failures with localized TextField errors, including server conflicts.
   - `[ ] 1.4`: CodexModelsAccountEntry lacks panel labels and includes an auth suffix; update Hub docs.
   - `[ ] 2.1`: hub-adapter.ts currently builds name and ID identically.
@@ -35,4 +35,4 @@
   - `[ ] 4.2`: repository checks, strict validation and final review.
 
 ## 5. Next Step for Resuming Agent
-- Begin 1.2. Keep omitted displayName for toggles, send an empty string to clear it. Handle loginErrors on login and polling and accountErrors on rename.
+- Begin 1.3. Connect loginErrors and accountErrors to useAccountIdentity and render error codes in AccountIdentityFields. Live DSH visual verification needs owner assistance.

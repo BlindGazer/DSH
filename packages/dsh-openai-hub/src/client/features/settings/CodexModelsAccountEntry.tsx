@@ -32,6 +32,7 @@ export interface CodexModelsAccountEntryProps {
     readonly onDelete: () => void;
     readonly onCancelDelete: () => void;
     readonly onConfirmDelete: () => void;
+    readonly onRenamed: (previousLabel: string, newLabel: string) => void;
     readonly onOpen: () => void;
     readonly onClose: () => void;
 }
@@ -52,6 +53,7 @@ export function CodexModelsAccountEntry({
     onDelete,
     onCancelDelete,
     onConfirmDelete,
+    onRenamed,
     onOpen,
     onClose
 }: CodexModelsAccountEntryProps) {
@@ -168,14 +170,17 @@ export function CodexModelsAccountEntry({
                     </Button>
                 </div>
             </Modal>
-            <Modal
-                open={open}
-                onClose={onClose}
-                title={`${text('title')}: ${account.accountLabel} (${text(account.authMethod === 'device-code' ? 'deviceCode' : 'browserOAuth')})`}
-                closeLabel={text('close')}
-                {...(styles.modalCard ? { cardClassName: styles.modalCard } : {})}>
-                <CodexAccountCard account={account} controller={controller} locale={locale} text={text} />
-            </Modal>
+            {open ? (
+                <CodexAccountCard
+                    account={account}
+                    controller={controller}
+                    locale={locale}
+                    text={text}
+                    title={`${text('title')}: ${account.accountLabel} (${text(account.authMethod === 'device-code' ? 'deviceCode' : 'browserOAuth')})`}
+                    onClose={onClose}
+                    onRenamed={onRenamed}
+                />
+            ) : null}
         </>
     );
 }

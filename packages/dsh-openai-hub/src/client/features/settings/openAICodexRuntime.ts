@@ -114,9 +114,18 @@ export class OpenAICodexController {
             throw new Error('OpenAI Hub request failed');
         }
     }
-    async startLogin(accountLabel: string, authMethod: AuthMethod, reauthenticate = false): Promise<OpenAICodexSnapshot> {
+    async startLogin(
+        accountLabel: string,
+        authMethod: AuthMethod,
+        reauthenticate = false,
+        displayName?: string
+    ): Promise<OpenAICodexSnapshot> {
         const snapshot = await this.act({ event: 'login', operation: 'startLogin', accountLabel, authMethod }, () =>
-            this.remote.startLogin({ accountLabel, authMethod, ...(reauthenticate ? { reauthenticate: true } : {}) })
+            this.remote.startLogin({
+                accountLabel,
+                authMethod,
+                ...(reauthenticate ? { reauthenticate: true } : displayName ? { displayName } : {})
+            })
         );
         const account = snapshot.accounts.find(candidate => candidate.accountLabel === accountLabel);
         return snapshot.status === 'done' && account && account.catalogStatus !== 'ready' ? this.refreshCatalog(accountLabel) : snapshot;
@@ -134,14 +143,20 @@ export class OpenAICodexController {
         accountLabel: string,
         newLabel: string,
         autoRefreshLimits: boolean,
-        beforePublish?: (snapshot: OpenAICodexSnapshot) => void
+        beforePublish?: (snapshot: OpenAICodexSnapshot) => void,
+        displayName?: string
     ): Promise<OpenAICodexSnapshot> {
         const previous = this.state.snapshot?.accounts.find(account => account.accountLabel === accountLabel);
         return this.act(
             { event: 'account_update', operation: 'updateAccount', accountLabel },
             async () => {
-                const snapshot = await this.remote.updateAccount({ accountLabel, newLabel, autoRefreshLimits });
-                if (!previous || previous.autoRefreshLimits === autoRefreshLimits) return snapshot;
+                const snapshot = await this.remote.updateAccount({
+                    accountLabel,
+                    newLabel,
+                    autoRefreshLimits,
+                    ...(displayName !== undefined ? { displayName } : {})
+                });
+                if (snapshot.accountErrors || !previous || previous.autoRefreshLimits === autoRefreshLimits) return snapshot;
                 return {
                     ...snapshot,
                     accounts: snapshot.accounts.map(account =>
