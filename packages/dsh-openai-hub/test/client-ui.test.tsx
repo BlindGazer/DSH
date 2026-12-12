@@ -644,6 +644,9 @@ describe('OpenAI Hub account settings', () => {
         expect(rows).toHaveLength(2);
         expect(within(modelList).getByText('model-one')).toBeTruthy();
         expect(within(modelList).getByText('model-two')).toBeTruthy();
+        const firstName = within(modelList).getByDisplayValue('First');
+        fireEvent.change(firstName, { target: { value: '' } });
+        expect(firstName).toHaveProperty('placeholder', 'model-one');
         const grip = rows[0]?.querySelector('button[draggable]');
         if (!grip) throw new Error('Model drag grip missing');
         fireEvent.keyDown(grip, { key: 'ArrowDown' });
@@ -653,7 +656,7 @@ describe('OpenAI Hub account settings', () => {
                 accountLabel: 'alpha',
                 models: [
                     { id: 'model-two', name: 'Second', enabled: true },
-                    { id: 'model-one', name: 'First', enabled: true }
+                    { id: 'model-one', name: '', enabled: true }
                 ]
             })
         );

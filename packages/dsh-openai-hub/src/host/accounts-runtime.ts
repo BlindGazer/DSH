@@ -4,7 +4,7 @@ import type { ConfigEditor } from '@deepseek-ai/dsh-config-editor';
 import type { ProviderAuthInteraction } from '@earendil-works/pi-ai';
 import type { z } from 'zod';
 import { type AccountErrors, accountErrors } from '../shared/accountIdentity.ts';
-import { type AccountConfig, AccountConfigSchema, type AuthMethod, Config, reconcileModels } from '../shared/accounts.ts';
+import { type AccountConfig, AccountConfigSchema, type AuthMethod, Config, modelName, reconcileModels } from '../shared/accounts.ts';
 import { DuplicateAccountLoginError } from '../shared/constants/oauth-errors.ts';
 import { credentialRefForAccount, PackageId } from '../shared/constants/runtime.ts';
 import type { OpenAIHubLogEvent } from '../shared/logging.ts';
@@ -697,11 +697,11 @@ export class AccountsRuntime {
             if (
                 request.models.length !== ids.size ||
                 unique.size !== ids.size ||
-                request.models.some(model => !ids.has(model.id) || !model.name.trim()) ||
+                request.models.some(model => !ids.has(model.id)) ||
                 (ids.size && !request.models.some(model => model.enabled))
             )
                 throw new Error('Invalid OpenAI Hub model settings');
-            const next = { ...account.config, models: request.models.map(model => ({ ...model, name: model.name.trim() })) };
+            const next = { ...account.config, models: request.models.map(model => ({ ...model, name: modelName(model) })) };
             await this.persist(this.accounts.map(other => (other === account ? next : other.config)));
             account.config = next;
         });

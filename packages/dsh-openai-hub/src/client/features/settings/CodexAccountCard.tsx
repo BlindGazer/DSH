@@ -230,7 +230,12 @@ export function CodexAccountCard({ account, controller, locale, text, title, onC
                                     </div>
                                     <div className={`${styles.modelCell} ${styles.modelIdColumn} ${styles.modelId}`}>{model.id}</div>
                                     <div className={`${styles.modelCell} ${styles.modelNameColumn}`}>
-                                        <TextField value={model.name} onChange={value => panel.updateModel(index, { name: value })} />
+                                        <TextField
+                                            value={model.name}
+                                            placeholder={model.id}
+                                            maxLength={200}
+                                            onChange={value => panel.updateModel(index, { name: value })}
+                                        />
                                     </div>
                                     <div className={`${styles.modelCell} ${styles.modelEnabledColumn}`}>
                                         <label className={styles.checkLabel} htmlFor={`model-enabled-${model.id}`}>

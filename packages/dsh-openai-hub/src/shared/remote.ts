@@ -1,7 +1,7 @@
 import type { InvocationDescriptor, TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol';
 import { z } from 'zod';
 import { AccountErrorsSchema } from './accountIdentity.ts';
-import { AccountLabelSchema, AuthMethodSchema, ModelChoiceSchema, ModelSettingsSchema } from './accounts.ts';
+import { AccountLabelSchema, AuthMethodSchema, ModelChoiceSchema } from './accounts.ts';
 import { PackageId, RemoteNamespace, ServiceKey } from './constants/runtime.ts';
 
 export type { ModelChoice, ModelSettings } from './accounts.ts';
@@ -86,7 +86,8 @@ export const UpdateAccountRequestSchema = z
         autoRefreshLimits: z.boolean()
     })
     .strict();
-export const SaveModelsRequestSchema = z.object({ accountLabel: AccountLabelSchema, models: ModelSettingsSchema }).strict();
+const ModelDraftSchema = ModelChoiceSchema.extend({ name: z.string().max(200) });
+export const SaveModelsRequestSchema = z.object({ accountLabel: AccountLabelSchema, models: z.array(ModelDraftSchema).max(100) }).strict();
 export type UiComponentId = z.infer<typeof UiComponentIdSchema>;
 export type UiRenderError = z.infer<typeof UiRenderErrorSchema>;
 export type ResetRequest = z.infer<typeof ResetRequestSchema>;

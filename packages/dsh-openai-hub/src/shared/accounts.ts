@@ -52,6 +52,11 @@ export type ModelChoice = z.infer<typeof ModelChoiceSchema>;
 export type ModelSettings = readonly ModelChoice[];
 export type AuthMethod = z.infer<typeof AuthMethodSchema>;
 
+// Исходная подпись Hub совпадает с ID из каталога, а не с последним сохраненным псевдонимом.
+export function modelName(model: ModelChoice): string {
+    return model.name.trim() || model.id;
+}
+
 export function reconcileModels(saved: readonly ModelChoice[], ids: readonly string[]): ModelChoice[] {
     const available = new Set(ids);
     const seen = new Set<string>();

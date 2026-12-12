@@ -338,7 +338,7 @@ describe('OpenAI Hub host integration', () => {
         expect(await adapter.listModels(ProviderRoute)).toEqual([
             { provider: ProviderRoute, id: 'work/gpt-alpha', name: 'work/gpt-alpha' },
             { provider: ProviderRoute, id: 'work/gpt-beta', name: 'work/gpt-beta' },
-            { provider: ProviderRoute, id: 'personal/gpt-beta', name: 'personal/gpt-beta' },
+            { provider: ProviderRoute, id: 'personal/gpt-beta', name: 'personal/Personal beta' },
             { provider: ProviderRoute, id: 'personal/gpt-alpha', name: 'personal/gpt-alpha' }
         ]);
         await expect(adapter.resolveModel(ProviderRoute, 'personal/gpt-beta')).resolves.toMatchObject({
@@ -769,6 +769,46 @@ describe('OpenAI Hub host integration', () => {
         const fresh = await remote().refreshCatalog({ accountLabel: 'work' });
         expect(fresh.accounts[0]).toMatchObject({ catalogStatus: 'ready', catalogError: '' });
         expect(fresh.accounts[0]?.models).toEqual([choice('gpt-alpha', 'Friendly', false), choice('gpt-beta')]);
+    });
+
+    it('keeps the selected route through rename, refresh, restart and clearing a model name', async () => {
+        const accountLabel = 'openai-home';
+        const upstream = 'gpt-6.3-astra';
+        const selected = `${accountLabel}/${upstream}`;
+        const account = { ...config(accountLabel, 'original'), displayName: 'home' };
+        const seed = { [account.credentialKey]: oauth('original') };
+        const host = harness(seed);
+        const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+        void new OpenAICodexAuthService(host.ctx, { accounts: [account] });
+        mocks.catalog.mockResolvedValue([model(upstream)]);
+        await remote().refreshCatalog({ accountLabel });
+        const disabled = [choice('gpt-beta', 'Beta', false), choice('gpt-alpha', 'Alpha', false)];
+        await remote().saveModels({ accountLabel, models: [choice(upstream, ' Astra '), ...disabled] });
+        const expected = { id: selected, name: 'home/Astra', provider: ProviderRoute };
+        expect(await registeredAdapter(host).listModels(ProviderRoute)).toEqual([expected]);
+        await remote().refreshCatalog({ accountLabel });
+        const saved = host.updates.at(-1);
+        expect(saved?.accounts[0]?.models).toEqual([choice(upstream, 'Astra'), ...disabled]);
+        if (!saved) throw new Error('Missing saved catalog');
+        host.dispose();
+        const restarted = harness(seed);
+        void new OpenAICodexAuthService(restarted.ctx, saved);
+        const adapter = registeredAdapter(restarted);
+        expect(await adapter.listModels(ProviderRoute)).toEqual([expected]);
+        expect(await adapter.resolveModel(ProviderRoute, selected)).toMatchObject(expected);
+        expect((await adapter.prepareCall(ProviderRoute, selected)).model).toMatchObject(expected);
+        await expect(adapter.resolveModel(ProviderRoute, 'home/Astra')).rejects.toThrow();
+        for await (const chunk of adapter.stream({ provider: ProviderRoute, model: selected, messages: [] }))
+            expect(chunk.type).toBeDefined();
+        expect(mocks.providerStream.mock.calls.at(-1)?.[0]).toMatchObject({ id: upstream, provider: ProviderRoute });
+        expect(restarted.calls.resolved).toContain(account.credentialKey);
+        for (const blank of ['', '   ']) {
+            await remote().saveModels({ accountLabel, models: [choice(upstream, blank), ...disabled] });
+            expect(await adapter.listModels(ProviderRoute)).toEqual([{ ...expected, name: `home/${upstream}` }]);
+            expect(await adapter.resolveModel(ProviderRoute, selected)).toMatchObject({ id: selected, name: `home/${upstream}` });
+            expect(restarted.updates.at(-1)?.accounts[0]?.models[0]).toEqual(choice(upstream));
+        }
+        expect(mocks.catalog).toHaveBeenCalledTimes(2);
     });
 
     it('saves only complete catalogs and rejects stale or disabled model requests', async () => {
