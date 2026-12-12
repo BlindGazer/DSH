@@ -1,5 +1,6 @@
 import type { InvocationDescriptor, TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol';
 import { z } from 'zod';
+import { AccountErrorsSchema } from './accountIdentity.ts';
 import { AccountLabelSchema, AuthMethodSchema, ModelChoiceSchema, ModelSettingsSchema } from './accounts.ts';
 import { PackageId, RemoteNamespace, ServiceKey } from './constants/runtime.ts';
 
@@ -29,6 +30,7 @@ const UsageLimitSchema = z
 export const AccountSnapshotSchema = z
     .object({
         accountLabel: AccountLabelSchema,
+        displayName: z.string().optional(),
         authMethod: AuthMethodSchema,
         autoRefreshLimits: z.boolean(),
         models: z.array(ModelChoiceSchema),
@@ -54,6 +56,8 @@ export const AccountSnapshotSchema = z
 export const SnapshotSchema = z
     .object({
         accounts: z.array(AccountSnapshotSchema),
+        accountErrors: AccountErrorsSchema.optional(),
+        loginErrors: AccountErrorsSchema.optional(),
         status: z.enum(['idle', 'starting', 'waiting', 'done', 'error']),
         deviceCode: z.string(),
         verificationUri: z.string(),
@@ -63,12 +67,22 @@ export const SnapshotSchema = z
     })
     .strict();
 export const LoginRequestSchema = z
-    .object({ accountLabel: AccountLabelSchema, authMethod: AuthMethodSchema, reauthenticate: z.boolean().optional() })
+    .object({
+        accountLabel: AccountLabelSchema,
+        displayName: z.string().trim().optional(),
+        authMethod: AuthMethodSchema,
+        reauthenticate: z.boolean().optional()
+    })
     .strict();
 export const SubmitCallbackUrlRequestSchema = z.object({ url: z.string().min(1).max(4096) }).strict();
 export const AccountRequestSchema = z.object({ accountLabel: AccountLabelSchema }).strict();
 export const UpdateAccountRequestSchema = z
-    .object({ accountLabel: AccountLabelSchema, newLabel: AccountLabelSchema, autoRefreshLimits: z.boolean() })
+    .object({
+        accountLabel: AccountLabelSchema,
+        newLabel: AccountLabelSchema,
+        displayName: z.string().trim().optional(),
+        autoRefreshLimits: z.boolean()
+    })
     .strict();
 export const SaveModelsRequestSchema = z.object({ accountLabel: AccountLabelSchema, models: ModelSettingsSchema }).strict();
 export type UiComponentId = z.infer<typeof UiComponentIdSchema>;

@@ -3,6 +3,7 @@ import type { Context } from '@deepseek-ai/cordis';
 import type { ConfigEditor } from '@deepseek-ai/dsh-config-editor';
 import type { ProviderAuthInteraction } from '@earendil-works/pi-ai';
 import type { z } from 'zod';
+import { type AccountErrors, accountErrors } from '../shared/accountIdentity.ts';
 import { type AccountConfig, AccountConfigSchema, type AuthMethod, Config, reconcileModels } from '../shared/accounts.ts';
 import { DuplicateAccountLoginError } from '../shared/constants/oauth-errors.ts';
 import { credentialRefForAccount, PackageId } from '../shared/constants/runtime.ts';
@@ -45,6 +46,7 @@ interface LoginStatus {
     verificationUri: string;
     callbackUrlRequested: boolean;
     retryAvailable?: boolean;
+    loginErrors?: AccountErrors;
     error: string;
 }
 interface LoginAttempt {
@@ -240,6 +242,7 @@ export class AccountsRuntime {
                 .map(account => ({
                     ...account.view,
                     accountLabel: account.config.accountLabel,
+                    ...(account.config.displayName ? { displayName: account.config.displayName } : {}),
                     autoRefreshLimits: account.config.autoRefreshLimits,
                     models: account.config.models
                 }))
@@ -248,7 +251,13 @@ export class AccountsRuntime {
     async startLogin(input: LoginRequest): Promise<OpenAICodexSnapshot> {
         const request = LoginRequestSchema.parse(input);
         const existingAccount = this.accounts.find(account => account.config.accountLabel === request.accountLabel);
-        if (existingAccount && !request.reauthenticate) throw new Error('Duplicate OpenAI Hub account label');
+        if (!request.reauthenticate) {
+            const loginErrors = accountErrors(
+                request,
+                this.accounts.map(account => account.config)
+            );
+            if (loginErrors) return { ...(await this.snapshot()), loginErrors, status: 'error', error: '' };
+        }
         if (request.reauthenticate && !existingAccount) throw new Error('OpenAI Hub account no longer exists');
         if (existingAccount && existingAccount.config.authMethod !== request.authMethod)
             throw new Error('OpenAI Hub account authentication method cannot be changed during sign-in');
@@ -269,6 +278,7 @@ export class AccountsRuntime {
         };
         loginAttempts.set(this.ctx, attempt);
         this.loginController = controller;
+        delete this.login.loginErrors;
         this.retryOAuthTokenExchange = undefined;
         Object.assign(this.login, {
             status: 'starting',
@@ -372,10 +382,29 @@ export class AccountsRuntime {
                 );
                 await this.serialized(async () => {
                     if (!current()) return;
+                    if (existingAccount && !this.current(existingAccount, request.accountLabel)) throw new Error('Stale account');
+                    // Пока пользователь подтверждал вход, имя или метку могла занять другая запись.
+                    const loginErrors = accountErrors(
+                        existingAccount?.config ?? request,
+                        this.accounts.map(account => account.config),
+                        existingAccount?.config.accountLabel
+                    );
+                    if (loginErrors) {
+                        Object.assign(this.login, {
+                            status: 'error',
+                            loginErrors,
+                            deviceCode: '',
+                            verificationUri: '',
+                            callbackUrlRequested: false,
+                            error: ''
+                        });
+                        return;
+                    }
                     const previousConfig = existingAccount?.config;
                     const config: AccountConfig = existingAccount
                         ? { ...existingAccount.config, credentialKey: credentialRefForAccount(request.authMethod, credential.accountId) }
                         : AccountConfigSchema.parse({
+                              ...(request.displayName ? { displayName: request.displayName } : {}),
                               accountLabel: request.accountLabel,
                               authMethod: request.authMethod,
                               credentialKey: credentialRefForAccount(request.authMethod, credential.accountId)
@@ -641,15 +670,23 @@ export class AccountsRuntime {
     }
     async updateAccount(input: UpdateAccountRequest): Promise<OpenAICodexSnapshot> {
         const request = UpdateAccountRequestSchema.parse(input);
-        await this.serialized(async () => {
+        const errors = await this.serialized(async () => {
             const account = this.find(request.accountLabel);
-            if (this.accounts.some(other => other !== account && other.config.accountLabel === request.newLabel))
-                throw new Error('Duplicate OpenAI Hub account label');
             const next = { ...account.config, accountLabel: request.newLabel, autoRefreshLimits: request.autoRefreshLimits };
+            if (request.displayName) next.displayName = request.displayName;
+            else if (request.displayName === '') delete next.displayName;
+            const issues = accountErrors(
+                next,
+                this.accounts.map(other => other.config),
+                request.accountLabel
+            );
+            if (issues) return issues;
             await this.persist(this.accounts.map(other => (other === account ? next : other.config)));
             account.config = next;
+            return undefined;
         });
-        return this.snapshot();
+        const snapshot = await this.snapshot();
+        return errors ? { ...snapshot, accountErrors: errors } : snapshot;
     }
     async saveModels(input: SaveModelsRequest): Promise<OpenAICodexSnapshot> {
         const request = SaveModelsRequestSchema.parse(input);

@@ -459,6 +459,52 @@ describe('OpenAI Hub host integration', () => {
         expect((await remote().snapshot()).accounts[0]?.models).toEqual([choice('gpt-alpha', 'Friendly'), choice('gpt-beta')]);
     });
 
+    it('rejects conflicting names and labels before login or update, including fallback names', async () => {
+        const host = harness();
+        const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+        const work = { ...config('work', 'work'), displayName: 'team' };
+        void new OpenAICodexAuthService(host.ctx, { accounts: [work, config('home', 'home')] });
+        const before = await remote().snapshot();
+        expect(host.updates).toHaveLength(0);
+        const login = await remote().startLogin({ accountLabel: 'team', authMethod: 'device-code' });
+        expect(login.loginErrors).toEqual({ displayName: 'duplicateName' });
+        expect(mocks.oauthLogin).not.toHaveBeenCalled();
+        const rejected = await remote().updateAccount({
+            accountLabel: 'work',
+            newLabel: 'home',
+            displayName: ' home ',
+            autoRefreshLimits: true
+        });
+        expect(rejected.accountErrors).toEqual({ displayName: 'duplicateName', accountLabel: 'duplicateLabel' });
+        expect(await remote().snapshot()).toEqual(before);
+        expect(host.updates).toHaveLength(0);
+        expect(host.calls.set).toHaveLength(0);
+
+        const change = { accountLabel: 'work', newLabel: 'work', autoRefreshLimits: true };
+        await remote().updateAccount(change);
+        expect(host.updates[0]?.accounts[0]).toMatchObject({ displayName: 'team', credentialKey: work.credentialKey });
+        await remote().updateAccount({ ...change, displayName: '  ' });
+        expect(host.updates[1]?.accounts[0]).not.toHaveProperty('displayName');
+    });
+
+    it('rechecks the name after OAuth before writing credentials', async () => {
+        const host = harness();
+        const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+        void new OpenAICodexAuthService(host.ctx, { accounts: [config('work', 'work')] });
+        const grant = deferred<OAuthCredential>();
+        mocks.oauthLogin.mockImplementationOnce(async interaction => {
+            interaction.notify({ type: 'device_code', userCode: 'TEST-CODE', verificationUri: 'https://auth.openai.com/codex/device' });
+            return grant.promise;
+        });
+        await remote().startLogin({ accountLabel: 'home', displayName: 'Office', authMethod: 'device-code' });
+        await remote().updateAccount({ accountLabel: 'work', newLabel: 'work', displayName: ' Office ', autoRefreshLimits: false });
+        grant.resolve({ type: 'oauth', access: 'test', refresh: 'test', expires: Date.now() + 3600000, accountId: 'home' });
+        await vi.waitFor(async () => expect((await remote().snapshot()).loginErrors).toEqual({ displayName: 'duplicateName' }));
+        expect(host.calls.set).toHaveLength(0);
+        expect(host.updates).toHaveLength(1);
+        expect(host.updates[0]?.accounts[0]?.displayName).toBe('Office');
+    });
+
     it('returns the newly saved account from OAuth login across config remount', async () => {
         const host = harness();
         const { OpenAICodexAuthService } = await import('../src/host/index.ts');
@@ -475,7 +521,7 @@ describe('OpenAI Hub host integration', () => {
             return pendingGrant.promise;
         });
 
-        const waiting = await remote().startLogin({ accountLabel: 'new-account', authMethod: 'device-code' });
+        const waiting = await remote().startLogin({ accountLabel: 'new-account', displayName: ' Home Office ', authMethod: 'device-code' });
         expect(waiting.status).toBe('waiting');
         pendingGrant.resolve({
             type: 'oauth',
@@ -487,7 +533,12 @@ describe('OpenAI Hub host integration', () => {
         await vi.waitFor(async () => expect((await remote().snapshot()).status).toBe('done'));
         const result = await remote().snapshot();
         expect(result.accounts).toHaveLength(1);
-        expect(result.accounts[0]).toMatchObject({ accountLabel: 'new-account', loggedIn: true, autoRefreshLimits: true });
+        expect(result.accounts[0]).toMatchObject({
+            accountLabel: 'new-account',
+            displayName: 'Home Office',
+            loggedIn: true,
+            autoRefreshLimits: true
+        });
         expect(result.accounts.map(account => account.accountLabel)).toEqual(['new-account']);
     });
 
@@ -517,16 +568,16 @@ describe('OpenAI Hub host integration', () => {
 
     it('reauthenticates an existing account without resetting its settings', async () => {
         const savedChoices = [choice('gpt-alpha', 'Preferred model', false), choice('retired-model', 'Retired'), choice('gpt-beta')];
-        const account = config('work', 'old-account', 'device-code', savedChoices);
+        const account = { ...config('work', 'old-account', 'device-code', savedChoices), displayName: 'Office' };
         account.autoRefreshLimits = true;
         account.catalogMetadata = [{ id: 'gpt-alpha', contextWindow: 128000, maxTokens: 8192 }];
         mocks.catalog.mockRejectedValue(new Error('synthetic catalog failure'));
         const host = harness({ [account.credentialKey]: oauth('old-account') });
         const { OpenAICodexAuthService } = await import('../src/host/index.ts');
         void new OpenAICodexAuthService(host.ctx, { accounts: [account] });
-        await expect(remote().startLogin({ accountLabel: 'work', authMethod: 'device-code' })).rejects.toThrow(
-            'OpenAI Hub operation failed'
-        );
+        await expect(remote().startLogin({ accountLabel: 'work', authMethod: 'device-code' })).resolves.toMatchObject({
+            loginErrors: { accountLabel: 'duplicateLabel' }
+        });
         expect(mocks.oauthLogin).not.toHaveBeenCalled();
         mocks.oauthLogin.mockResolvedValueOnce({
             type: 'oauth',
@@ -544,6 +595,8 @@ describe('OpenAI Hub host integration', () => {
             loggedIn: true,
             autoRefreshLimits: true
         });
+        expect(result.accounts[0]?.displayName).toBe('Office');
+        expect(saved?.displayName).toBe('Office');
         expect(result.accounts[0]?.models).toEqual(expect.arrayContaining(savedChoices));
         expect(saved).toMatchObject({
             accountLabel: 'work',

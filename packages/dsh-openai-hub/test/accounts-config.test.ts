@@ -24,6 +24,16 @@ describe('account configuration and model reconciliation', () => {
         expect(Config.safeParse({ accounts: [account(), account({ accountLabel: 'personal' })] }).success).toBe(false);
     });
 
+    it('checks trimmed effective names without changing unnamed legacy accounts or folding case', () => {
+        const legacy = account();
+        const other = account({ accountLabel: 'personal', credentialKey: 'openai_hub_device_code_12345678' });
+        expect(Config.parse({ accounts: [legacy] }).accounts[0]).not.toHaveProperty('displayName');
+        expect(Config.safeParse({ accounts: [legacy, { ...other, displayName: ' work-account ' }] }).success).toBe(false);
+        expect(Config.parse({ accounts: [legacy, { ...other, displayName: ' Work-account ' }] }).accounts[1]?.displayName).toBe(
+            'Work-account'
+        );
+    });
+
     it('enables quota auto-refresh unless the account explicitly disables it', () => {
         expect(Config.parse({ accounts: [account({ autoRefreshLimits: undefined })] }).accounts[0]?.autoRefreshLimits).toBe(true);
         expect(Config.parse({ accounts: [account()] }).accounts[0]?.autoRefreshLimits).toBe(false);

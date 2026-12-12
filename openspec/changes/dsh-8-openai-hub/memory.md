@@ -1,8 +1,8 @@
 # Session Memory: dsh-8-openai-hub
 
 ## 1. Initial Command and Goal
-- **User Command:** /backlog-plan, defer item 4.
-- **Goal:** Plan Hub items 1, 2, 5, 6 and 8 together. Keep attachments and avoid implementation or commits.
+- **User Command:** /openspec-apply-change dsh-8-openai-hub after /backlog-plan, defer item 4.
+- **Goal:** Implement and verify Hub items 1, 2, 5, 6 and 8 together.
 
 ## 2. Clarifications and Decisions
 - **Q:** Split Hub UI and data into DSH-8 and DSH-10? -> **A:** No, merge both into DSH-8.
@@ -16,12 +16,12 @@
 
 ## 3. Progress and Completed Tasks
 - The owner requested side-by-side name and ID fields in both forms, with the name first, and confirmed the other decisions. Keep stacked labels on account panels.
-- Offline component preview for review: docs/backlog/files/dsh-8-preview.html. Simulated actions only, not verified in a running DSH instance. Planning artifacts complete and strict validation passed. No implementation tasks completed.
+- Offline component preview for review: docs/backlog/files/dsh-8-preview.html. Simulated actions only, not verified in a running DSH instance. Planning artifacts complete and strict validation passed.
+- `[x] 1.1`: Optional displayName, effective-name uniqueness, typed login/update conflicts, recheck before credential writes. Verified legacy data, remount, reauthentication and an OAuth race (56 tests, pnpm fix and check). Release notes reset once.
 
 ## 4. Current State and Open Tasks
-- **Status:** ready-for-review
+- **Status:** in-progress
 - **Open Tasks:**
-  - `[ ] 1.1`: shared/accounts.ts, remote.ts and host/accounts-runtime.ts lack a separate account name.
   - `[ ] 1.2`: CodexSettingsPanel and CodexAccountCard need linked name and ID fields.
   - `[ ] 1.3`: replace generic field failures with localized TextField errors, including server conflicts.
   - `[ ] 1.4`: CodexModelsAccountEntry lacks panel labels and includes an auth suffix; update Hub docs.
@@ -35,4 +35,4 @@
   - `[ ] 4.2`: repository checks, strict validation and final review.
 
 ## 5. Next Step for Resuming Agent
-- Wait for explicit implementation authorization. Then load openspec-apply-change, run `openspec instructions apply --change dsh-8-openai-hub --json`, read context files and begin 1.1.
+- Begin 1.2. Keep omitted displayName for toggles, send an empty string to clear it. Handle loginErrors on login and polling and accountErrors on rename.
