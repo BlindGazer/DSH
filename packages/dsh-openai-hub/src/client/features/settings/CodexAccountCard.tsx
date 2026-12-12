@@ -9,6 +9,7 @@ import {
     TextField,
     Tooltip
 } from '@kalex/dsh-core';
+import { accountName } from '../../../shared/accountIdentity.ts';
 import type { OpenAICodexText } from '../../../shared/constants/localizations/OpenAICodexLocalization.ts';
 import { TestId } from '../../../shared/constants/testId.ts';
 import type { AccountSnapshot } from '../../../shared/remote.ts';
@@ -48,7 +49,7 @@ export function CodexAccountCard({ account, controller, locale, text, title, onC
                             {text('cancel')}
                         </Button>
                         <Button variant="primary" disabled={panel.busy || panel.identity.invalid} onClick={() => void panel.saveRename()}>
-                            {text('save')}
+                            {text(panel.busy ? 'working' : 'save')}
                         </Button>
                     </div>
                 </footer>
@@ -182,7 +183,7 @@ export function CodexAccountCard({ account, controller, locale, text, title, onC
             <Modal
                 open={panel.modelModalOpen}
                 onClose={() => panel.setModelModalOpen(false)}
-                title={`${text('models')} - ${account.accountLabel}`}
+                title={`${text('models')} - ${accountName(account)}`}
                 closeLabel={text('close')}
                 {...(styles.modalCard ? { cardClassName: styles.modalCard } : {})}>
                 <div data-testid={`${TestId.OpenAIHub.ModalScrollBody}-${account.accountLabel}`} className={styles.modalBody}>

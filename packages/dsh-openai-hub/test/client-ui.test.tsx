@@ -100,7 +100,7 @@ describe('OpenAI Hub account settings', () => {
         const t = translateOpenAICodex.bind(undefined, locale);
         const controller = new OpenAICodexController(makeRemote(snapshot));
         render(<CodexSettingsPanel controller={controller} text={t} />);
-        fireEvent.click(await screen.findByRole('button', { name: t('addAccount') }));
+        fireEvent.click(await screen.findByRole('button', { name: t('addAccountWithCount', { count: 2 }) }));
         const group = screen.getByRole('group', { name: t('authMethod') });
         const device = within(group).getByDisplayValue<HTMLInputElement>('device-code');
         const browser = within(group).getByDisplayValue<HTMLInputElement>('browser-oauth');
@@ -139,7 +139,7 @@ describe('OpenAI Hub account settings', () => {
         vi.mocked(api.submitCallbackUrl).mockReturnValueOnce(pending.promise);
         const controller = new OpenAICodexController(api);
         render(<CodexSettingsPanel controller={controller} text={t} />);
-        fireEvent.click(await screen.findByRole('button', { name: t('addFirstAccount') }));
+        fireEvent.click(await screen.findByRole('button', { name: t('addAccount') }));
         fireEvent.change(screen.getByLabelText(t('accountLabel')), { target: { value: 'work' } });
         fireEvent.click(screen.getByDisplayValue('browser-oauth'));
         fireEvent.click(screen.getByRole('button', { name: t('login') }));
@@ -182,7 +182,7 @@ describe('OpenAI Hub account settings', () => {
         });
         const controller = new OpenAICodexController(api);
         render(<CodexSettingsPanel controller={controller} text={text} />);
-        fireEvent.click(await screen.findByRole('button', { name: text('addFirstAccount') }));
+        fireEvent.click(await screen.findByRole('button', { name: text('addAccount') }));
         const dialog = screen.getByTestId('dsh-modal-card');
         expect(within(dialog).getByText('Connection timed out.')).toBeTruthy();
         expect(within(dialog).getByRole('button', { name: text('retry') })).toBeTruthy();
@@ -205,7 +205,7 @@ describe('OpenAI Hub account settings', () => {
         vi.mocked(api.submitCallbackUrl).mockRejectedValueOnce(new Error('Synthetic rejection'));
         const controller = new OpenAICodexController(api);
         render(<CodexSettingsPanel controller={controller} text={text} />);
-        fireEvent.click(await screen.findByRole('button', { name: text('addFirstAccount') }));
+        fireEvent.click(await screen.findByRole('button', { name: text('addAccount') }));
         const callback = 'http://localhost:1455/auth/callback?code=test-code&state=test-state';
         fireEvent.change(await screen.findByLabelText(text('manualCallbackLabel')), { target: { value: callback } });
         fireEvent.click(screen.getByRole('button', { name: text('submitCallback') }));
@@ -221,7 +221,7 @@ describe('OpenAI Hub account settings', () => {
         vi.mocked(api.startLogin).mockReturnValueOnce(pending.promise);
         const controller = new OpenAICodexController(api);
         render(<CodexSettingsPanel controller={controller} text={text} />);
-        fireEvent.click(await screen.findByRole('button', { name: text('addFirstAccount') }));
+        fireEvent.click(await screen.findByRole('button', { name: text('addAccount') }));
         fireEvent.change(screen.getByRole('textbox', { name: text('accountLabel') }), { target: { value: 'work' } });
         fireEvent.click(screen.getByDisplayValue(authMethod));
         fireEvent.click(screen.getByRole('button', { name: text('login') }));
@@ -233,7 +233,7 @@ describe('OpenAI Hub account settings', () => {
         document.documentElement.setAttribute('data-theme', theme);
         const controller = new OpenAICodexController(makeRemote(snapshot));
         render(<CodexModelsFooterEntry controller={controller} locale="en" text={text} />);
-        const button = await screen.findByRole('button', { name: 'Add an account to OpenAI Hub' });
+        const button = await screen.findByRole('button', { name: 'Add account (2)' });
         expect(button.classList.contains('dsh-collection-add-btn')).toBe(true);
         expect(button.querySelector('svg.dsh-collection-add-icon')).toBeTruthy();
         expect(button.closest('.dsh-core-root')?.getAttribute('data-theme')).toBe(theme);
@@ -272,11 +272,24 @@ describe('OpenAI Hub account settings', () => {
         fireEvent.click(copyButton);
         expect(await screen.findByText('Could not copy verification link')).toBeTruthy();
 
-        fireEvent.click(screen.getByRole('button', { name: 'Add an account to OpenAI Hub' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Add account (2)' }));
         const dialog = await screen.findByTestId('dsh-modal-card');
         fireEvent.click(within(dialog).getByTestId('dsh-icon-button'));
         await waitFor(() => expect(writeText).toHaveBeenCalledTimes(3));
         expect(within(dialog).getByText('Verification link copied')).toBeTruthy();
+    });
+    it('keeps the login form available after a failed request following an earlier success', async () => {
+        const api = makeRemote(snapshot);
+        vi.mocked(api.startLogin).mockRejectedValueOnce(new Error('network'));
+        render(<CodexSettingsPanel controller={new OpenAICodexController(api)} text={text} />);
+        fireEvent.click(await screen.findByRole('button', { name: text('addAccountWithCount', { count: 2 }) }));
+        const name = screen.getByLabelText(text('accountName'));
+        fireEvent.change(name, { target: { value: 'Home' } });
+        fireEvent.click(screen.getByRole('button', { name: text('login') }));
+        await screen.findAllByText(text('loginFailed'));
+        expect(screen.queryByText(text('connected'))).toBeNull();
+        expect(screen.getByLabelText(text('accountName'))).toHaveProperty('value', 'Home');
+        expect(screen.getByRole('button', { name: text('login') })).toHaveProperty('disabled', false);
     });
     it('loads the full model catalog after first authorization', async () => {
         const fallback = { ...snapshot, status: 'done' as const, accounts: [{ ...account('alpha'), catalogStatus: 'fallback' as const }] };
@@ -494,6 +507,46 @@ describe('OpenAI Hub account settings', () => {
         expect(screen.queryByTestId('dsh-modal-card')).toBeNull();
     });
 
+    it.each(['light', 'dark'] as const)('uses compact account names, actual limits and a live count in %s mode', async theme => {
+        document.documentElement.setAttribute('data-theme', theme);
+        const weekly = { name: 'Codex', usedPercent: 50, windowSeconds: 604800, resetAt: 0 };
+        const home = { ...account('openai-home'), displayName: 'home', usageLimits: [{ ...weekly, windowSeconds: 18000 }, weekly] };
+        const work = { ...account('work'), displayName: 'work', authMethod: 'browser-oauth' as const, usageLimits: [weekly] };
+        const api = makeRemote({ ...snapshot, accounts: [home, work] });
+        const controller = new OpenAICodexController(api);
+        const ru = translateOpenAICodex.bind(undefined, 'ru');
+        render(<CodexModelsFooterEntry controller={controller} locale="ru" text={ru} />);
+        const first = await screen.findByTestId('openai-hub-models-footer-openai-home');
+        const second = screen.getByTestId('openai-hub-models-footer-work');
+        expect(screen.queryByRole('heading')).toBeNull();
+        expect(screen.getByRole('button', { name: 'Добавить аккаунт (2)' })).toBeTruthy();
+        expect(within(first).getByText('home').nextElementSibling?.textContent).toBe('openai-home');
+        expect(within(second).getAllByText('work')).toHaveLength(1);
+        expect(first.querySelectorAll('.dsh-circular-progress')).toHaveLength(2);
+        expect(second.querySelectorAll('.dsh-circular-progress')).toHaveLength(1);
+        fireEvent.click(settingsButton(second));
+        const dialog = await screen.findByTestId('dsh-modal-card');
+        expect(within(dialog).getByText('OpenAI Hub: work')).toBeTruthy();
+        expect(within(dialog).queryByText(ru('fiveHourLimit'))).toBeNull();
+        expect(within(dialog).getByText(ru('weeklyLimit'))).toBeTruthy();
+        fireEvent.click(within(dialog).getByRole('button', { name: ru('close') }));
+        fireEvent.click(settingsButton(first));
+        expect(screen.getByText('OpenAI Hub: home')).toBeTruthy();
+        expect(screen.getByText(ru('fiveHourLimit'))).toBeTruthy();
+        fireEvent.click(screen.getByRole('button', { name: ru('editModels') }));
+        expect(screen.getByText(`${ru('models')} - home`)).toBeTruthy();
+        const longName = 'ОченьДлинноеИмя'.repeat(8);
+        vi.mocked(api.snapshot).mockResolvedValueOnce({ ...snapshot, accounts: [{ ...work, displayName: longName }] });
+        await act(() => controller.load());
+        expect(screen.getByText(longName)).toBeTruthy();
+        expect(settingsButton(second)).toBeTruthy();
+        expect(screen.getByRole('button', { name: 'Добавить аккаунт' })).toBeTruthy();
+        vi.mocked(api.snapshot).mockResolvedValueOnce({ ...snapshot, accounts: [] });
+        await act(() => controller.load());
+        expect(screen.getByRole('button', { name: 'Добавить аккаунт' })).toBeTruthy();
+        expect(screen.queryByRole('heading')).toBeNull();
+    });
+
     it('shows one information panel per account and opens only that account settings modal', async () => {
         const api = makeRemote(snapshot),
             controller = new OpenAICodexController(api);
@@ -503,7 +556,7 @@ describe('OpenAI Hub account settings', () => {
         const alphaPanel = screen.getByTestId('openai-hub-models-footer-alpha');
         fireEvent.click(settingsButton(alphaPanel));
         const accountDialog = await screen.findByTestId('dsh-modal-card');
-        expect(within(accountDialog).getByText('OpenAI Hub: alpha (Device code)')).toBeTruthy();
+        expect(within(accountDialog).getByText('OpenAI Hub: alpha')).toBeTruthy();
         expect(within(accountDialog).getByTestId('openai-hub-account-alpha')).toBeTruthy();
         expect(within(accountDialog).queryByTestId('openai-hub-account-beta')).toBeNull();
         fireEvent.click(within(accountDialog).getByRole('button', { name: 'Edit models' }));
@@ -879,7 +932,7 @@ describe('OpenAI Hub account settings', () => {
         const controller = new OpenAICodexController(api);
         const callbackUrl = 'http://localhost:1455/auth/callback?code=synthetic-code&state=synthetic-state';
         render(<CodexSettingsPanel controller={controller} text={text} />);
-        fireEvent.click(await screen.findByRole('button', { name: 'Add an account to OpenAI Hub' }));
+        fireEvent.click(await screen.findByRole('button', { name: 'Add account' }));
         const dialog = await screen.findByTestId('dsh-modal-card');
         expect(within(dialog).getByRole('link', { name: 'Open verification page' }).getAttribute('href')).toBe(waiting.verificationUri);
         expect(within(dialog).getByText('Or scan the QR code').nextElementSibling?.tagName).toBe('svg');
@@ -911,7 +964,7 @@ describe('OpenAI Hub account settings', () => {
                 : empty
         );
         render(<CodexSettingsPanel controller={controller} text={text} />);
-        fireEvent.click(await screen.findByRole('button', { name: 'Add an account to OpenAI Hub' }));
+        fireEvent.click(await screen.findByRole('button', { name: 'Add account' }));
         fireEvent.change(screen.getByLabelText('Provider ID'), { target: { value: 'work' } });
         fireEvent.click(screen.getByRole('button', { name: 'Sign in with ChatGPT' }));
         const dialog = await screen.findByTestId('dsh-modal-card');
@@ -943,7 +996,7 @@ describe('OpenAI Hub account settings', () => {
             submitted ? (finished ? authorized : { ...empty, status: 'waiting' }) : empty
         );
         render(<CodexSettingsPanel controller={controller} text={text} />);
-        fireEvent.click(await screen.findByRole('button', { name: 'Add an account to OpenAI Hub' }));
+        fireEvent.click(await screen.findByRole('button', { name: 'Add account' }));
         fireEvent.change(screen.getByLabelText('Provider ID'), { target: { value: 'work' } });
         fireEvent.click(screen.getByRole('button', { name: 'Sign in with ChatGPT' }));
         await screen.findByText('TEST-CODE');
@@ -956,7 +1009,7 @@ describe('OpenAI Hub account settings', () => {
         const api = makeRemote({ ...snapshot, accounts: [] });
         const controller = new OpenAICodexController(api);
         render(<CodexSettingsPanel controller={controller} text={text} />);
-        fireEvent.click(await screen.findByRole('button', { name: text('addFirstAccount') }));
+        fireEvent.click(await screen.findByRole('button', { name: text('addAccount') }));
         const name = screen.getByLabelText('Display name');
         const id = screen.getByLabelText('Provider ID');
         expect(screen.getAllByRole('textbox')).toEqual([name, id]);
@@ -1006,7 +1059,7 @@ describe('OpenAI Hub account settings', () => {
         const api = makeRemote({ ...snapshot, accounts: [] });
         const controller = new OpenAICodexController(api);
         render(<CodexSettingsPanel controller={controller} text={text} />);
-        const add = await screen.findByRole('button', { name: text('addFirstAccount') });
+        const add = await screen.findByRole('button', { name: text('addAccount') });
         fireEvent.click(add);
         fireEvent.change(screen.getByLabelText('Display name'), { target: { value: 'Home Office' } });
         fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
@@ -1047,7 +1100,7 @@ describe('OpenAI Hub account settings', () => {
         render(<CodexModelsFooterEntry controller={controller} locale="en" text={text} />);
         const entry = await screen.findByTestId('openai-hub-models-footer-alpha');
         for (const action of ['login', 'save'] as const) {
-            if (action === 'login') fireEvent.click(screen.getByRole('button', { name: text('addAccount') }));
+            if (action === 'login') fireEvent.click(screen.getByRole('button', { name: text('addAccountWithCount', { count: 2 }) }));
             else {
                 fireEvent.click(settingsButton(entry));
                 fireEvent.click(await screen.findByRole('button', { name: text('rename') }));
@@ -1096,7 +1149,7 @@ describe('OpenAI Hub account settings', () => {
                 vi.mocked(api.startLogin).mockResolvedValueOnce({ ...snapshot, status: 'waiting' });
                 vi.mocked(api.snapshot).mockResolvedValue(refused);
             } else vi.mocked(api.startLogin).mockResolvedValueOnce(refused);
-            fireEvent.click(screen.getByRole('button', { name: text('addAccount') }));
+            fireEvent.click(screen.getByRole('button', { name: text('addAccountWithCount', { count: 2 }) }));
         }
         fireEvent.change(screen.getByLabelText('Display name'), { target: { value: 'Home' } });
         fireEvent.change(screen.getByLabelText('Provider ID'), { target: { value: 'manual' } });

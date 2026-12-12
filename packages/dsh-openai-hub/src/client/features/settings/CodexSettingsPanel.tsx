@@ -21,7 +21,6 @@ import type { OpenAICodexController } from './openAICodexRuntime.ts';
 export interface CodexSettingsPanelProps {
     readonly controller: OpenAICodexController;
     readonly text: DshTranslate<OpenAICodexText>;
-    readonly hideHeading?: boolean;
     readonly reauthenticateAccount?: Pick<AccountSnapshot, 'accountLabel' | 'authMethod'>;
     readonly onReauthenticationClose?: () => void;
 }
@@ -46,14 +45,6 @@ export function CodexSettingsPanel({ controller, text, reauthenticateAccount, on
         ) : undefined;
     return (
         <section className={styles.panel} data-testid={TestId.OpenAIHub.Settings}>
-            {!panel.snapshot?.accounts.length ? (
-                <header className={styles.header}>
-                    <div className={styles.grow}>
-                        <h2>{text('title')}</h2>
-                        <p>{text('intro')}</p>
-                    </div>
-                </header>
-            ) : undefined}
             {panel.state.status === 'error' && !panel.snapshot ? (
                 <div className={styles.card}>
                     <p>{text('usageError')}</p>
@@ -73,12 +64,14 @@ export function CodexSettingsPanel({ controller, text, reauthenticateAccount, on
                 </div>
             ) : undefined}
             <CollectionAddButton onClick={panel.openLogin}>
-                {text(panel.snapshot?.accounts.length ? 'addAccount' : 'addFirstAccount')}
+                {panel.snapshot && panel.snapshot.accounts.length > 1
+                    ? text('addAccountWithCount', { count: panel.snapshot.accounts.length })
+                    : text('addAccount')}
             </CollectionAddButton>
             <Modal
                 open={panel.loginOpen}
                 onClose={panel.closeLogin}
-                title={panel.isReauthentication ? `${text('signIn')}: ${panel.label}` : text('addAccountDialog')}
+                title={panel.isReauthentication ? `${text('signIn')}: ${panel.accountName}` : text('addAccountDialog')}
                 closeLabel={text('close')}
                 {...(styles.modalCard ? { cardClassName: styles.modalCard } : {})}>
                 <div className={styles.modalBody}>
@@ -115,7 +108,7 @@ export function CodexSettingsPanel({ controller, text, reauthenticateAccount, on
                         <p>{text('connected')}</p>
                     ) : panel.isReauthentication ? (
                         <div className={styles.card}>
-                            <p>{text('reauthenticateHint', { account: panel.label })}</p>
+                            <p>{text('reauthenticateHint', { account: panel.accountName })}</p>
                         </div>
                     ) : (
                         <>

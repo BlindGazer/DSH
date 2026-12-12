@@ -6,7 +6,8 @@ This English-language reference describes runtime internals. For user actions an
 
 - Installable package: `@kalex/dsh-openai-hub`.
 - Remote service key: `openai-hub`; Remote namespace: `openaiHub`.
-- The plugin registers one static LLM provider route: `openai-hub`. Account login, removal, and label changes do not create or replace routes.
+- The plugin registers one static LLM provider route: `openai-hub`. The **Provider ID** field sets the account label (`accountLabel`), not the route.
+- The optional `displayName` falls back to `accountLabel`. Changing only the name preserves model keys. Changing `accountLabel` changes the `<accountLabel>/<upstream model ID>` keys without rewriting historical references.
 - Provider group: `OpenAI Hub`.
 - An external DSH subagent presentation may prepend `openai-hub/` to the public model ID; that prefix is not part of the plugin model name.
 - Credential Store references use the SDK-compatible internal form `openai_hub_device_code_<8-hex-hash>` or `openai_hub_browser_oauth_<8-hex-hash>`. The OpenSpec logical reference is `openai-hub-<authMethod>-<8-hex-hash(accountId)>`; the underscore spelling is an internal adapter key required by the SDK validator. Neither form contains tokens.

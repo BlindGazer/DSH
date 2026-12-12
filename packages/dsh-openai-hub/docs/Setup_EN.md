@@ -33,10 +33,11 @@ dsh plugin --profile web add C:/git/DSH/packages/dsh-openai-hub
 
 ## Manual checks
 
-1. In **Settings** > **Models**, [add two accounts](Examples_EN.md#add-an-account) with different labels. In the `OpenAI Hub` group, check that models appear as `<label>/<model ID>` and that each account card opens its own model list.
+1. In **Settings** > **Models**, [add two accounts](Examples_EN.md#add-an-account): `home` with ID `openai-home` and `work` with ID `work`. Check that the button reads **Add account (2)**. The first panel shows the ID below the name; the second shows `work` only once. Each panel opens its own model list.
 2. Use **Refresh models** in account settings. If refresh fails, the last available list stays in use; before the first successful fetch, the local catalog is used.
 3. Verify that automatic quota refresh is enabled for new accounts. Select an OpenAI Hub model in chat and expect the indicator once at least one limit window is available for its account. If needed, click **Refresh usage** in account settings. The indicator may be absent while there is no data: this does not mean zero remaining quota or a model selection error.
-4. After renaming a label, select the model again. Remove one account and check that the other account's catalog remains available. Remove the last account and check that the add-account prompt returns.
+4. Open the [rename dialog](Examples_EN.md#rename-an-account) for `home`. Change the ID and check for the warning. Click **Cancel**: the name and ID should stay the same. Then change only the name and save. Verify that the [model keys](Features_EN.md#combined-model-catalog) have not changed.
+5. Remove one account and check that the other account's catalog remains available and the **Add account** button no longer shows a count. The button should still be available after you remove the last account.
 
 Use DSH manually to verify real sign-in. Automated tests do not require real tokens.
 

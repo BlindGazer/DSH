@@ -159,7 +159,9 @@ it('relocalizes the built, open OpenAI Hub footer, quota and settings without fe
         const { rerender } = render(view());
         const summary = await screen.findByText('Models: 1/1 enabled');
         const row = screen.getByTestId('openai-hub-models-footer-work');
-        const settingsButton = [...row.querySelectorAll('button')].find(button => !button.hasAttribute('data-checked'));
+        const settingsButton = [...row.querySelectorAll('button')].find(
+            button => !button.hasAttribute('data-checked') && !button.textContent?.trim()
+        );
         if (!settingsButton) throw new Error('Account settings button missing');
         fireEvent.click(settingsButton);
         const settings = screen.getByTestId('dsh-modal-card');

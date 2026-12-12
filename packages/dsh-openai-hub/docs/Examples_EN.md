@@ -2,11 +2,20 @@
 
 ## Two-account model list
 
-Suppose two accounts are labeled `work` and `personal`. Their models appear under the single provider group `OpenAI Hub`, for example `work/gpt-6.2-sol` and `personal/gpt-6-astra`. For a request to `work/gpt-6.2-sol`, the plugin uses the `work` account's credentials and sends `gpt-6.2-sol` to the API.
+The `home` account has the ID `openai-home`, and `work` has the ID `openai-work`. If both have access to `gpt-6.3-astra` under the name `Astra`, the same model has two distinct keys:
+
+| Name in the OpenAI Hub group | Key in DSH settings and routing |
+| --- | --- |
+| `home/Astra` | `openai-home/gpt-6.3-astra` |
+| `work/Astra` | `openai-work/gpt-6.3-astra` |
+
+For the first key, Hub uses the `home` account's credentials. The API request specifies the original model ID `gpt-6.3-astra` without the account prefix.
 
 ## Add an account
 
-Open **Settings** > **Models** and select **Add an account to OpenAI Hub**. Enter a unique [account label](Features_EN.md#accounts-and-sign-in), such as `work`, and choose a sign-in method:
+1. Open **Settings** > **Models** and select **Add account**. If you have more than one account, the button includes the count in parentheses, for example **Add account (2)**. With one or no accounts, there is no count.
+2. Enter a **Display name**, such as `home`. In **Provider ID**, replace the suggested `home` with `openai-home` or keep the suggestion if it suits you. See [name and ID rules](Features_EN.md#accounts-and-sign-in).
+3. Choose a sign-in method: [sign in by link](#sign-in-by-link) or [device code](#device-code).
 
 ### Sign in by link
 
@@ -19,6 +28,13 @@ Open **Settings** > **Models** and select **Add an account to OpenAI Hub**. Ente
 1. Select **Device code** and click **Sign in with ChatGPT**.
 2. Click **Open verification page** or scan the QR code. Sign in to ChatGPT and enter the code shown in the Hub dialog. This method also works with a remote Host.
 3. Keep the Hub dialog open. Sign-in completes automatically after verification on the page; no redirect URL is needed.
+
+## Rename an account
+
+1. In **Settings** > **Models**, click the gear on the [account panel](Features_EN.md#account-panels) and select **Rename**. A separate **Rename account** dialog opens.
+2. Edit the name and check the ID. To preserve model links, keep the original ID. For example, renaming `home` to `personal` while keeping `openai-home` leaves the key `openai-home/gpt-6.3-astra` unchanged.
+3. If the ID changes, even automatically, a warning appears below the field. **Changing the ID changes every model key for this account.** Old links in conversation history are not rewritten and stop working. The account keeps its credential reference.
+4. Click **Save** to return to the same account's settings. After changing the ID, select the models again in affected conversations and update saved links. To return without changes, click **Cancel**, close the dialog or press `Esc`.
 
 ## Edit and refresh the model list
 

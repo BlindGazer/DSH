@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useState, useSyncExternalStore } from 'react';
+import { accountName } from '../../../../shared/accountIdentity.ts';
 import type { AuthMethod } from '../../../../shared/accounts.ts';
 import type { OpenAICodexText } from '../../../../shared/constants/localizations/OpenAICodexLocalization.ts';
 import { DuplicateAccountLoginError } from '../../../../shared/constants/oauth-errors.ts';
@@ -138,6 +139,8 @@ export function useCodexSettingsPanel(
         try {
             handleLoginResult(await controller.startLogin(activeLabel, activeAuthMethod, isReauthentication, displayName));
         } catch {
+            setLoginPending(false);
+            setLoginStarted(false);
             setError({ detail: '', key: 'loginFailed' });
         } finally {
             setBusy(false);
@@ -151,7 +154,9 @@ export function useCodexSettingsPanel(
         snapshotLoginError: localizedLoginError,
         snapshot,
         loginOpen,
-        label: activeLabel,
+        accountName: reauthenticateAccount
+            ? accountName(snapshot?.accounts.find(account => account.accountLabel === activeLabel) ?? reauthenticateAccount)
+            : identity.displayName,
         authMethod: activeAuthMethod,
         identity,
         retryAvailable,
