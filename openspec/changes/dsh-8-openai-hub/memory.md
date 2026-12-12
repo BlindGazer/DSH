@@ -1,0 +1,38 @@
+# Session Memory: dsh-8-openai-hub
+
+## 1. Initial Command and Goal
+- **User Command:** /backlog-plan, defer item 4.
+- **Goal:** Plan Hub items 1, 2, 5, 6 and 8 together. Keep attachments and avoid implementation or commits.
+
+## 2. Clarifications and Decisions
+- **Q:** Split Hub UI and data into DSH-8 and DSH-10? -> **A:** No, merge both into DSH-8.
+- **Q:** Are model names unique globally or per account? -> **A:** Per account, including disabled rows and original names restored by clearing a field.
+- **Q:** Confirm two changes? -> **A:** Also separate account display names from IDs, auto-fill IDs, remove login suffixes and show mockups.
+- **Q:** Require unique account names across Hub? -> **A:** Yes.
+- **Q:** Approve the proposed mockups and both plans? -> **A:** Yes. Specific validation errors below each affected field only, never separate notifications.
+- **Q:** Revise the mockup and DSH-8 design, requirements and memory without implementing the plugin? -> **A:** Yes. Restore Rename with a tooltip explaining both fields. Use a separate modal returning to the same account. No panel heading or count row; show the count in Add account only for multiple accounts.
+- **Decision:** Fit the actual panel width, including narrow containers in wide windows. Preview home with both limits and work with weekly only. Derive the displayed limits from data, not account names.
+- **Decision:** See design.md for approved layouts. Keep config and routing IDs; display home/Astra. Only initial post-login list loading and explicit list refresh failures notify. Keep the reset count separate from ordinary credits.
+
+## 3. Progress and Completed Tasks
+- The owner requested side-by-side name and ID fields in both forms, with the name first, and confirmed the other decisions. Keep stacked labels on account panels.
+- Offline component preview for review: docs/backlog/files/dsh-8-preview.html. Simulated actions only, not verified in a running DSH instance. Planning artifacts complete and strict validation passed. No implementation tasks completed.
+
+## 4. Current State and Open Tasks
+- **Status:** ready-for-review
+- **Open Tasks:**
+  - `[ ] 1.1`: shared/accounts.ts, remote.ts and host/accounts-runtime.ts lack a separate account name.
+  - `[ ] 1.2`: CodexSettingsPanel and CodexAccountCard need linked name and ID fields.
+  - `[ ] 1.3`: replace generic field failures with localized TextField errors, including server conflicts.
+  - `[ ] 1.4`: CodexModelsAccountEntry lacks panel labels and includes an auth suffix; update Hub docs.
+  - `[ ] 2.1`: hub-adapter.ts currently builds name and ID identically.
+  - `[ ] 2.2`: accounts-runtime.ts rejects blank model names; check effective names and bind errors to stable rows.
+  - `[ ] 2.3`: CodexAccountCard and codexStyles.module.scss need constrained scrolling and fixed actions; document editing.
+  - `[ ] 3.1`: openAICodexRuntime.ts publishes usage failures without caller intent; cover quotaPolling.ts.
+  - `[ ] 3.2`: usage-cache.ts already allows the count; accounts-runtime.ts gates writes on other results. Verify client merges too.
+  - `[ ] 3.3`: document refresh and reset count semantics.
+  - `[ ] 4.1`: verify UI in DSH and prepare bilingual notes.
+  - `[ ] 4.2`: repository checks, strict validation and final review.
+
+## 5. Next Step for Resuming Agent
+- Wait for explicit implementation authorization. Then load openspec-apply-change, run `openspec instructions apply --change dsh-8-openai-hub --json`, read context files and begin 1.1.
