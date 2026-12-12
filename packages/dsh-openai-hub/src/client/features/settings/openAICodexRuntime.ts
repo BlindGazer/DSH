@@ -203,9 +203,7 @@ export class OpenAICodexController {
                                   usageLimits: previous.usageLimits,
                                   usageCredits: previous.usageCredits,
                                   usageCreditsUnlimited: previous.usageCreditsUnlimited,
-                                  usageResetCredits: previous.usageResetCredits,
-                                  resetCards: previous.resetCards,
-                                  resetCardsStatus: previous.resetCardsStatus,
+                                  usageResetCredits: account.usageResetCredits ?? previous.usageResetCredits,
                                   usageUpdatedAt: previous.usageUpdatedAt,
                                   usageError: previous.usageError
                               }

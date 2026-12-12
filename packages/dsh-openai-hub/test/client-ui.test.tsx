@@ -721,6 +721,50 @@ describe('OpenAI Hub account settings', () => {
         await waitFor(() => expect(list.isConnected).toBe(false));
         expect(api.saveModels).toHaveBeenCalledTimes(2);
     });
+    it.each([undefined, 0, 3])('reopens reset details with cached count %s without fetching usage or offering a card', async count => {
+        const cached = { ...account('alpha'), autoRefreshLimits: true, usageResetCredits: count, usageStatus: 'idle' as const };
+        const api = makeRemote({ ...snapshot, accounts: [cached] });
+        const controller = new OpenAICodexController(api);
+        render(<CodexModelsFooterEntry controller={controller} locale="en" text={text} />);
+        const settings = settingsButton(await screen.findByTestId('openai-hub-models-footer-alpha'));
+        for (let visit = 0; visit < 2; visit++) {
+            fireEvent.click(settings);
+            const dialog = await screen.findByTestId('dsh-modal-card');
+            expect(within(dialog).getByText(`${text('resetAvailable')}: ${count ?? text('usageUnavailable')}`)).toBeTruthy();
+            expect(within(dialog).queryByText(text('resetUse'))).toBeNull();
+            fireEvent.keyDown(dialog, { key: 'Escape' });
+        }
+        expect(api.refreshUsage).not.toHaveBeenCalled();
+        expect(api.refreshCatalog).not.toHaveBeenCalled();
+    });
+    it('merges a new zero reset count separately from the unchanged usage timestamp on toggle', async () => {
+        const initial = {
+            ...account('alpha'),
+            usageResetCredits: 3,
+            usageUpdatedAt: 11,
+            usageCredits: '6',
+            resetCards: [{ id: 'old' }],
+            resetCardsStatus: 'ready' as const
+        };
+        const api = makeRemote({ ...snapshot, accounts: [initial] });
+        const controller = new OpenAICodexController(api);
+        await controller.load();
+        const next = {
+            ...account('alpha'),
+            autoRefreshLimits: true,
+            usageUpdatedAt: 11,
+            usageResetCredits: 0,
+            resetCardsStatus: 'error' as const
+        };
+        vi.mocked(api.updateAccount).mockResolvedValueOnce({ ...snapshot, accounts: [next] });
+        await controller.updateAccount('alpha', 'alpha', true);
+        expect(controller.getSnapshot().snapshot?.accounts[0]).toMatchObject({
+            usageResetCredits: 0,
+            usageCredits: '6',
+            resetCards: [],
+            resetCardsStatus: 'error'
+        });
+    });
     it('polls until the full catalog replaces fallback models', async () => {
         const fallbackAccount = { ...account('alpha'), catalogStatus: 'fallback' as const },
             readyAccount = {

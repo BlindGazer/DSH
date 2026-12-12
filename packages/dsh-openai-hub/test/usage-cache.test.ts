@@ -48,8 +48,17 @@ it('stores quota files under ~/dsh/openai-hub without sharing them between profi
         expect(cache.read('test-key')).toStrictEqual(summary);
         expect(otherCache.read('test-key')).toBeUndefined();
         otherCache.delete('test-key');
-        expect(cache.read('test-key')).toStrictEqual(summary);
+        expect(new UsageCache(desktop).read('test-key')).toStrictEqual(summary);
+
+        const countOnly = { ...summary, usageCredits: '', usageUpdatedAt: 0, usageResetCredits: 0 };
+        cache.write('other-key', { ...snapshot, ...countOnly, resetCards: [{ id: 'never-store' }] });
+        expect(new UsageCache(desktop).read('other-key')).toStrictEqual(countOnly);
+        expect(otherCache.read('other-key')).toBeUndefined();
+        expect(() => cache.write('other-key', { ...snapshot, ...countOnly, usageResetCredits: -1 })).toThrow();
+        expect(() => cache.write('other-key', { ...snapshot, usageUpdatedAt: 0 })).toThrow();
         cache.delete('test-key');
+        expect(cache.read('other-key')).toStrictEqual(countOnly);
+        cache.delete('other-key');
         expect(readdirSync(join(home, 'dsh', 'openai-hub'))).toStrictEqual([]);
     } finally {
         homedir.mockReset();

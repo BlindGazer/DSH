@@ -26,9 +26,10 @@ const summary = AccountSnapshotSchema.pick({
             .max(18),
         usageCredits: z.string().regex(/^(?:-?\d+(?:\.\d+)?(?:e[+-]?\d+)?)?$/iu),
         usageResetCredits: z.number().int().nonnegative().optional(),
-        usageUpdatedAt: z.number().int().positive()
+        usageUpdatedAt: z.number().int().nonnegative()
     })
-    .strip();
+    .strip()
+    .refine(value => value.usageUpdatedAt > 0 || value.usageResetCredits !== undefined);
 const record = z.strictObject({ version: z.literal(1), summary });
 
 export class UsageCache {

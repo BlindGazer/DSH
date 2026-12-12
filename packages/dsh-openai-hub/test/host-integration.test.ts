@@ -1223,6 +1223,146 @@ describe('OpenAI Hub host integration', () => {
         }
     });
 
+    it('restores independent reset counts without inventing usage or fetching cards on snapshots', async () => {
+        const home = mkdtempSync(join(tmpdir(), 'dsh-reset-'));
+        homedir.mockReturnValue(home);
+        const work = config('work', 'quota-work');
+        const other = config('other', 'quota-other');
+        const host = harness({ [work.credentialKey]: oauth('quota-work'), [other.credentialKey]: oauth('quota-other') }, home);
+        try {
+            const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+            const mount = () => new OpenAICodexAuthService(host.ctx, { accounts: [work, other] });
+            mount();
+            mocks.resetCards.mockRejectedValueOnce(new Error('No card details'));
+            const missing = await remote().refreshUsage({ accountLabel: 'work' });
+            expect(missing.accounts[0]?.usageResetCredits).toBeUndefined();
+            expect(missing.accounts[0]?.resetCardsStatus).toBe('error');
+
+            mocks.usage.mockRejectedValueOnce(new Error('Usage unavailable'));
+            mocks.resetCards.mockResolvedValueOnce({ availableCount: 3, cards: [{ id: 'temporary-card' }] });
+            const countOnly = await remote().refreshUsage({ accountLabel: 'other' });
+            expect(countOnly.accounts[1]).toMatchObject({ usageStatus: 'error', usageUpdatedAt: 0, usageResetCredits: 3 });
+            mocks.usage.mockResolvedValueOnce({ limits: [], resetCredits: 0 });
+            mocks.resetCards.mockRejectedValueOnce(new Error('No card details'));
+            const fallback = await remote().refreshUsage({ accountLabel: 'work' });
+            expect(fallback.accounts[0]).toMatchObject({
+                usageUpdatedAt: missing.accounts[0]?.usageUpdatedAt,
+                usageResetCredits: 0,
+                resetCardsStatus: 'error',
+                resetCards: []
+            });
+            host.dispose();
+            mount();
+            const restored = await remote().snapshot();
+            expect(restored.accounts).toMatchObject([
+                { accountLabel: 'work', usageResetCredits: 0, usageUpdatedAt: missing.accounts[0]?.usageUpdatedAt },
+                {
+                    accountLabel: 'other',
+                    usageResetCredits: 3,
+                    usageStatus: 'idle',
+                    usageUpdatedAt: 0,
+                    resetCards: [],
+                    resetCardsStatus: 'idle'
+                }
+            ]);
+            expect((await remote().snapshot()).accounts).toEqual(restored.accounts);
+            expect(mocks.usage).toHaveBeenCalledTimes(3);
+            expect(mocks.resetCards).toHaveBeenCalledTimes(3);
+
+            mocks.resetCards.mockRejectedValueOnce(new Error('No card details'));
+            const usageOnly = await remote().refreshUsage({ accountLabel: 'other' });
+            expect(usageOnly.accounts[1]).toMatchObject({ usageStatus: 'ready', usageResetCredits: 3, resetCardsStatus: 'error' });
+            await remote().deleteAccount({ accountLabel: 'work' });
+            host.dispose();
+            mount();
+            const afterDelete = await remote().snapshot();
+            expect(afterDelete.accounts[0]?.usageResetCredits).toBeUndefined();
+            expect(afterDelete.accounts[1]?.usageResetCredits).toBe(3);
+        } finally {
+            host.dispose();
+            homedir.mockReset();
+            rmSync(home, { recursive: true, force: true });
+        }
+    });
+
+    it('ignores late reset counts when signing in to a different account under the same label', async () => {
+        const work = config('work', 'old-account');
+        const host = harness({ [work.credentialKey]: oauth('old-account') });
+        const pending = deferred<{ availableCount: number; cards: { id: string }[] }>();
+        try {
+            const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+            void new OpenAICodexAuthService(host.ctx, { accounts: [work] });
+            mocks.resetCards.mockReturnValueOnce(pending.promise).mockResolvedValueOnce({ availableCount: 2, cards: [] });
+            const oldRequest = remote().refreshUsage({ accountLabel: 'work' });
+            await tick();
+            mocks.oauthLogin.mockResolvedValueOnce(JSON.parse(oauth('new-account')));
+            await remote().startLogin({ accountLabel: 'work', authMethod: 'device-code', reauthenticate: true });
+            await tick();
+            pending.resolve({ availableCount: 7, cards: [{ id: 'old-card' }] });
+            await oldRequest;
+            expect(mocks.resetCards).toHaveBeenCalledTimes(2);
+            expect((await remote().snapshot()).accounts[0]).toMatchObject({ usageResetCredits: 2, resetCards: [] });
+        } finally {
+            host.dispose();
+        }
+    });
+
+    it('refreshes the reset count after confirmed redemption despite a pending poll and failed usage', async () => {
+        const home = mkdtempSync(join(tmpdir(), 'dsh-reset-'));
+        homedir.mockReturnValue(home);
+        const work = config('work', 'quota-work');
+        const host = harness({ [work.credentialKey]: oauth('quota-work') }, home);
+        const request = { accountLabel: 'work' };
+        const now = Date.now();
+        const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+        try {
+            const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+            void new OpenAICodexAuthService(host.ctx, { accounts: [work] });
+            const limits = [{ name: 'Codex', usedPercent: 80, windowSeconds: 18000, resetAt: now + 60000 }];
+            mocks.usage.mockResolvedValueOnce({ limits, limited: false, credits: { balance: '7', unlimited: false }, resetCredits: 9 });
+            mocks.resetCards.mockResolvedValueOnce({ availableCount: 1, cards: [{ id: 'test-card' }] });
+            const before = await remote().refreshUsage(request);
+            expect(before.accounts[0]).toMatchObject({ usageResetCredits: 1, usageUpdatedAt: now });
+            clock.mockReturnValue(now + 30000);
+            const pending = deferred<{ availableCount: number; cards: { id: string }[] }>();
+            mocks.resetCards.mockReturnValueOnce(pending.promise);
+            const poll = remote().refreshUsage(request);
+            await tick();
+            expect(mocks.resetCards).toHaveBeenCalledTimes(2);
+
+            mocks.usage.mockRejectedValueOnce(new Error('Usage unavailable'));
+            mocks.resetCards.mockResolvedValueOnce({ availableCount: 0, cards: [] });
+            const reset = remote().consumeReset({
+                ...request,
+                creditId: 'test-card',
+                idempotencyKey: '00000000-0000-4000-8000-000000000001',
+                confirmed: true
+            });
+            await tick();
+            pending.resolve({ availableCount: 1, cards: [{ id: 'test-card' }] });
+            await poll;
+            const expected = {
+                usageResetCredits: 0,
+                usageUpdatedAt: before.accounts[0]?.usageUpdatedAt,
+                usageLimits: limits,
+                usageCredits: '7',
+                resetCards: []
+            };
+            expect((await reset).accounts[0]).toMatchObject({ ...expected, resetResult: 'reset', usageStatus: 'error' });
+            expect((await remote().snapshot()).accounts[0]).toMatchObject(expected);
+            host.dispose();
+            void new OpenAICodexAuthService(host.ctx, { accounts: [work] });
+            expect((await remote().snapshot()).accounts[0]).toMatchObject(expected);
+            expect(mocks.usage).toHaveBeenCalledTimes(3);
+            expect(mocks.resetCards).toHaveBeenCalledTimes(3);
+        } finally {
+            clock.mockRestore();
+            host.dispose();
+            homedir.mockReset();
+            rmSync(home, { recursive: true, force: true });
+        }
+    });
+
     it('restores the last successful windows and latest credits after a Host restart and rename', async () => {
         const home = mkdtempSync(join(tmpdir(), 'dsh-quota-'));
         const profile = join(home, 'profile');

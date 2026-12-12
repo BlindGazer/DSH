@@ -80,7 +80,7 @@ export interface AccountRuntime {
 function initialUsage(cache: UsageCache, key: string) {
     const cached = cache.read(key);
     return {
-        usageStatus: cached ? ('ready' as const) : ('idle' as const),
+        usageStatus: cached?.usageUpdatedAt ? ('ready' as const) : ('idle' as const),
         usageLimited: false,
         usageLimits: [],
         usageCredits: '',
@@ -520,6 +520,7 @@ export class AccountsRuntime {
                         existingAccount.view.catalogStatus = 'fallback';
                         existingAccount.view.catalogError = '';
                         if (previousConfig && previousConfig.credentialKey !== config.credentialKey) {
+                            existingAccount.usageFlight = undefined;
                             delete existingAccount.view.usageResetCredits;
                             delete existingAccount.view.resetResult;
                             Object.assign(existingAccount.view, initialUsage(this.usageCache, config.credentialKey), {
@@ -825,10 +826,11 @@ export class AccountsRuntime {
         const account = this.find(accountLabel);
         if (!account.usageFlight) {
             void this.logging({ event: 'usage_refresh', phase: 'started', accountLabel });
-            account.usageFlight = (async () => {
-                const key = account.config.credentialKey;
-                const current = () => this.current(account, accountLabel) && account.config.credentialKey === key;
-                account.view.usageStatus = 'loading';
+            const key = account.config.credentialKey;
+            account.view.usageStatus = 'loading';
+            const flight = Promise.resolve().then(async () => {
+                const current = (): boolean =>
+                    this.current(account, accountLabel) && account.config.credentialKey === key && account.usageFlight === flight;
                 try {
                     const credential = await this.credentials.valid(account.config, current);
                     const [usage, cards] = await Promise.allSettled([
@@ -845,35 +847,36 @@ export class AccountsRuntime {
                         requestResetCredits(credential, hubFetch)
                     ]);
                     if (!current()) return;
-                    if (cards.status === 'fulfilled') {
-                        account.view.resetCards = cards.value.cards;
-                        account.view.usageResetCredits = cards.value.availableCount;
-                        account.view.resetCardsStatus = 'ready';
-                    } else {
-                        account.view.resetCards = [];
-                        account.view.resetCardsStatus = 'error';
+                    const summary = usage.status === 'fulfilled' ? usage.value : undefined;
+                    const details = cards.status === 'fulfilled' ? cards.value : undefined;
+                    const count = details?.availableCount ?? summary?.resetCredits;
+                    account.view.resetCards = details?.cards ?? [];
+                    account.view.resetCardsStatus = details ? 'ready' : 'error';
+                    if (count !== undefined) account.view.usageResetCredits = count;
+                    if (summary?.limits.length) {
+                        account.view.usageLimited = summary.limited;
+                        account.view.usageLimits = summary.limits;
                     }
-                    if (usage.status === 'rejected') {
-                        throw usage.reason instanceof UsageRequestError ? usage.reason : new UsageRequestError('Usage request failed');
+                    if (summary?.credits) {
+                        account.view.usageCredits = summary.credits.balance;
+                        account.view.usageCreditsUnlimited = summary.credits.unlimited;
                     }
-                    account.view.usageStatus = 'ready';
-                    account.view.usageError = '';
-                    const { credits, limited, limits } = usage.value;
-                    if (limits.length > 0) {
-                        account.view.usageLimited = limited;
-                        account.view.usageLimits = limits;
-                    }
-                    const usageCredits = credits ? credits.balance : account.view.usageCredits;
-                    const usageCreditsUnlimited = credits ? credits.unlimited : account.view.usageCreditsUnlimited;
-                    if (limits.length > 0 || credits) {
-                        Object.assign(account.view, { usageCredits, usageCreditsUnlimited, usageUpdatedAt: Date.now() });
+                    // Счетчик карт не меняет время последней загрузки лимитов и баланса.
+                    const usageUpdated = Boolean(summary?.limits.length || summary?.credits);
+                    if (usageUpdated) account.view.usageUpdatedAt = Date.now();
+                    if (usageUpdated || count !== undefined) {
                         try {
                             this.usageCache.write(key, account.view);
                         } catch {
                             this.diagnostic('Unable to save cached usage');
                         }
                     }
-                    if (!credits) throw new UsageRequestError('Usage response has missing or incomplete credit data');
+                    if (usage.status === 'rejected') {
+                        throw usage.reason instanceof UsageRequestError ? usage.reason : new UsageRequestError('Usage request failed');
+                    }
+                    if (!summary?.credits) throw new UsageRequestError('Usage response has missing or incomplete credit data');
+                    account.view.usageStatus = 'ready';
+                    account.view.usageError = '';
                     await this.logging({ event: 'usage_refresh', phase: 'completed', accountLabel });
                 } catch (error) {
                     if (current()) {
@@ -883,9 +886,10 @@ export class AccountsRuntime {
                         this.diagnostic('Usage refresh failed');
                     }
                 } finally {
-                    account.usageFlight = undefined;
+                    if (account.usageFlight === flight) account.usageFlight = undefined;
                 }
-            })();
+            });
+            account.usageFlight = flight;
         }
         await account.usageFlight;
         return this.snapshot();
@@ -893,14 +897,19 @@ export class AccountsRuntime {
     async consumeReset(input: ResetRequest): Promise<OpenAICodexSnapshot> {
         const request = ResetRequestSchema.parse(input);
         const account = this.find(request.accountLabel);
-        const credential = await this.credentials.valid(account.config, () => this.current(account, request.accountLabel));
-        account.view.resetResult = await account.redeem(
+        const key = account.config.credentialKey;
+        const current = () => this.current(account, request.accountLabel) && account.config.credentialKey === key;
+        const credential = await this.credentials.valid(account.config, current);
+        const result = await account.redeem(
             credential,
             { creditId: request.creditId, idempotencyKey: request.idempotencyKey, confirmed: true },
             hubFetch,
-            () => this.current(account, request.accountLabel)
+            current
         );
-        if (this.current(account, request.accountLabel)) return this.refreshUsage({ accountLabel: request.accountLabel });
-        return this.snapshot();
+        if (!current()) return this.snapshot();
+        account.view.resetResult = result;
+        // Запрос, начатый до сброса, может вернуть уже использованную карту.
+        if (result === 'reset') account.usageFlight = undefined;
+        return this.refreshUsage({ accountLabel: request.accountLabel });
     }
 }
