@@ -662,6 +662,69 @@ describe('OpenAI Hub account settings', () => {
         );
         expect(api.refreshCatalog).not.toHaveBeenCalled();
     });
+    it('tracks all conflicting names through changes, reordering, language switches and a host refusal', async () => {
+        const alpha = {
+            ...account('alpha'),
+            models: [
+                { id: 'one', name: ' Shared ', enabled: true },
+                { id: 'two', name: 'Shared', enabled: false },
+                { id: 'three', name: 'one', enabled: true }
+            ]
+        };
+        const initial = { ...snapshot, accounts: [alpha, account('beta')] };
+        const api = makeRemote(initial);
+        const controller = new OpenAICodexController(api);
+        const view = (locale: 'ru' | 'en') => (
+            <CodexModelsFooterEntry controller={controller} locale={locale} text={translateOpenAICodex.bind(undefined, locale)} />
+        );
+        const { rerender } = render(view('en'));
+        fireEvent.click(settingsButton(await screen.findByTestId('openai-hub-models-footer-alpha')));
+        fireEvent.click(await screen.findByRole('button', { name: 'Edit models' }));
+        const list = await screen.findByTestId('openai-hub-modal-scroll-body-alpha');
+        const first = within(list).getByDisplayValue(' Shared ', { trim: false });
+        const second = within(list).getByDisplayValue('Shared', { trim: false });
+        const third = within(list).getByDisplayValue('one');
+        const save = screen.getByRole('button', { name: 'Save' });
+        const change = (field: HTMLElement, value: string) => {
+            expect(list.contains(field)).toBe(true);
+            fireEvent.change(field, { target: { value } });
+        };
+        const errors = (fields: HTMLElement[], message = text('duplicateModel')) => {
+            expect(screen.queryAllByText(message)).toHaveLength(fields.length);
+            for (const input of fields) {
+                expect(input.dataset.invalid).toBe('true');
+                expect(input.nextElementSibling?.textContent).toBe(message);
+            }
+            expect(save).toHaveProperty('disabled', fields.length > 0);
+            expect(screen.queryByText(text('actionFailed'))).toBeNull();
+            expect(document.querySelector('aside')).toBeNull();
+        };
+        errors([first, second]);
+        fireEvent.click(save);
+        expect(api.saveModels).not.toHaveBeenCalled();
+        change(third, 'Shared');
+        errors([first, second, third]);
+        change(third, 'one');
+        change(first, '');
+        errors([first, third]);
+        const grip = list.querySelector('button[draggable]');
+        if (!grip) throw new Error('Missing grip');
+        fireEvent.keyDown(grip, { key: 'ArrowDown' });
+        rerender(view('ru'));
+        errors([first, third], 'Имя уже используется в этом аккаунте.');
+        rerender(view('en'));
+        change(third, 'shared');
+        errors([]);
+        vi.mocked(api.saveModels).mockResolvedValueOnce({ ...initial, duplicateModelIds: ['two', 'three'] });
+        fireEvent.click(save);
+        await waitFor(() => errors([second, third]));
+        expect(first).toHaveProperty('value', '');
+        change(third, 'Model');
+        errors([]);
+        fireEvent.click(save);
+        await waitFor(() => expect(list.isConnected).toBe(false));
+        expect(api.saveModels).toHaveBeenCalledTimes(2);
+    });
     it('polls until the full catalog replaces fallback models', async () => {
         const fallbackAccount = { ...account('alpha'), catalogStatus: 'fallback' as const },
             readyAccount = {

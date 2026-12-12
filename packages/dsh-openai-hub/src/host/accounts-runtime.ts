@@ -4,7 +4,15 @@ import type { ConfigEditor } from '@deepseek-ai/dsh-config-editor';
 import type { ProviderAuthInteraction } from '@earendil-works/pi-ai';
 import type { z } from 'zod';
 import { type AccountErrors, accountErrors } from '../shared/accountIdentity.ts';
-import { type AccountConfig, AccountConfigSchema, type AuthMethod, Config, modelName, reconcileModels } from '../shared/accounts.ts';
+import {
+    type AccountConfig,
+    AccountConfigSchema,
+    type AuthMethod,
+    Config,
+    duplicateModelIds,
+    modelName,
+    reconcileModels
+} from '../shared/accounts.ts';
 import { DuplicateAccountLoginError } from '../shared/constants/oauth-errors.ts';
 import { credentialRefForAccount, PackageId } from '../shared/constants/runtime.ts';
 import type { OpenAIHubLogEvent } from '../shared/logging.ts';
@@ -690,7 +698,7 @@ export class AccountsRuntime {
     }
     async saveModels(input: SaveModelsRequest): Promise<OpenAICodexSnapshot> {
         const request = SaveModelsRequestSchema.parse(input);
-        await this.serialized(async () => {
+        const conflicts = await this.serialized(async () => {
             const account = this.find(request.accountLabel);
             const ids = new Set(account.catalog.map(model => model.id));
             const unique = new Set(request.models.map(model => model.id));
@@ -701,11 +709,15 @@ export class AccountsRuntime {
                 (ids.size && !request.models.some(model => model.enabled))
             )
                 throw new Error('Invalid OpenAI Hub model settings');
+            const duplicates = duplicateModelIds(request.models);
+            if (duplicates.size) return [...duplicates];
             const next = { ...account.config, models: request.models.map(model => ({ ...model, name: modelName(model) })) };
             await this.persist(this.accounts.map(other => (other === account ? next : other.config)));
             account.config = next;
+            return undefined;
         });
-        return this.snapshot();
+        const snapshot = await this.snapshot();
+        return conflicts ? { ...snapshot, duplicateModelIds: conflicts } : snapshot;
     }
     async deleteAccount(input: AccountRequest): Promise<OpenAICodexSnapshot> {
         const request = AccountRequestSchema.parse(input);

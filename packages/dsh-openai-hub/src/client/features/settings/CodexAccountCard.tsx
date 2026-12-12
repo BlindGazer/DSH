@@ -232,6 +232,7 @@ export function CodexAccountCard({ account, controller, locale, text, title, onC
                                     <div className={`${styles.modelCell} ${styles.modelNameColumn}`}>
                                         <TextField
                                             value={model.name}
+                                            error={panel.duplicateIds.has(model.id) ? text('duplicateModel') : undefined}
                                             placeholder={model.id}
                                             maxLength={200}
                                             onChange={value => panel.updateModel(index, { name: value })}
@@ -255,10 +256,7 @@ export function CodexAccountCard({ account, controller, locale, text, title, onC
                     {panel.error ? <p>{panel.error}</p> : undefined}
                     <div className={styles.actionsRight}>
                         <Button onClick={() => panel.setModelModalOpen(false)}>{text('cancel')}</Button>
-                        <Button
-                            variant="primary"
-                            disabled={panel.busy || !panel.draft.some(model => model.enabled)}
-                            onClick={() => void panel.saveModels()}>
+                        <Button variant="primary" disabled={!panel.canSaveModels} onClick={() => void panel.saveModels()}>
                             {text('save')}
                         </Button>
                     </div>

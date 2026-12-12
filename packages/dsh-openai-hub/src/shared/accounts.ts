@@ -57,6 +57,18 @@ export function modelName(model: ModelChoice): string {
     return model.name.trim() || model.id;
 }
 
+export function duplicateModelIds(models: readonly ModelChoice[], restored?: ReadonlySet<string>): Set<string> {
+    const first = new Map<string, string>();
+    const duplicates = new Set<string>();
+    for (const model of models) {
+        const name = restored?.has(model.id) ? model.id : modelName(model);
+        const previous = first.get(name);
+        if (previous === undefined) first.set(name, model.id);
+        else if (previous !== model.id) duplicates.add(previous).add(model.id);
+    }
+    return duplicates;
+}
+
 export function reconcileModels(saved: readonly ModelChoice[], ids: readonly string[]): ModelChoice[] {
     const available = new Set(ids);
     const seen = new Set<string>();

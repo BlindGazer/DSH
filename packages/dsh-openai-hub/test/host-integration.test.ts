@@ -811,6 +811,39 @@ describe('OpenAI Hub host integration', () => {
         expect(mocks.catalog).toHaveBeenCalledTimes(2);
     });
 
+    it('keeps legacy duplicate aliases editable and restores unambiguous labels without changing other accounts', async () => {
+        const models = [choice('gpt-alpha', ' Shared '), choice('gpt-beta', 'Shared', false), choice('third', 'gpt-alpha')];
+        const work = config('work', 'account-work', 'device-code', models);
+        const home = config('home', 'account-home', 'device-code', [choice('gpt-alpha', 'Shared')]);
+        const host = harness({ [work.credentialKey]: oauth('account-work'), [home.credentialKey]: oauth('account-home') });
+        const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+        void new OpenAICodexAuthService(host.ctx, { accounts: [work, home] });
+        const adapter = registeredAdapter(host);
+        expect((await adapter.listModels(ProviderRoute)).map(item => item.name)).toEqual([
+            'work/gpt-alpha',
+            'work/third',
+            'home/Shared',
+            'home/gpt-beta'
+        ]);
+        expect(await adapter.resolveModel(ProviderRoute, 'work/third')).toMatchObject({ name: 'work/third' });
+        const save = (rows: typeof models) => remote().saveModels({ accountLabel: 'work', models: rows });
+        for (const rows of [models, [choice('gpt-beta', 'gpt-alpha', false), choice('gpt-alpha', '  '), choice('third')]]) {
+            const rejected = await save(rows);
+            expect(rejected.duplicateModelIds?.toSorted()).toEqual(['gpt-alpha', 'gpt-beta']);
+            expect(rejected.accounts[0]?.models).toEqual(models);
+            expect(host.updates).toHaveLength(0);
+        }
+        const fixed = [choice('gpt-beta', 'shared', false), choice('third'), choice('gpt-alpha', 'Shared')];
+        expect((await save(fixed)).accounts[0]?.models).toEqual(fixed);
+        expect(host.updates).toHaveLength(1);
+        expect((await adapter.listModels(ProviderRoute)).map(item => item.name)).toEqual([
+            'work/third',
+            'work/Shared',
+            'home/Shared',
+            'home/gpt-beta'
+        ]);
+    });
+
     it('saves only complete catalogs and rejects stale or disabled model requests', async () => {
         const account = config('work', 'account-work', 'device-code', [choice('gpt-alpha'), choice('gpt-beta')]);
         const host = harness({ [account.credentialKey]: oauth('account-work') });

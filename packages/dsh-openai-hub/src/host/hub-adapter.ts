@@ -11,7 +11,7 @@ import { LlmAdapter, LlmError, resolveRetryPolicy } from '@deepseek-ai/dsh-llm';
 import type { ResolvedPiAiProviderProfile } from '@deepseek-ai/dsh-llm-pi-ai';
 import { PiAiAdapter } from '@deepseek-ai/dsh-llm-pi-ai';
 import { accountName } from '../shared/accountIdentity.ts';
-import { type AccountConfig, modelName, splitModelId } from '../shared/accounts.ts';
+import { type AccountConfig, duplicateModelIds, modelName, splitModelId } from '../shared/accounts.ts';
 import { ProviderRoute } from '../shared/constants/runtime.ts';
 import type { AccountsRuntime } from './accounts-runtime.ts';
 import type { HubLogger } from './logging.ts';
@@ -57,12 +57,19 @@ function publicRequestFailure({ code, status, message, providerRetryAfterMs, off
 
 function publishedModels(account: Pick<AccountConfig, 'accountLabel' | 'displayName' | 'models'>): LlmModelInfo[] {
     const prefix = accountName(account);
+    const restored = duplicateModelIds(account.models);
+    // Исходное имя может совпасть с псевдонимом следующей модели из старых настроек.
+    while (restored.size) {
+        const conflicts = duplicateModelIds(account.models, restored);
+        if (!conflicts.size) break;
+        for (const id of conflicts) restored.add(id);
+    }
     return account.models
         .filter(model => model.enabled)
         .map(model => ({
             provider: ProviderRoute,
             id: `${account.accountLabel}/${model.id}`,
-            name: `${prefix}/${modelName(model)}`
+            name: `${prefix}/${restored.has(model.id) ? model.id : modelName(model)}`
         }));
 }
 

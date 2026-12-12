@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { duplicateModelIds } from '../../../../shared/accounts.ts';
 import type { OpenAICodexText } from '../../../../shared/constants/localizations/OpenAICodexLocalization.ts';
 import type { AccountSnapshot, ModelChoice, OpenAICodexSnapshot, ResetRequest } from '../../../../shared/remote.ts';
 import { type OpenAICodexController, useCodexState } from '../openAICodexRuntime.ts';
@@ -57,6 +58,8 @@ export interface UseCodexAccountCardResult {
     readonly renameOpen: boolean;
     readonly identity: ReturnType<typeof useAccountIdentity>;
     readonly draft: readonly ModelChoice[];
+    readonly duplicateIds: ReadonlySet<string>;
+    readonly canSaveModels: boolean;
     readonly error: string;
     readonly busy: boolean;
     readonly resetCard: string;
@@ -148,13 +151,21 @@ export function useCodexAccountCard(
     };
     const refreshCatalog = () => run(() => controller.refreshCatalog(account.accountLabel));
     const refreshUsage = () => run(() => controller.refreshUsage(account.accountLabel));
+    const [rejectedIds, setRejectedIds] = useState<readonly string[]>([]);
+    const duplicateIds = duplicateModelIds(draft);
+    for (const id of rejectedIds) duplicateIds.add(id);
+    const canSaveModels = !busy && !duplicateIds.size && draft.some(model => model.enabled);
     const openModels = () => {
         setError(undefined);
+        setRejectedIds([]);
         setDraft(account.models.map(model => ({ ...model })));
         setModelModalOpen(true);
     };
-    const updateModel = (index: number, patch: Partial<ModelChoice>) =>
+    const updateModel = (index: number, patch: Partial<ModelChoice>) => {
+        const model = draft[index];
+        if (patch.name !== undefined && model && rejectedIds.includes(model.id)) setRejectedIds([]);
         setDraft(rows => rows.map((row, rowIndex) => (rowIndex === index ? { ...row, ...patch } : row)));
+    };
     const moveModel = (fromIndex: number, toIndex: number) =>
         setDraft(rows => {
             if (fromIndex < 0 || fromIndex >= rows.length || toIndex < 0 || toIndex >= rows.length || fromIndex === toIndex) return rows;
@@ -165,8 +176,13 @@ export function useCodexAccountCard(
             return next;
         });
     const saveModels = async () => {
-        if (draft.some(model => model.enabled) && (await run(() => controller.saveModels(account.accountLabel, draft))))
-            setModelModalOpen(false);
+        if (!canSaveModels) return;
+        await run(async () => {
+            const result = await controller.saveModels(account.accountLabel, draft);
+            if (result.duplicateModelIds?.length) setRejectedIds(result.duplicateModelIds);
+            else setModelModalOpen(false);
+            return result;
+        });
     };
     const confirmReset = async () => {
         if (!resetCard || (pendingReset && pendingReset.creditId !== resetCard)) return;
@@ -228,6 +244,8 @@ export function useCodexAccountCard(
         renameOpen,
         identity,
         draft,
+        duplicateIds,
+        canSaveModels,
         error: error ? text(error) : '',
         busy,
         resetCard,

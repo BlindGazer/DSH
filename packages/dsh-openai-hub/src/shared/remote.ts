@@ -57,6 +57,7 @@ export const SnapshotSchema = z
     .object({
         accounts: z.array(AccountSnapshotSchema),
         accountErrors: AccountErrorsSchema.optional(),
+        duplicateModelIds: z.array(z.string()).optional(),
         loginErrors: AccountErrorsSchema.optional(),
         status: z.enum(['idle', 'starting', 'waiting', 'done', 'error']),
         deviceCode: z.string(),
