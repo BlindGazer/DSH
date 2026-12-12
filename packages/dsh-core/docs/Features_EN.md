@@ -10,6 +10,8 @@
 
 `Notification` stays open until dismissed. You can select the text or use the copy button; if copying through the Clipboard API fails, the component selects the text for manual copying. Keep secrets out of the title and message.
 
+On hover or keyboard focus, `Tooltip` fits short labels to their text and wraps long ones, including unbroken strings. Width is capped at 300 px including 8 px vertical and 12 px horizontal padding, with 12 px clearance from the window edges. Without `side`, multiline tips try above first, then below; single lines prefer the right. Placement tracks wrapping after a language change, window resizing and scrolling. Use `Popover` for interactive content.
+
 ## Themes
 
 The `--dsh-ui-*` CSS variables define colors, borders, shadows, and status colors (`info`, `success`, `warning`, `danger`) for light, dark, and custom themes. To use the shared styles, load the theme CSS (`ensureCoreStyles` or `buildCoreThemeStyles`) and set `data-theme` from `useEffectiveTheme()` on a root element such as `.dsh-core-root`.

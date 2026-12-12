@@ -769,8 +769,8 @@
     }
     .dsh-tooltip-content {
         width: max-content;
-        max-width: min(50vw, calc(100vw - 24px));
-        padding: 3px 7px;
+        max-width: min(300px, calc(100vw - 24px));
+        padding: 8px 12px;
         border-radius: var(--dsw-radius-sm);
         background: var(--dsw-alias-tooltip-bg, var(--dsh-ui-text));
         --dsh-tooltip-surface: var(--dsw-specific-menu);
@@ -780,7 +780,7 @@
         line-height: 20px;
         cursor: default;
         white-space: pre-line;
-        overflow-wrap: break-word;
+        overflow-wrap: anywhere;
         pointer-events: none;
     }
     .dsh-popover-content {
