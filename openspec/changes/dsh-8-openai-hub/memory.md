@@ -25,15 +25,15 @@
 - `[x] 2.2`: Per-account conflicts by model ID, including disabled and cleared rows. Restore legacy labels only for publication, including cascading collisions. Verified ordering, server refusal without writes, translated inline errors and correction (129 tests, fix and check).
 - `[x] 3.1`: Only first post-login and explicit catalog refresh failures notify. Joined requests, concurrent accounts, transport vs response errors, silent polling, visibility, retry and late snapshots covered. Root fix, check, build and 224 Hub tests passed.
 - `[x] 3.2`: Persist reset counts independently of ordinary balance and limit timestamps, without caching actionable cards. Verified zero vs unknown, legacy cache, restart, separate accounts, deletion, stale responses, simulated redemption and repeated opening without extra requests (15 focused tests, 224 Hub tests).
+- `[x] 3.3`: Updated both guides and outage examples for refresh notifications, limits, ordinary balance and reset count. Compared labels with translations and behavior with 20 targeted tests.
 
 ## 4. Current State and Open Tasks
 - **Status:** in-progress
 - **Open Tasks:**
   - `[ ] 1.4`: Responsive panel, account titles and count implemented. Fixed stale login success, short form scrolling and keyboard access to quota hints after UX review. Owner visual check pending before commit.
   - `[ ] 2.3`: Fixed actions outside model scroller and documented editing. Tested 60 rows, errors, cancel, save, last enabled model and locking during save. Owner visual check pending.
-  - `[ ] 3.3`: document refresh and reset count semantics.
   - `[ ] 4.1`: verify UI in DSH and prepare bilingual notes.
   - `[ ] 4.2`: repository checks, strict validation and final review.
 
 ## 5. Next Step for Resuming Agent
-- Update both languages for 3.3 and run final review. Leave panel edits unstaged until the owner verifies them in DSH. No profile changes.
+- Prepare release notes and run final review before the single owner check. Leave panel edits unstaged until the owner verifies them in DSH. No profile changes.

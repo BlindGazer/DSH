@@ -27,7 +27,7 @@ Browser OAuth uses a localhost callback URL on port 1455. The Host validates the
 
 ## Catalog and fallback behavior
 
-The Host merges the API and local `pi-ai` catalogs by upstream ID. A successful empty API response uses the local catalog. A refresh error retains the last available list and sets a separate Host status without requiring an error message in account settings.
+The Host merges the API and local `pi-ai` catalogs by upstream ID. A successful empty API response uses the local catalog. A refresh error retains the last available list and sets a separate Host status. Only the first post-login request and explicit model refreshes can trigger a notification. Joining a pending request does not duplicate it, and later snapshots do not replay background errors.
 
 Unknown API models use the bundled Codex protocol metadata template. API context and output token limits override that template when supplied. Persisted ID, context, and output metadata survive Loader configuration remounts. Saving account settings uses the normal DSH Loader lifecycle; an incomplete initial catalog resumes in the new Host instance after a remount.
 

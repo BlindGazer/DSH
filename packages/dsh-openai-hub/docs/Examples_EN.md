@@ -30,6 +30,8 @@ On a successful refresh, API models supplement the local catalog. If the API suc
 
 Select an OpenAI Hub model in chat. The quota indicator appears when at least one limit window is available for its account. If no data is available yet, click **Refresh usage** in that account's settings. Missing data or a missing indicator does not mean zero remaining quota and does not by itself indicate a model selection problem. [Auto-refresh](Features_EN.md#quota-display-and-refresh) is enabled by default and can be configured per account.
 
+For example, suppose you had 7 ordinary credits and 2 available resets before a service outage. After a confirmed reset, the card service reports 1 remaining reset but the quota request fails. Hub shows the previous balance of 7 and the new reset count of 1. The count survives a restart, but you may need to click **Refresh usage** to see individual cards. A count of 0 means no resets remain. If Hub has never received a count, it reports that the data is unavailable.
+
 If an account has an available card under **Reset cards**, you can click **Reset limit**. Before confirming, note that this may consume a reset card for the entire ChatGPT account and cannot be undone. Click **Confirm reset** only if you accept that. If the result is uncertain, select **Retry same reset** rather than starting a new request.
 
 See [Installation and verification](Setup_EN.md) for setup and manual checks.

@@ -18,7 +18,15 @@ The chat indicator is shown only for the selected OpenAI Hub model and its accou
 
 Automatic quota refresh is configured per account and enabled by default. If no limit windows are available when auto-refresh is enabled, Hub requests them immediately, even if the credit balance is already known. It then normally polls every five minutes. For the account of the selected chat model, it runs every minute if less than 25% of the applicable quota remains. Window priority for choosing the interval is hourly, then five-hour, then daily. Polling pauses while the DSH page is hidden and runs once when it becomes visible again.
 
-Turning off auto-refresh does not discard the last known limits. The Host saves them per account and restores them on startup; a failed refresh or a response without limit windows does not replace the saved windows. If the response omits credit information, Hub keeps the last known balance and shows an error notification. An explicit response that there are no credits clears the old balance without an error. [Manual refresh and reset cards](Examples_EN.md#quotas) apply to the selected account.
+If the first model list request after sign-in or a manual **Refresh models** request fails, Hub shows one notification for that account. Background retries, returning to the tab and quota refreshes do not trigger these notifications. Opening the panel does not replay earlier errors.
+
+Hub stores the latest data separately for each account and restores it on startup. Turning off auto-refresh does not discard it.
+
+- **Limits** remain available even if a new response contains no limit windows.
+- **Credits** shows the ordinary balance. A failed request or missing credit information leaves it unchanged. An explicit response that there are no credits clears it.
+- **Reset cards** shows a separate count of available resets. It can update even when the quota request fails. If card details are unavailable, Hub keeps the last known count. Opening the section does not request cards. Using one requires the specific card details and your confirmation.
+
+See the [service outage example](Examples_EN.md#quotas).
 
 ## Account removal
 
