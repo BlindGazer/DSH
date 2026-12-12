@@ -29,12 +29,12 @@
 - `[x] 3.3`: Updated both guides and outage examples for refresh notifications, limits, ordinary balance and reset count. Compared labels with translations and behavior with 20 targeted tests.
 - `[x] 4.2`: Reviewed final diff and UX findings. Reused root decorator transform in Hub Vitest after package-only collection failure. Repeated pnpm fix, check, build (7 packages), test (661/661), package tests (224/224), strict OpenSpec and diff checks after fixes. Recheck affected areas if owner requests changes.
 - `[x] 1.4`: Compared the panel grid and 560px container rule with the approved layouts by source review. Updated both guides. Component tests cover both themes and sign-in methods, equal and long names, one vs two limits, titles and account count. Repeated 90 client tests. Live geometry belongs to owner acceptance.
+- `[x] 2.3`: Core footer outside the list, one active dialog and bounded height. Checked the shrink chain and narrow rows in SCSS. The 60-row test covers focusing the last input, inline conflict, Cancel, Escape, correction, Save, busy lock and last enabled checkbox. Updated both examples. Repeated all repo checks, 661 tests and package verification. Physical scrolling in a short DSH window remains an owner check.
 
 ## 4. Current State and Open Tasks
 - **Status:** in-progress
 - **Open Tasks:**
-  - `[ ] 2.3`: Review the model scroller and fixed actions with the editor guide.
   - `[ ] 4.1`: Record RU/EN test results and prepare release notes for final owner review.
 
 ## 5. Next Step for Resuming Agent
-- Finish 2.3 and 4.1, prepare the tested package for the owner's single DSH check. Do not change profiles.
+- Finish 4.1 and prepare the tested package for the owner's single DSH check. Do not change profiles.

@@ -14,7 +14,6 @@ import type { OpenAICodexText } from '../../../shared/constants/localizations/Op
 import { TestId } from '../../../shared/constants/testId.ts';
 import type { AccountSnapshot } from '../../../shared/remote.ts';
 import { AccountIdentityFields } from './AccountIdentityFields.tsx';
-import footerStyles from './codexFooterStyles.module.scss';
 import styles from './codexStyles.module.scss';
 import { formatQuotaReset } from './formatQuotaReset.ts';
 import { useCodexAccountCard } from './hooks/useCodexAccountCard.ts';
@@ -180,13 +179,30 @@ export function CodexAccountCard({ account, controller, locale, text, title, onC
                     </div>
                 </div>
             </footer>
+        </section>
+    );
+    if (panel.modelModalOpen) {
+        return (
             <Modal
-                open={panel.modelModalOpen}
-                onClose={() => panel.setModelModalOpen(false)}
+                key="models"
+                open
+                onClose={panel.closeModels}
                 title={`${text('models')} - ${accountName(account)}`}
                 closeLabel={text('close')}
-                {...(styles.modalCard ? { cardClassName: styles.modalCard } : {})}>
-                <div data-testid={`${TestId.OpenAIHub.ModalScrollBody}-${account.accountLabel}`} className={styles.modalBody}>
+                cardClassName={`${styles.modalCard} ${styles.modelEditor}`}
+                footer={
+                    <div className={styles.actionsRight} data-testid={TestId.OpenAIHub.ModalFooter}>
+                        {panel.error ? <p>{panel.error}</p> : undefined}
+                        <Button disabled={panel.busy} onClick={panel.closeModels}>
+                            {text('cancel')}
+                        </Button>
+                        <Button variant="primary" disabled={!panel.canSaveModels} onClick={() => void panel.saveModels()}>
+                            {text(panel.busy ? 'working' : 'save')}
+                        </Button>
+                    </div>
+                }>
+                <div data-testid={`${TestId.OpenAIHub.ModalScrollBody}-${account.accountLabel}`} className={styles.modelScroll}>
+                    <p>{text('modelHint')}</p>
                     <section className={styles.modelList}>
                         <div className={styles.modelHeader}>
                             <span className={`${styles.modelCell} ${styles.modelGripColumn}`} />
@@ -212,7 +228,8 @@ export function CodexAccountCard({ account, controller, locale, text, title, onC
                                         <button
                                             type="button"
                                             className={styles.modelGrip}
-                                            draggable
+                                            disabled={panel.busy}
+                                            draggable={!panel.busy}
                                             onDragStart={event => {
                                                 event.dataTransfer.effectAllowed = 'move';
                                                 event.dataTransfer.setData('text/plain', model.id);
@@ -229,9 +246,18 @@ export function CodexAccountCard({ account, controller, locale, text, title, onC
                                             <span />
                                         </button>
                                     </div>
-                                    <div className={`${styles.modelCell} ${styles.modelIdColumn} ${styles.modelId}`}>{model.id}</div>
+                                    <label
+                                        htmlFor={`model-name-${model.id}`}
+                                        className={`${styles.modelCell} ${styles.modelIdColumn} ${styles.modelId}`}>
+                                        {model.id}
+                                    </label>
                                     <div className={`${styles.modelCell} ${styles.modelNameColumn}`}>
+                                        <label className={styles.modelNameLabel} htmlFor={`model-name-${model.id}`}>
+                                            {text('modelName')}
+                                        </label>
                                         <TextField
+                                            id={`model-name-${model.id}`}
+                                            disabled={panel.busy}
                                             value={model.name}
                                             error={panel.duplicateIds.has(model.id) ? text('duplicateModel') : undefined}
                                             placeholder={model.id}
@@ -242,6 +268,8 @@ export function CodexAccountCard({ account, controller, locale, text, title, onC
                                     <div className={`${styles.modelCell} ${styles.modelEnabledColumn}`}>
                                         <label className={styles.checkLabel} htmlFor={`model-enabled-${model.id}`}>
                                             <Checkbox
+                                                id={`model-enabled-${model.id}`}
+                                                disabled={panel.busy || panel.lastEnabledId === model.id}
                                                 checked={model.enabled}
                                                 onChange={checked => panel.updateModel(index, { enabled: checked })}
                                             />
@@ -253,16 +281,17 @@ export function CodexAccountCard({ account, controller, locale, text, title, onC
                         </ul>
                     </section>
                 </div>
-                <div className={styles.modalFooter} data-core-modal-footer>
-                    {panel.error ? <p>{panel.error}</p> : undefined}
-                    <div className={styles.actionsRight}>
-                        <Button onClick={() => panel.setModelModalOpen(false)}>{text('cancel')}</Button>
-                        <Button variant="primary" disabled={!panel.canSaveModels} onClick={() => void panel.saveModels()}>
-                            {text('save')}
-                        </Button>
-                    </div>
-                </div>
             </Modal>
+        );
+    }
+    return (
+        <Modal
+            open
+            onClose={onClose}
+            title={title}
+            closeLabel={text('close')}
+            {...(styles.modalCard ? { cardClassName: styles.modalCard } : {})}>
+            {settings}
             <Modal
                 open={Boolean(panel.resetCard)}
                 onClose={() => panel.setResetCard('')}
@@ -305,16 +334,6 @@ export function CodexAccountCard({ account, controller, locale, text, title, onC
                     </div>
                 </div>
             </Modal>
-        </section>
-    );
-    return (
-        <Modal
-            open
-            onClose={onClose}
-            title={title}
-            closeLabel={text('close')}
-            {...(footerStyles.modalCard ? { cardClassName: footerStyles.modalCard } : {})}>
-            {settings}
         </Modal>
     );
 }

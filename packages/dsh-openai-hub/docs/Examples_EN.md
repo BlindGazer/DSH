@@ -38,7 +38,14 @@ For the first key, Hub uses the `home` account's credentials. The API request sp
 
 ## Edit and refresh the model list
 
-In **Settings** > **Models**, click the gear next to the OpenAI Hub account. Select **Edit models** to change display names, model order, and which models are enabled. Keep at least one model enabled and click **Save**. The **Refresh models** icon in account settings refreshes only that account's catalog.
+In **Settings** > **Models**, click the gear next to the account and select **Edit models**.
+
+1. Enter a name such as `Astra`. Clear the field and save to restore `gpt-6.3-astra`. Your model selection stays the same.
+2. Names must be unique within the account, including disabled models. Comparison is case-sensitive and ignores leading and trailing spaces. Correct the highlighted fields. Existing duplicates remain editable, but the picker shows the original names until you fix them.
+3. Drag the handle on the left or focus it and press Up or Down to reorder rows. Press Tab to move between fields. The list scrolls independently of the buttons.
+4. Keep at least one model enabled. Click **Save** to apply your changes or **Cancel** to discard them.
+
+**Refresh models** updates only this account's catalog.
 
 On a successful refresh, API models supplement the local catalog. If the API succeeds but returns an empty list, only the local catalog remains. If refresh fails, the last available list stays in use, or the local catalog if there has not been a successful fetch. See [Combined model catalog](Features_EN.md#combined-model-catalog).
 

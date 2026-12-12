@@ -711,6 +711,42 @@ describe('OpenAI Hub account settings', () => {
         );
         expect(api.refreshCatalog).not.toHaveBeenCalled();
     });
+    it('keeps actions outside a long list, protects the last enabled model and discards edits on cancel and Escape', async () => {
+        const models = Array.from({ length: 60 }, (_, index) => ({ id: `id-${index}`, name: `Name ${index}`, enabled: index === 59 }));
+        const api = makeRemote({ ...snapshot, accounts: [{ ...account('alpha'), models }] });
+        const controller = new OpenAICodexController(api);
+        render(<CodexModelsFooterEntry controller={controller} locale="en" text={text} />);
+        fireEvent.click(settingsButton(await screen.findByTestId('openai-hub-models-footer-alpha')));
+        for (const action of ['cancel', 'escape', 'save']) {
+            fireEvent.click(await screen.findByRole('button', { name: 'Edit models' }));
+            const list = screen.getByTestId('openai-hub-modal-scroll-body-alpha');
+            expect(screen.getAllByTestId('dsh-modal-card')).toHaveLength(1);
+            const save = screen.getByRole('button', { name: 'Save' });
+            expect(list.contains(save)).toBe(false);
+            expect(save.closest('.dsh-modal-footer')).toBeTruthy();
+            const field = within(list).getByLabelText('id-59');
+            expect(field).toHaveProperty('value', 'Name 59');
+            const last = within(list).getAllByRole('checkbox').at(-1);
+            expect(last).toHaveProperty('disabled', true);
+            act(() => field.focus());
+            fireEvent.change(field, { target: { value: 'Name 0' } });
+            expect(field.nextElementSibling?.textContent).toBe(text('duplicateModel'));
+            expect(save).toHaveProperty('disabled', true);
+            if (action === 'cancel') fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+            else if (action === 'escape') fireEvent.keyDown(field, { key: 'Escape' });
+            else {
+                expect(api.saveModels).not.toHaveBeenCalled();
+                fireEvent.change(field, { target: { value: 'Last' } });
+                expect(save).toHaveProperty('disabled', false);
+                fireEvent.click(save);
+                const grip = within(list).getAllByRole('button').at(-1);
+                expect(grip).toHaveProperty('disabled', true);
+                expect(grip).toHaveProperty('draggable', false);
+                expect(save.textContent).toBe(text('working'));
+            }
+        }
+        await waitFor(() => expect(api.saveModels).toHaveBeenCalledTimes(1));
+    });
     it('tracks all conflicting names through changes, reordering, language switches and a host refusal', async () => {
         const alpha = {
             ...account('alpha'),

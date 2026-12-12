@@ -67,7 +67,8 @@ export interface UseCodexAccountCardResult {
     readonly resetResult: string;
     openRename(): void;
     cancelRename(): void;
-    setModelModalOpen(value: boolean): void;
+    closeModels(): void;
+    readonly lastEnabledId: string | undefined;
     setDeleteModalOpen(value: boolean): void;
     setResetCard(value: string): void;
     updateModel(index: number, patch: Partial<ModelChoice>): void;
@@ -154,7 +155,8 @@ export function useCodexAccountCard(
     const [rejectedIds, setRejectedIds] = useState<readonly string[]>([]);
     const duplicateIds = duplicateModelIds(draft);
     for (const id of rejectedIds) duplicateIds.add(id);
-    const canSaveModels = !busy && !duplicateIds.size && draft.some(model => model.enabled);
+    const enabled = draft.filter(model => model.enabled);
+    const canSaveModels = !busy && !duplicateIds.size && enabled.length > 0;
     const openModels = () => {
         setError(undefined);
         setRejectedIds([]);
@@ -168,7 +170,8 @@ export function useCodexAccountCard(
     };
     const moveModel = (fromIndex: number, toIndex: number) =>
         setDraft(rows => {
-            if (fromIndex < 0 || fromIndex >= rows.length || toIndex < 0 || toIndex >= rows.length || fromIndex === toIndex) return rows;
+            if (busy || fromIndex < 0 || fromIndex >= rows.length || toIndex < 0 || toIndex >= rows.length || fromIndex === toIndex)
+                return rows;
             const next = [...rows];
             const [model] = next.splice(fromIndex, 1);
             if (!model) return rows;
@@ -253,7 +256,12 @@ export function useCodexAccountCard(
         resetResult,
         openRename,
         cancelRename,
-        setModelModalOpen,
+        closeModels() {
+            if (busy) return;
+            setError(undefined);
+            setModelModalOpen(false);
+        },
+        lastEnabledId: enabled.length === 1 ? enabled[0]?.id : undefined,
         setDeleteModalOpen,
         setResetCard,
         updateModel,
