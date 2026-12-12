@@ -20,11 +20,12 @@
 
 - `[x] 2.2`: Verified pointer, search, disabled items, Tab, Escape, focus restoration and cleanup. Compared proxy-dropdown-clipped.png with Proxy modal overflow rules and tests for bottom-edge opening/selection without parent scroll. Added RU/EN docs. 133 targeted tests passed. DOM tests do not verify live rendering.
 
+- `[x] 3.2`: Review found an offscreen selected option before menu height was applied. Reproduced with a failing dynamic geometry test and fixed scrolling on open and resize without overriding manual scroll. Independent repeat review passed. Root pnpm fix, check, build, test (642 tests in 100 files) and strict change validation passed. This does not cover live DSH verification.
+
 ## 4. Current State and Open Tasks
-- **Status:** in-progress
+- **Status:** awaiting owner evidence for 3.1
 - **Open Tasks:**
-  - `[ ] 3.1`: verify both examples in DSH and prepare bilingual notes.
-  - `[ ] 3.2`: repository checks, strict validation and final review.
+  - `[ ] 3.1`: RU/EN notes drafted in docs/current-release.md. Live checks pending for both examples at 320x640, 1024x768 and 1920x1080, in light/dark/custom themes, RU/EN. Do not mark complete from unit tests or the mockup.
 
 ## 5. Next Step for Resuming Agent
-- Verify the updated Hub and Proxy builds in DSH for 3.1. Mockups are not live UI evidence. Live DSH checks need authenticated browser access; direct HTTP returned 401.
+- Owner chose to send results or screenshots of the updated Hub and Proxy builds for 3.1. Compare with design.md and the spec, record only observed results, and include docs/current-release.md when closing 3.1. Mockups are not live UI evidence. No authenticated browser tool; direct HTTP returned 401. If visual issues require code changes, rerun review and checks.

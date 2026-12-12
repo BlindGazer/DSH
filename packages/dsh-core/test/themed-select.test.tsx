@@ -21,11 +21,11 @@ function key(element: HTMLElement, name: string) {
         element.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true }));
     });
 }
-function render(dialog = false, search = false) {
+function render(dialog = false, search = false, value = '0') {
     const panel = (
         <section>
             <ThemedSelect
-                value="0"
+                value={value}
                 options={options}
                 onChange={change}
                 {...(search ? { search: { placeholder: 'Search', emptyText: 'No matches' } } : {})}
@@ -58,9 +58,9 @@ beforeEach(() => {
     vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(370);
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
         if (this.classList.contains('dsh-select-trigger')) return field;
-        if (this.classList.contains('dsh-select-menu')) return new DOMRect(88, 76, 220, 220);
+        if (this.classList.contains('dsh-select-menu')) return new DOMRect(88, 76, 220, Number.parseFloat(this.style.maxHeight) || 370);
         if (this.classList.contains('dsh-select-option'))
-            return new DOMRect(88, 80 + Number(this.textContent?.split(' ')[1]) * 30, 210, 30);
+            return new DOMRect(88, 80 + Number(this.textContent?.split(' ')[1]) * 30 - (this.parentElement?.scrollTop ?? 0), 210, 30);
         return new DOMRect();
     });
 });
@@ -126,6 +126,27 @@ it.each([true, false])('scrolls to the last profile without moving the parent (d
     expect(change).toHaveBeenCalledWith('11');
     expect(panel.scrollTop).toBe(44);
     expect(close).not.toHaveBeenCalled();
+});
+
+it('reveals the selected last item after applying the height limit and keeps it visible after resize', () => {
+    field = new DOMRect(20, 130, 220, 32);
+    const trigger = render(false, false, '11');
+    act(() => trigger.click());
+    const menu = get('.dsh-select-menu');
+    const active = get('.dsh-select-option.active');
+    expect(active.textContent).toBe('Profile 11');
+    expect(active.getBoundingClientRect().bottom).toBeLessThanOrEqual(menu.getBoundingClientRect().bottom);
+    vi.stubGlobal('innerHeight', 300);
+    act(() => {
+        window.dispatchEvent(new Event('resize'));
+    });
+    expect(menu.style.maxHeight).toBe('122px');
+    expect(active.getBoundingClientRect().bottom).toBeLessThanOrEqual(menu.getBoundingClientRect().bottom);
+    menu.scrollTop = 0;
+    act(() => {
+        menu.dispatchEvent(new Event('scroll'));
+    });
+    expect(menu.scrollTop).toBe(0);
 });
 
 it('closes when a panel hides the trigger inside the viewport', () => {

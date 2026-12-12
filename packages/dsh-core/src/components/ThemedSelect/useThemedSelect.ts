@@ -1,4 +1,4 @@
-import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
+import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ThemedSelectProps } from './ThemedSelect.tsx';
 import { useSelectMenu } from './useSelectMenu.ts';
 
@@ -40,8 +40,13 @@ export function useThemedSelect<TValue extends string>({ value, options, onChang
         };
     }, [open, searchable, disabled, triggerRef, menuRef, close]);
 
-    useEffect(() => {
-        if (!keyboardMove.current || !open) return;
+    // Сначала известна только ширина. После ограничения высоты показываем активный пункт, не вмешиваясь в прокрутку мышью.
+    const lastPlacement = useRef<typeof placement>(undefined);
+    useLayoutEffect(() => {
+        if (!open || placement?.maxHeight === undefined) return;
+        const previous = lastPlacement.current;
+        if (!keyboardMove.current && previous?.maxHeight === placement.maxHeight && previous.width === placement.width) return;
+        lastPlacement.current = placement;
         keyboardMove.current = false;
         const menu = menuRef.current;
         const option = menu?.children.item(activeIndex + (searchable ? 1 : 0));
@@ -51,7 +56,7 @@ export function useThemedSelect<TValue extends string>({ value, options, onChang
         const top = searchRef.current?.getBoundingClientRect().bottom ?? viewport.top;
         if (item.top < top) menu.scrollTop += item.top - top;
         if (item.bottom > viewport.bottom) menu.scrollTop += item.bottom - viewport.bottom;
-    }, [activeIndex, open, searchable, menuRef]);
+    }, [activeIndex, open, searchable, menuRef, placement]);
 
     const toggle = () => {
         if (disabled) return;
