@@ -37,7 +37,10 @@ dsh plugin --profile web add C:/git/DSH/packages/dsh-openai-hub
 2. Use **Refresh models** in account settings. If refresh fails, the last available list stays in use; before the first successful fetch, the local catalog is used.
 3. Verify that automatic quota refresh is enabled for new accounts. Select an OpenAI Hub model in chat and expect the indicator once at least one limit window is available for its account. If needed, click **Refresh usage** in account settings. The indicator may be absent while there is no data: this does not mean zero remaining quota or a model selection error.
 4. Open the [rename dialog](Examples_EN.md#rename-an-account) for `home`. Change the ID and check for the warning. Click **Cancel**: the name and ID should stay the same. Then change only the name and save. Verify that the [model keys](Features_EN.md#combined-model-catalog) have not changed.
-5. Remove one account and check that the other account's catalog remains available and the **Add account** button no longer shows a count. The button should still be available after you remove the last account.
+5. Narrow the models panel in both light and dark themes. Usage should move below the name without hiding the switch or gear. If an account only has a weekly limit, there should be no gap or zero for the missing five-hour limit.
+6. In a short window, open **Edit models**. Reach the last field by scrolling and again using `Tab`. Enter the first model's name. Both fields should show errors below them, the buttons should stay in place and **Save** should be disabled. Switch the DSH language: the errors should change language without losing your input. Test cancellation, then correct the duplicate and save. You cannot disable the last enabled model.
+7. Restore the account name `home` and give the model `gpt-6.3-astra` the display name `Astra`. Check that the picker shows `home/Astra`. After you clear the name and save, expect `home/gpt-6.3-astra`. The selection key stays `openai-home/gpt-6.3-astra` in both cases.
+8. With test accounts only, remove one account and check that the other account's catalog remains available and the **Add account** button no longer shows a count. The button should still be available after you remove the last account.
 
 Use DSH manually to verify real sign-in. Automated tests do not require real tokens.
 

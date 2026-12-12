@@ -97,12 +97,17 @@ describe('OpenAI Hub catalog notifications', () => {
 
         const input = { accountLabel: 'work', ...(source === 'login' ? { afterLogin: true } : {}) };
         expect(api.refreshCatalog).toHaveBeenCalledExactlyOnceWith(CatalogRequestSchema.parse(input));
-        render(createElement(CodexUsageNotification, { controller, text }));
+        const { rerender } = render(createElement(CodexUsageNotification, { controller, text }));
         expect(screen.getByText(`work: ${text('catalogError')}`)).toBeTruthy();
         expect(screen.getByText(text('catalogRequestFailed'))).toBeTruthy();
         expect(screen.queryByText('internal diagnostic')).toBeNull();
+        const ru = translateOpenAICodex.bind(undefined, 'ru');
+        rerender(createElement(CodexUsageNotification, { controller, text: ru }));
+        expect(screen.getByText(`work: ${ru('catalogError')}`)).toBeTruthy();
+        expect(screen.getByText(ru('catalogRequestFailed'))).toBeTruthy();
+        expect(api.refreshCatalog).toHaveBeenCalledOnce();
         await act(async () => {
-            fireEvent.click(screen.getByRole('button', { name: text('close') }));
+            fireEvent.click(screen.getByRole('button', { name: ru('close') }));
         });
         expect(screen.queryByRole('complementary')).toBeNull();
     });
