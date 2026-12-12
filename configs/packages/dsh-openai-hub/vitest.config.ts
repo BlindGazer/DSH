@@ -1,15 +1,11 @@
-import { resolve } from 'node:path';
 import { defineConfig } from 'vitest/config';
-import { getInternalSourceAliases } from '../../source-aliases.ts';
+import rootConfig from '../../../vitest.config.ts';
 
+// При отдельном запуске Hub тоже нужна трансформация декораторов удаленного сервиса.
 export default defineConfig({
+    ...rootConfig,
     test: {
-        environment: 'node',
-        globals: true,
-        isolate: false,
+        ...rootConfig.test,
         include: ['test/**/*.{test,spec}.{ts,tsx,js,mjs}']
-    },
-    resolve: {
-        alias: getInternalSourceAliases(resolve(import.meta.dirname, '../../..'))
     }
 });

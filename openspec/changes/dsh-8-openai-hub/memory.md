@@ -26,14 +26,14 @@
 - `[x] 3.1`: Only first post-login and explicit catalog refresh failures notify. Joined requests, concurrent accounts, transport vs response errors, silent polling, visibility, retry and late snapshots covered. Root fix, check, build and 224 Hub tests passed.
 - `[x] 3.2`: Persist reset counts independently of ordinary balance and limit timestamps, without caching actionable cards. Verified zero vs unknown, legacy cache, restart, separate accounts, deletion, stale responses, simulated redemption and repeated opening without extra requests (15 focused tests, 224 Hub tests).
 - `[x] 3.3`: Updated both guides and outage examples for refresh notifications, limits, ordinary balance and reset count. Compared labels with translations and behavior with 20 targeted tests.
+- `[x] 4.2`: Reviewed final diff and UX findings. Reused root decorator transform in Hub Vitest after package-only collection failure. Repeated pnpm fix, check, build (7 packages), test (661/661), package tests (224/224), strict OpenSpec and diff checks after fixes. Recheck affected areas if owner requests changes.
 
 ## 4. Current State and Open Tasks
 - **Status:** in-progress
 - **Open Tasks:**
   - `[ ] 1.4`: Responsive panel, account titles and count implemented. Fixed stale login success, short form scrolling and keyboard access to quota hints after UX review. Owner visual check pending before commit.
   - `[ ] 2.3`: Fixed actions outside model scroller and documented editing. Tested 60 rows, errors, cancel, save, last enabled model and locking during save. Owner visual check pending.
-  - `[ ] 4.1`: verify UI in DSH and prepare bilingual notes.
-  - `[ ] 4.2`: repository checks, strict validation and final review.
+  - `[ ] 4.1`: Bilingual release notes drafted. Account, model and notification errors retranslate in automated tests. Live DSH comparison and actual picker display pending; no browser tools or profile changes.
 
 ## 5. Next Step for Resuming Agent
-- Prepare release notes and run final review before the single owner check. Leave panel edits unstaged until the owner verifies them in DSH. No profile changes.
+- Obtain one owner check of the built worktree package in DSH against the approved preview. Record findings. Commit 1.4 (panels and forms), 2.3 (editor and guide subsections), 4.1 (release notes and notification translation test) separately only after confirmation.
