@@ -1,6 +1,6 @@
 {
   "name": "@kalex/dsh-proxy-provider",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Selective HTTP/HTTPS/SOCKS5 proxy routing per model provider for DeepSeek Harness",
   "icon": "assets/icon.svg",
   "type": "module",

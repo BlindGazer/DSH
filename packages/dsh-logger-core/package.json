@@ -1,6 +1,6 @@
 {
   "name": "@kalex/dsh-logger-core",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Dependency-free logging contracts and optional logger facades",
   "repository": {
     "type": "git",

@@ -1,5 +1,9 @@
 ## Русский
 
+- OpenAI Hub запрашивает каталог с актуальной стабильной версией Codex, чтобы новые модели аккаунта появлялись без обновления плагина.
+
+- В этом репозитории `/backlog-add` сохраняет задачи с вложениями, а `/backlog-plan` помогает согласовать их перенос в OpenSpec.
+
 - Плагины DSH теперь можно установить из готовых архивов GitHub Releases без локальной сборки. Библиотеки также доступны в стабильном выпуске. Для тестирования изменений используйте архивы проверенной сборки PR.
 - Router: исправлен доступ к правилам и навыкам проекта при запуске или возобновлении сессии.
 - Proxy Provider: редактор профилей теперь явно подписывает поле тестового URL, а проверка соединения точнее объясняет причины ошибки, включая неверный URL, проблемы с сертификатом и отказ SOCKS5.
@@ -8,6 +12,10 @@
 - Тестовый выпуск и стабильный релиз показывают двуязычное описание из того же коммита, из которого собраны пакеты.
 
 ## English
+
+- OpenAI Hub requests the catalog using the latest stable Codex version so newly available account models can appear without a plugin update.
+
+- In this repository, `/backlog-add` captures requests with attachments and `/backlog-plan` lets you approve how they become OpenSpec changes.
 
 - Install DSH plugins from ready-to-use GitHub Releases archives without building locally. Libraries are also available in the stable release. To try changes, use archives from the verified PR build.
 - Router: fixed access to project rules and skills when starting or resuming a session.
