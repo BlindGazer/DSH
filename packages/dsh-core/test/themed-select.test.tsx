@@ -78,7 +78,7 @@ it.each([true, false])('escapes clipping, inherits theme and tracks both edges (
     const menu = get('.dsh-select-menu');
     expect(menu.parentElement).toBe(dialog ? get('.dsh-modal-backdrop') : host);
     expect(get('section').contains(menu)).toBe(false);
-    expect(menu.getAttribute('popover')).toBe('manual');
+    expect(menu.hasAttribute('popover')).toBe(typeof menu.showPopover === 'function');
     expect(menu.style.top).toBe('76px');
     expect(menu.style.width).toBe('220px');
     expect(menu.style.left).toBe('88px');
@@ -147,4 +147,127 @@ it('closes when a panel hides the trigger inside the viewport', () => {
     act(() => hide());
     expect(menu.isConnected).toBe(false);
     expect(disconnect).toHaveBeenCalledOnce();
+});
+
+function pointerDown(node: Element) {
+    act(() => {
+        node.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+    });
+}
+function typeQuery(value: string) {
+    const input = get('input');
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+    act(() => {
+        setter?.call(input, value);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+}
+
+it('keeps focus and pointer events inside a detached list until a valid choice', () => {
+    const trigger = render(true, true);
+    act(() => trigger.click());
+    const menu = get('.dsh-select-menu');
+    expect(document.activeElement).toBe(get('input'));
+    pointerDown(get('input'));
+    const disabled = get('.dsh-select-option:disabled');
+    pointerDown(disabled);
+    act(() => disabled.click());
+    expect(change).not.toHaveBeenCalled();
+    const option = get('.dsh-select-option:last-child');
+    pointerDown(option);
+    act(() => option.focus());
+    expect(menu.isConnected).toBe(true);
+    act(() => option.click());
+    expect(change).toHaveBeenCalledExactlyOnceWith('11');
+    expect(menu.isConnected).toBe(false);
+    expect(document.activeElement).toBe(trigger);
+    expect(close).not.toHaveBeenCalled();
+});
+
+it('filters, handles an empty search and resets on reopen', () => {
+    const trigger = render(false, true);
+    key(trigger, 'ArrowDown');
+    const input = get('input');
+    const menu = get('.dsh-select-menu');
+    menu.scrollTop = 80;
+    typeQuery('missing');
+    expect(menu.textContent).toBe('No matches');
+    key(input, 'Enter');
+    expect(change).not.toHaveBeenCalled();
+    typeQuery('PROFILE 1');
+    expect(menu.scrollTop).toBe(0);
+    expect(menu.querySelectorAll('button')).toHaveLength(2);
+    key(input, 'ArrowDown');
+    key(input, 'Enter');
+    expect(change).toHaveBeenCalledExactlyOnceWith('11');
+    act(() => trigger.click());
+    expect(get('.dsh-select-menu').querySelectorAll('button')).toHaveLength(12);
+});
+
+it('skips disabled options with arrows and selects exactly once', () => {
+    const trigger = render();
+    key(trigger, 'Enter');
+    key(trigger, 'ArrowDown');
+    key(trigger, 'Enter');
+    expect(change).toHaveBeenCalledExactlyOnceWith('2');
+});
+
+it.each([false, true])('dismisses the list before the parent dialog on Escape (search: %s)', search => {
+    const trigger = render(true, search);
+    act(() => trigger.click());
+    const menu = get('.dsh-select-menu');
+    key(search ? get('input') : trigger, 'Escape');
+    expect(menu.isConnected).toBe(false);
+    expect(document.activeElement).toBe(trigger);
+    expect(close).not.toHaveBeenCalled();
+    key(trigger, 'Escape');
+    expect(close).toHaveBeenCalledOnce();
+});
+
+it.each([false, true])('dismisses on outside focus or pointer without selecting (search: %s)', search => {
+    const trigger = render(false, search);
+    const outside = document.createElement('button');
+    host.append(outside);
+    act(() => trigger.click());
+    pointerDown(outside);
+    expect(host.querySelector('.dsh-select-menu')).toBeNull();
+    act(() => trigger.click());
+    act(() => outside.focus());
+    expect(host.querySelector('.dsh-select-menu')).toBeNull();
+    expect(document.activeElement).toBe(outside);
+    expect(change).not.toHaveBeenCalled();
+});
+
+it('continues Tab from the field instead of the portal', () => {
+    const trigger = render(false, true);
+    act(() => trigger.click());
+    const tab = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
+    act(() => {
+        get('input').dispatchEvent(tab);
+    });
+    expect(tab.defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(trigger);
+    expect(host.querySelector('.dsh-select-menu')).toBeNull();
+});
+
+it('releases the exact portal listeners on unmount', () => {
+    const trigger = render();
+    const add = vi.spyOn(document, 'addEventListener');
+    const remove = vi.spyOn(document, 'removeEventListener');
+    const windowAdd = vi.spyOn(window, 'addEventListener');
+    const windowRemove = vi.spyOn(window, 'removeEventListener');
+    act(() => trigger.click());
+    const menu = get('.dsh-select-menu');
+    act(() => root.render(null));
+    expect(menu.isConnected).toBe(false);
+    for (const type of ['pointerdown', 'focusin']) {
+        const listener = add.mock.calls.find(([name]) => name === type)?.[1];
+        expect(listener).toBeTypeOf('function');
+        expect(remove).toHaveBeenCalledWith(type, listener, true);
+    }
+    for (const type of ['scroll', 'resize']) {
+        const listener = windowAdd.mock.calls.find(([name]) => name === type)?.[1];
+        expect(listener).toBeTypeOf('function');
+        expect(windowRemove.mock.calls.some(([name, fn]) => name === type && fn === listener)).toBe(true);
+    }
 });

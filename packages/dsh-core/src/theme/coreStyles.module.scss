@@ -161,11 +161,12 @@
         text-align: left;
         cursor: pointer;
         transition: background-color 120ms ease;
+        @include disabled-control;
     }
-    .dsh-select-option:hover,
-    .dsh-select-option.active,
-    .ar-themed-select-menu button:hover,
-    .ar-themed-select-menu button.active {
+    .dsh-select-option:hover:not(:disabled),
+    .dsh-select-option.active:not(:disabled),
+    .ar-themed-select-menu button:hover:not(:disabled),
+    .ar-themed-select-menu button.active:not(:disabled) {
         background: var(--dsh-ui-hover);
         color: var(--dsh-ui-text) !important;
     }

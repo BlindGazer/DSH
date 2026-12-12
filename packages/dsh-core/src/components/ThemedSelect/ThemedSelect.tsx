@@ -98,7 +98,7 @@ export function ThemedSelect<TValue extends string = string>(props: ThemedSelect
                 ? createPortal(
                       <div
                           ref={menuRef}
-                          popover="manual"
+                          popover={typeof HTMLElement.prototype.showPopover === 'function' ? 'manual' : undefined}
                           // Положение и размеры зависят от измеренного поля и места с обеих сторон окна.
                           style={placement}
                           data-testid={TestId.Common.SelectMenu}
@@ -122,14 +122,11 @@ export function ThemedSelect<TValue extends string = string>(props: ThemedSelect
                                       key={option.value}
                                       type="button"
                                       data-testid={TestId.Common.SelectOption}
+                                      tabIndex={-1}
                                       disabled={option.disabled}
-                                      className={cx(
-                                          'dsh-select-option',
-                                          (index === activeIndex || isSelected) && 'active',
-                                          optionClassName
-                                      )}
+                                      className={cx('dsh-select-option', index === activeIndex && 'active', optionClassName)}
                                       onKeyDown={handleKeyDown}
-                                      onMouseEnter={() => setActiveIndex(index)}
+                                      onMouseEnter={option.disabled ? undefined : () => setActiveIndex(index)}
                                       onClick={() => choose(index)}>
                                       <span>{option.label}</span>
                                       {showCheckmark && isSelected ? <span>✓</span> : undefined}

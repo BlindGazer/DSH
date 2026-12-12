@@ -26,14 +26,19 @@ export function useThemedSelect<TValue extends string>({ value, options, onChang
             const node = event.target;
             if (node instanceof Node && !rootRef.current?.contains(node) && !menuRef.current?.contains(node)) close();
         };
-        if (searchable) searchRef.current?.focus({ preventScroll: true });
-        document.addEventListener('mousedown', outside, true);
-        if (searchable) document.addEventListener('focusin', outside);
+        if (disabled) {
+            close();
+            return;
+        }
+        const focus = searchable ? searchRef.current : triggerRef.current;
+        focus?.focus({ preventScroll: true });
+        document.addEventListener('pointerdown', outside, true);
+        document.addEventListener('focusin', outside, true);
         return () => {
-            document.removeEventListener('mousedown', outside, true);
-            document.removeEventListener('focusin', outside);
+            document.removeEventListener('pointerdown', outside, true);
+            document.removeEventListener('focusin', outside, true);
         };
-    }, [open, searchable, menuRef, close]);
+    }, [open, searchable, disabled, triggerRef, menuRef, close]);
 
     useEffect(() => {
         if (!keyboardMove.current || !open) return;
@@ -69,9 +74,12 @@ export function useThemedSelect<TValue extends string>({ value, options, onChang
         if (menuRef.current) menuRef.current.scrollTop = 0;
     };
     const handleKeyDown = (event: KeyboardEvent): void => {
-        if (open && event.key === 'Escape') {
-            event.preventDefault();
-            event.stopPropagation();
+        if (open && (event.key === 'Escape' || event.key === 'Tab')) {
+            // Tab продолжает обход от поля, а не от конца портала. Escape не должен закрывать диалог.
+            if (event.key === 'Escape') {
+                event.preventDefault();
+                event.stopPropagation();
+            }
             close();
             triggerRef.current?.focus({ preventScroll: true });
             return;

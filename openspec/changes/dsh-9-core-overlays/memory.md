@@ -18,12 +18,13 @@
 
 - `[x] 2.1`: Portaled ThemedSelect to its dialog or theme root and used manual popover for the browser top layer above clipping and stacking contexts. Verified up/down, viewport bounds, last option, theme, scroll, resize and hidden fields in Core and Logger tests (83 passed).
 
+- `[x] 2.2`: Verified pointer, search, disabled items, Tab, Escape, focus restoration and cleanup. Compared proxy-dropdown-clipped.png with Proxy modal overflow rules and tests for bottom-edge opening/selection without parent scroll. Added RU/EN docs. 133 targeted tests passed. DOM tests do not verify live rendering.
+
 ## 4. Current State and Open Tasks
 - **Status:** in-progress
 - **Open Tasks:**
-  - `[ ] 2.2`: root-only focus and outside checks need to include the detached menu. Verify keyboard, search, dismissal and docs.
   - `[ ] 3.1`: verify both examples in DSH and prepare bilingual notes.
   - `[ ] 3.2`: repository checks, strict validation and final review.
 
 ## 5. Next Step for Resuming Agent
-- Finish input and focus behavior and verify portal events in 2.2. Mockups are not live UI evidence. Live DSH checks need authenticated browser access; direct HTTP returned 401.
+- Verify the updated Hub and Proxy builds in DSH for 3.1. Mockups are not live UI evidence. Live DSH checks need authenticated browser access; direct HTTP returned 401.
