@@ -19,11 +19,11 @@
 - Offline component preview for review: docs/backlog/files/dsh-8-preview.html. Simulated actions only, not verified in a running DSH instance. Planning artifacts complete and strict validation passed.
 - `[x] 1.1`: Optional displayName, effective-name uniqueness, typed login/update conflicts, recheck before credential writes. Verified legacy data, remount, reauthentication and an OAuth race (56 tests, pnpm fix and check). Release notes reset once.
 - `[x] 1.2`: Shared name and ID fields, suggestions, ID warning, separate rename dialog and return to settings. Verified add, edit, cancel, keyboard and pending reset migration (56 UI tests, fix and check).
+- `[x] 1.3`: Localized TextField errors for both forms, including immediate and polled server conflicts. Only draft IDs reach host field validation; existing keys remain strict. Verified all ID reasons, independent corrections, no writes or notifications, live translation (124 tests, fix and check).
 
 ## 4. Current State and Open Tasks
 - **Status:** in-progress
 - **Open Tasks:**
-  - `[ ] 1.3`: replace generic field failures with localized TextField errors, including server conflicts.
   - `[ ] 1.4`: CodexModelsAccountEntry lacks panel labels and includes an auth suffix; update Hub docs.
   - `[ ] 2.1`: hub-adapter.ts currently builds name and ID identically.
   - `[ ] 2.2`: accounts-runtime.ts rejects blank model names; check effective names and bind errors to stable rows.
@@ -35,4 +35,4 @@
   - `[ ] 4.2`: repository checks, strict validation and final review.
 
 ## 5. Next Step for Resuming Agent
-- Begin 1.3. Connect loginErrors and accountErrors to useAccountIdentity and render error codes in AccountIdentityFields. Live DSH visual verification needs owner assistance.
+- Begin 1.4. Use actual container width and accountName, not the auth method. Live DSH visual verification needs owner assistance; no browser control or profile changes.

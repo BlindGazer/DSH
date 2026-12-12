@@ -174,7 +174,7 @@ export function CodexSettingsPanel({ controller, text, reauthenticateAccount, on
                             <Button
                                 data-testid={TestId.OpenAIHub.Login}
                                 variant="primary"
-                                disabled={panel.busy}
+                                disabled={panel.busy || (!panel.isReauthentication && panel.identity.invalid)}
                                 onClick={() => void panel.startLogin()}>
                                 {panel.busy ? text('working') : text(panel.isReauthentication ? 'signIn' : 'login')}
                             </Button>

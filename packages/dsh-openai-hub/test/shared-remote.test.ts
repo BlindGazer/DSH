@@ -51,7 +51,12 @@ describe('OpenAI Hub shared remote contract', () => {
         expect(
             LoginRequestSchema.safeParse({ accountLabel: 'work-account', authMethod: 'device-code', reauthenticate: true }).success
         ).toBe(true);
-        expect(LoginRequestSchema.safeParse({ accountLabel: 'Bad Label', authMethod: 'device-code' }).success).toBe(false);
+        const draft = { accountLabel: 'Bad Label', authMethod: 'device-code' };
+        expect(LoginRequestSchema.safeParse(draft).success).toBe(true);
+        expect(LoginRequestSchema.safeParse({ ...draft, reauthenticate: true }).success).toBe(false);
+        expect(UpdateAccountRequestSchema.safeParse({ accountLabel: 'Bad Label', newLabel: 'new', autoRefreshLimits: false }).success).toBe(
+            false
+        );
         expect(AccountRequestSchema.safeParse({ accountLabel: 'work-account' }).success).toBe(true);
         expect(AccountRequestSchema.safeParse({ accountLabel: 'work-account', accountId: 'private-id' }).success).toBe(false);
         expect(

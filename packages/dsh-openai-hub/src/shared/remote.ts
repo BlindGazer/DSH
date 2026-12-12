@@ -66,20 +66,22 @@ export const SnapshotSchema = z
         error: z.string()
     })
     .strict();
+// Новые значения проверяет обработчик формы, чтобы вернуть все ошибки полей одним ответом.
 export const LoginRequestSchema = z
     .object({
-        accountLabel: AccountLabelSchema,
+        accountLabel: z.string(),
         displayName: z.string().trim().optional(),
         authMethod: AuthMethodSchema,
         reauthenticate: z.boolean().optional()
     })
-    .strict();
+    .strict()
+    .refine(request => !request.reauthenticate || AccountLabelSchema.safeParse(request.accountLabel).success);
 export const SubmitCallbackUrlRequestSchema = z.object({ url: z.string().min(1).max(4096) }).strict();
 export const AccountRequestSchema = z.object({ accountLabel: AccountLabelSchema }).strict();
 export const UpdateAccountRequestSchema = z
     .object({
         accountLabel: AccountLabelSchema,
-        newLabel: AccountLabelSchema,
+        newLabel: z.string(),
         displayName: z.string().trim().optional(),
         autoRefreshLimits: z.boolean()
     })

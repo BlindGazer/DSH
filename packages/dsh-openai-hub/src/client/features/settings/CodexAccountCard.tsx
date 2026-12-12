@@ -47,7 +47,7 @@ export function CodexAccountCard({ account, controller, locale, text, title, onC
                         <Button disabled={panel.busy} onClick={panel.cancelRename}>
                             {text('cancel')}
                         </Button>
-                        <Button variant="primary" disabled={panel.busy || !panel.validLabel} onClick={() => void panel.saveRename()}>
+                        <Button variant="primary" disabled={panel.busy || panel.identity.invalid} onClick={() => void panel.saveRename()}>
                             {text('save')}
                         </Button>
                     </div>

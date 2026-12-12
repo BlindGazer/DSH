@@ -1,4 +1,5 @@
 import { useId, useState } from 'react';
+import { type AccountErrors, accountErrors, accountName } from '../../../../shared/accountIdentity.ts';
 import { AccountLabelSchema } from '../../../../shared/accounts.ts';
 import type { AccountSnapshot } from '../../../../shared/remote.ts';
 
@@ -7,22 +8,42 @@ function suggestedLabel(name: string): string {
     return AccountLabelSchema.safeParse(label).success ? label : '';
 }
 
-export function useAccountIdentity(account?: AccountSnapshot) {
+interface RejectedIdentity {
+    name: string;
+    label: string;
+    errors: AccountErrors;
+}
+
+export function useAccountIdentity(accounts: readonly AccountSnapshot[], account?: AccountSnapshot) {
     const nameId = useId();
     const labelId = useId();
     const initial = { displayName: account?.displayName ?? '', label: account?.accountLabel ?? '' };
     const [{ displayName, label }, setDraft] = useState(initial);
+    const [rejected, setRejected] = useState<RejectedIdentity>();
+    const candidate = { displayName, accountLabel: label };
+    const name = accountName(candidate);
+    const errors = accountErrors(candidate, accounts, account?.accountLabel);
+    // Отказ сервера относится к конкретному значению, даже если список аккаунтов еще не обновился.
+    const nameError = errors?.displayName ?? (rejected?.name === name ? rejected.errors.displayName : undefined);
+    const labelError = errors?.accountLabel ?? (rejected?.label === label ? rejected.errors.accountLabel : undefined);
     return {
         nameId,
         labelId,
         displayName,
         label,
+        nameError,
+        labelError,
+        invalid: Boolean(nameError || labelError),
         labelChanged: account !== undefined && account.accountLabel !== label,
-        reset: () => setDraft(initial),
-        changeName: (name: string) =>
+        reject: (issues: AccountErrors) => setRejected({ name, label, errors: issues }),
+        reset: () => {
+            setRejected(undefined);
+            setDraft(initial);
+        },
+        changeName: (value: string) =>
             setDraft({
-                displayName: name,
-                label: !label || label === suggestedLabel(displayName) ? suggestedLabel(name) : label
+                displayName: value,
+                label: !label || label === suggestedLabel(displayName) ? suggestedLabel(value) : label
             }),
         changeLabel: (value: string) => setDraft({ displayName, label: value || suggestedLabel(displayName) })
     };

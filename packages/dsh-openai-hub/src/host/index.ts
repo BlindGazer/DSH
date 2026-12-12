@@ -1,7 +1,7 @@
 import type { Context } from '@deepseek-ai/cordis';
 import { createHostLogger, createOptionalLogger } from '@kalex/dsh-logger-core';
 import type { z } from 'zod';
-import { Config } from '../shared/accounts.ts';
+import { AccountLabelSchema, Config } from '../shared/accounts.ts';
 import { PackageId, ProviderRoute } from '../shared/constants/runtime.ts';
 import type { OpenAIHubLogEvent } from '../shared/logging.ts';
 import { AccountsRuntime } from './accounts-runtime.ts';
@@ -72,7 +72,7 @@ export class OpenAICodexAuthService {
                 ),
             startLogin: input =>
                 track('login', 'startLogin', () => runtime.startLogin(input), {
-                    accountLabel: input.accountLabel,
+                    ...(AccountLabelSchema.safeParse(input.accountLabel).success ? { accountLabel: input.accountLabel } : {}),
                     authMethod: input.authMethod
                 }),
             cancelLogin: () => track('login', 'cancelLogin', () => runtime.cancelLogin()),

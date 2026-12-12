@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useId, useState, useSyncExternalStore } from 'react';
-import { accountErrors } from '../../../../shared/accountIdentity.ts';
 import type { AuthMethod } from '../../../../shared/accounts.ts';
 import type { OpenAICodexText } from '../../../../shared/constants/localizations/OpenAICodexLocalization.ts';
 import { DuplicateAccountLoginError } from '../../../../shared/constants/oauth-errors.ts';
@@ -14,7 +13,7 @@ export function useCodexSettingsPanel(
 ) {
     const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
     const snapshot = state.snapshot;
-    const identity = useAccountIdentity();
+    const identity = useAccountIdentity(snapshot?.accounts ?? []);
     const [addLoginOpen, setAddLoginOpen] = useState(false),
         [authMethod, setAuthMethod] = useState<AuthMethod>('device-code'),
         [error, setError] = useState<{ detail: string; key: OpenAICodexText } | null>(),
@@ -43,7 +42,7 @@ export function useCodexSettingsPanel(
     useEffect(() => {
         if (state.status === 'loading') void controller.load();
     }, [controller, state.status]);
-    const { reset } = identity;
+    const { reset, reject } = identity;
     const finishLogin = useCallback(() => {
         setAddLoginOpen(false);
         setLoginStarted(false);
@@ -56,6 +55,7 @@ export function useCodexSettingsPanel(
     const handleLoginResult = useCallback(
         (result: OpenAICodexSnapshot) => {
             if (result.loginErrors) {
+                reject(result.loginErrors);
                 setLoginPending(false);
                 setLoginStarted(false);
                 setError(undefined);
@@ -69,7 +69,7 @@ export function useCodexSettingsPanel(
                 setLoginPending(true);
             }
         },
-        [finishLogin]
+        [finishLogin, reject]
     );
     useEffect(() => {
         if (!loginOpen || !loginPending) return;
@@ -131,7 +131,7 @@ export function useCodexSettingsPanel(
     };
     const startLogin = async () => {
         const displayName = isReauthentication ? undefined : identity.displayName.trim() || undefined;
-        if (!isReauthentication && accountErrors({ accountLabel: activeLabel, displayName }, snapshot?.accounts ?? [])) return;
+        if (busy || (!isReauthentication && identity.invalid)) return;
         setBusy(true);
         setError(undefined);
         setLoginStarted(true);

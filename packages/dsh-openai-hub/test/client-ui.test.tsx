@@ -929,14 +929,93 @@ describe('OpenAI Hub account settings', () => {
         expect(api.updateAccount).not.toHaveBeenCalled();
     });
 
-    it('requires a lowercase account label before beginning OAuth', async () => {
-        const api = makeRemote({ ...snapshot, accounts: [] }),
-            controller = new OpenAICodexController(api);
-        render(<CodexSettingsPanel controller={controller} text={text} />);
-        fireEvent.click(await screen.findByRole('button', { name: 'Add an account to OpenAI Hub' }));
-        fireEvent.change(screen.getByLabelText('Provider ID'), { target: { value: 'Bad Label' } });
-        fireEvent.click(screen.getByRole('button', { name: 'Sign in with ChatGPT' }));
-        expect(screen.getByLabelText('Provider ID')).toHaveProperty('value', 'Bad Label');
-        expect(api.startLogin).not.toHaveBeenCalled();
+    it.each([
+        ['', 'requiredLabel'],
+        ['Bad Label', 'labelStart'],
+        ['a'.repeat(33), 'longLabel'],
+        ['bad_id', 'labelCharacters'],
+        ['beta', 'duplicateLabel']
+    ] as const)('explains %s independently of the name conflict in both forms', async (value, reason) => {
+        const api = makeRemote({ ...snapshot, accounts: [account('alpha'), { ...account('beta'), displayName: 'Дом' }] });
+        const controller = new OpenAICodexController(api);
+        render(<CodexModelsFooterEntry controller={controller} locale="en" text={text} />);
+        const entry = await screen.findByTestId('openai-hub-models-footer-alpha');
+        for (const action of ['login', 'save'] as const) {
+            if (action === 'login') fireEvent.click(screen.getByRole('button', { name: text('addAccount') }));
+            else {
+                fireEvent.click(settingsButton(entry));
+                fireEvent.click(await screen.findByRole('button', { name: text('rename') }));
+            }
+            const name = screen.getByLabelText(text('accountName'));
+            const id = screen.getByLabelText(text('accountLabel'));
+            const button = screen.getByRole('button', { name: text(action) });
+            if (action === 'save') expect(button).toHaveProperty('disabled', false);
+            fireEvent.change(name, { target: { value: ' Дом ' } });
+            fireEvent.change(id, { target: { value } });
+            expect(name.dataset.invalid).toBe('true');
+            expect(id.dataset.invalid).toBe('true');
+            expect(name.nextElementSibling?.textContent).toBe(text('duplicateName'));
+            expect(id.nextElementSibling?.textContent).toBe(text(reason));
+            expect(button).toHaveProperty('disabled', true);
+            fireEvent.click(button);
+            expect(api.startLogin).not.toHaveBeenCalled();
+            expect(api.updateAccount).not.toHaveBeenCalled();
+            fireEvent.change(name, { target: { value: 'Другой' } });
+            expect(name.dataset.invalid).toBeUndefined();
+            expect(screen.queryByText(text('duplicateName'))).toBeNull();
+            expect(id.nextElementSibling?.textContent).toBe(text(reason));
+            expect(button).toHaveProperty('disabled', true);
+            fireEvent.change(id, { target: { value: 'free' } });
+            expect(id.dataset.invalid).toBeUndefined();
+            expect(screen.queryByText(text(reason))).toBeNull();
+            expect(name).toHaveProperty('value', 'Другой');
+            expect(button).toHaveProperty('disabled', false);
+            fireEvent.click(screen.getByRole('button', { name: text('cancel') }));
+        }
+    });
+
+    it.each(['login', 'poll', 'rename'])('keeps the %s draft and translates server conflicts without a notification', async flow => {
+        const api = makeRemote(snapshot);
+        const controller = new OpenAICodexController(api);
+        const conflicts = { displayName: 'duplicateName', accountLabel: 'duplicateLabel' } as const;
+        const refused = { ...snapshot, status: 'error', loginErrors: conflicts } as const;
+        const view = render(<CodexModelsFooterEntry controller={controller} locale="en" text={text} />);
+        const entry = await screen.findByTestId('openai-hub-models-footer-alpha');
+        if (flow === 'rename') {
+            vi.mocked(api.updateAccount).mockResolvedValueOnce({ ...snapshot, accountErrors: conflicts });
+            fireEvent.click(settingsButton(entry));
+            fireEvent.click(await screen.findByRole('button', { name: text('rename') }));
+        } else {
+            if (flow === 'poll') {
+                vi.mocked(api.startLogin).mockResolvedValueOnce({ ...snapshot, status: 'waiting' });
+                vi.mocked(api.snapshot).mockResolvedValue(refused);
+            } else vi.mocked(api.startLogin).mockResolvedValueOnce(refused);
+            fireEvent.click(screen.getByRole('button', { name: text('addAccount') }));
+        }
+        fireEvent.change(screen.getByLabelText('Display name'), { target: { value: 'Home' } });
+        fireEvent.change(screen.getByLabelText('Provider ID'), { target: { value: 'manual' } });
+        const action = flow === 'rename' ? 'save' : 'login';
+        fireEvent.click(screen.getByRole('button', { name: text(action) }));
+        expect(await screen.findByText(text('duplicateName'))).toBeTruthy();
+        expect(screen.getByText(text('duplicateLabel'))).toBeTruthy();
+        expect(screen.queryByText(text('loginFailed'))).toBeNull();
+        expect(screen.queryByText(text('actionFailed'))).toBeNull();
+        expect(document.querySelector('aside')).toBeNull();
+        const ru = translateOpenAICodex.bind(undefined, 'ru');
+        view.rerender(<CodexModelsFooterEntry controller={controller} locale="ru" text={ru} />);
+        const name = screen.getByLabelText(ru('accountName'));
+        const id = screen.getByLabelText(ru('accountLabel'));
+        const button = screen.getByRole('button', { name: ru(action) });
+        expect(name).toHaveProperty('value', 'Home');
+        expect(id).toHaveProperty('value', 'manual');
+        expect(name.nextElementSibling?.textContent).toBe(ru('duplicateName'));
+        expect(id.nextElementSibling?.textContent).toBe(ru('duplicateLabel'));
+        expect(button).toHaveProperty('disabled', true);
+        fireEvent.change(id, { target: { value: 'fixed' } });
+        expect(screen.queryByText(ru('duplicateLabel'))).toBeNull();
+        expect(button).toHaveProperty('disabled', true);
+        fireEvent.change(name, { target: { value: 'Fixed' } });
+        expect(screen.queryByText(ru('duplicateName'))).toBeNull();
+        expect(button).toHaveProperty('disabled', false);
     });
 });

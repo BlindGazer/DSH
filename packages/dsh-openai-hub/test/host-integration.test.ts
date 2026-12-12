@@ -459,6 +459,33 @@ describe('OpenAI Hub host integration', () => {
         expect((await remote().snapshot()).accounts[0]?.models).toEqual([choice('gpt-alpha', 'Friendly'), choice('gpt-beta')]);
     });
 
+    it.each([
+        ['', 'requiredLabel'],
+        ['a'.repeat(33), 'longLabel'],
+        ['2work', 'labelStart'],
+        ['a_b', 'labelCharacters'],
+        ['home', 'duplicateLabel']
+    ])('rejects provider ID %s and a duplicate name together before any write', async (label, reason) => {
+        const host = harness();
+        const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+        void new OpenAICodexAuthService(host.ctx, { accounts: [config('work', 'work'), config('home', 'home')] });
+        const before = await remote().snapshot();
+        const expected = { accountLabel: reason, displayName: 'duplicateName' };
+        const login = await remote().startLogin({ accountLabel: label, displayName: ' home ', authMethod: 'device-code' });
+        expect(login.loginErrors).toEqual(expected);
+        const update = await remote().updateAccount({
+            accountLabel: 'work',
+            newLabel: label,
+            displayName: 'home',
+            autoRefreshLimits: true
+        });
+        expect(update.accountErrors).toEqual(expected);
+        expect(await remote().snapshot()).toEqual(before);
+        expect(host.updates).toHaveLength(0);
+        expect(host.calls.set).toHaveLength(0);
+        expect(mocks.oauthLogin).not.toHaveBeenCalled();
+    });
+
     it('rejects conflicting names and labels before login or update, including fallback names', async () => {
         const host = harness();
         const { OpenAICodexAuthService } = await import('../src/host/index.ts');

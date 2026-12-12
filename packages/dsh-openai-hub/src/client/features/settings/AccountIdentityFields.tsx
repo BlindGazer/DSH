@@ -20,8 +20,9 @@ export function AccountIdentityFields({ identity, text, disabled = false }: Acco
                     onChange={identity.changeName}
                     disabled={disabled}
                     placeholder={identity.label}
+                    error={identity.nameError ? text(identity.nameError) : undefined}
                 />
-                <small>{text('accountNameHint')}</small>
+                {identity.nameError ? null : <small>{text('accountNameHint')}</small>}
             </div>
             <div>
                 <label htmlFor={identity.labelId}>{text('accountLabel')}</label>
@@ -31,8 +32,9 @@ export function AccountIdentityFields({ identity, text, disabled = false }: Acco
                     onChange={identity.changeLabel}
                     disabled={disabled}
                     spellCheck={false}
+                    error={identity.labelError ? text(identity.labelError) : undefined}
                 />
-                <small>{text('accountLabelHint')}</small>
+                {identity.labelError ? null : <small>{text('accountLabelHint')}</small>}
                 {identity.labelChanged ? <small className={styles.labelWarning}>{text('labelWarning')}</small> : null}
             </div>
         </div>

@@ -1,8 +1,7 @@
 import { useState } from 'react';
-import { AccountLabelSchema } from '../../../../shared/accounts.ts';
 import type { OpenAICodexText } from '../../../../shared/constants/localizations/OpenAICodexLocalization.ts';
 import type { AccountSnapshot, ModelChoice, OpenAICodexSnapshot, ResetRequest } from '../../../../shared/remote.ts';
-import type { OpenAICodexController } from '../openAICodexRuntime.ts';
+import { type OpenAICodexController, useCodexState } from '../openAICodexRuntime.ts';
 import { useAccountIdentity } from './useAccountIdentity.ts';
 import { useCodexAccountPolling } from './useCodexAccountPolling.ts';
 
@@ -57,7 +56,6 @@ export interface UseCodexAccountCardResult {
     readonly deleteModalOpen: boolean;
     readonly renameOpen: boolean;
     readonly identity: ReturnType<typeof useAccountIdentity>;
-    readonly validLabel: boolean;
     readonly draft: readonly ModelChoice[];
     readonly error: string;
     readonly busy: boolean;
@@ -87,8 +85,8 @@ export function useCodexAccountCard(
     text: (key: OpenAICodexText) => string,
     onRenamed: (previousLabel: string, newLabel: string) => void
 ): UseCodexAccountCardResult {
-    const identity = useAccountIdentity(account);
-    const validLabel = AccountLabelSchema.safeParse(identity.label).success;
+    const { snapshot } = useCodexState(controller);
+    const identity = useAccountIdentity(snapshot?.accounts ?? [], account);
     const [modelModalOpen, setModelModalOpen] = useState(false),
         [deleteModalOpen, setDeleteModalOpen] = useState(false);
     const [renameOpen, setRenameOpen] = useState(false);
@@ -122,7 +120,7 @@ export function useCodexAccountCard(
         setRenameOpen(false);
     };
     const saveRename = async () => {
-        if (busy || !validLabel) return;
+        if (busy || identity.invalid) return;
         const { label, displayName } = identity;
         await run(() =>
             controller.updateAccount(
@@ -130,7 +128,8 @@ export function useCodexAccountCard(
                 label,
                 account.autoRefreshLimits,
                 result => {
-                    if (result.accountErrors || !result.accounts.some(candidate => candidate.accountLabel === label)) return;
+                    if (result.accountErrors) return identity.reject(result.accountErrors);
+                    if (!result.accounts.some(candidate => candidate.accountLabel === label)) return;
                     if (label !== account.accountLabel) {
                         // Переносим повтор сброса и выбор записи до монтирования карточки с новой меткой.
                         clearPendingReset(label);
@@ -228,7 +227,6 @@ export function useCodexAccountCard(
         deleteModalOpen,
         renameOpen,
         identity,
-        validLabel,
         draft,
         error: error ? text(error) : '',
         busy,
