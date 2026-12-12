@@ -121,13 +121,15 @@
     }
     .dsh-select-menu,
     .ar-themed-select-menu {
-        position: absolute;
-        z-index: 30;
-        top: calc(100% + 4px);
-        left: 0;
-        right: 0;
-        max-height: 220px;
+        position: fixed;
+        inset: auto;
+        margin: 0;
+        z-index: 10000;
+        box-sizing: border-box;
+        color: var(--dsh-ui-text);
         overflow: auto;
+        overflow-wrap: anywhere;
+        overscroll-behavior: contain;
         padding: 4px;
         border: 1px solid var(--dsh-ui-border-strong);
         border-radius: 8px;

@@ -16,13 +16,14 @@
 
 - `[x] 1.2`: Tooltip hook and SCSS match v2 B by compiled styles and measured-box tests for all three sizes, focus/hover, translated labels, resize and nested scroll. RU/EN docs updated. Build and all 626 tests passed. Live verification remains in 3.1.
 
+- `[x] 2.1`: Portaled ThemedSelect to its dialog or theme root and used manual popover for the browser top layer above clipping and stacking contexts. Verified up/down, viewport bounds, last option, theme, scroll, resize and hidden fields in Core and Logger tests (83 passed).
+
 ## 4. Current State and Open Tasks
 - **Status:** in-progress
 - **Open Tasks:**
-  - `[ ] 2.1`: ThemedSelect menu is absolutely positioned inside a clipping ancestor. Check theme and viewport bounds.
   - `[ ] 2.2`: root-only focus and outside checks need to include the detached menu. Verify keyboard, search, dismissal and docs.
   - `[ ] 3.1`: verify both examples in DSH and prepare bilingual notes.
   - `[ ] 3.2`: repository checks, strict validation and final review.
 
 ## 5. Next Step for Resuming Agent
-- Start 2.1 with ThemedSelect and its clipping containers. Mockups are not live UI evidence. Live DSH checks need authenticated browser access; direct HTTP returned 401.
+- Finish input and focus behavior and verify portal events in 2.2. Mockups are not live UI evidence. Live DSH checks need authenticated browser access; direct HTTP returned 401.
