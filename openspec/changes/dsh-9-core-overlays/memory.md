@@ -1,21 +1,22 @@
 # Session Memory: dsh-9-core-overlays
 
 ## 1. Initial Command and Goal
-- **User Command:** /backlog-plan, defer item 4.
-- **Goal:** Plan shared tooltip and dropdown placement for items 3 and 7 in dsh-core, not plugin-specific workarounds.
+- **User Command:** /backlog-plan, defer item 4; /openspec-apply-change dsh-9-core-overlays.
+- **Goal:** Implement shared tooltip and dropdown placement for items 3 and 7 in dsh-core, not plugin-specific workarounds.
 
 ## 2. Clarifications and Decisions
 - **Q:** Approve three changes? -> **A:** Merge both Hub groups into DSH-8; keep DSH-9 separate.
 - **Q:** Confirm the two changes and Hub layouts? -> **A:** Yes, with field-local validation in DSH-8.
-- **Decision:** Hub name uniqueness and account mockups belong to DSH-8. DSH-9 tooltip mockups still need explicit owner approval before tooltip implementation. Proxy routing and the deferred testid inspector are unrelated.
+- **Q:** Approve tooltip v1? -> **A:** Owner questioned the tight standard DSH padding (3/7px) and requested a comparison.
+- **Q:** Which v2 variant? -> **A:** Owner approved B and requested implementation on 2026-12-12. Use 8px vertical and 12px horizontal padding, 300px cap, 12px window margins, multiline above then below unless a side is specified.
+- **Decision:** Hub account work, proxy routing and the deferred testid inspector are unrelated.
 
 ## 3. Progress and Completed Tasks
-- Planning artifacts complete and strict validation passed. No implementation tasks completed.
+- `[x] 1.1`: Compared DSH Desktop 0.2.2-rc.5 CSS/JS, Hub screenshot and external references. Approved docs/backlog/files/dsh-9-preview.html v2 B for 320x640, 1024x768 and 1920x1080 in design.md. Release notes reset once on this branch.
 
 ## 4. Current State and Open Tasks
-- **Status:** ready-for-review
+- **Status:** in-progress
 - **Open Tasks:**
-  - `[ ] 1.1`: compare installed DSH and established practices; obtain approval for narrow, regular and wide tooltip layouts in design.md.
   - `[ ] 1.2`: Tooltip, tooltip-placement.ts and coreStyles.module.scss allow excessive width on large screens. Verify wrapping and document it.
   - `[ ] 2.1`: ThemedSelect menu is absolutely positioned inside a clipping ancestor. Check theme and viewport bounds.
   - `[ ] 2.2`: root-only focus and outside checks need to include the detached menu. Verify keyboard, search, dismissal and docs.
@@ -23,4 +24,4 @@
   - `[ ] 3.2`: repository checks, strict validation and final review.
 
 ## 5. Next Step for Resuming Agent
-- Wait for explicit implementation authorization. Then load openspec-apply-change, run `openspec instructions apply --change dsh-9-core-overlays --json`, read context files and start 1.1 before tooltip edits.
+- Implement 1.2 against v2 B. Mockups are not live UI evidence. Live DSH checks need authenticated browser access; direct HTTP returned 401.
