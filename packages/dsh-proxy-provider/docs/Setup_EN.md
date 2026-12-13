@@ -1,6 +1,8 @@
 # Installation and commands
 
-Requires DSH `>=0.3.0-rc.1`. Before upgrading, check the [CLI requirements and upgrade steps](../../../docs/README_EN.md#upgrade-and-rollback). After activation, open **Settings** > **Models** and select a provider.
+Requires DSH `>=0.3.0-rc.1`. Before upgrading, check the [CLI requirements and upgrade steps](../../../docs/README_EN.md#upgrade-and-rollback). After activation, open **Settings** > **Models**. Select a proxy profile on the provider card. To create or edit a profile, choose **Proxy settings** at the bottom of the models list or under **Plugins** > **Model Provider Proxy**.
+
+Bindings follow the provider ID, not the display name, position in the list, or API key. `deepseek` and `deepseek-official` have separate bindings. If they share an address, the [shared address rule](Features_EN.md#routing) applies.
 
 ## From a GitHub release
 

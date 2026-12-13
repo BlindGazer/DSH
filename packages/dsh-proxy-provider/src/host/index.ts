@@ -35,24 +35,28 @@ export function apply(ctx: CordisHostPluginContext, config: Partial<KalexProvide
     });
     controller.installFetchInterceptor();
     const logger = createHostLogger(createOptionalLogger(ctx, '@kalex/dsh-proxy-provider'));
-    controller.refreshRouting().catch((error: Error) => {
-        logger.warn(`[${name}] Initial routing refresh failed`, {
-            event: 'routing_refresh_failed',
-            operation: 'initial_refresh',
-            errorCode: error.message
+    let scheduled = false;
+    let disposed = false;
+    // describe() сам сообщает об изменениях документов. Читаем снимок после завершения публикации.
+    const refresh = () => {
+        if (scheduled || disposed) return;
+        scheduled = true;
+        queueMicrotask(() => {
+            if (disposed) return;
+            void controller.refreshRouting().catch(() => {
+                const message = `[${name}] Routing refresh failed`;
+                console.error(message);
+                logger.warn(message, { event: 'routing_refresh_failed', operation: 'refresh' });
+            });
+            scheduled = false;
         });
-    });
-
-    if (typeof ctx.on === 'function') {
-        ctx.on('loader/volatile-update', () => {
-            controller.refreshRouting().catch(() => {});
-        });
-        ctx.on('llm/adapters-updated', () => {
-            controller.refreshRouting().catch(() => {});
-        });
-    }
+    };
+    ctx.on?.('settings/document-updated', refresh);
+    ctx.on?.('llm/adapters-updated', refresh);
+    refresh();
     if (typeof ctx.effect === 'function') {
         ctx.effect(() => () => {
+            disposed = true;
             controller.dispose().catch(() => {});
         });
     }

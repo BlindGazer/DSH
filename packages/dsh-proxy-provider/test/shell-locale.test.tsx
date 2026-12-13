@@ -42,6 +42,8 @@ it('follows the shell instead of the former plugin setting without touching prof
     try {
         apply({
             effect: setup => effects.push(setup()),
+            remote: { $on: () => () => {} },
+            on: () => () => {},
             locale: {
                 register: (_namespace, locale, dictionary) => {
                     dictionaries.set(locale, dictionary);
@@ -81,6 +83,8 @@ it('follows the shell instead of the former plugin setting without touching prof
             );
 
         const registered = [...slots];
+        expect(slots.filter(slot => slot.name === 'plugins.detail.actions')).toHaveLength(1);
+        expect(slots.filter(slot => slot.name === 'settings.models.footer')).toHaveLength(1);
         const footerLabel = slots.find(slot => slot.name === 'settings.models.footer')?.label;
         if (typeof footerLabel !== 'function') throw new Error('Missing localized footer label');
         expect(listeners.size).toBe(0);

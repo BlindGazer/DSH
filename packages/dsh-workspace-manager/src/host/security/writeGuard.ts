@@ -49,7 +49,13 @@ async function checkRemote(ctx: Context, exec: ToolDispatchExecution, paths: rea
     if (protectedRoots) throw new Error('Access Denied: cannot map read-only workspace directories to the execution host.');
 }
 
-export async function checkWriteTargets(ctx: Context, exec: ToolDispatchExecution, service: WorkspaceDirectoriesService): Promise<void> {
+type TargetCheck = (target: FsTarget) => void;
+
+async function checkWriteTargets(
+    ctx: Context,
+    exec: ToolDispatchExecution,
+    service: WorkspaceDirectoriesService
+): Promise<TargetCheck | undefined> {
     const paths = writePaths(exec);
     if (!paths.length) return;
     const { agent, signal } = exec;
@@ -57,7 +63,10 @@ export async function checkWriteTargets(ctx: Context, exec: ToolDispatchExecutio
     if (session?.header.cwd !== undefined) service.setPrimary(session.header.cwd, session.id);
     const entries = service.list(session?.id);
     const protectedDirs = entries.filter(dir => dir.readOnly);
-    if (exec.host) return checkRemote(ctx, exec, paths, protectedDirs.length > 0);
+    if (exec.host) {
+        await checkRemote(ctx, exec, paths, protectedDirs.length > 0);
+        return;
+    }
 
     const fs = ctx.get('fs');
     if (!fs) throw new Error('Access Denied: filesystem unavailable.');
@@ -77,13 +86,35 @@ export async function checkWriteTargets(ctx: Context, exec: ToolDispatchExecutio
     const roots = await Promise.all(protectedDirs.map(dir => mapped(dir.path)));
     const project = entries.find(dir => dir.source === 'primary');
     const primary = project && roots.length ? await mapped(project.path) : undefined;
-    for (const path of paths) {
-        // resolve учитывает домашний каталог и реальный путь ближайшего существующего родителя новой цели.
-        const target = await fs.resolve(path, options);
+    const check: TargetCheck = target => {
         for (const root of roots) {
             if (!fs.contains(root, target)) continue;
             if (primary && fs.contains(root, primary) && fs.contains(primary, target)) continue;
-            throw new Error(`Access Denied: Path "${path}" is inside a read-only workspace directory.`);
+            throw new Error(`Access Denied: Path "${target.displayPath}" is inside a read-only workspace directory.`);
         }
+    };
+    for (const path of paths) check(await fs.resolve(path, options));
+    return roots.length ? check : undefined;
+}
+
+export function registerWriteGuard(ctx: Context, service: WorkspaceDirectoriesService): void {
+    // После подтверждения RC1 заново определяет cwd, передавая тот же объект вызова в события файловой службы.
+    const checks = new WeakMap<object, TargetCheck>();
+    ctx.on('tools/execute', async (execution, next) => {
+        const check = await checkWriteTargets(ctx, execution, service);
+        if (!check) return next();
+        checks.set(execution, check);
+        try {
+            return await next();
+        } finally {
+            checks.delete(execution);
+        }
+    });
+    async function guard<T>(target: FsTarget, actor: object | undefined, next: () => T | Promise<T>): Promise<T> {
+        if (actor) checks.get(actor)?.(target);
+        return next();
     }
+    ctx.on('fs/write-intent', guard, { prepend: true });
+    ctx.on('fs/edit-intent', guard, { prepend: true });
+    ctx.on('fs/delete-intent', guard, { prepend: true });
 }

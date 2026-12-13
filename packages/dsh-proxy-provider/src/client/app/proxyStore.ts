@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useSyncExternalStore } from 'react';
 import { API_BASE, DEFAULT_TEST_URL } from '../../shared/constants/endpoints.ts';
 import type {
     DiscoveredProvider,
@@ -19,6 +19,7 @@ export interface ProxyClientSnapshot {
     readonly error: string | null;
 }
 
+let refreshGeneration = 0;
 let guiSessionToken: string | null = null;
 let tokenClaimPromise: Promise<string | null> | null = null;
 let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
@@ -123,6 +124,8 @@ export const proxyStore = {
     },
 
     publish(patch: Partial<ProxyClientSnapshot>): void {
+        // Ответ на чтение до сохранения не должен откатить новую привязку.
+        if (patch.config) proxyStore.cancelRefresh();
         proxyStore.snapshot = { ...proxyStore.snapshot, ...patch };
         for (const fn of proxyStore.listeners) {
             try {
@@ -133,27 +136,32 @@ export const proxyStore = {
         }
     },
 
+    cancelRefresh(): void {
+        refreshGeneration++;
+    },
+
     async refresh(): Promise<void> {
+        const generation = ++refreshGeneration;
         try {
             const res = await apiFetch('/state');
             const data = (await res.json()) as Partial<ProxyClientSnapshot> & {
                 ok?: boolean;
             };
-            if (data?.ok) {
-                proxyStore.publish({
-                    loading: false,
-                    config: data.config || proxyStore.snapshot.config,
-                    providers: data.providers || [],
-                    conflicts: data.conflicts || [],
-                    routes: data.routes || {},
-                    error: null
-                });
-            }
-        } catch (err) {
-            const errorObj = err as { message?: string };
+            if (generation !== refreshGeneration) return;
+            if (!res.ok || !data?.ok) throw new Error('Failed to load proxy settings');
             proxyStore.publish({
                 loading: false,
-                error: errorObj?.message || 'Failed to load proxy settings'
+                config: data.config || proxyStore.snapshot.config,
+                providers: data.providers || [],
+                conflicts: data.conflicts || [],
+                routes: data.routes || {},
+                error: null
+            });
+        } catch (err) {
+            if (generation !== refreshGeneration) return;
+            proxyStore.publish({
+                loading: false,
+                error: err instanceof Error ? err.message : 'Failed to load proxy settings'
             });
         }
     },
@@ -263,11 +271,13 @@ export const proxyStore = {
     }
 };
 
+function getSnapshot(): ProxyClientSnapshot {
+    return proxyStore.snapshot;
+}
+
 /**
- * Реактивный хук подписки на состояние клиентского хранилища прокси.
+ * Не пропускаем обновление каталога между отрисовкой карточки и подпиской.
  */
 export function useProxyStore(): ProxyClientSnapshot {
-    const [snap, setSnap] = useState<ProxyClientSnapshot>(proxyStore.snapshot);
-    useEffect(() => proxyStore.subscribe(setSnap), []);
-    return snap;
+    return useSyncExternalStore(proxyStore.subscribe, getSnapshot, getSnapshot);
 }

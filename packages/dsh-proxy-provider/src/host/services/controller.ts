@@ -85,14 +85,14 @@ export function createProviderProxyController(options: ControllerOptions = {}): 
     const masterKey = masterKeyProvider.getOrCreate(masterKeyPath);
     let currentConfig = configStorage.load(storagePath, initialConfig, masterKey);
     let cachedProviders: DiscoveredProvider[] = [];
-    let compiled = compileRoutingTable([], currentConfig);
+    let compiled = compileRoutingTable([], currentConfig, !ctx);
     const initialFetch = fetchTarget.fetch;
     let underlyingFetch = initialFetch;
     let interceptorInstalled = false;
 
     async function refreshRouting(): Promise<ProxyStateSnapshot> {
-        cachedProviders = await discoverProviders(ctx, extraProviders);
-        compiled = compileRoutingTable(cachedProviders, currentConfig);
+        cachedProviders = discoverProviders(ctx, extraProviders);
+        compiled = compileRoutingTable(cachedProviders, currentConfig, !ctx);
         await dispatcherManager.syncProfiles(currentConfig.profiles);
         return getStateSnapshot();
     }
@@ -146,8 +146,10 @@ export function createProviderProxyController(options: ControllerOptions = {}): 
             providerBindings[providerId] = profileId;
         } else {
             delete providerBindings[providerId];
-            if (providerId === 'deepseek-official') delete providerBindings.deepseek;
-            if (providerId === 'deepseek') delete providerBindings['deepseek-official'];
+            if (!ctx && !cachedProviders.some(provider => provider.id === 'deepseek')) {
+                if (providerId === 'deepseek-official') delete providerBindings.deepseek;
+                if (providerId === 'deepseek') delete providerBindings['deepseek-official'];
+            }
         }
         return updateConfig({ ...currentConfig, providerBindings });
     }

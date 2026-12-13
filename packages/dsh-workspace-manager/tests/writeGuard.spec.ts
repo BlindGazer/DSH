@@ -9,6 +9,7 @@ import type { ToolDispatchExecution, ToolExecutionToken, ToolHostId } from '@dee
 import { WorkingDirectoryService } from '@deepseek-ai/dsh-working-directory';
 import { expect, it, onTestFinished, vi } from 'vitest';
 import { WorkspaceDirectoriesProvider } from '../src/index.ts';
+import { AddirStorage } from '../src/host/services/AddirStorage.ts';
 import { createAddTool, createListTool, createRemoveTool } from '../src/host/tools/workspaceDirectoryTools.ts';
 
 const patch = (body: string) => `*** Begin Patch\n${body}\n*** End Patch`;
@@ -58,12 +59,15 @@ async function setup(protectedLinks = true, enforceReadOnly = true) {
         writeFileSync(join(cwd, 'first'), 'new\n');
         return { isError: false as const, value: 'accepted', content: [] };
     });
-    function dispatch(input: string, overrides: Partial<ToolDispatchExecution> = {}) {
+    function dispatch(input: string, overrides: Partial<ToolDispatchExecution> = {}, beforeWrite?: (exec: ToolDispatchExecution) => Promise<void>) {
         const execution: ToolDispatchExecution = {
             callId: 'call' as ToolCallId, rootCallId: 'call' as ToolCallId, token: Symbol('call') as ToolExecutionToken,
             arguments: Object.freeze({ input }), agent, signal, name: 'apply_patch', ...overrides
         };
-        return ctx.waterfall('tools/execute', Object.freeze(execution), next);
+        return ctx.waterfall('tools/execute', Object.freeze(execution), async () => {
+            await beforeWrite?.(execution);
+            return next();
+        });
     }
     function unchanged() {
         expect(next).not.toHaveBeenCalled();
@@ -169,6 +173,77 @@ it.each([
     } else await expect(request).rejects.toMatchObject({ code: 'WORKING_DIRECTORY_UNAVAILABLE' });
     expect(h.next).not.toHaveBeenCalled();
     expect(existsSync(join(h.locked, 'new'))).toBe(false);
+});
+
+it.each([
+    ['write', 'fs/write-intent'], ['edit', 'fs/edit-intent'], ['apply_patch', 'fs/delete-intent'], ['apply_patch', 'fs/write-intent']
+] as const)('rechecks %s on %s if the active tree vanishes during approval', async (name, event) => {
+    const h = await setup();
+    const temporary = join(h.root, 'pending');
+    mkdirSync(temporary);
+    await h.ctx.workingDirectory.set(h.agent, temporary);
+    symlinkSync(h.locked, join(h.cwd, 'protected'), process.platform === 'win32' ? 'junction' : 'dir');
+    const path = 'protected/source';
+    const last = event === 'fs/delete-intent' ? `*** Delete File: ${path}` : move('source', path);
+    const input = patch(`*** Add File: first\n+new\n${last}`);
+    const request = name === 'apply_patch' ? { name } : { name, arguments: { file_path: path } };
+    const call = h.dispatch(input, request, async exec => {
+        rmSync(temporary, { recursive: true });
+        const cwd = await h.ctx.workingDirectory.ensure(h.agent, h.signal);
+        expect(cwd).toBe(h.cwd);
+        if (name === 'apply_patch') {
+            const first = await h.ctx.fs.resolve('first', { cwd });
+            await h.ctx.waterfall('fs/write-intent', first, exec, () => undefined);
+        }
+        const actual = await h.ctx.fs.resolve(path, { cwd });
+        await h.ctx.waterfall(event, actual, exec, () => undefined);
+    });
+    await expect(call).rejects.toThrow('read-only');
+    expect(h.ensure).toHaveBeenCalledTimes(2);
+    expect(h.next).not.toHaveBeenCalled();
+    expect(existsSync(join(h.cwd, 'first'))).toBe(false);
+    expect(readFileSync(join(h.locked, 'source'), 'utf8')).toBe('old\n');
+});
+
+it('passes the original observation policy through for allowed writes and unrelated actors', async () => {
+    const h = await setup();
+    const intent = { kind: 'createIfAbsent' } as const;
+    const policy = vi.fn(() => intent);
+    const input = patch('*** Add File: first\n+new');
+    await h.dispatch(input, {}, async exec => {
+        const target = await h.ctx.fs.resolve('first', { cwd: h.cwd });
+        const other = await h.ctx.fs.resolve(join(h.locked, 'other'));
+        expect(await h.ctx.waterfall('fs/write-intent', target, exec, policy)).toBe(intent);
+        expect(await h.ctx.waterfall('fs/write-intent', other, {}, policy)).toBe(intent);
+    });
+    expect(policy).toHaveBeenCalledTimes(2);
+    expect(h.next).toHaveBeenCalledOnce();
+});
+
+it('refreshes saved protections after a directory returns without dropping session links', async () => {
+    const h = await setup(false);
+    const service = h.ctx['dsh-workspace-manager'];
+    const id = h.agent.session.id;
+    const storage = new AddirStorage();
+    const restored = join(h.root, 'restored');
+    const saved = { path: restored, alias: 'saved', addedAt: 1, readOnly: true };
+    storage.addDirectory(h.cwd, saved);
+    service.setPrimary(h.cwd, id);
+    await service.add({ path: h.locked, alias: 'temp', readOnly: true }, id);
+    mkdirSync(restored);
+    const input = patch('*** Add File: ../restored/new\n+x');
+    await expect(h.dispatch(input)).rejects.toThrow('read-only');
+    expect(h.next).not.toHaveBeenCalled();
+    storage.addDirectory(h.cwd, { ...saved, readOnly: false });
+    await expect(h.dispatch(input)).resolves.toMatchObject({ value: 'accepted' });
+    storage.addDirectory(h.cwd, saved);
+    await expect(h.dispatch(input)).rejects.toThrow('read-only');
+    expect(service.get('temp', id)?.readOnly).toBe(true);
+    expect(service.get('temp', 'other')).toBeUndefined();
+    service.replaceWorkspaceDirectories(h.cwd, []);
+    await expect(h.dispatch(patch('*** Delete File: ../locked/source'))).rejects.toThrow('read-only');
+    expect(service.get('saved', id)).toBeUndefined();
+    expect(h.next).toHaveBeenCalledOnce();
 });
 
 it('rejects missing input and an unresolved final destination', async () => {

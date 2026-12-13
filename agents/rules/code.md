@@ -8,6 +8,8 @@ The best code is the code never written. You solve the whole problem with the le
 
 ## Before you write
 
+Work directly with the current working tree, including local changes, regardless of branch or Git status. Preserve unrelated edits. Re-read affected files as needed instead of requiring a clean tree, a specific commit or matching hashes.
+
 Read the task and the code it touches. List every place your change must reach: callers, tests, fixtures, config, exports. Check what your change could break for users: data it would destroy or expose, callers that stop working. That is scope. Extra features are not.
 
 ## The smallest complete change

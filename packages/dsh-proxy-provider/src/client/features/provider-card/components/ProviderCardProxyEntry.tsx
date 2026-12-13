@@ -1,34 +1,23 @@
 import type { DshLocalizedSlotProps } from '@kalex/dsh-core';
 import { SettingsIcon, Spinner, ThemedSelect, Tooltip, useEffectiveTheme } from '@kalex/dsh-core';
-import { useEffect } from 'react';
 
 import { ProxyTestId } from '../../../../shared/constants/testId.ts';
 import { proxyStore, useProxyStore } from '../../../app/proxyStore.ts';
 import { proxyClasses } from '../../../app/proxyStyles.ts';
 
 export interface ProviderCardProxyEntryProps extends DshLocalizedSlotProps {
-    readonly provider?: string | { readonly provider?: string; readonly id?: string };
-    readonly providerId?: string;
+    readonly provider: { readonly provider: string };
+    readonly configured: boolean;
+    readonly keyConfigured: boolean;
 }
 
 /**
  * Компактная строка выбора профиля прокси и кнопки настроек внутри карточки провайдера DSH.
  */
-export function ProviderCardProxyEntry(props: ProviderCardProxyEntryProps) {
-    const { t } = props;
+export function ProviderCardProxyEntry({ provider, t }: ProviderCardProxyEntryProps) {
     const effectiveTheme = useEffectiveTheme();
     const snap = useProxyStore();
-    const providerEntry = props?.provider;
-    const providerId =
-        (typeof providerEntry === 'string' ? providerEntry : providerEntry?.provider || providerEntry?.id) || props?.providerId || '';
-
-    useEffect(() => {
-        if (proxyStore.snapshot.loading) {
-            proxyStore.refresh().catch(() => {});
-        }
-    }, []);
-
-    if (!providerId) return undefined;
+    const providerId = provider.provider;
     if (snap.loading) {
         return (
             <div
@@ -93,6 +82,7 @@ export function ProviderCardProxyEntry(props: ProviderCardProxyEntryProps) {
                 <Tooltip content={t('Proxy settings')} triggerElement="span">
                     <button
                         type="button"
+                        aria-label={t('Proxy settings')}
                         className={proxyClasses('button', 'buttonIcon')}
                         onClick={() => proxyStore.publish({ modalOpen: true })}>
                         <SettingsIcon />

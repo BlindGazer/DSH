@@ -151,8 +151,8 @@ if (registration) {
         },
         getSnapshot: () => ({ active, revision })
     };
-    const allowed = new Set([...(client.inject || []), 'effect']);
-    const rawContext = { slots, locale, effect };
+    const allowed = new Set([...(client.inject || []), 'effect', 'on']);
+    const rawContext = { slots, locale, effect, on: () => () => {}, remote: { $on: () => () => {} } };
     const strictContext = new Proxy(rawContext, {
         get(target, key, receiver) {
             if (typeof key === 'string' && !allowed.has(key)) throw new Error(`undeclared ctx property: ${key}`);

@@ -18,7 +18,7 @@ import {
     getWorkspaceDirectoriesFingerprint,
     isWorkspaceDirectoriesMessage
 } from './context/workspaceDirectoriesContext.ts';
-import { checkWriteTargets } from './security/writeGuard.ts';
+import { registerWriteGuard } from './security/writeGuard.ts';
 import { WorkspaceDirectoriesServiceImpl } from './services/WorkspaceDirectoriesService.ts';
 import { createAddTool, createListTool, createRemoveTool } from './tools/workspaceDirectoryTools.ts';
 
@@ -93,13 +93,7 @@ export class AddirProvider extends Service implements AddirService {
             this.contextState.delete(agent.session.id);
         });
 
-        // Protection guard: intercept write attempts on read-only directories
-        if (resolved.enforceReadOnly) {
-            ctx.on('tools/execute', async (execution, next) => {
-                await checkWriteTargets(ctx, execution, this.impl);
-                return next();
-            });
-        }
+        if (resolved.enforceReadOnly) registerWriteGuard(ctx, this.impl);
 
         // Register Web API routes
         let vscodeEnabled = resolved.vscodeEnabled;

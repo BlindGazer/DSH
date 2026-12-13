@@ -1,6 +1,5 @@
 import type { DshLocalizedSlotProps } from '@kalex/dsh-core';
 import { useEffectiveTheme } from '@kalex/dsh-core';
-import { useEffect } from 'react';
 import { proxyStore, useProxyStore } from '../../../app/proxyStore.ts';
 import { proxyClasses } from '../../../app/proxyStyles.ts';
 import { ProxySettingsModal } from './ProxySettingsModal.tsx';
@@ -12,10 +11,6 @@ export function ModelsFooterProxyEntry({ t, active }: DshLocalizedSlotProps & { 
     const effectiveTheme = useEffectiveTheme();
     const format = new Intl.NumberFormat(active);
     const snap = useProxyStore();
-
-    useEffect(() => {
-        proxyStore.refresh().catch(() => {});
-    }, []);
 
     const profilesCount = snap.config?.profiles?.length || 0;
     const activeCount = Object.values(snap.config?.providerBindings || {}).filter(Boolean).length;
