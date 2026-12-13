@@ -1,7 +1,7 @@
 import { execSync } from 'node:child_process';
 import { mkdirSync, readdirSync, readFileSync, renameSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { getReleaseViolation } from './release-content-policy.ts';
+import { checkArchive } from './release-content-policy.ts';
 
 interface PackResult {
     readonly filename: string;
@@ -22,26 +22,20 @@ for (const entry of readdirSync('packages', { withFileTypes: true })) {
             env: { ...process.env, npm_config_pack_destination: output }
         })
     );
-    const manifest: { readonly version: string; readonly dsh?: { readonly bundle?: { readonly patch?: string } } } = JSON.parse(
-        readFileSync(resolve(cwd, 'package.json'), 'utf8')
-    );
     const packed = results[0];
+    if (!packed) throw new Error(`Missing archive for ${entry.name}`);
+    const manifest = checkArchive(
+        entry.name,
+        packed.files.map(file => file.path),
+        path => readFileSync(resolve(cwd, path), 'utf8')
+    );
     if (
-        !packed ||
         packed.name !== `@kalex/${entry.name}` ||
         packed.version !== manifest.version ||
         packed.filename !== `kalex-${entry.name}-${manifest.version}.tgz` ||
         !/^\d+\.\d+\.\d+$/.test(manifest.version)
     ) {
         throw new Error(`Unexpected archive for ${entry.name}`);
-    }
-    const files = packed.files.map(file => file.path);
-    if (!files.some(path => /^lib\/.+\.[cm]?js$/.test(path))) throw new Error(`Missing runtime JavaScript for ${entry.name}`);
-    const patch = manifest.dsh?.bundle?.patch?.replace(/^\.\//, '');
-    if (patch && !files.includes(patch)) throw new Error(`Missing DSH bundle patch for ${entry.name}`);
-    for (const path of files) {
-        const violation = getReleaseViolation(entry.name, path);
-        if (violation) throw new Error(`${entry.name}: ${path}: ${violation}`);
     }
     renameSync(resolve(output, packed.filename), resolve(output, `${entry.name}.tgz`));
 }

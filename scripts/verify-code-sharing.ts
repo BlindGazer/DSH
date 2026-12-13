@@ -35,7 +35,10 @@ for (const target of targets) {
                     const externalIds = [...this.getModuleIds()].filter(id => this.getModuleInfo(id)?.isExternal);
                     if (target.name === 'dsh-openai-hub' && target.side === 'host') {
                         for (const peer of ['dsh-credentials', 'dsh-llm', 'dsh-llm-pi-ai', 'dsh-typert-protocol']) {
-                            assert.ok(chunks.some(chunk => chunk.imports.includes(`@deepseek-ai/${peer}`)), `Hub must reuse the host ${peer}`);
+                            assert.ok(
+                                chunks.some(chunk => chunk.imports.includes(`@deepseek-ai/${peer}`)),
+                                `Hub must reuse the host ${peer}`
+                            );
                             assert.ok(!modules.some(id => id.includes(`/@deepseek-ai/${peer}/`)), `Hub bundles a second ${peer}`);
                         }
                     }

@@ -1,4 +1,5 @@
 import { extname } from 'node:path';
+import { parse } from 'yaml';
 
 const declarations = new Set(['dsh-core', 'dsh-logger-core']);
 const runtime = /\.(?:[cm]?js|css)$/i;
@@ -6,6 +7,80 @@ const assets = /\.(?:avif|gif|ico|jpe?g|png|svg|webp|woff2?|ttf|otf|wasm)$/i;
 const metadata = /^(?:package\.json|README\.md|LICEN[CS]E(?:\.md)?|cordis\.patch\.yml)$/i;
 const declaration = /\.d\.[cm]?ts$/i;
 const mapComment = /\/\/[#@]\s*sourceMappingURL\s*=|\/\*[#@]\s*sourceMappingURL\s*=/;
+
+interface ReleaseManifest {
+    readonly name: string;
+    readonly version: string;
+    readonly main: string;
+    readonly types?: string;
+    readonly exports?: Record<string, string | { default?: string; import?: string; types?: string }>;
+    readonly engines?: { dsh?: string };
+    readonly dsh?: { bundle?: { patch?: string } };
+}
+
+export function checkArchive(packageName: string, files: readonly string[], read: (path: string) => string): ReleaseManifest {
+    function requireFile(path: string) {
+        if (!files.includes(path)) throw new Error(`${packageName}: missing ${path}`);
+        return read(path);
+    }
+    const manifest: ReleaseManifest = JSON.parse(requireFile('package.json'));
+    const main = packageName === 'dsh-logger' ? './lib/plugin.js' : './lib/index.js';
+    const root = manifest.exports?.['.'];
+    const target = typeof root === 'string' ? root : root?.default;
+    if (
+        manifest.name !== `@kalex/${packageName}` ||
+        manifest.main !== main ||
+        target !== main ||
+        (typeof root === 'object' && root.import !== undefined && root.import !== main)
+    ) {
+        throw new Error(`${packageName}: invalid package name or entry`);
+    }
+    if (declarations.has(packageName)) {
+        if (
+            manifest.engines?.dsh !== undefined ||
+            manifest.types !== './lib/index.d.ts' ||
+            typeof root !== 'object' ||
+            root.types !== manifest.types
+        ) {
+            throw new Error(`${packageName}: invalid library manifest`);
+        }
+        requireFile('lib/index.d.ts');
+    } else {
+        if (
+            manifest.engines?.dsh !== '>=0.3.0-rc.1' ||
+            manifest.types !== undefined ||
+            (typeof root === 'object' && root.types !== undefined)
+        ) {
+            throw new Error(`${packageName}: invalid plugin manifest`);
+        }
+        const patch = './cordis.patch.yml';
+        if (manifest.dsh?.bundle?.patch !== patch || manifest.exports?.[patch] !== patch)
+            throw new Error(`${packageName}: invalid patch path`);
+        const rows: { insert?: { id: string; name: string }[] }[] = parse(requireFile('cordis.patch.yml'));
+        const entries = rows?.[0]?.insert;
+        const name = packageName === 'dsh-logger' || packageName === 'dsh-openai-hub' ? manifest.name : main;
+        if (
+            !Array.isArray(rows) ||
+            rows.length !== 1 ||
+            !Array.isArray(entries) ||
+            entries.length !== 1 ||
+            entries[0]?.id !== packageName ||
+            entries[0].name !== name
+        ) {
+            throw new Error(`${packageName}: invalid Cordis entry`);
+        }
+        const client = manifest.exports?.['./client'];
+        if ((typeof client === 'string' ? client : client?.default) !== './lib/client.js')
+            throw new Error(`${packageName}: invalid client entry`);
+        requireFile('lib/client.js');
+    }
+    requireFile(main.slice(2));
+    for (const path of files) {
+        const violation = getReleaseViolation(packageName, path, isReleaseText(path) ? read(path) : '');
+        if (violation) throw new Error(`${packageName}: ${path}: ${violation}`);
+    }
+    return manifest;
+}
 
 export function isReleaseText(path: string): boolean {
     return runtime.test(path) || declaration.test(path);
