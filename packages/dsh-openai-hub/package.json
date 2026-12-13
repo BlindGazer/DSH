@@ -52,6 +52,7 @@
     }
   },
   "scripts": {
+    "demo": "vite --config ../../configs/packages/dsh-openai-hub/vite.config.demo.ts",
     "build": "node scripts/build.ts",
     "build:client": "vite build --config ../../configs/packages/dsh-openai-hub/vite.config.ts",
     "build:host": "node scripts/build.ts --host-only",

@@ -32,9 +32,16 @@
 - `[x] 2.3`: Core footer outside the list, one active dialog and bounded height. Checked the shrink chain and narrow rows in SCSS. The 60-row test covers focusing the last input, inline conflict, Cancel, Escape, correction, Save, busy lock and last enabled checkbox. Updated both examples. Repeated all repo checks, 661 tests and package verification. Physical scrolling in a short DSH window remains an owner check.
 - `[x] 4.1`: Prepared both release notes and manual checklists. Compared the approved scenarios with source and tests. The compiled client test with mock DSH slots switches EN/RU/EN without new requests. Component tests retranslate account and model errors without losing input and catalog errors without retry. Release verifier passed; local package contains 21 expected files. No live DSH result is claimed.
 
+- `[x] 5.1`: pnpm demo-openai-hub runs the real footer, controller and forms with an in-memory remote. Vite build, loopback HTTP entry and module requests, and demo integration test passed (themes, width selector, locale, add, reset, rename and models; no fetch). Not a live browser measurement.
+
 ## 4. Current State and Open Tasks
-- **Status:** ready-for-review
-- **Open Tasks:** No further implementation pending. Owner acceptance is separate, as requested. No browser control, live profile changes or real redemption.
+- **Status:** in-progress
+- **Decision:** Owner reported layout, cache and validation defects and requested a standalone demo. Only change field help in production after explicit preview approval.
+- `[ ] 5.2`: Match panel geometry, including bar width and narrow spacing.
+- `[ ] 5.3`: Replace hardcoded dsh folder in usage-cache.ts with DSH data root.
+- `[ ] 5.4`: Hide validation until change or submit in new forms only.
+- `[ ] 5.5`: Update the preview with Core help icons.
+- `[ ] 5.6`: Await approval before changing AccountIdentityFields.tsx.
 
 ## 5. Next Step for Resuming Agent
-- Await the owner's DSH comparison against docs/backlog/files/dsh-8-preview.html using packages/dsh-openai-hub/docs/Setup.md. Record actual results for panel widths, themes, short-window scrolling, translation and the real picker before archiving. Recheck any reported differences.
+- Implement the demo and owner corrections. Preserve the distinction between standalone checks and live DSH verification.

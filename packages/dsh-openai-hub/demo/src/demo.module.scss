@@ -1,0 +1,82 @@
+.page {
+    /* В автономном окне нет переменных оболочки DSH. Используем соответствия из макета. */
+    --dsw-font-family: "Segoe UI", system-ui, sans-serif;
+    --dsw-radius-sm: 6px;
+    --dsw-radius-lg: 12px;
+    --dsw-alias-label-primary: var(--dsh-ui-text);
+    --dsw-alias-label-secondary: color-mix(in srgb, var(--dsh-ui-text) 72%, var(--dsh-ui-muted));
+    --dsw-alias-label-tertiary: var(--dsh-ui-muted);
+    --dsw-alias-interactive-bg-hover: var(--dsh-ui-hover);
+    --dsw-alias-border-l3: var(--dsh-ui-border-strong);
+    --dsw-alias-border-l2: var(--dsh-ui-border);
+    --dsw-alias-button-info-fill: var(--dsh-ui-info);
+    --dsw-alias-brand-primary: var(--dsh-ui-accent);
+    --dsw-alias-state-error-primary: var(--dsh-ui-danger);
+    --dsw-alias-tooltip-bg: var(--dsh-ui-active);
+    --dsw-alias-tooltip-label: var(--dsh-ui-text);
+    position: fixed;
+    inset: 0;
+    display: grid;
+    grid-template: auto 1fr / minmax(0, 1fr);
+    overflow: auto;
+    color: var(--dsh-ui-text);
+    background: var(--dsh-ui-elevated);
+    font: 14px / 1.45 var(--dsw-font-family);
+}
+
+.toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 16px clamp(12px, 3vw, 40px);
+    background: var(--dsh-ui-surface);
+    border-bottom: 1px solid var(--dsh-ui-border-strong);
+
+    h1 {
+        margin: 0;
+        font-size: 18px;
+    }
+    p {
+        margin: 4px 0 0;
+        color: var(--dsh-ui-muted);
+    }
+}
+
+.options {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.stage {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    place-items: center;
+    padding: 16px;
+    background: radial-gradient(var(--dsh-ui-border) 0.8px, transparent 1px) center / 20px 20px;
+}
+
+.frame {
+    box-sizing: border-box;
+    width: 760px;
+    min-width: 0;
+    max-width: 100%;
+    padding: clamp(10px, 2vw, 20px);
+    border: 1px solid var(--dsh-ui-border-strong);
+    border-radius: 12px;
+    background: var(--dsh-ui-bg-modal);
+    box-shadow: var(--dsh-ui-shadow-elevated);
+
+    &[data-width="560"] {
+        width: 560px;
+    }
+    &[data-width="390"] {
+        width: 390px;
+    }
+    &[data-width="320"] {
+        width: 320px;
+    }
+}
