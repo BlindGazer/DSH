@@ -215,13 +215,14 @@ test('client bundle registers under the package name expected by the host', asyn
     assert.isUndefined(layout.props['data-theme']);
     const card = asElement((layout.props.children as RuntimeValue[])[1]);
     assert.equal(style.tag, 'style');
-    assert.match(style.props.children as string, /\.ar-settings-row\{/);
-    assert.match(style.props.children as string, /\.ar-settings-jump\{[^}]*height:28px/);
-    assert.match(style.props.children as string, /\.ar-settings-switch\{[^}]*width:36px;height:20px/);
-    assert.match(style.props.children as string, /\.ar-settings-modal-backdrop\{[^}]*position:fixed/);
-    assert.match(style.props.children as string, /--dsh-ui-accent/);
+    const inline = String(style.props.children);
+    assert.match(inline, /--dsh-ui-accent/);
     assert.equal(card.tag, 'section');
-    assert.equal(card.props.className, 'ar-settings-card');
+    assert.equal(card.props.id, 'agents-router-global-settings');
+    for (const css of [inline, styles]) {
+        assert.include(css, `.${String(settingsAction.props.className)}{`);
+        assert.include(css, `.${String(card.props.className)}{`);
+    }
     const nodes: RenderedElement[] = [];
     const visit = (value: RuntimeValue): void => {
         if (Array.isArray(value)) {
@@ -235,7 +236,12 @@ test('client bundle registers under the package name expected by the host', asyn
         }
     };
     visit(card);
-    assert.equal(nodes.filter(node => node.props.className === 'ar-settings-row').length, 3);
+    const form = nodes.find(node => node.tag === 'form');
+    assert.ok(form);
+    const [row] = form.props.children as RenderedElement[];
+    assert.ok(row?.props.className);
+    assert.equal(nodes.filter(node => node.props.className === row.props.className).length, 3);
+    for (const css of [inline, styles]) assert.include(css, `.${String(row.props.className)}{`);
     for (const dispose of disposers) dispose();
     assert.equal(dictionaries.size, 0);
 });

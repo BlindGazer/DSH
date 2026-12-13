@@ -3,6 +3,7 @@ import type React from 'react';
 import { useState } from 'react';
 import { PACKAGE_ID } from '../../../shared/constants/constants.ts';
 import { GlobalSettingsCard, SettingsRoot } from './GlobalSettingsCard.tsx';
+import styles from './settingsStyles.module.scss';
 
 export interface PluginSettingsActionProps extends DshLocalizedSlotProps {
     subject?: {
@@ -18,7 +19,7 @@ export function PluginSettingsAction({ subject, t }: PluginSettingsActionProps):
     return (
         <SettingsRoot preference="auto">
             <button
-                className="ar-settings-jump"
+                className={styles.jump}
                 type="button"
                 onClick={() => {
                     const card = document.getElementById('agents-router-global-settings');
@@ -29,7 +30,7 @@ export function PluginSettingsAction({ subject, t }: PluginSettingsActionProps):
                 {t('settingsAction')}
             </button>
             {modalOpen ? (
-                <div className="ar-settings-modal-backdrop">
+                <div className={styles.modalBackdrop}>
                     <GlobalSettingsCard t={t} isModal onClose={() => setModalOpen(false)} />
                 </div>
             ) : null}

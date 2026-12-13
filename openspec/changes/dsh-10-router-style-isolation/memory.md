@@ -15,24 +15,23 @@
 - **Decision:** Core Modal and Tabs share ar-modal, ar-modal-card and ar-tabs selectors with Router. Source overlap is proven, browser impact is not. Keep theme markers, slot IDs and the settings anchor. Do not edit Core or other plugins.
 
 ## 3. Progress and Completed Tasks
-- Branch created from local main at 8fd3a6b. Proposal, design, both specification deltas and tasks passed strict validation. Production UI and SCSS remain unchanged.
+- Branch created from local main at 8fd3a6b. Proposal, design, both specification deltas and tasks passed strict validation.
 - Release notes reset once for this branch. The pre-existing deletion of openspec/bugfix/bugfix/assets/select-not-fix-modal.png is unrelated. It became staged during planning. Preserve the owner's index and exclude this path from task commits.
 - [x] 1.1 (92b6b24): standalone demo. HTTP, both transport aliases, package build/verify, npm pack dry run and network-free jsdom integration passed.
 - [x] 1.2: five scenes, theme switching, independent settings slots and Core controls. 101 Router tests and pnpm fix/check passed. The static Vite entry (79 modules) excludes both Router styles, UI and transport. Combined mode mounts Router below the control in the same document. Demo clock uses metrics.lastUpdated and polling is paused.
-
 - [x] 2.1: 40 DOM fragments and both inline CSS files match the intended ee74047 baseline. Git exclusions checked. Temporary probe under screenshots; run with PHASE=after and pnpm --filter @kalex/dsh-agents-router exec vitest run --config ../../openspec/changes/dsh-10-router-style-isolation/screenshots/vitest.config.ts for comparison.
+- [x] 2.2: Five Router and four settings rules matched independent Core markup in both themes. The isolation check rejects both original stylesheets.
+- [x] 3.1: Local settings classes, self-contained buttons and Core control props. All three entry points passed light/dark interactions and focus checks. No settings rules matched the independent Core controls.
 
 ## 4. Current State and Open Tasks
 - **Status:** in-progress
 - No browser control. Use JSDOM for DOM and selector comparisons only. Defer visual evidence until 4.3.
-- [x] 2.2: Five Router and four settings rules matched independent Core markup in both themes. The isolation check rejects both original stylesheets.
 - **Open Tasks:**
-  - `[ ] 3.1`: Localize settingsStyles.module.scss and the three settings entry points.
   - `[ ] 3.2`: Localize routerStyles.module.scss, JSX and state classes; update behavior tests.
   - `[ ] 3.3`: Verify compiled CSS, inline CSS and actual class names in client-bundle tests.
-  - `[ ] 4.1`: Retake screenshots, compare, document results and add bilingual release notes.
+  - `[ ] 4.1`: Compare DOM and compiled styles, document results and add bilingual release notes.
   - `[ ] 4.2`: Independent UI and code review, repository checks, strict validation.
-  - `[ ] 4.3`: Wait for owner acceptance before cleaning up temporary evidence.
+  - `[ ] 4.3`: Browser comparison and live DSH verification. Wait for owner acceptance before cleaning up temporary evidence.
 
 ## 5. Next Step for Resuming Agent
-- Continue 3.1. Keep the saved DOM and CSS from ee74047 until acceptance. No browser screenshots yet. The Core CSS references unresolved Montserrat files; check actual font before comparisons. Do not reset release notes again.
+- Continue 3.2. Keep the saved DOM and CSS from ee74047 until acceptance. No browser screenshots yet. The Core CSS references unresolved Montserrat files; check actual font before comparisons. Do not reset release notes again.

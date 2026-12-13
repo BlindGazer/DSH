@@ -3,7 +3,7 @@
 import { TestId } from '@kalex/dsh-core';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { locales } from '../src/shared/constants/localizations/RouterUiLocalization.ts';
 
 const transport = '../src/client/utils/api.ts';
@@ -30,10 +30,10 @@ afterEach(async () => {
     vi.unstubAllGlobals();
 });
 
-async function openDemo(query: string) {
+async function openDemo(query: string, dark = false) {
     history.replaceState(null, '', `/?${query}`);
     const { applyTheme } = await import('../demo/src/options.ts');
-    applyTheme(false);
+    applyTheme(dark);
     const { DemoPage } = await import('../demo/src/DemoPage.tsx');
     await act(async () => root.render(<DemoPage />));
     await act(async () => vi.dynamicImportSettled());
@@ -104,11 +104,77 @@ test('reloading the same example restores the initial working set', async () => 
     expect(container.querySelector('main')?.textContent).toContain('src/ui/Dialog.tsx');
 });
 
-test.each(['config', 'action'])('standalone settings: %s', async mode => {
-    await openDemo(`mode=${mode}`);
-    expect(container.querySelector('main')).toBeNull();
-    if (mode === 'action') await click(labels.settingsAction);
-    const card = container.querySelector('#agents-router-global-settings');
-    expect(card?.textContent).toContain(labels.theme);
-    expect(card?.ownerDocument).toBe(container.querySelector('[aria-label="Контроль Core"]')?.ownerDocument);
+const settingsAnchor = '#agents-router-global-settings';
+
+function settingsControls() {
+    const card = container.querySelector(settingsAnchor);
+    if (!card) throw new Error('Missing settings card');
+    const [theme, polling] = card.querySelectorAll<HTMLButtonElement>(`[data-testid="${TestId.Common.SelectTrigger}"]`);
+    const logging = card.querySelector<HTMLButtonElement>(`[data-testid="${TestId.Common.Switch}"]`);
+    if (!theme || !polling || !logging) throw new Error('Missing settings controls');
+    return { card, theme, polling, logging };
+}
+
+async function selectByKeyboard(trigger: HTMLButtonElement, direction: 'ArrowDown' | 'ArrowUp') {
+    const menu = `${settingsAnchor} [data-testid="${TestId.Common.SelectMenu}"]`;
+    const press = (key: string) =>
+        act(async () => {
+            trigger.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+        });
+    trigger.focus();
+    await press('Enter');
+    expect(container.querySelector(menu)).toBeTruthy();
+    await press(direction);
+    await press('Enter');
+    expect(container.querySelector(menu)).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+}
+
+describe.each(['light', 'dark'] as const)('settings integration in %s mode', theme => {
+    test.each(['config', 'action', 'router'])('%s: edit, save and reset the draft', async mode => {
+        await openDemo(`mode=${mode}`, theme === 'dark');
+        const open = mode === 'router' ? labels.pluginSettings : labels.settingsAction;
+        if (mode !== 'config') {
+            expect(container.querySelector(settingsAnchor)).toBeNull();
+            await click(open);
+        }
+        const controls = settingsControls();
+        const { card, polling, logging } = controls;
+        expect(card.closest('[data-slot] [data-theme]')?.getAttribute('data-theme')).toBe(theme);
+        expect(card.textContent).toContain(labels.theme);
+        if (mode !== 'router') {
+            expect(container.querySelector('main')).toBeNull();
+            expect(card.ownerDocument).toBe(container.querySelector('[aria-label="Контроль Core"]')?.ownerDocument);
+        }
+
+        await selectByKeyboard(controls.theme, theme === 'dark' ? 'ArrowDown' : 'ArrowUp');
+        await selectByKeyboard(polling, 'ArrowDown');
+        expect(controls.theme.textContent).toBe(labels[theme]);
+        expect(polling.textContent).toBe(`5 ${labels.seconds}`);
+        expect(logging.dataset.checked).toBe('true');
+        logging.focus();
+        await act(async () => logging.click());
+        expect(document.activeElement).toBe(logging);
+        expect(logging.dataset.checked).toBe('false');
+        await click(labels.save);
+        expect(card.textContent).toContain(labels.saved);
+
+        await act(async () => logging.click());
+        expect(logging.dataset.checked).toBe('true');
+        await click(labels.resetDefaults);
+        expect(controls.theme.textContent).toBe(labels.autoTheme);
+        expect(polling.textContent).toBe(`3 ${labels.seconds}`);
+        expect(logging.dataset.checked).toBe('false');
+        expect(card.textContent).not.toContain(labels.saved);
+        if (mode !== 'config') {
+            await click(labels.close);
+            expect(container.querySelector(settingsAnchor)).toBeNull();
+            await click(open);
+            const saved = settingsControls();
+            expect(saved.theme.textContent).toBe(labels[theme]);
+            expect(saved.polling.textContent).toBe(`5 ${labels.seconds}`);
+            expect(saved.logging.dataset.checked).toBe('false');
+        }
+        expect(fetch).not.toHaveBeenCalled();
+    });
 });

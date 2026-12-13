@@ -30,7 +30,7 @@ export function SettingsRoot({ preference, children }: { preference: GlobalSetti
     const effectiveTheme = useEffectiveTheme(preference, rootRef);
     const themeRevision = useDshThemeRevision();
     return (
-        <div ref={rootRef} className={`ar-settings-root ${styles.scope}`} data-theme={effectiveTheme}>
+        <div ref={rootRef} className={`ar-settings-root ${styles.root}`} data-theme={effectiveTheme}>
             <style data-theme-revision={themeRevision}>{`${buildCoreThemeStyles()}\n${settingsStyleText}`}</style>
             {children}
         </div>
@@ -42,9 +42,9 @@ function GlobalSettingsContent({ state, isModal, onClose, t }: GlobalSettingsCar
 
     if (!settings) {
         return (
-            <div className="ar-settings-layout">
+            <div className={styles.layout}>
                 {isModal ? <style>{settingsStyleText}</style> : undefined}
-                <section id="agents-router-global-settings" className="ar-settings-card">
+                <section id="agents-router-global-settings" className={styles.card}>
                     <h2>{t('router')}</h2>
                     {error ? <p>{error}</p> : <Spinner />}
                 </section>
@@ -58,30 +58,32 @@ function GlobalSettingsContent({ state, isModal, onClose, t }: GlobalSettingsCar
     };
 
     return (
-        <div className="ar-settings-layout">
+        <div className={styles.layout}>
             {isModal ? <style>{settingsStyleText}</style> : undefined}
-            <section id="agents-router-global-settings" className="ar-settings-card">
-                <div className="ar-settings-heading">
+            <section id="agents-router-global-settings" className={styles.card}>
+                <div className={styles.heading}>
                     <div>
                         <h2>{t('globalSettings')}</h2>
                         <p>{t('settingsStorage')}</p>
                     </div>
-                    <div className="ar-settings-header-right">
-                        <span className="ar-settings-scope">{t('globalScope')}</span>
+                    <div className={styles.headerRight}>
+                        <span className={styles.scope}>{t('globalScope')}</span>
                         {isModal ? (
-                            <button type="button" className="ar-btn ar-btn-sm" onClick={onClose}>
+                            <button type="button" className={styles.button} onClick={onClose}>
                                 &#x2715; {t('close')}
                             </button>
                         ) : null}
                     </div>
                 </div>
                 <form onSubmit={onSave}>
-                    <div className="ar-settings-row">
-                        <span className="ar-settings-copy">
+                    <div className={styles.row}>
+                        <span className={styles.copy}>
                             <strong>{t('theme')}</strong>
                             <small>{t('themeHint')}</small>
                         </span>
                         <ThemedSelect
+                            className={styles.select ?? ''}
+                            triggerClassName={styles.trigger ?? ''}
                             value={settings.theme}
                             disabled={busy}
                             onChange={value => update('theme', value)}
@@ -92,12 +94,14 @@ function GlobalSettingsContent({ state, isModal, onClose, t }: GlobalSettingsCar
                             ]}
                         />
                     </div>
-                    <div className="ar-settings-row">
-                        <span className="ar-settings-copy">
+                    <div className={styles.row}>
+                        <span className={styles.copy}>
                             <strong>{t('polling')}</strong>
                             <small>{t('pollingHint')}</small>
                         </span>
                         <ThemedSelect
+                            className={styles.select ?? ''}
+                            triggerClassName={styles.trigger ?? ''}
                             value={String(settings.pollingIntervalMs)}
                             disabled={busy}
                             onChange={value => {
@@ -114,30 +118,31 @@ function GlobalSettingsContent({ state, isModal, onClose, t }: GlobalSettingsCar
                             ]}
                         />
                     </div>
-                    <div className="ar-settings-row">
-                        <span className="ar-settings-copy">
+                    <div className={styles.row}>
+                        <span className={styles.copy}>
                             <strong id="ar-global-logging-label">{t('globalLogging')}</strong>
                             <small>{t('loggingHint')}</small>
                         </span>
                         <SwitchControl
+                            className={styles.switch ?? ''}
                             checked={settings.globalLogging}
                             disabled={busy}
                             onChange={checked => update('globalLogging', checked)}
                         />
                     </div>
-                    <div className="ar-settings-footer">
+                    <div className={styles.footer}>
                         <div>
                             {error ? (
-                                <span className="ar-settings-error">{error}</span>
+                                <span className={styles.error}>{error}</span>
                             ) : notice ? (
-                                <span className="ar-settings-success">{notice}</span>
+                                <span className={styles.success}>{notice}</span>
                             ) : null}
                         </div>
-                        <div className="ar-settings-buttons">
-                            <button className="ar-btn" type="button" disabled={busy} onClick={resetDefaults}>
+                        <div className={styles.buttons}>
+                            <button className={styles.button} type="button" disabled={busy} onClick={resetDefaults}>
                                 {t('resetDefaults')}
                             </button>
-                            <button className="ar-btn ar-settings-primary" type="submit" disabled={busy}>
+                            <button className={`${styles.button} ${styles.primary}`} type="submit" disabled={busy}>
                                 {t('save')}
                             </button>
                         </div>
