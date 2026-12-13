@@ -57,13 +57,19 @@
     "zod": "^4.6.7"
   },
   "peerDependencies": {
-    "react": "^18.0.0 || ^19.0.0",
-    "@deepseek-ai/cordis": "~4.1.0",
-    "@deepseek-ai/dsh-config-editor": "^0.2.2-rc.5",
-    "@deepseek-ai/dsh-typert-protocol": "^0.2.2-rc.5"
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "@deepseek-ai/cordis": "~4.2.0",
+    "@deepseek-ai/dsh-config-editor": "^0.3.0-rc.1",
+    "@deepseek-ai/dsh-typert-protocol": "^0.3.0-rc.1"
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "~4.2.0",
+    "@deepseek-ai/dsh-config-editor": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-typert-protocol": "0.3.0-rc.1"
   },
   "engines": {
-    "dsh": ">=0.2.2-rc.5"
+    "dsh": ">=0.3.0-rc.1"
   },
   "scripts": {
     "build": "vite build --config ../../configs/packages/dsh-logger/vite.config.ts && vite build --config ../../configs/packages/dsh-logger/vite.client.config.ts",
