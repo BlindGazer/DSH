@@ -12,8 +12,8 @@
     --dsw-alias-button-info-fill: var(--dsh-ui-info);
     --dsw-alias-brand-primary: var(--dsh-ui-accent);
     --dsw-alias-state-error-primary: var(--dsh-ui-danger);
-    --dsw-alias-tooltip-bg: var(--dsh-ui-active);
-    --dsw-alias-tooltip-label: var(--dsh-ui-text);
+    --dsw-alias-tooltip-bg: black;
+    --dsw-alias-tooltip-label: white;
     position: fixed;
     inset: 0;
     display: grid;
