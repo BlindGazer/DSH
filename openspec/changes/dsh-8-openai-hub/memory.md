@@ -38,12 +38,13 @@
 
 - `[x] 5.3`: UsageCache uses the bundled DSH resolveDshHome() helper. Verified host build and 56 tests including default resolution without writes, temporary DSH_HOME, isolation, deletion, restart and junction rejection. Left legacy files untouched.
 
+- `[x] 5.2`: Compared compiled panel CSS with the reference. Restored 98/72 x 4 bars, 20px rings, 605/535/360/285px container rules, spacing, actions and palette. Independent UX review led to stricter demo measurements for wrapping and edge alignment. Compiled CSS and component regressions, root fix/check/build and 668 tests passed. No real browser measurements were available.
+
 ## 4. Current State and Open Tasks
 - **Status:** in-progress
 - **Decision:** Owner reported layout, cache and validation defects and requested a standalone demo. Only change field help in production after explicit preview approval.
-- `[ ] 5.2`: Match panel geometry, including bar width and narrow spacing.
 - `[ ] 5.5`: Update the preview with Core help icons.
 - `[ ] 5.6`: Await approval before changing AccountIdentityFields.tsx.
 
 ## 5. Next Step for Resuming Agent
-- Implement the demo and owner corrections. Preserve the distinction between standalone checks and live DSH verification.
+- Submit the field help preview for review. Do not change production hints without explicit owner approval. Standalone checks are not live DSH verification.

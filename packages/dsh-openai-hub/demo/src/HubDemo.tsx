@@ -29,10 +29,14 @@ export function HubDemo() {
                     <Button size="sm" onClick={demo.toggleLocale}>
                         {demo.locale === 'ru' ? 'EN' : 'RU'}
                     </Button>
+                    <Button size="sm" onClick={demo.measure}>
+                        {demo.labels.measure}
+                    </Button>
                     <Button size="sm" onClick={demo.reset}>
                         {demo.labels.reset}
                     </Button>
                 </div>
+                {demo.results.length > 0 && <output>{demo.results.join(' / ')}</output>}
             </header>
             <div className={styles.stage}>
                 <div className={styles.frame} data-width={demo.width}>

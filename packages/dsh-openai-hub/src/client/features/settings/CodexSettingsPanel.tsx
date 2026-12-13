@@ -63,7 +63,7 @@ export function CodexSettingsPanel({ controller, text, reauthenticateAccount, on
                     <p>{panel.snapshotLoginError}</p>
                 </div>
             ) : undefined}
-            <CollectionAddButton onClick={panel.openLogin}>
+            <CollectionAddButton className={styles.addAccount ?? ''} onClick={panel.openLogin}>
                 {panel.snapshot && panel.snapshot.accounts.length > 1
                     ? text('addAccountWithCount', { count: panel.snapshot.accounts.length })
                     : text('addAccount')}

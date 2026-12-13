@@ -96,7 +96,7 @@ export function CodexModelsAccountEntry({
                                 const value = remainingPercent === undefined ? text('quotaNoData') : percent.format(remainingPercent / 100);
                                 const label = `${limit.name}: ${value}`;
                                 return (
-                                    <Tooltip key={limit.id} content={label}>
+                                    <Tooltip key={limit.id} content={label} side="top">
                                         <span className={styles.quotaIndicator}>
                                             {remainingPercent !== undefined && (
                                                 <CircularProgress value={remainingPercent} size="standard" />
@@ -110,10 +110,7 @@ export function CodexModelsAccountEntry({
                     </div>
                     <span className={styles.modelsUsageActions}>
                         {!needsAttention ? (
-                            <Tooltip
-                                content={text('autoRefreshTooltip')}
-                                triggerElement="span"
-                                {...(styles.autoRefreshTooltipTrigger ? { triggerClassName: styles.autoRefreshTooltipTrigger } : {})}>
+                            <Tooltip content={text('autoRefreshTooltip')} triggerElement="span" side="top">
                                 <SwitchControl
                                     checked={account.autoRefreshLimits}
                                     disabled={autoRefreshBusy}
@@ -121,7 +118,7 @@ export function CodexModelsAccountEntry({
                                 />
                             </Tooltip>
                         ) : undefined}
-                        <Button className={styles.openButton ?? ''} variant="secondary" size="sm" onClick={onOpen}>
+                        <Button variant="secondary" size="sm" tooltip={`${text('settingsAction')}: ${name}`} onClick={onOpen}>
                             <SettingsIcon />
                         </Button>
                     </span>

@@ -5,6 +5,7 @@ export const demoText = {
         dark: 'Темная тема',
         light: 'Светлая тема',
         reset: 'Сбросить данные',
+        measure: 'Измерить панель',
         width: 'Ширина панели'
     },
     en: {
@@ -13,6 +14,7 @@ export const demoText = {
         dark: 'Dark theme',
         light: 'Light theme',
         reset: 'Reset data',
+        measure: 'Measure panel',
         width: 'Panel width'
     }
 };

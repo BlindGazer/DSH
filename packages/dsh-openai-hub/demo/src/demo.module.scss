@@ -22,6 +22,17 @@
     color: var(--dsh-ui-text);
     background: var(--dsh-ui-elevated);
     font: 14px / 1.45 var(--dsw-font-family);
+    color-scheme: light;
+
+    &[data-theme="dark"] {
+        color-scheme: dark;
+    }
+
+    *,
+    *::before,
+    *::after {
+        box-sizing: border-box;
+    }
 }
 
 .toolbar {

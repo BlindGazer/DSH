@@ -159,6 +159,22 @@ it('relocalizes the built, open OpenAI Hub footer, quota and settings without fe
         const { rerender } = render(view());
         const summary = await screen.findByText('Models: 1/1 enabled');
         const row = screen.getByTestId('openai-hub-models-footer-work');
+        // Проверяем подключенные к реальной разметке правила, а не хеши CSS Modules или размеры из jsdom.
+        const bar = row.querySelector('[data-enabled]')?.parentElement;
+        const metrics = bar?.parentElement?.parentElement;
+        if (!bar || !metrics) throw new Error('Missing model count or quota group');
+        const css = document.querySelector('style[data-plugin-css="@kalex/dsh-openai-hub/footer-styles"]')?.textContent ?? '';
+        const rules = css
+            .split(`.${bar.className}{`)
+            .slice(1)
+            .map(rule => rule.split('}')[0]);
+        expect(rules[0]).toContain('width:98px');
+        expect(rules[0]).toContain('height:4px');
+        expect(rules[0]).toContain('flex:none');
+        expect(css.split('@container (width<=360px)')[1]?.split('@container')[0]).toContain(`.${bar.className}{width:72px`);
+        expect(css.split('@container (width<=605px)')[1]?.split('@container')[0]).toContain(
+            `.${metrics.className}{justify-content:space-between`
+        );
         const settingsButton = [...row.querySelectorAll('button')].find(
             button => !button.hasAttribute('data-checked') && !button.textContent?.trim()
         );

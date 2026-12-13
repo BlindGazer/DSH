@@ -4,5 +4,9 @@
         "noEmit": true,
         "types": ["node"]
     },
-    "include": ["../../../packages/dsh-openai-hub/src/**/*", "../../../packages/dsh-openai-hub/demo/src/**/*", "../../../packages/dsh-core/src/scss.d.ts"]
+    "include": [
+        "../../../packages/dsh-openai-hub/src/**/*",
+        "../../../packages/dsh-openai-hub/demo/src/**/*",
+        "../../../packages/dsh-core/src/scss.d.ts"
+    ]
 }

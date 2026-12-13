@@ -22,6 +22,9 @@ it('integrates the real Hub dialogs with local demo data, theme, locale and rese
     expect(within(work).getByText('Модели: 3/11')).toBeTruthy();
     expect(home.querySelectorAll('.dsh-circular-progress')).toHaveLength(2);
     expect(work.querySelectorAll('.dsh-circular-progress')).toHaveLength(1);
+    for (const ring of document.querySelectorAll('.dsh-circular-progress')) {
+        expect([ring.getAttribute('width'), ring.getAttribute('height')]).toEqual(['20', '20']);
+    }
     fireEvent.click(screen.getByText('390 px'));
     expect(home.closest('[data-width]')?.getAttribute('data-width')).toBe('390');
     fireEvent.click(screen.getByText('Темная тема'));
