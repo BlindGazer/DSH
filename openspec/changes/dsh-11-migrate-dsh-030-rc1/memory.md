@@ -45,14 +45,16 @@
 
 - `[x] 6.2`: Local SSE fixture with real Codex/Pi exposed degraded replay due to composite source IDs. Project the exact same account/model to its upstream ID without mutating history. Verified original tool IDs, foreign-account isolation, result replay, final text/usage, abort, invalid JSON, distinct sanitized finishes and stale model rejection. RC1 retry plugin (hub-retry.ts): retries invalid arguments up to five times, not protocol errors. RU/EN limits updated. Repository fix/check, Hub build and all 246 Hub tests passed.
 
+- `[x] 6.3`: Packed Hub in a private RC1 Web profile (hub63.ts), real Remote/credentials/configEditor with synthetic OAuth/catalog and local-only transport. Cancel, two logins, refused credential write, configuration rollback on deletion, recovery, removal and unchanged survivor after restart passed. Checked logs and public responses for fixture leaks. Added regression cases for failed creation in both stores. Repository fix/check and 109 focused tests passed, including sanitized UI diagnostics.
+
 ## 4. Current State and Open Tasks
 - **Status:** in-progress
 - **Open Tasks:**
   - `[ ] 1.2`: Defer the Router-only read proof until the other six packages are verified.
   - `[ ] 4.1`, `[ ] 4.2`, `[ ] 4.3`, `[ ] 4.4`, `[ ] 4.5`: Router delegation, patch preflight, prompt history, agent lifecycle and desktopFiles.
-  - `[ ] 6.3`, `[ ] 6.4`: Hub account isolation and UI-owned polling in client/index.tsx, quotaPolling.ts and client-selection.test.tsx.
+  - `[ ] 6.4`: Hub UI-owned polling in client/index.tsx, quotaPolling.ts and client-selection.test.tsx.
   - `[ ] 7.1`, `[ ] 7.2`, `[ ] 7.3`, `[ ] 7.4`: Proxy discovery, routing, Logger settings and standalone Logger Core.
   - `[ ] 8.1`, `[ ] 8.2`, `[ ] 8.3`, `[ ] 8.4`: Packaged installs, upgrade and rollback, full checks and final review.
 
 ## 5. Next Step for Resuming Agent
-- Start 6.3 with artifacts/dsh11/node_modules/node-win-x64/bin first on PATH. Use https://registry.npmjs.org/ for temporary npm prefixes. Keep unrelated staged changes out of commits. Follow sections 2, 3, 5-7 and verification in 8 without Router, then 1.2, section 4 and integrated checks.
+- Start 6.4 with artifacts/dsh11/node_modules/node-win-x64/bin first on PATH. Use https://registry.npmjs.org/ for temporary npm prefixes. Keep unrelated staged changes out of commits. Follow sections 2, 3, 5-7 and verification in 8 without Router, then 1.2, section 4 and integrated checks.

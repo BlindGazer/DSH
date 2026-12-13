@@ -1667,6 +1667,36 @@ describe('OpenAI Hub host integration', () => {
         }
     });
 
+    it.each(['credential_store', 'account_config'] as const)(
+        'keeps the original account private and usable after a failed %s write',
+        async stage => {
+            const existing = config('work', 'private-existing');
+            const stored = oauth('private-existing');
+            const host = harness({ [existing.credentialKey]: stored });
+            onTestFinished(host.dispose);
+            const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+            void new OpenAICodexAuthService(host.ctx, { accounts: [existing] });
+            const before = await remote().snapshot();
+            if (stage === 'credential_store') {
+                const write = vi.spyOn(host.ctx.credentials, 'set').mockRejectedValueOnce(new Error('private-store-error'));
+                onTestFinished(() => write.mockRestore());
+            } else host.rejectNextConfigEdit();
+            mocks.oauthLogin.mockResolvedValueOnce({
+                type: 'oauth',
+                access: 'private-grant',
+                refresh: 'private-renewal',
+                accountId: 'private-new',
+                expires: Date.now() + 3600000
+            });
+            const failed = await remote().startLogin({ accountLabel: 'personal', authMethod: 'device-code' });
+            expect(failed).toMatchObject({ status: 'error', error: 'OpenAI Hub sign-in failed', accounts: before.accounts });
+            expect(host.values).toEqual(new Map([[existing.credentialKey, stored]]));
+            expect(host.updates).toHaveLength(0);
+            expect(mocks.hostLog).toHaveBeenCalledWith(expect.objectContaining({ phase: 'failed', loginStage: stage }));
+            expect(JSON.stringify([failed, await remote().snapshot(), mocks.hostLog.mock.calls])).not.toContain('private-');
+        }
+    );
+
     it('stores a successful OAuth grant privately and sanitizes provider failures', async () => {
         const host = harness();
         const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
