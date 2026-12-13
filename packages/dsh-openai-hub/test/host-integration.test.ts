@@ -3,12 +3,21 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Context } from '@deepseek-ai/cordis';
+import {
+    AttachmentError,
+    AttachmentId,
+    type AttachmentStore,
+    type ImageAttachmentRef,
+    ImageVariantId,
+    isAttachmentError
+} from '@deepseek-ai/dsh-attachment';
 import type { CredentialRef } from '@deepseek-ai/dsh-credentials';
 import { credentialRef } from '@deepseek-ai/dsh-credentials';
 import type { LlmAdapter, StreamChunk } from '@deepseek-ai/dsh-llm';
 import type { AssistantMessage, AuthInteraction, Provider } from '@earendil-works/pi-ai';
 import { createAssistantMessageEventStream } from '@earendil-works/pi-ai';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { estimateTextAndImageContentTokens } from '@earendil-works/pi-ai/utils/estimate';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { currentNetworkProvider } from '../../dsh-proxy-provider/src/host/services/providerNetwork.ts';
 import { BrowserLoginError } from '../src/host/browser-login-error.ts';
 import type * as CatalogModule from '../src/host/catalog.ts';
@@ -140,7 +149,11 @@ interface TestHost {
     readonly remountAfterConfigEdit: (handler: EditRemount) => void;
     readonly rejectNextConfigEdit: () => void;
 }
-function harness(seed: Record<string, string> = {}, profileDir?: string): TestHost {
+function harness(
+    seed: Record<string, string> = {},
+    profileDir?: string,
+    attachments?: Pick<AttachmentStore, 'readImageRequest' | 'isAttachmentError'>
+): TestHost {
     const values = new Map(Object.entries(seed));
     const calls = { resolved: [] as string[], set: [] as string[], unset: [] as string[] };
     const profileEntry = { options: { name: PackageId }, config: {} as { accounts: AccountConfig[] } };
@@ -199,7 +212,7 @@ function harness(seed: Record<string, string> = {}, profileDir?: string): TestHo
                 return () => undefined;
             }
         },
-        get: { value: (key: string) => (key === 'configEditor' ? configEditor : undefined) }
+        get: { value: (key: string) => (key === 'configEditor' ? configEditor : key === 'attachments' ? attachments : undefined) }
     });
     return {
         ctx,
@@ -322,6 +335,115 @@ describe('OpenAI Hub host integration', () => {
         expect(registeredAdapter(host).providerInfo(ProviderRoute).id).toBe(ProviderRoute);
         expect(ProviderRoute).toBe('openai-hub');
         expect(host.ctx.get(ServiceKey)).toBeUndefined();
+    });
+
+    describe('RC1 image requests', () => {
+        const route = 'work/gpt-alpha';
+        const image: ImageAttachmentRef = {
+            attachmentId: AttachmentId(`sha256:${'a'.repeat(64)}`),
+            width: 4096,
+            height: 2048,
+            bytes: 3000000,
+            mediaType: 'image/png'
+        };
+        const block = { type: 'image', attachment: image } as const;
+        async function setupImages(maxBytes?: number) {
+            const work = config('work', 'account-work');
+            const readImageRequest = vi.fn<AttachmentStore['readImageRequest']>(async (attachment, target) => {
+                const data = new Uint8Array(Math.min(attachment.bytes, target.maxImageBytes));
+                return {
+                    attachment,
+                    variantId: ImageVariantId('preview'),
+                    width: target.width,
+                    height: target.height,
+                    mediaType: 'image/png',
+                    depth: 'uchar',
+                    space: 'srgb',
+                    hasAlpha: false,
+                    bytes: data.byteLength,
+                    data
+                };
+            });
+            const host = harness({ [work.credentialKey]: oauth('account-work') }, undefined, { readImageRequest, isAttachmentError });
+            const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+            void new OpenAICodexAuthService(host.ctx, { accounts: [work] });
+            onTestFinished(host.dispose);
+            const selected: CodexModel = {
+                ...model('gpt-alpha'),
+                input: ['text', 'image'],
+                ...(maxBytes !== undefined && { inputLimits: { images: { resize: { maxWidth: 1024, maxHeight: 320, maxBytes } } } })
+            };
+            mocks.catalog.mockResolvedValueOnce([selected]);
+            await remote().refreshCatalog({ accountLabel: 'work' });
+            const adapter = registeredAdapter(host);
+            const send = async (count: number, attachment = image, extra?: ImageAttachmentRef) => {
+                const content = Array.from({ length: count }, () => ({ ...block, attachment }));
+                if (extra) content.push({ ...block, attachment: extra });
+                const chunks: StreamChunk[] = [];
+                for await (const chunk of adapter.stream({ provider: ProviderRoute, model: route, messages: [{ role: 'user', content }] }))
+                    chunks.push(chunk);
+                return chunks;
+            };
+            return { adapter, readImageRequest, send };
+        }
+
+        it('inherits stricter catalog limits, floors base64 groups and prices retained occurrences without reading files', async () => {
+            const { adapter, readImageRequest, send } = await setupImages(400003);
+            const target = adapter.imageRequestTarget(ProviderRoute, route, image);
+            expect(target).toEqual({ width: 640, height: 320, maxImageBytes: 300000, imageTargetBytes: 300000 });
+            const prices = adapter.imageRequestPricing(ProviderRoute, route)?.priceImages([block, block, { ...block, offloaded: true }]);
+            expect(prices).toHaveLength(3);
+            const perImage = estimateTextAndImageContentTokens([{ type: 'image', mimeType: 'image/png', data: '' }]);
+            expect(prices?.reduce((total, item) => total + item.visualTokens, 0)).toBe(2 * perImage);
+            expect(prices?.[0]?.text).toContain('640x320px');
+            expect(prices?.[1]).toEqual(prices?.[0]);
+            expect(prices?.[2]).toMatchObject({ visualTokens: 0, text: expect.stringContaining('omitted') });
+            expect(adapter.imageRequestPricing(ProviderRoute, 'work/gpt-beta')?.priceImages([block])).toMatchObject([
+                { visualTokens: 0, text: expect.stringContaining('text only') }
+            ]);
+            for (const retired of ['work/old', 'removed/gpt-alpha', 'legacy'])
+                expect(adapter.imageRequestPricing(ProviderRoute, retired)).toBeUndefined();
+            expect(readImageRequest).not.toHaveBeenCalled();
+            const extra = { ...image, attachmentId: AttachmentId(`sha256:${'b'.repeat(64)}`), bytes: 7 };
+            await send(2, image, extra);
+            expect(readImageRequest).toHaveBeenCalledTimes(2);
+            expect(readImageRequest).toHaveBeenCalledWith(image, target, expect.any(AbortSignal));
+            expect(readImageRequest).toHaveBeenCalledWith(extra, target, expect.any(AbortSignal));
+            const message = mocks.providerStream.mock.calls[0]?.[1].messages[0];
+            if (message?.role !== 'user' || !Array.isArray(message.content)) throw new Error('Missing user images');
+            expect(message.content.flatMap(item => (item.type === 'image' ? [item.data.length] : []))).toEqual([400000, 400000, 12]);
+        });
+
+        it('fits 20 MiB after encoding but rejects the next occurrence before transport', async () => {
+            const { adapter, readImageRequest, send } = await setupImages();
+            expect(adapter.imageRequestTarget(ProviderRoute, route, image)).toMatchObject({
+                maxImageBytes: 786432,
+                imageTargetBytes: 786432
+            });
+            await send(20);
+            expect(readImageRequest).toHaveBeenCalledOnce();
+            const message = mocks.providerStream.mock.calls[0]?.[1].messages[0];
+            if (message?.role !== 'user' || !Array.isArray(message.content)) throw new Error('Missing user images');
+            expect(message.content.reduce((sum, item) => (item.type === 'image' ? sum + item.data.length : sum), 0)).toBe(20 * 1024 * 1024);
+            await expect(send(21)).rejects.toMatchObject({
+                failure: { code: 'IMAGE_OFFLOAD_REQUIRED', offloadImages: 1, message: expect.stringContaining('send fewer images') }
+            });
+            await expect(send(51, { ...image, bytes: 7 })).rejects.toMatchObject({
+                failure: { code: 'IMAGE_OFFLOAD_REQUIRED', offloadImages: 10 }
+            });
+            expect(mocks.providerStream).toHaveBeenCalledOnce();
+        });
+
+        it('keeps an impossible image size distinct without exposing the attachment error', async () => {
+            const { readImageRequest, send } = await setupImages(4);
+            readImageRequest.mockRejectedValueOnce(new AttachmentError('private image detail', 'IMAGE_REQUEST_TOO_LARGE'));
+            await expect(send(1)).rejects.toMatchObject({
+                code: 'IMAGE_REQUEST_TOO_LARGE',
+                message: 'OpenAI Hub request failed: an image is still too large after resizing; use a smaller image'
+            });
+            expect(mocks.providerStream).not.toHaveBeenCalled();
+            expect(JSON.stringify(mocks.hostLog.mock.calls)).not.toContain('private image detail');
+        });
     });
 
     it('keeps per-account credentials isolated and routes resolve/prepare/stream to the upstream model', async () => {

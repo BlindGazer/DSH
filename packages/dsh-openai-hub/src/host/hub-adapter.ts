@@ -32,6 +32,8 @@ const failureDescriptions = new Map([
     ['STREAM_CLOSED', 'response stream closed before completion'],
     ['MALFORMED_RESPONSE', 'model returned an invalid response'],
     ['REQUEST_HEADERS', 'could not prepare request headers'],
+    ['IMAGE_OFFLOAD_REQUIRED', 'request exceeds the image size or count limit; send fewer images'],
+    ['IMAGE_REQUEST_TOO_LARGE', 'an image is still too large after resizing; use a smaller image'],
     ['UNSUPPORTED_CONTENT', 'model or provider cannot handle the request content'],
     ['UNSUPPORTED_OPTION', 'provider does not support a request option'],
     ['UNSUPPORTED_REASONING_EFFORT', 'model does not support the selected reasoning effort']
@@ -106,7 +108,8 @@ export class HubAdapter extends LlmAdapter {
             maxRequestImages: 50,
             imageOffloadCountQuantum: 10,
             requestImagePixelBudget: 4194304,
-            requestImageMaxBytes: 1048576,
+            // Не задаем maxImageBytes: явный предел заменил бы более строгий лимит из каталога.
+            requestImageBudgetCount: 20,
             retryPolicy: this.providerRetryPolicy(),
             piProvider: createCodexProvider(account.catalog, account.config.models),
             modelErrors: new Map(),
@@ -147,6 +150,17 @@ export class HubAdapter extends LlmAdapter {
             resolveAttachments: () => this.ctx.get('attachments')
         });
         return { account, accountLabel, upstreamModelId, adapter, published };
+    }
+    override imageRequestPricing(provider: string, model: string): ReturnType<LlmAdapter['imageRequestPricing']> {
+        if (provider !== ProviderRoute) return undefined;
+        let resolved: ReturnType<HubAdapter['resolve']>;
+        try {
+            resolved = this.resolve(model);
+        } catch {
+            // История может ссылаться на отключенную модель или удаленную учетную запись.
+            return undefined;
+        }
+        return resolved.adapter.imageRequestPricing(ProviderRoute, resolved.upstreamModelId);
     }
     override imageRequestTarget(
         _provider: string,
@@ -216,9 +230,12 @@ export class HubAdapter extends LlmAdapter {
                 durationMs: Date.now() - startedAt,
                 accountLabel
             });
-            const failure =
-                error instanceof LlmError ? error.failure : { code: 'PI_AI_ERROR', message: error instanceof Error ? error.message : '' };
-            throw LlmError.fromFailure(publicRequestFailure(failure));
+            if (error instanceof LlmError) throw LlmError.fromFailure(publicRequestFailure(error.failure));
+            const code =
+                this.ctx.get('attachments')?.isAttachmentError(error) && error.code === 'IMAGE_REQUEST_TOO_LARGE'
+                    ? error.code
+                    : 'PI_AI_ERROR';
+            throw LlmError.fromFailure(publicRequestFailure({ code, message: error instanceof Error ? error.message : '' }));
         }
     }
     override async *stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
