@@ -36,11 +36,12 @@
 
 - `[x] 5.4`: New account fields validate on change or submit, including generated IDs. Editing validates immediately. Three failing cases reproduced the issue before the fix; all 73 UI tests passed afterwards. Updated both guides.
 
+- `[x] 5.3`: UsageCache uses the bundled DSH resolveDshHome() helper. Verified host build and 56 tests including default resolution without writes, temporary DSH_HOME, isolation, deletion, restart and junction rejection. Left legacy files untouched.
+
 ## 4. Current State and Open Tasks
 - **Status:** in-progress
 - **Decision:** Owner reported layout, cache and validation defects and requested a standalone demo. Only change field help in production after explicit preview approval.
 - `[ ] 5.2`: Match panel geometry, including bar width and narrow spacing.
-- `[ ] 5.3`: Replace hardcoded dsh folder in usage-cache.ts with DSH data root.
 - `[ ] 5.5`: Update the preview with Core help icons.
 - `[ ] 5.6`: Await approval before changing AccountIdentityFields.tsx.
 

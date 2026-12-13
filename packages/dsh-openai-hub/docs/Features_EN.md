@@ -35,7 +35,7 @@ Automatic quota refresh is configured per account and enabled by default. If no 
 
 If the first model list request after sign-in or a manual **Refresh models** request fails, Hub shows one notification for that account. Background retries, returning to the tab and quota refreshes do not trigger these notifications. Opening the panel does not replay earlier errors.
 
-Hub stores the latest data separately for each account and restores it on startup. Turning off auto-refresh does not discard it.
+Hub stores its cache in the `openai-hub` folder under the DSH home directory (`~/.dsh/openai-hub` by default, or `$DSH_HOME/openai-hub` if configured). It keeps profiles and accounts separate and restores the data on startup. Turning off auto-refresh does not discard it.
 
 - **Limits** remain available even if a new response contains no limit windows.
 - **Credits** shows the ordinary balance. A failed request or missing credit information leaves it unchanged. An explicit response that there are no credits clears it.

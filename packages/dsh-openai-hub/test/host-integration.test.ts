@@ -19,12 +19,6 @@ import { credentialRefForAccount, PackageId, ProviderRoute, ServiceKey } from '.
 import type { OpenAIHubLogEvent } from '../src/shared/logging.ts';
 import type { OpenAIHubRemote } from '../src/shared/remote.ts';
 
-const { homedir } = vi.hoisted(() => ({ homedir: vi.fn<() => string>() }));
-vi.mock(import('node:os'), async importOriginal => {
-    const os = await importOriginal();
-    return { ...os, homedir: () => homedir() || os.homedir() };
-});
-
 const mocks = vi.hoisted(() => ({
     oauthLogin: vi.fn(),
     hostLog: vi.fn<(event: OpenAIHubLogEvent) => void>(),
@@ -231,7 +225,10 @@ function registeredAdapter(host: TestHost): LlmAdapter {
     if (!adapter) throw new Error('OpenAI Hub adapter was not registered');
     return adapter;
 }
+let testHome: string;
 beforeEach(() => {
+    testHome = mkdtempSync(join(tmpdir(), 'dsh-hub-host-'));
+    vi.stubEnv('DSH_HOME', join(testHome, 'data'));
     vi.stubEnv('DSH_PROFILE_DIR', '');
     vi.stubEnv('DSH_PROFILE_PATH', '');
     vi.clearAllMocks();
@@ -248,7 +245,10 @@ beforeEach(() => {
     mocks.catalog.mockResolvedValue([model('gpt-alpha'), model('gpt-beta')]);
 });
 
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+    vi.unstubAllEnvs();
+    rmSync(testHome, { recursive: true, force: true });
+});
 
 describe('OpenAI Hub host integration', () => {
     it('starts without dsh-logger and never reads the uninjected property', async () => {
@@ -1224,11 +1224,9 @@ describe('OpenAI Hub host integration', () => {
     });
 
     it('restores independent reset counts without inventing usage or fetching cards on snapshots', async () => {
-        const home = mkdtempSync(join(tmpdir(), 'dsh-reset-'));
-        homedir.mockReturnValue(home);
         const work = config('work', 'quota-work');
         const other = config('other', 'quota-other');
-        const host = harness({ [work.credentialKey]: oauth('quota-work'), [other.credentialKey]: oauth('quota-other') }, home);
+        const host = harness({ [work.credentialKey]: oauth('quota-work'), [other.credentialKey]: oauth('quota-other') }, testHome);
         try {
             const { OpenAICodexAuthService } = await import('../src/host/index.ts');
             const mount = () => new OpenAICodexAuthService(host.ctx, { accounts: [work, other] });
@@ -1280,8 +1278,6 @@ describe('OpenAI Hub host integration', () => {
             expect(afterDelete.accounts[1]?.usageResetCredits).toBe(3);
         } finally {
             host.dispose();
-            homedir.mockReset();
-            rmSync(home, { recursive: true, force: true });
         }
     });
 
@@ -1308,10 +1304,8 @@ describe('OpenAI Hub host integration', () => {
     });
 
     it('refreshes the reset count after confirmed redemption despite a pending poll and failed usage', async () => {
-        const home = mkdtempSync(join(tmpdir(), 'dsh-reset-'));
-        homedir.mockReturnValue(home);
         const work = config('work', 'quota-work');
-        const host = harness({ [work.credentialKey]: oauth('quota-work') }, home);
+        const host = harness({ [work.credentialKey]: oauth('quota-work') }, testHome);
         const request = { accountLabel: 'work' };
         const now = Date.now();
         const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
@@ -1358,23 +1352,20 @@ describe('OpenAI Hub host integration', () => {
         } finally {
             clock.mockRestore();
             host.dispose();
-            homedir.mockReset();
-            rmSync(home, { recursive: true, force: true });
         }
     });
 
     it('restores the last successful windows and latest credits after a Host restart and rename', async () => {
-        const home = mkdtempSync(join(tmpdir(), 'dsh-quota-'));
-        const profile = join(home, 'profile');
-        const cache = join(home, 'dsh', 'openai-hub');
-        homedir.mockReturnValue(home);
+        const profile = join(testHome, 'profile');
+        const cache = join(testHome, 'data', 'openai-hub');
+        mkdirSync(profile);
+        const work = config('work', 'quota-work');
+        const neighbor = config('neighbor', 'quota-neighbor');
+        const seed = { [work.credentialKey]: oauth('quota-work'), [neighbor.credentialKey]: oauth('quota-neighbor') };
+        const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+        const first = harness(seed, profile);
+        const second = harness(seed, profile);
         try {
-            mkdirSync(profile);
-            const work = config('work', 'quota-work');
-            const neighbor = config('neighbor', 'quota-neighbor');
-            const seed = { [work.credentialKey]: oauth('quota-work'), [neighbor.credentialKey]: oauth('quota-neighbor') };
-            const { OpenAICodexAuthService } = await import('../src/host/index.ts');
-            const first = harness(seed, profile);
             void new OpenAICodexAuthService(first.ctx, { accounts: [work, neighbor] });
             const limits = [{ name: 'Codex', usedPercent: 42, windowSeconds: 18000, resetAt: Date.now() + 1000 }];
             mocks.usage.mockResolvedValueOnce({ limited: false, limits, credits: { hasCredits: true, unlimited: false, balance: '7' } });
@@ -1410,7 +1401,6 @@ describe('OpenAI Hub host integration', () => {
             }
             first.dispose();
 
-            const second = harness(seed, profile);
             void new OpenAICodexAuthService(second.ctx, { accounts: [{ ...work, accountLabel: 'renamed' }, neighbor] });
             const restored = await remote().snapshot();
             expect(restored.accounts).toMatchObject([
@@ -1433,10 +1423,9 @@ describe('OpenAI Hub host integration', () => {
             expect(contents.join()).not.toMatch(/quota-work|action-card-id|credentialKey/);
             await remote().deleteAccount({ accountLabel: 'renamed' });
             expect(readdirSync(cache)).toStrictEqual([]);
-            second.dispose();
         } finally {
-            homedir.mockReset();
-            rmSync(home, { recursive: true, force: true });
+            first.dispose();
+            second.dispose();
         }
     });
 

@@ -105,6 +105,7 @@
   "devDependencies": {
     "@deepseek-ai/cordis": "~4.1.0",
     "@deepseek-ai/dsh-config-editor": "^0.2.2-rc.5",
+    "@deepseek-ai/dsh-home-paths": "0.2.2-rc.5",
     "@testing-library/react": "16.3.3",
     "jsdom": "31.0.1",
     "qrcode.react": "4.2.0"
