@@ -16,6 +16,8 @@
 - **Decision:** Fit the actual panel width, including narrow containers in wide windows. Preview home with both limits and work with weekly only. Derive the displayed limits from data, not account names.
 - **Decision:** See design.md for approved layouts. Keep config and routing IDs; display home/Astra. Only initial post-login list loading and explicit list refresh failures notify. Keep the reset count separate from ordinary credits.
 
+- **Q:** Approve the help preview or adjust it? -> **A:** The owner requested a revised panel mockup: match the 760px layout at 559.11px with some margin. The screenshot measures the footer inside the dialog, not the outer preview frame. No production changes until approval.
+
 ## 3. Progress and Completed Tasks
 - The owner requested side-by-side name and ID fields in both forms, with the name first, and confirmed the other decisions. Keep stacked labels on account panels.
 - Offline component preview for review: docs/backlog/files/dsh-8-preview.html. Simulated actions only, not verified in a running DSH instance. Planning artifacts complete and strict validation passed.
@@ -42,10 +44,12 @@
 
 - `[x] 5.5`: Separate offline docs/backlog/files/dsh-8-hints.html opens Add with Core Tooltip and InfoIcon beside labels. Verified focus and pointer events on both fields in Add and Rename, empty submission and visible ID warning in the standalone DOM. Original reference and production fields unchanged.
 
+- `[x] 5.7`: Built the offline 559.11px proposal. Verified compiled container rules, RU/EN demo data, five width controls and the extra Home limit in DOM tests. Browser geometry and owner approval are pending.
+
 ## 4. Current State and Open Tasks
 - **Status:** in-progress
 - **Decision:** Awaiting owner review of dsh-8-hints.html. Only change field help in production after explicit preview approval.
 - `[ ] 5.6`: Await approval before changing AccountIdentityFields.tsx.
 
 ## 5. Next Step for Resuming Agent
-- Submit the field help preview for review. Do not change production hints without explicit owner approval. Standalone checks are not live DSH verification.
+- Await review of docs/backlog/files/dsh-8-panel-559.html. Preview only: footer width excludes the frame, 540-605px uses compact gaps and the original chart sizes, below 540px stacks. Preserve the 559.11px screenshot fixture and optional second limit. No production changes yet. Standalone checks are not live DSH verification.
