@@ -35,4 +35,4 @@
 - **Open Tasks:** None. The owner handled visual verification. No agent screenshots.
 
 ## 5. Next Step for Resuming Agent
-- Wait for the owner's archive request. Before archiving, verify and clean up only the temporary comparison artifacts after acceptance.
+- Owner requested archiving and confirmed sync of both capabilities and inclusion of the unrelated staged PNG deletion in the archive commit. The five new requirements and nine scenarios are in the main specs. Use the archived design record for comparison results, not the temporary probe.
