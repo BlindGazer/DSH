@@ -1,26 +1,3 @@
-.jump {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 4px;
-    height: 28px;
-    padding: 0 10px;
-    border: 1px solid var(--settings-border-strong);
-    border-radius: 6px;
-    background: transparent;
-    color: var(--settings-text);
-    font: inherit;
-    font-size: 12px;
-    line-height: 18px;
-    cursor: pointer;
-    &:hover {
-        background: var(--settings-hover);
-    }
-    span {
-        font-size: 13px;
-        line-height: 1;
-    }
-}
 .root,
 .layout {
     --settings-surface: var(--dsh-ui-surface);
@@ -118,7 +95,6 @@
 }
 .trigger:focus-visible,
 .switch:focus-visible,
-.jump:focus-visible,
 .button:focus-visible {
     outline: 2px solid var(--settings-accent);
     outline-offset: 2px;

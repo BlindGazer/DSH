@@ -69,6 +69,31 @@ test.each(['core', 'combined'])('Core controls in %s share the page but not the 
     expect(control?.querySelector('#workspace-name')).toBeNull();
 });
 
+test.each(['light', 'dark'])('memory budget hint opens on hover and keyboard focus in %s mode', async theme => {
+    await openDemo('mode=router', theme === 'dark');
+    const router = container.querySelector('main');
+    const card = [...container.querySelectorAll('main article')].find(node => node.textContent?.includes(labels.memoryBudget));
+    const info = card?.querySelector('button');
+    if (!info) throw new Error('Missing memory budget hint button');
+    expect(info.querySelector('svg')).toBeTruthy();
+    expect(card?.textContent).not.toContain('?');
+    expect(router?.dataset.theme).toBe(theme);
+    expect(router?.textContent).not.toContain(labels.memoryBudgetHint);
+    await act(async () => info.focus());
+    expect(document.activeElement).toBe(info);
+    expect(router?.textContent).toContain(labels.memoryBudgetHint);
+    await act(async () => info.blur());
+    expect(router?.textContent).not.toContain(labels.memoryBudgetHint);
+    await act(async () => {
+        info.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }));
+    });
+    expect(router?.textContent).toContain(labels.memoryBudgetHint);
+    await act(async () => {
+        info.dispatchEvent(new PointerEvent('pointerout', { bubbles: true, pointerType: 'mouse' }));
+    });
+    expect(router?.textContent).not.toContain(labels.memoryBudgetHint);
+});
+
 test('theme changes in place without replacing the long example or its metrics', async () => {
     await openDemo('example=long');
     const router = container.querySelector('main');
@@ -106,26 +131,39 @@ test('reloading the same example restores the initial working set', async () => 
 
 const settingsAnchor = '#agents-router-global-settings';
 
+async function openSettings(mode: string) {
+    if (mode === 'router') return click(labels.pluginSettings);
+    const button = container.querySelector<HTMLButtonElement>('[data-slot="plugins.detail.actions"] button');
+    if (!button) throw new Error('Missing plugin settings action');
+    expect(button.textContent).toBe('');
+    expect(button.querySelector('svg')).toBeTruthy();
+    await act(async () => button.focus());
+    expect(button.closest('[data-theme]')?.textContent).toContain(labels.settingsAction);
+    await act(async () => {
+        button.click();
+        button.blur();
+    });
+}
+
 test.each(['router', 'action'])('%s: close settings during loading and after a failed request', async mode => {
+    await openDemo(`mode=${mode}`);
     const { globalSettingsApi } = await import('../src/client/features/global-settings/globalSettingsApi.ts');
     const load = vi.spyOn(globalSettingsApi, 'load');
-    const open = mode === 'router' ? labels.pluginSettings : labels.settingsAction;
     try {
-        await openDemo(`mode=${mode}`);
         load.mockImplementationOnce(
             signal =>
                 new Promise((_, reject) => {
                     signal?.addEventListener('abort', () => reject(new Error('Cancelled')), { once: true });
                 })
         );
-        await click(open);
+        await openSettings(mode);
         expect(container.querySelector(`${settingsAnchor} [data-testid="${TestId.Common.Loading}"]`)).toBeTruthy();
         await click(labels.close);
         expect(container.querySelector(settingsAnchor)).toBeNull();
         expect(load.mock.calls[0]?.[0]?.aborted).toBe(true);
 
         load.mockRejectedValueOnce(new Error('Settings unavailable'));
-        await click(open);
+        await openSettings(mode);
         expect(container.querySelector(settingsAnchor)?.textContent).toContain('Settings unavailable');
         await click(labels.close);
         expect(container.querySelector(settingsAnchor)).toBeNull();
@@ -161,10 +199,9 @@ async function selectByKeyboard(trigger: HTMLButtonElement, direction: 'ArrowDow
 describe.each(['light', 'dark'] as const)('settings integration in %s mode', theme => {
     test.each(['config', 'action', 'router'])('%s: edit, save and reset the draft', async mode => {
         await openDemo(`mode=${mode}`, theme === 'dark');
-        const open = mode === 'router' ? labels.pluginSettings : labels.settingsAction;
         if (mode !== 'config') {
             expect(container.querySelector(settingsAnchor)).toBeNull();
-            await click(open);
+            await openSettings(mode);
         }
         const controls = settingsControls();
         const { card, polling, logging } = controls;
@@ -197,7 +234,7 @@ describe.each(['light', 'dark'] as const)('settings integration in %s mode', the
         if (mode !== 'config') {
             await click(labels.close);
             expect(container.querySelector(settingsAnchor)).toBeNull();
-            await click(open);
+            await openSettings(mode);
             const saved = settingsControls();
             expect(saved.theme.textContent).toBe(labels[theme]);
             expect(saved.polling.textContent).toBe(`5 ${labels.seconds}`);

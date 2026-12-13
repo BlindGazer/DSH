@@ -1,4 +1,4 @@
-import { cx, type DshActiveLocale, Tooltip } from '@kalex/dsh-core';
+import { cx, type DshActiveLocale, InfoIcon, Tooltip } from '@kalex/dsh-core';
 import type React from 'react';
 import type { RouterStateResponse } from '../../../shared/models/RouterModels.ts';
 import styles from '../../app/routerStyles.module.scss';
@@ -39,8 +39,8 @@ export function KpiStrip({ data, t, lastPoint, percent, locale }: KpiStripProps)
                 title={
                     <span className={styles.kpiTitle}>
                         {t('memoryBudget')}
-                        <Tooltip content={t('memoryBudgetHint')} triggerElement="span">
-                            <span className={styles.help}>?</span>
+                        <Tooltip content={t('memoryBudgetHint')}>
+                            <InfoIcon />
                         </Tooltip>
                     </span>
                 }

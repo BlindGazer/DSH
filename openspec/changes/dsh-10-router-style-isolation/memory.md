@@ -12,6 +12,8 @@
 - **Q:** Start implementation with the demo and keep production styles unchanged until baseline capture? -> **A:** Yes, start with the demo.
 - **Q:** Browser tool or owner captures? -> **A:** Owner asked how the tool would connect and whether a new profile was needed. No choice yet. No profile creation, browser launch or configuration changes.
 - **Q:** Replace the pre-edit browser gate with DOM and compiled CSS evidence? -> **A:** Yes. Update existing items 2.1, 2.2 and 4.x. Compare against ee74047. Browser screenshots and live DSH checks are a separate final step, not a prerequisite for implementation.
+- **Q:** Update 4.3 or add a new task for InfoIcon? -> **A:** Update 4.3. The owner completed the visual check and removed the browser and screenshot requirement for the agent.
+- **Q:** Include the plugin settings gear in 4.3? -> **A:** Yes. Match the OpenAI Hub icon-only action without changing the Router header.
 - **Decision:** Core Modal and Tabs share ar-modal, ar-modal-card and ar-tabs selectors with Router. Source overlap is proven, browser impact is not. Keep theme markers, slot IDs and the settings anchor. Do not edit Core or other plugins.
 
 ## 3. Progress and Completed Tasks
@@ -26,12 +28,11 @@
 - [x] 3.3: Mounted the shipped client alongside real Core controls. Both inline and extracted CSS matched Core alone. Reintroducing each old stylesheet failed with the expected 5 and 4 extra rules. 106 Router tests, package build and verify passed.
 - [x] 4.1: 40 paired DOM fragments matched without class names. No Router or settings rules matched Core in either theme. Declaration differences limited to removed scope markers and settings. See design.md. Bilingual release notes added.
 - [x] 4.2: Independent reviewer approved the code after aligning root Vitest CSS compilation, keeping both dialogs closable on loading/error and interpolating demo path counts. Only the demo count changed in 14 of 40 captures. Repo fix/check, 639 tests in 101 files, build of all seven packages and strict validation passed. Both release tests passed after build.
+- [x] 4.3: Core InfoIcon in the default Tooltip trigger and Core SettingsIcon in a small Button. Both themes passed hover, focus and settings action tests. Load the demo before spying on settings so the URL selects the requested slot. Repo fix/check/build and 641 tests passed.
 
 ## 4. Current State and Open Tasks
-- **Status:** in-progress
-- No browser control. Use JSDOM for DOM and selector comparisons only. Defer visual evidence until 4.3.
-- **Open Tasks:**
-  - `[ ] 4.3`: Browser comparison and live DSH verification. Wait for owner acceptance before cleaning up temporary evidence.
+- **Status:** ready-for-review
+- **Open Tasks:** None. The owner handled visual verification. No agent screenshots.
 
 ## 5. Next Step for Resuming Agent
-- Only 4.3 remains: browser access and owner acceptance are required. Keep the saved DOM and CSS from ee74047 until acceptance. No browser screenshots yet. The Core CSS references unresolved Montserrat files; check actual font before comparisons. Do not reset release notes again.
+- Wait for the owner's archive request. Before archiving, verify and clean up only the temporary comparison artifacts after acceptance.

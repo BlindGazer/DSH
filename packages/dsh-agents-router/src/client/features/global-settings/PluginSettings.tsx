@@ -1,4 +1,4 @@
-import type { DshLocalizedSlotProps } from '@kalex/dsh-core';
+import { Button, type DshLocalizedSlotProps, SettingsIcon } from '@kalex/dsh-core';
 import type React from 'react';
 import { useState } from 'react';
 import { PACKAGE_ID } from '../../../shared/constants/constants.ts';
@@ -18,17 +18,17 @@ export function PluginSettingsAction({ subject, t }: PluginSettingsActionProps):
 
     return (
         <SettingsRoot preference="auto">
-            <button
-                className={styles.jump}
-                type="button"
+            <Button
+                variant="secondary"
+                size="sm"
+                tooltip={t('settingsAction')}
                 onClick={() => {
                     const card = document.getElementById('agents-router-global-settings');
                     if (subject.kind === 'bundle' && card) card.scrollIntoView({ behavior: 'smooth', block: 'center' });
                     else setModalOpen(true);
                 }}>
-                <span>&#x2699;</span>
-                {t('settingsAction')}
-            </button>
+                <SettingsIcon />
+            </Button>
             {modalOpen ? (
                 <div className={styles.modalBackdrop}>
                     <GlobalSettingsCard t={t} isModal onClose={() => setModalOpen(false)} />

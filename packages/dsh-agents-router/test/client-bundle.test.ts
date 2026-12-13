@@ -193,10 +193,7 @@ test('client bundle registers under the package name expected by the host', asyn
     const rowAction = actionTab.component({ t: translate, subject: { kind: 'row', pkg: { name: pkg.name } } });
     assert.ok(rowAction);
     const rowActionChildren = (rowAction as RuntimeObject).props as RuntimeObject;
-    const settingsAction = asElement((rowActionChildren.children as RuntimeValue[])[0]);
-    assert.equal(settingsAction.tag, 'button');
-    const actionChildren = settingsAction.props.children as RuntimeValue[];
-    assert.equal(actionChildren[1], 'Settings');
+    const action = (rowActionChildren.children as RuntimeValue[])[0];
     assert.equal(settingsTab.id, 'agents-router-global-settings');
     assert.equal(settingsTab.key, pkg.name);
     const view = asElement(settingsTab.component({ t: translate }));
@@ -212,10 +209,7 @@ test('client bundle registers under the package name expected by the host', asyn
     assert.match(inline, /--dsh-ui-accent/);
     assert.equal(card.tag, 'section');
     assert.equal(card.props.id, 'agents-router-global-settings');
-    for (const css of [inline, styles]) {
-        assert.include(css, `.${String(settingsAction.props.className)}{`);
-        assert.include(css, `.${String(card.props.className)}{`);
-    }
+    for (const css of [inline, styles]) assert.include(css, `.${String(card.props.className)}{`);
     const nodes: RenderedElement[] = [];
     const visit = (value: RuntimeValue): void => {
         if (Array.isArray(value)) {
@@ -235,6 +229,13 @@ test('client bundle registers under the package name expected by the host', asyn
     assert.ok(row?.props.className);
     assert.equal(nodes.filter(node => node.props.className === row.props.className).length, 3);
     for (const css of [inline, styles]) assert.include(css, `.${String(row.props.className)}{`);
+    nodes.length = 0;
+    visit(asElement(action));
+    const gear = nodes.find(node => node.tag === 'button');
+    assert.ok(gear);
+    assert.include(String(gear.props.className), 'dsh-btn-sm');
+    assert.equal(asElement(gear.props.children).tag, 'svg');
+    for (const css of [inline, styles]) assert.include(css, '.dsh-btn-sm');
     for (const dispose of disposers) dispose();
     assert.equal(dictionaries.size, 0);
 });
