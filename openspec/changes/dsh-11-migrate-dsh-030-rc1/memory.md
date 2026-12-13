@@ -19,11 +19,13 @@
 
 - `[x] 2.1`: Five engines updated; clean frozen install and repo install passed with pnpm 12.16.1. All 32 DSH packages resolve to RC1, Cordis 4.2.0, Schemastery 3.20.0, React and DOM 19.3.1. verify:code-sharing passed including emitted Hub peer imports. pnpm fix ran check: lint passed; Hub TS2561 on requestImageMaxBytes is pending 6.1. Router's old React assertion belongs to 3.1.
 
+- `[x] 2.2`: All four release jobs pin Node 26.13.1. Hub engine matches CLI, updated RU/EN developer and Hub instructions. Both CLI baselines verified in 1.1. Release tests: 49 passed.
+
 ## 4. Current State and Open Tasks
 - **Status:** in-progress
 - **Open Tasks:**
   - `[ ] 1.2`: Defer the Router-only read proof until the other six packages are verified.
-  - `[ ] 2.2`, `[ ] 2.3`, `[ ] 2.4`: Align CI, Hub Node engine, release checks and installation docs.
+  - `[ ] 2.3`, `[ ] 2.4`: Align release checks and installation docs.
   - `[ ] 3.1`, `[ ] 3.2`, `[ ] 3.3`, `[ ] 3.4`: Vite, React, Core types, theme and managed styles.
   - `[ ] 4.1`, `[ ] 4.2`, `[ ] 4.3`, `[ ] 4.4`, `[ ] 4.5`: Router delegation, patch preflight, prompt history, agent lifecycle and desktopFiles.
   - `[ ] 5.1`, `[ ] 5.2`, `[ ] 5.3`, `[ ] 5.4`: Workspace write guards, working directory, client menu, worktrees and access.
@@ -32,4 +34,4 @@
   - `[ ] 8.1`, `[ ] 8.2`, `[ ] 8.3`, `[ ] 8.4`: Packaged installs, upgrade and rollback, full checks and final review.
 
 ## 5. Next Step for Resuming Agent
-- Start 2.2 with artifacts/dsh11/node_modules/node-win-x64/bin first on PATH. Use the project registry for temporary npm prefixes. Keep unrelated staged changes out of commits. Follow sections 2, 3, 5-7 and verification in 8 without Router, then 1.2, section 4 and integrated checks.
+- Start 2.3 with artifacts/dsh11/node_modules/node-win-x64/bin first on PATH. Use the project registry for temporary npm prefixes. Keep unrelated staged changes out of commits. Follow sections 2, 3, 5-7 and verification in 8 without Router, then 1.2, section 4 and integrated checks.

@@ -1,6 +1,6 @@
 # Installation and verification
 
-Requires DSH `>=0.2.2-rc.5`, Node.js `>=22.19.0` for CLI installation, and a ChatGPT account with Codex access.
+Requires DSH `>=0.3.0-rc.1` and a ChatGPT account with Codex access. The CLI requires Node.js `^24.22.3 || >=26.13.1`. Desktop includes its own runtime.
 
 ## From a GitHub release
 

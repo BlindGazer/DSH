@@ -68,6 +68,8 @@ https://github.com/BlindGazer/DSH/releases/download/versions-support-v1.0.1/dsh-
 
 ## Разработка
 
+Для сборки используйте Node.js `26.13.1` и pnpm `12.16.1`, как в CI. Для запуска DSH через CLI нужна Node.js `^24.22.3 || >=26.13.1`. В Desktop среда уже есть.
+
 Запускайте команды из корня репозитория:
 
 | Команда                   | Назначение                                                  |

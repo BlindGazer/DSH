@@ -70,7 +70,7 @@
     "oauth"
   ],
   "engines": {
-    "node": ">=22.19.0",
+    "node": "^24.22.3 || >=26.13.1",
     "dsh": ">=0.3.0-rc.1"
   },
   "author": "gooosie",

@@ -68,6 +68,8 @@ For details, see [Versioning and releasing DSH packages](Versioning_EN.md).
 
 ## Development
 
+Use Node.js `26.13.1` and pnpm `12.16.1` to match CI builds. Running DSH from the CLI requires Node.js `^24.22.3 || >=26.13.1`. Desktop includes its own runtime.
+
 Run these commands from the repository root:
 
 | Command | Purpose |
