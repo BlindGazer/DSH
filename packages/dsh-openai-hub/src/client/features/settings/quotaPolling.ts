@@ -4,17 +4,32 @@ interface PollingEntry {
     readonly owners: Map<symbol, number>;
     timer: ReturnType<typeof setInterval> | undefined;
     delay: number;
-    busy: boolean;
+    pending: AbortController | undefined;
     readonly refresh: () => void;
     readonly visibility: () => void;
 }
 const controllers = new WeakMap<OpenAICodexController, Map<string, PollingEntry>>();
+const disposed = new WeakSet<OpenAICodexController>();
 function schedule(entry: PollingEntry): void {
     if (entry.timer !== undefined) clearInterval(entry.timer);
     entry.timer = undefined;
-    if (document.visibilityState !== 'visible' || entry.owners.size === 0) return;
+    if (document.visibilityState !== 'visible' || entry.owners.size === 0) {
+        entry.pending?.abort();
+        entry.pending = undefined;
+        return;
+    }
     entry.delay = Math.min(...entry.owners.values());
     entry.timer = setInterval(entry.refresh, entry.delay);
+}
+function stop(entry: PollingEntry): void {
+    entry.owners.clear();
+    document.removeEventListener('visibilitychange', entry.visibility);
+    schedule(entry);
+}
+export function disposeQuotaPolling(controller: OpenAICodexController): void {
+    disposed.add(controller);
+    controllers.get(controller)?.forEach(stop);
+    controllers.delete(controller);
 }
 export function retainQuotaPolling(
     controller: OpenAICodexController,
@@ -22,6 +37,7 @@ export function retainQuotaPolling(
     delay: number,
     startImmediately = false
 ): () => void {
+    if (disposed.has(controller)) return () => undefined;
     let accounts = controllers.get(controller);
     if (!accounts) {
         accounts = new Map();
@@ -33,16 +49,14 @@ export function retainQuotaPolling(
             owners: new Map(),
             timer: undefined,
             delay,
-            busy: false,
+            pending: undefined,
             refresh: () => {
-                if (document.visibilityState !== 'visible' || created.busy || !created.owners.size) return;
-                created.busy = true;
-                void controller
-                    .refreshUsage(accountLabel)
-                    .catch(() => undefined)
-                    .finally(() => {
-                        created.busy = false;
-                    });
+                if (document.visibilityState !== 'visible' || created.pending || !created.owners.size) return;
+                const request = new AbortController();
+                created.pending = request;
+                void controller.pollUsage(accountLabel, request.signal).finally(() => {
+                    if (created.pending === request) created.pending = undefined;
+                });
             },
             visibility: () => {
                 schedule(created);
@@ -58,14 +72,12 @@ export function retainQuotaPolling(
     entry.owners.set(owner, delay);
     if (entry.timer === undefined || entry.delay !== Math.min(...entry.owners.values())) schedule(entry);
     const account = controller.getSnapshot().snapshot?.accounts.find(candidate => candidate.accountLabel === accountLabel);
-    // Только запуск автообновления запрашивает недостающие лимиты, а не открытие панели.
     if (startImmediately && firstOwner && account?.usageLimits.length === 0) entry.refresh();
     const retained = entry;
     return () => {
-        retained.owners.delete(owner);
+        if (!retained.owners.delete(owner)) return;
         if (!retained.owners.size) {
-            if (retained.timer !== undefined) clearInterval(retained.timer);
-            document.removeEventListener('visibilitychange', retained.visibility);
+            stop(retained);
             accounts.delete(accountLabel);
         } else if (retained.delay !== Math.min(...retained.owners.values())) schedule(retained);
     };

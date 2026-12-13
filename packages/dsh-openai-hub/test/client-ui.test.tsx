@@ -4,7 +4,6 @@ import { resolve } from 'node:path';
 import { buildCoreThemeStyles, getDshTheme } from '@kalex/dsh-core';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { startAccountPolling } from '../src/client/features/settings/accountPollingLifetime.ts';
 import { CodexModelsFooterEntry } from '../src/client/features/settings/CodexModelsFooterEntry.tsx';
 import { CodexSettingsPanel } from '../src/client/features/settings/CodexSettingsPanel.tsx';
 import { CodexUsageNotification } from '../src/client/features/settings/CodexUsageNotification.tsx';
@@ -78,16 +77,22 @@ describe('OpenAI Hub account settings', () => {
         vi.mocked(api.refreshUsage).mockResolvedValue({ ...snapshot, accounts: [{ ...work, usageStatus: 'error', usageError: reason }] });
         const controller = new OpenAICodexController(api);
         render(<CodexUsageNotification controller={controller} text={text} />);
-        const stop = startAccountPolling(controller);
+        render(<CodexModelsFooterEntry controller={controller} locale="en" text={text} />);
+        const button = settingsButton(await screen.findByTestId('openai-hub-models-footer-work'));
+        vi.useFakeTimers();
         try {
-            await waitFor(() => expect(controller.getSnapshot().snapshot?.accounts[0]?.usageError).toBe(reason));
-            expect(api.refreshUsage).toHaveBeenCalledWith({ accountLabel: 'work' });
+            fireEvent.click(button);
+            await act(async () => {
+                await vi.advanceTimersByTimeAsync(300_000);
+            });
+            expect(controller.getSnapshot().snapshot?.accounts[0]?.usageError).toBe(reason);
+            expect(api.refreshUsage).toHaveBeenCalledExactlyOnceWith({ accountLabel: 'work' }, expect.any(AbortSignal));
             expect(document.querySelector('aside')).toBeNull();
-            render(<CodexModelsFooterEntry controller={controller} locale="en" text={text} />);
-            fireEvent.click(settingsButton(await screen.findByTestId('openai-hub-models-footer-work')));
+            fireEvent.keyDown(screen.getByTestId('dsh-modal-card'), { key: 'Escape' });
+            fireEvent.click(button);
             expect(document.querySelector('aside')).toBeNull();
         } finally {
-            stop();
+            vi.useRealTimers();
         }
     });
     it.each([
@@ -897,7 +902,7 @@ describe('OpenAI Hub account settings', () => {
         expect(screen.getByText('99%')).toBeTruthy();
         fireEvent.pointerEnter(toggle);
         expect((await screen.findByText(text('autoRefreshTooltip'))).textContent).toContain(
-            'Turning this off stops automatic usage updates. When enabled, limits refresh every 5 minutes, or every minute when less than 25% remains.'
+            'Refresh limits every 5 minutes while account settings or a chat using this account is open. If the selected model has less than 25% left, refresh every minute.'
         );
         fireEvent.click(toggle);
         await waitFor(() => expect(toggle.getAttribute('data-checked')).toBe('true'));

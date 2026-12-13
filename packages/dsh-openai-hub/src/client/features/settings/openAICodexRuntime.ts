@@ -258,6 +258,42 @@ export class OpenAICodexController {
         this.publish({ ...this.state, catalogNotices: [...others, { accountLabel, reason }] });
     }
     dismissCatalogNotice = (): void => this.publish({ ...this.state, catalogNotices: this.state.catalogNotices?.slice(1) ?? [] });
+    async pollUsage(accountLabel: string, signal: AbortSignal): Promise<void> {
+        // Фоновый ответ одной записи не должен отменять действия пользователя и обновления других записей.
+        try {
+            const result = await this.remote.refreshUsage({ accountLabel }, signal);
+            const snapshot = this.state.snapshot;
+            if (signal.aborted || !snapshot) return;
+            const updated = result.accounts.find(item => item.accountLabel === accountLabel);
+            if (!updated) return;
+            const accounts = snapshot.accounts.map(item => {
+                if (
+                    item.accountLabel !== accountLabel ||
+                    !item.autoRefreshLimits ||
+                    !item.loggedIn ||
+                    item.usageUpdatedAt > updated.usageUpdatedAt
+                )
+                    return item;
+                return {
+                    ...item,
+                    usageStatus: updated.usageStatus,
+                    usageError: updated.usageError,
+                    usageUpdatedAt: updated.usageUpdatedAt,
+                    usageLimits: updated.usageLimits,
+                    usageLimited: updated.usageLimited,
+                    usageCredits: updated.usageCredits,
+                    usageCreditsUnlimited: updated.usageCreditsUnlimited,
+                    usageResetCredits: updated.usageResetCredits,
+                    resetCards: updated.resetCards,
+                    resetCardsStatus: updated.resetCardsStatus
+                };
+            });
+            this.publish({ ...this.state, snapshot: { ...snapshot, accounts } });
+        } catch {
+            if (!signal.aborted)
+                this.log({ event: 'usage_refresh', operation: 'refreshUsage', phase: 'failed', errorCode: 'request_failed' });
+        }
+    }
     refreshUsage(accountLabel: string): Promise<OpenAICodexSnapshot> {
         return this.act({ event: 'usage_refresh', operation: 'refreshUsage', accountLabel }, () =>
             this.remote.refreshUsage({ accountLabel })

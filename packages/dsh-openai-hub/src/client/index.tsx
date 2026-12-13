@@ -1,11 +1,11 @@
 import { openAICodexLocaleDictionaries } from '../shared/constants/localizations/OpenAICodexLocalization.ts';
 import { TYPERT_REMOTE } from '../shared/remote.ts';
-import { startAccountPolling } from './features/settings/accountPollingLifetime.ts';
 import { CodexModelsFooterEntry } from './features/settings/CodexModelsFooterEntry.tsx';
 import { CodexQuotaDock } from './features/settings/CodexQuotaDock.tsx';
 import { CodexUsageNotification } from './features/settings/CodexUsageNotification.tsx';
 import type { OpenAICodexClientContext } from './features/settings/openAICodexRuntime.ts';
 import { OpenAICodexController, registerCodexSlot } from './features/settings/openAICodexRuntime.ts';
+import { disposeQuotaPolling } from './features/settings/quotaPolling.ts';
 import { createOpenAIHubRemote } from './features/settings/remoteBoundary.ts';
 
 export const name = '@kalex/dsh-openai-hub';
@@ -24,7 +24,6 @@ export async function apply(context: OpenAICodexClientContext): Promise<() => Pr
     }
     const label = context.locale.bind(namespace);
     const controller = new OpenAICodexController(remote);
-    context.effect(() => startAccountPolling(controller), 'openai-hub: persistent account quota timers');
     registerCodexSlot(
         context,
         { name: 'settings.models.footer', id: 'openai-hub-models', order: 60, locale: namespace, label: () => label('title') },
@@ -50,6 +49,7 @@ export async function apply(context: OpenAICodexClientContext): Promise<() => Pr
         componentId => remote.reportUiReady(componentId)
     );
     return async () => {
+        disposeQuotaPolling(controller);
         await disposeRemote();
     };
 }

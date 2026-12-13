@@ -34,6 +34,6 @@ Unknown API models use the bundled Codex protocol metadata template. API context
 
 ## Per-account quota tracking
 
-The chat quota indicator reads the SDK's per-session `modelDirectories.directoryFor(sessionId).store` selection, not conversation history. It requires a matching Hub account and at least one known limit window. The client shares one polling timer per enabled account so that settings and the chat indicator do not duplicate requests, and polling can continue while those components are unmounted.
+The chat quota indicator reads the SDK's per-session `modelDirectories.directoryFor(sessionId).store` selection, not conversation history. It requires a matching Hub account and at least one known limit window. Only a routable selection of an enabled model or an open account dialog retains polling for a signed-in account with auto-refresh enabled. The account list alone does not start polling. The dialog and chats share one timer and one pending refresh per account. Closing the last view, disabling auto-refresh or unloading the plugin stops the timer, removes the visibility listener and cancels the background call through the RC1 Remote signal. A hidden page pauses polling. On return each still-active account refreshes once.
 
 A retry after an uncertain reset result reuses the pending request and its idempotency key. It does not create a new request for a different card.

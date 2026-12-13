@@ -84,8 +84,8 @@ export class OpenAICodexAuthService {
                 track('account_delete', 'deleteAccount', () => runtime.deleteAccount(input), { accountLabel: input.accountLabel }),
             refreshCatalog: input =>
                 track('catalog_refresh', 'refreshCatalog', () => runtime.refreshCatalog(input), { accountLabel: input.accountLabel }),
-            refreshUsage: input =>
-                track('usage_refresh', 'refreshUsage', () => runtime.refreshUsage(input), { accountLabel: input.accountLabel }),
+            refreshUsage: (input, signal) =>
+                track('usage_refresh', 'refreshUsage', () => runtime.refreshUsage(input, signal), { accountLabel: input.accountLabel }),
             saveModels: input => track('models_save', 'saveModels', () => runtime.saveModels(input), { accountLabel: input.accountLabel }),
             consumeReset: input => track('reset', 'consumeReset', () => runtime.consumeReset(input), { accountLabel: input.accountLabel }),
             async reportUiError() {

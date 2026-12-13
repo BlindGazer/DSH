@@ -74,15 +74,28 @@ interface ConfigEdit {
 const configEdit = new AsyncLocalStorage<ConfigEdit>();
 const loginAttempts = new WeakMap<Context, LoginAttempt>();
 const loginStatuses = new WeakMap<Context, LoginStatus>();
+interface UsageFlight {
+    readonly controller: AbortController;
+    readonly consumers: Set<() => void>;
+}
+
 export interface AccountRuntime {
     config: AccountConfig;
     catalog: CodexModel[];
     view: AccountSnapshot;
     active: boolean;
     redeem: ReturnType<typeof createResetRedeemer>;
-    usageFlight?: Promise<void> | undefined;
+    usageFlight?: UsageFlight | undefined;
     catalogFlight?: Promise<void> | undefined;
 }
+function cancelUsage(account: AccountRuntime): void {
+    const flight = account.usageFlight;
+    if (!flight) return;
+    account.usageFlight = undefined;
+    flight.controller.abort();
+    for (const release of flight.consumers) release();
+}
+
 function initialUsage(cache: UsageCache, key: string) {
     const cached = cache.read(key);
     return {
@@ -163,6 +176,7 @@ export class AccountsRuntime {
         ctx.effect(
             () => () => {
                 this.disposed = true;
+                for (const account of this.accounts) cancelUsage(account);
                 this.loginGeneration++;
                 this.loginController?.abort();
                 this.retryOAuthTokenExchange = undefined;
@@ -266,12 +280,16 @@ export class AccountsRuntime {
                 account.view.expiresAt = credential?.expires ?? 0;
             }
         }
+        return this.currentSnapshot();
+    }
+    private currentSnapshot(): OpenAICodexSnapshot {
         return SnapshotSchema.parse({
             ...this.login,
             accounts: this.accounts
                 .filter(account => account.active)
                 .map(account => ({
                     ...account.view,
+                    usageStatus: account.usageFlight ? 'loading' : account.view.usageStatus,
                     accountLabel: account.config.accountLabel,
                     ...(account.config.displayName ? { displayName: account.config.displayName } : {}),
                     autoRefreshLimits: account.config.autoRefreshLimits,
@@ -541,7 +559,7 @@ export class AccountsRuntime {
                         existingAccount.view.catalogStatus = 'fallback';
                         existingAccount.view.catalogError = '';
                         if (previousConfig && previousConfig.credentialKey !== config.credentialKey) {
-                            existingAccount.usageFlight = undefined;
+                            cancelUsage(existingAccount);
                             delete existingAccount.view.usageResetCredits;
                             delete existingAccount.view.resetResult;
                             Object.assign(existingAccount.view, initialUsage(this.usageCache, config.credentialKey), {
@@ -717,6 +735,7 @@ export class AccountsRuntime {
             );
             if (issues) return issues;
             await this.persist(this.accounts.map(other => (other === account ? next : other.config)));
+            if (request.newLabel !== request.accountLabel) cancelUsage(account);
             account.config = next;
             return undefined;
         });
@@ -761,6 +780,7 @@ export class AccountsRuntime {
             try {
                 credential = await this.credentials.take(account.config, () => {
                     account.active = false;
+                    cancelUsage(account);
                 });
                 await this.persist(this.accounts.filter(other => other !== account).map(other => other.config));
                 this.accounts = this.accounts.filter(other => other !== account);
@@ -843,20 +863,29 @@ export class AccountsRuntime {
         await account.catalogFlight;
         return this.snapshot();
     }
-    async refreshUsage(input: AccountRequest): Promise<OpenAICodexSnapshot> {
+    async refreshUsage(input: AccountRequest, signal?: AbortSignal): Promise<OpenAICodexSnapshot> {
+        if (signal?.aborted) return this.currentSnapshot();
         const { accountLabel } = AccountRequestSchema.parse(input);
         const account = this.find(accountLabel);
         if (!account.usageFlight) {
             void this.logging({ event: 'usage_refresh', phase: 'started', accountLabel });
             const key = account.config.credentialKey;
-            account.view.usageStatus = 'loading';
-            const flight = Promise.resolve().then(async () => {
-                const current = (): boolean =>
-                    this.current(account, accountLabel) && account.config.credentialKey === key && account.usageFlight === flight;
+            const flight: UsageFlight = { controller: new AbortController(), consumers: new Set() };
+            account.usageFlight = flight;
+            const fetchUsage: typeof fetch = (url, init) =>
+                hubFetch(url, {
+                    ...init,
+                    signal: init?.signal ? AbortSignal.any([flight.controller.signal, init.signal]) : flight.controller.signal
+                });
+            void Promise.resolve().then(async () => {
+                const sameAccount = () => this.current(account, accountLabel) && account.config.credentialKey === key;
+                const current = () => sameAccount() && account.usageFlight === flight;
                 try {
-                    const credential = await this.credentials.valid(account.config, current);
+                    const credential = await this.credentials.valid(account.config, sameAccount, flight.controller.signal);
+                    if (!current()) return;
                     const [usage, cards] = await Promise.allSettled([
-                        requestCodexUsage(credential, hubFetch, Date.now(), diagnostic => {
+                        requestCodexUsage(credential, fetchUsage, Date.now(), diagnostic => {
+                            if (!current()) return;
                             void this.logging({
                                 event: 'usage_refresh',
                                 phase: 'completed',
@@ -866,7 +895,7 @@ export class AccountsRuntime {
                                 responseJson: diagnostic.responseJson
                             });
                         }),
-                        requestResetCredits(credential, hubFetch)
+                        requestResetCredits(credential, fetchUsage)
                     ]);
                     if (!current()) return;
                     const summary = usage.status === 'fulfilled' ? usage.value : undefined;
@@ -909,12 +938,22 @@ export class AccountsRuntime {
                     }
                 } finally {
                     if (account.usageFlight === flight) account.usageFlight = undefined;
+                    for (const release of flight.consumers) release();
                 }
             });
-            account.usageFlight = flight;
         }
-        await account.usageFlight;
-        return this.snapshot();
+        const flight = account.usageFlight;
+        await new Promise<void>(resolve => {
+            const release = () => {
+                signal?.removeEventListener('abort', release);
+                flight.consumers.delete(release);
+                if (!flight.consumers.size && account.usageFlight === flight) cancelUsage(account);
+                resolve();
+            };
+            flight.consumers.add(release);
+            signal?.addEventListener('abort', release, { once: true });
+        });
+        return signal?.aborted || flight.controller.signal.aborted ? this.currentSnapshot() : this.snapshot();
     }
     async consumeReset(input: ResetRequest): Promise<OpenAICodexSnapshot> {
         const request = ResetRequestSchema.parse(input);
@@ -931,7 +970,7 @@ export class AccountsRuntime {
         if (!current()) return this.snapshot();
         account.view.resetResult = result;
         // Запрос, начатый до сброса, может вернуть уже использованную карту.
-        if (result === 'reset') account.usageFlight = undefined;
+        if (result === 'reset') cancelUsage(account);
         return this.refreshUsage({ accountLabel: request.accountLabel });
     }
 }

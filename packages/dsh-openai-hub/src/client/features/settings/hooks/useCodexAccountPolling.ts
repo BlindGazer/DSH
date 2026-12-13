@@ -1,7 +1,5 @@
-import { useEffect, useSyncExternalStore } from 'react';
-import { ProviderRoute } from '../../../../shared/constants/runtime.ts';
+import { useEffect, useRef } from 'react';
 import type { AccountSnapshot } from '../../../../shared/remote.ts';
-import { selectedModels } from '../modelSelectionSource.ts';
 import type { OpenAICodexController } from '../openAICodexRuntime.ts';
 import { retainQuotaPolling } from '../quotaPolling.ts';
 
@@ -19,15 +17,19 @@ export function usageRefreshInterval(account: AccountSnapshot, selectedModel?: s
         .toSorted((a, b) => a.resetAt - b.resetAt)[0];
     return limit && 100 - limit.usedPercent < 25 ? 60000 : 300000;
 }
-export function useCodexAccountPolling(account: AccountSnapshot | undefined, controller: OpenAICodexController): void {
-    const selections = useSyncExternalStore(selectedModels.subscribe, selectedModels.getSnapshot, selectedModels.getSnapshot);
-    const prefix = `${account?.accountLabel}/`;
-    const selected = selections.find(selection => selection.provider === ProviderRoute && selection.model.startsWith(prefix));
-    const delay = account ? usageRefreshInterval(account, selected?.model.slice(prefix.length)) : 300000;
+export function useCodexAccountPolling(
+    account: AccountSnapshot | undefined,
+    controller: OpenAICodexController,
+    selectedModel?: string
+): void {
+    const delay = account ? usageRefreshInterval(account, selectedModel) : 300000;
     const label = account?.accountLabel;
     const enabled = account?.autoRefreshLimits && account.loggedIn;
+    const disabledLabel = useRef<string | undefined>(undefined);
     useEffect(() => {
+        const justEnabled = disabledLabel.current === label;
+        disabledLabel.current = enabled ? undefined : label;
         if (!enabled || !label) return undefined;
-        return retainQuotaPolling(controller, label, delay);
-    }, [controller, delay, enabled, label]);
+        return retainQuotaPolling(controller, label, delay, justEnabled || Boolean(selectedModel));
+    }, [controller, delay, enabled, label, selectedModel]);
 }

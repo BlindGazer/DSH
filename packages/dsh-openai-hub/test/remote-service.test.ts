@@ -9,6 +9,7 @@ test('registers the OpenAI Hub remote and forwards the account-oriented contract
     const ctx = new Context();
     const calls: string[] = [];
     let reportedError: UiRenderError | undefined;
+    const controller = new AbortController();
     const service = new OpenAICodexRemoteService(ctx, {
         snapshot: async () => snapshot,
         startLogin: async input => {
@@ -39,7 +40,8 @@ test('registers the OpenAI Hub remote and forwards the account-oriented contract
             calls.push(`catalog:${input.accountLabel}`);
             return snapshot;
         },
-        refreshUsage: async input => {
+        refreshUsage: async (input, signal) => {
+            expect(signal).toBe(controller.signal);
             calls.push(`usage:${input.accountLabel}`);
             return snapshot;
         },
@@ -68,7 +70,7 @@ test('registers the OpenAI Hub remote and forwards the account-oriented contract
     await service.updateAccount({ accountLabel: 'work', newLabel: 'renamed', autoRefreshLimits: true });
     await service.deleteAccount({ accountLabel: 'renamed' });
     await service.refreshCatalog({ accountLabel: 'renamed' });
-    await service.refreshUsage({ accountLabel: 'renamed' });
+    await service.refreshUsage({ accountLabel: 'renamed' }, controller.signal);
     await service.saveModels({ accountLabel: 'renamed', models: [] });
     await service.consumeReset({
         accountLabel: 'renamed',

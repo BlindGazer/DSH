@@ -8,7 +8,7 @@ const en = {
     footerLoading: 'Loading account status...',
     modelsEnabledSummary: 'Models: {enabled}/{total}',
     autoRefreshTooltip:
-        'Turning this off stops automatic usage updates. When enabled, limits refresh every 5 minutes, or every minute when less than 25% remains.',
+        'Refresh limits every 5 minutes while account settings or a chat using this account is open. If the selected model has less than 25% left, refresh every minute.',
     autoRefreshInfo: 'Auto-refresh details',
     modelId: 'Model ID',
     usageSummaryLoading: 'usage limits loading',
@@ -156,7 +156,7 @@ const ru: Record<keyof typeof en, string> = {
     compactTitle: 'OpenAI Codex',
     settings: 'Настройки OpenAI Codex',
     autoRefreshTooltip:
-        'Выключение остановит автоматическое обновление лимитов. При включении они обновляются каждые 5 минут или каждую минуту, если осталось меньше 25%.',
+        'Обновлять лимиты каждые 5 минут, пока открыты настройки аккаунта или чат с его моделью. Если у выбранной модели осталось меньше 25%, обновлять каждую минуту.',
     autoRefreshInfo: 'Сведения об автообновлении',
     modelId: 'Идентификатор модели',
     usageSummaryLoading: 'загрузка лимитов',

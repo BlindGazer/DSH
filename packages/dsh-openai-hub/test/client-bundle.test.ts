@@ -156,6 +156,8 @@ it('relocalizes the built, open OpenAI Hub footer, quota and settings without fe
     if (!plugin) throw new Error('OpenAI Hub bundle did not register');
     const dispose = await plugin.apply(context);
     try {
+        expect(wire.snapshot).not.toHaveBeenCalled();
+        expect(wire.refreshUsage).not.toHaveBeenCalled();
         const footer = registrations.get('settings.models.footer:openai-hub-models');
         const quota = registrations.get('conversation.composer.dock:openai-hub-quota');
         if (!footer || !quota) throw new Error('OpenAI Hub slots did not register');

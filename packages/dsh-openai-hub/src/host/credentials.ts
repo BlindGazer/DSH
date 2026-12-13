@@ -46,10 +46,13 @@ export class AccountCredentials {
             return undefined;
         }
     }
-    valid(account: AccountConfig, current: () => boolean): Promise<OAuthCredential> {
+    valid(account: AccountConfig, current: () => boolean, signal?: AbortSignal): Promise<OAuthCredential> {
         return this.serialize(async () => {
+            signal?.throwIfAborted();
             if (!current()) throw new Error('Stale OpenAI Hub account');
             let credential = await this.read(account);
+            // После начала ротации отмена опроса не должна помешать сохранить новый токен.
+            signal?.throwIfAborted();
             if (!credential) throw new Error('OpenAI Hub account requires sign-in');
             if (credential.expires < Date.now() + 60000) {
                 if (!oauth) throw new Error('OpenAI Hub OAuth is unavailable');

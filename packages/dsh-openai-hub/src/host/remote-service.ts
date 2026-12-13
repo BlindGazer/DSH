@@ -46,8 +46,8 @@ export class OpenAICodexRemoteService extends TypertRemoteService {
     @Remote refreshCatalog(input: CatalogRequest): Promise<OpenAICodexSnapshot> {
         return this.handlers.refreshCatalog(input);
     }
-    @Remote refreshUsage(input: AccountRequest): Promise<OpenAICodexSnapshot> {
-        return this.handlers.refreshUsage(input);
+    @Remote refreshUsage(input: AccountRequest, signal?: AbortSignal): Promise<OpenAICodexSnapshot> {
+        return this.handlers.refreshUsage(input, signal);
     }
     @Remote saveModels(input: SaveModelsRequest): Promise<OpenAICodexSnapshot> {
         return this.handlers.saveModels(input);

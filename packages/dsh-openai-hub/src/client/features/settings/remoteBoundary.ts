@@ -28,7 +28,7 @@ export function createOpenAIHubRemote(wire: OpenAIHubWireRemote): OpenAIHubRemot
         updateAccount: input => snapshot(wire.updateAccount(input)),
         deleteAccount: input => snapshot(wire.deleteAccount(input)),
         refreshCatalog: input => snapshot(wire.refreshCatalog(input)),
-        refreshUsage: input => snapshot(wire.refreshUsage(input)),
+        refreshUsage: (...args) => snapshot(wire.refreshUsage(...args)),
         saveModels: input => snapshot(wire.saveModels(input)),
         consumeReset: input => snapshot(wire.consumeReset(input)),
         reportUiError: input => accepted(wire.reportUiError(input)),

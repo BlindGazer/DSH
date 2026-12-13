@@ -2,7 +2,6 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { createElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { startAccountPolling } from '../src/client/features/settings/accountPollingLifetime.ts';
 import { CodexUsageNotification } from '../src/client/features/settings/CodexUsageNotification.tsx';
 import type { OpenAICodexRemote } from '../src/client/features/settings/openAICodexRuntime.ts';
 import { OpenAICodexController } from '../src/client/features/settings/openAICodexRuntime.ts';
@@ -177,10 +176,10 @@ describe('OpenAI Hub catalog notifications', () => {
         vi.mocked(api.updateAccount).mockResolvedValue(failed);
         vi.mocked(api.refreshUsage).mockRejectedValueOnce(new Error('network')).mockResolvedValue(failed);
         vi.mocked(api.refreshCatalog).mockResolvedValue(failed);
-        const stop = startAccountPolling(controller);
+        await controller.load(true);
+        await controller.updateAccount('work', 'work', true);
+        const stop = retainQuotaPolling(controller, 'work', 300_000, true);
         try {
-            await controller.load(true);
-            await controller.updateAccount('work', 'work', true);
             await vi.advanceTimersByTimeAsync(0);
             expect(api.refreshUsage).toHaveBeenCalledOnce();
             await vi.advanceTimersByTimeAsync(300_000);

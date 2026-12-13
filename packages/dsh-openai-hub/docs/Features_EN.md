@@ -39,7 +39,9 @@ By default, DSH retries the request when the model returns invalid tool argument
 
 The chat indicator is shown only for the selected OpenAI Hub model and its account, when at least one limit window is available. It is hidden for another provider, a stale selection, or missing data. Missing data does not mean zero remaining quota.
 
-Automatic quota refresh is configured per account and enabled by default. If no limit windows are available when auto-refresh is enabled, Hub requests them immediately, even if the credit balance is already known. It then normally polls every five minutes. For the account of the selected chat model, it runs every minute if less than 25% of the applicable quota remains. Window priority for choosing the interval is hourly, then five-hour, then daily. Polling pauses while the DSH page is hidden and runs once when it becomes visible again.
+Automatic quota refresh is configured per account and enabled by default. Hub polls only while the account settings dialog or a chat using a valid model from that account is open. The account list alone does not start polling. The dialog and chat share one request. Closing the last view or turning off auto-refresh cancels any pending background request.
+
+If you enable auto-refresh with the dialog or a matching chat open and no limit windows are available, Hub requests them immediately, even if the credit balance is already known. It then normally polls every five minutes. For the account of the selected chat model, it runs every minute if less than 25% of the applicable quota remains. Window priority for choosing the interval is hourly, then five-hour, then daily. Polling pauses while the DSH page is hidden and runs once when it becomes visible again.
 
 If the first model list request after sign-in or a manual **Refresh models** request fails, Hub shows one notification for that account. Background retries, returning to the tab and quota refreshes do not trigger these notifications. Opening the panel does not replay earlier errors.
 

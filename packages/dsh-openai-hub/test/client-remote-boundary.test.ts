@@ -2,7 +2,7 @@ import { RemoteError } from '@deepseek-ai/dsh-typert-protocol';
 import { describe, expect, it, vi } from 'vitest';
 import { OpenAICodexController } from '../src/client/features/settings/openAICodexRuntime.ts';
 import { createOpenAIHubRemote, type OpenAIHubWireRemote } from '../src/client/features/settings/remoteBoundary.ts';
-import { type OpenAICodexSnapshot, SnapshotSchema } from '../src/shared/remote.ts';
+import { type OpenAICodexSnapshot, SnapshotSchema, TYPERT_REMOTE } from '../src/shared/remote.ts';
 
 const accepted = async () => ({ ok: true as const, value: true as const });
 function wire(): OpenAIHubWireRemote {
@@ -29,6 +29,16 @@ describe('Typert Client boundary', () => {
         const remote = createOpenAIHubRemote(wire());
         expect(await remote.snapshot()).toEqual({ accounts: [], status: 'idle', deviceCode: '', verificationUri: '', error: '' });
         expect(await remote.reportUiReady('settings')).toBe(true);
+    });
+    it('passes quota cancellation as the final transport signal, not as a business parameter', async () => {
+        const source = wire();
+        const invoke = vi.spyOn(source, 'refreshUsage');
+        const signal = new AbortController().signal;
+        await createOpenAIHubRemote(source).refreshUsage({ accountLabel: 'work' }, signal);
+        expect(invoke).toHaveBeenCalledExactlyOnceWith({ accountLabel: 'work' }, signal);
+        const descriptor = TYPERT_REMOTE.descriptors.find(item => item.method === 'refreshUsage');
+        expect(descriptor?.cancellation).toEqual({ parameter: 'signal' });
+        expect(descriptor?.parameters.map(item => item.wire)).toEqual(['input']);
     });
     it('reconciles the final state when account operations complete out of order', async () => {
         const source = wire();

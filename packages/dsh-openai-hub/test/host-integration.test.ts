@@ -25,6 +25,8 @@ import type * as CatalogModule from '../src/host/catalog.ts';
 import type { OAuthCredential } from '../src/host/credentials.ts';
 import { hubFetch } from '../src/host/network.ts';
 import type { CodexModel } from '../src/host/provider.ts';
+import type * as ResetModule from '../src/host/reset-credits.ts';
+import type * as UsageModule from '../src/host/usage.ts';
 import type { AccountConfig } from '../src/shared/accounts.ts';
 import { credentialRefForAccount, PackageId, ProviderRoute, ServiceKey } from '../src/shared/constants/runtime.ts';
 import type { OpenAIHubLogEvent } from '../src/shared/logging.ts';
@@ -241,6 +243,35 @@ function registeredAdapter(host: TestHost): LlmAdapter {
     const adapter = host.adapters[0];
     if (!adapter) throw new Error('OpenAI Hub adapter was not registered');
     return adapter;
+}
+async function pendingUsageRequests(behavior: 'reject' | 'ignore' = 'reject') {
+    const usage = await vi.importActual<typeof UsageModule>('../src/host/usage.ts');
+    const resets = await vi.importActual<typeof ResetModule>('../src/host/reset-credits.ts');
+    const summary = deferred<Response>();
+    const cards = deferred<Response>();
+    const signals: AbortSignal[] = [];
+    const transport: typeof fetch = (url, init) => {
+        const signal = init?.signal;
+        if (!signal) throw new Error('Missing request signal');
+        signals.push(signal);
+        const pending = url === usage.CODEX_USAGE_URL ? summary : url === resets.RESET_CREDITS_URL ? cards : undefined;
+        if (!pending) throw new Error('Unexpected URL');
+        if (behavior === 'reject') signal.addEventListener('abort', () => pending.reject(signal.reason), { once: true });
+        return pending.promise;
+    };
+    vi.stubGlobal('fetch', transport);
+    onTestFinished(() => {
+        vi.unstubAllGlobals();
+    });
+    mocks.usage.mockImplementationOnce(usage.requestCodexUsage);
+    mocks.resetCards.mockImplementationOnce(resets.requestResetCredits);
+    return {
+        signals,
+        complete() {
+            summary.resolve(Response.json({ credits: { has_credits: true, balance: '42' } }));
+            cards.resolve(Response.json({ available_count: 3, credits: [] }));
+        }
+    };
 }
 let testHome: string;
 beforeEach(() => {
@@ -1517,6 +1548,111 @@ describe('OpenAI Hub host integration', () => {
         } finally {
             host.dispose();
         }
+    });
+
+    describe('cancellable usage refresh', () => {
+        const request = { accountLabel: 'work' };
+        const work = config('work', 'work-id');
+        async function mount() {
+            const host = harness({ [work.credentialKey]: oauth('work-id') }, testHome);
+            onTestFinished(host.dispose);
+            const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+            void new OpenAICodexAuthService(host.ctx, { accounts: [work] });
+            return host;
+        }
+
+        it('aborts both GETs only when the last caller leaves and preserves previous data', async () => {
+            await mount();
+            const previous = await remote().refreshUsage(request);
+            const pending = await pendingUsageRequests();
+            const chat = new AbortController();
+            const modal = new AbortController();
+            const first = remote().refreshUsage(request, chat.signal);
+            const second = remote().refreshUsage(request, modal.signal);
+            await tick();
+            chat.abort();
+            expect((await first).accounts[0]?.usageStatus).toBe('loading');
+            expect(pending.signals.map(signal => signal.aborted)).toEqual([false, false]);
+            modal.abort();
+            expect(pending.signals.map(signal => signal.aborted)).toEqual([true, true]);
+            await expect(second).resolves.toEqual(previous);
+            await tick();
+            await expect(remote().snapshot()).resolves.toEqual(previous);
+            expect(mocks.hostLog).not.toHaveBeenCalledWith(expect.objectContaining({ phase: 'failed' }));
+        });
+
+        it('ignores late responses after an immediate retry, including on disk', async () => {
+            const host = await mount();
+            const pending = await pendingUsageRequests('ignore');
+            const poll = new AbortController();
+            const cancelled = remote().refreshUsage(request, poll.signal);
+            await tick();
+            poll.abort();
+            const fresh = remote().refreshUsage(request);
+            await cancelled;
+            expect((await fresh).accounts[0]).toMatchObject({ usageStatus: 'ready', usageCredits: '', usageResetCredits: 0 });
+            pending.complete();
+            await tick();
+            expect((await remote().snapshot()).accounts[0]).toMatchObject({ usageCredits: '', usageResetCredits: 0 });
+            expect(mocks.hostLog).not.toHaveBeenCalledWith(expect.objectContaining({ responseJson: expect.anything() }));
+            host.dispose();
+            await mount();
+            expect((await remote().snapshot()).accounts[0]).toMatchObject({ usageCredits: '', usageResetCredits: 0 });
+        });
+
+        it.each([true, false])('keeps a shared manual refresh alive (Gateway signal: %s)', async withSignal => {
+            await mount();
+            const pending = await pendingUsageRequests();
+            const poll = new AbortController();
+            const automatic = remote().refreshUsage(request, poll.signal);
+            await tick();
+            const manual = remote().refreshUsage(request, withSignal ? new AbortController().signal : undefined);
+            poll.abort();
+            await automatic;
+            expect(pending.signals.map(signal => signal.aborted)).toEqual([false, false]);
+            pending.complete();
+            expect((await manual).accounts[0]).toMatchObject({ usageStatus: 'ready', usageCredits: '42', usageResetCredits: 3 });
+            expect(mocks.usage).toHaveBeenCalledOnce();
+            expect(mocks.resetCards).toHaveBeenCalledOnce();
+        });
+
+        it('saves an already rotated credential without starting the cancelled GETs', async () => {
+            const host = await mount();
+            const expired: OAuthCredential = { type: 'oauth', access: 'old', refresh: 'old', expires: 0, accountId: 'work-id' };
+            host.values.set(work.credentialKey, JSON.stringify(expired));
+            const rotation = deferred<OAuthCredential>();
+            mocks.oauthRefresh.mockReturnValueOnce(rotation.promise);
+            const poll = new AbortController();
+            const automatic = remote().refreshUsage(request, poll.signal);
+            await tick();
+            expect(mocks.oauthRefresh).toHaveBeenCalledOnce();
+            poll.abort();
+            await automatic;
+            const fresh = { ...expired, access: 'new', refresh: 'new', expires: Date.now() + 3600000 };
+            rotation.resolve(fresh);
+            await tick();
+            expect(host.values.get(work.credentialKey)).toBe(JSON.stringify(fresh));
+            expect(mocks.usage).not.toHaveBeenCalled();
+            expect(mocks.resetCards).not.toHaveBeenCalled();
+        });
+
+        it('skips cancelled starts and releases pending callers on dispose', async () => {
+            const host = await mount();
+            const poll = new AbortController();
+            const cancelled = remote().refreshUsage(request, poll.signal);
+            poll.abort();
+            await cancelled;
+            await remote().refreshUsage(request, poll.signal);
+            expect(host.calls.resolved).toEqual([]);
+            const pending = await pendingUsageRequests();
+            const manual = remote().refreshUsage(request);
+            await tick();
+            host.dispose();
+            expect(pending.signals.map(signal => signal.aborted)).toEqual([true, true]);
+            expect((await manual).accounts[0]?.usageStatus).toBe('idle');
+            expect(host.calls.resolved).toHaveLength(1);
+            expect(mocks.hostLog).not.toHaveBeenCalledWith(expect.objectContaining({ phase: 'failed' }));
+        });
     });
 
     it('ignores late reset counts when signing in to a different account under the same label', async () => {

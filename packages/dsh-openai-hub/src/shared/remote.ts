@@ -110,7 +110,7 @@ export interface OpenAIHubRemote {
     updateAccount(input: UpdateAccountRequest): Promise<OpenAICodexSnapshot>;
     deleteAccount(input: AccountRequest): Promise<OpenAICodexSnapshot>;
     refreshCatalog(input: CatalogRequest): Promise<OpenAICodexSnapshot>;
-    refreshUsage(input: AccountRequest): Promise<OpenAICodexSnapshot>;
+    refreshUsage(input: AccountRequest, signal?: AbortSignal): Promise<OpenAICodexSnapshot>;
     saveModels(input: SaveModelsRequest): Promise<OpenAICodexSnapshot>;
     consumeReset(input: ResetRequest): Promise<OpenAICodexSnapshot>;
     reportUiError(error: UiRenderError): Promise<true>;
@@ -163,6 +163,7 @@ const descriptors = Object.freeze(
         namespace: RemoteNamespace,
         method,
         invocation: { kind: 'direct' },
+        ...(method === 'refreshUsage' ? { cancellation: { parameter: 'signal' } } : {}),
         parameters: inputs[method]
             ? [
                   {
