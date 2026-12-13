@@ -1,0 +1,33 @@
+# Session Memory: dsh-11-migrate-dsh-030-rc1
+
+## 1. Initial Command and Goal
+- **User Command:** /openspec-propose migration of repository packages from DSH 0.2.2-rc.5 to 0.3.0-rc.1 based on the release and actual API use.
+- **Goal:** Approved via `/openspec-apply-change dsh-11-migrate-dsh-030-rc1`. Migrate five plugins and two libraries without changing the owner profile or publishing packages.
+
+## 2. Clarifications and Decisions
+- **Q:** Minimum DSH version for the five plugins? -> **A:** 0.3.0-rc.1, no dual support.
+- **Q:** Keep automatic instruction reads or deny and suggest a second read? -> **A:** Preserve automatic reads with DSH permission checks. The owner clarified that Router issues must not delay the six other packages. Fix Router defects separately.
+- **Q:** Amend existing tasks or add tasks? -> **A:** Amend existing tasks and keep IDs.
+- **Decision:** Poll Hub quotas only while the account modal or a chat using its active Hub model is open. Persistent polling without either is a bug, even though the current test expects it. Release all polling resources when the last consumer leaves.
+- **Decision:** Use current local files, including uncommitted changes. No revision or hash preconditions.
+- **Decision:** Installed Desktop is 0.2.2-rc.5. Use the tagged release guides and published RC1 contracts, not live services, as target evidence.
+
+- **Decision:** Use the published CLI manifest for Node, Cordis and Schemastery. A root `ctx.tools.execute` cannot call program-only `read` in PTC. A public nested path remains unproven. Check actual reads separately from context assembly.
+
+## 3. Progress and Completed Tasks
+- `[x] 1.1`: Windows x64, npm CLI 0.3.0-rc.1 under ignored artifacts/dsh11. Node 24.22.3 and 26.13.1 both reported RC1 and booted the Web template with DSH_HOME set to artifacts/dsh11/home, profile dsh11, no Desktop environment. Loader announced readiness; anonymous GET returned 401 on both. Processes stopped. No UI claim. No new branch, so no release note reset.
+
+## 4. Current State and Open Tasks
+- **Status:** in-progress
+- **Open Tasks:**
+  - `[ ] 1.2`: Defer the Router-only read proof until the other six packages are verified.
+  - `[ ] 2.1`, `[ ] 2.2`, `[ ] 2.3`, `[ ] 2.4`: Align manifests, lockfile, CI, release checks and installation docs.
+  - `[ ] 3.1`, `[ ] 3.2`, `[ ] 3.3`, `[ ] 3.4`: Vite, React, Core types, theme and managed styles.
+  - `[ ] 4.1`, `[ ] 4.2`, `[ ] 4.3`, `[ ] 4.4`, `[ ] 4.5`: Router delegation, patch preflight, prompt history, agent lifecycle and desktopFiles.
+  - `[ ] 5.1`, `[ ] 5.2`, `[ ] 5.3`, `[ ] 5.4`: Workspace write guards, working directory, client menu, worktrees and access.
+  - `[ ] 6.1`, `[ ] 6.2`, `[ ] 6.3`, `[ ] 6.4`: Hub image profile, tool error codes, account isolation and UI-owned polling in client/index.tsx, quotaPolling.ts and client-selection.test.tsx.
+  - `[ ] 7.1`, `[ ] 7.2`, `[ ] 7.3`, `[ ] 7.4`: Proxy discovery, routing, Logger settings and standalone Logger Core.
+  - `[ ] 8.1`, `[ ] 8.2`, `[ ] 8.3`, `[ ] 8.4`: Packaged installs, upgrade and rollback, full checks and final review.
+
+## 5. Next Step for Resuming Agent
+- Start 2.1 with artifacts/dsh11/node_modules/node-win-x64/bin first on PATH. Use the project registry for temporary npm prefixes. Keep unrelated staged changes out of commits. Follow sections 2, 3, 5-7 and verification in 8 without Router, then 1.2, section 4 and integrated checks.
