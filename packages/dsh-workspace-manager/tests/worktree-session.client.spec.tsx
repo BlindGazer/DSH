@@ -5,7 +5,8 @@ import { type ComponentType, createElement } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createWorktreeMenuSource } from '../src/client/features/worktree/worktreeMenuSource.ts';
 import { apply } from '../src/client/index.tsx';
-import type { UseWorkspaceSnapshot, WorkspaceManagerClientContext } from '../src/client/models/WorkspaceManagerClientContext.ts';
+import type { WorkspaceManagerClientContext } from '../src/client/models/WorkspaceManagerClientContext.ts';
+import { createSnapshotStore } from '../src/client/features/manage-workspaces/services/snapshotStore.ts';
 import { en } from '../src/shared/constants/localizations/WorkspaceManagerLocalization.ts';
 import { inspectWorktrees } from '../src/client/worktreeApi.ts';
 
@@ -28,7 +29,7 @@ const dispose: Array<() => void> = [];
 it.each([true, false])('hides deletion without selectable checkouts (linked: %s)', async isLinkedWorktree => {
     const inspected = Promise.resolve({ currentBranch: 'main', isLinkedWorktree, defaultBasePath: '/worktrees', branches: ['main'], occupiedBranches: ['main'], checkouts: [{ path: '/repo', branch: 'main' }], deletableCheckouts: [] });
     vi.mocked(inspectWorktrees).mockReturnValueOnce(inspected);
-    const source = createWorktreeMenuSource('workspace');
+    const source = createWorktreeMenuSource('workspace', createSnapshotStore(true));
     const release = source.subscribe(() => undefined);
     await inspected;
     expect(source.getSnapshot()).toBe(false);
@@ -36,13 +37,41 @@ it.each([true, false])('hides deletion without selectable checkouts (linked: %s)
     release();
 });
 
+it('starts one inspection only while allowed and ignores the result after revocation', async () => {
+    const access = createSnapshotStore(false);
+    const source = createWorktreeMenuSource('workspace', access);
+    const inspect = vi.mocked(inspectWorktrees);
+    inspect.mockClear();
+    const checkout = { path: '/worktrees/a', branch: 'a' };
+    const result = Promise.resolve({ currentBranch: 'main', isLinkedWorktree: false, defaultBasePath: '/worktrees', branches: ['main'], occupiedBranches: ['main'], checkouts: [checkout], deletableCheckouts: [checkout] });
+    inspect.mockReturnValueOnce(result).mockReturnValueOnce(result);
+    const first = source.subscribe(vi.fn());
+    const second = source.subscribe(vi.fn());
+    expect(inspect).not.toHaveBeenCalled();
+    access.set(true);
+    expect(inspect).toHaveBeenCalledTimes(1);
+    access.set(false);
+    expect(inspect.mock.calls[0]?.[1]?.aborted).toBe(true);
+    await result;
+    expect(source.getRepository()).toBeUndefined();
+    access.set(true);
+    await result;
+    expect(source.getSnapshot()).toBe(true);
+    first();
+    expect(source.getSnapshot()).toBe(true);
+    second();
+    expect(source.getSnapshot()).toBe(false);
+    access.set(false);
+    access.set(true);
+    expect(inspect).toHaveBeenCalledTimes(2);
+});
+
 it.each([true, false])('deletes only the selected linked checkout record (registered: %s)', async registered => {
     const target = { workspaceId: 'root', path: 'D:\\repo', displayTitle: 'Repo' };
     const checkout = { path: 'D:/repo-worktrees/work', branch: 'work' };
     const other = { path: 'D:/repo-worktrees/other', branch: 'other' };
     const items = [target, { workspaceId: 'other', path: other.path }, ...(registered ? [{ workspaceId: 'work', path: 'D:\\repo-worktrees\\work' }] : [])].map(item => ({ ...item, title: '', createdAt: '', updatedAt: '', sessionIds: [] }));
-    const useWorkspaces: UseWorkspaceSnapshot = select => select({ items });
-    let editor: ComponentType<DshThemeProps & DshResponsiveProps & { t: (key: keyof typeof en) => string; useWorkspaces: UseWorkspaceSnapshot }> | undefined;
+    const access = createSnapshotStore(true);
     vi.mocked(inspectWorktrees).mockResolvedValueOnce({
         currentBranch: 'main', isLinkedWorktree: false, defaultBasePath: 'D:/repo-worktrees',
         branches: ['main', 'work'], occupiedBranches: ['main', 'work'], checkouts: [other, checkout], deletableCheckouts: [other, checkout]
@@ -53,14 +82,14 @@ it.each([true, false])('deletes only the selected linked checkout record (regist
     const context = {
         effect: (start: () => () => void) => { const release = start(); dispose.push(release); return release; },
         contextMenus: { register: (menu: Menu) => { menus.push(menu); return () => undefined; } },
-        remoteAccess: { source: () => ({ getSnapshot: () => true, subscribe: () => () => undefined }) },
+        remoteAccess: { source: () => access },
         slots: {
             inject: (_: string, install: () => () => void) => {
                 const release = install();
                 dispose.push(release);
                 return release;
             },
-            register: ({ id }: { id: string }, component: ComponentType<DshThemeProps & DshResponsiveProps & { t: (key: keyof typeof en) => string }>) => { if (id.endsWith('.delete-worktree')) overlay = component; if (id.endsWith('.editor')) editor = component as NonNullable<typeof editor>; return () => undefined; }
+            register: ({ id }: { id: string }, component: ComponentType<DshThemeProps & DshResponsiveProps & { t: (key: keyof typeof en) => string }>) => { if (id.endsWith('.delete-worktree')) overlay = component; return () => undefined; }
         },
         locale: {
             register: () => () => undefined,
@@ -69,14 +98,13 @@ it.each([true, false])('deletes only the selected linked checkout record (regist
             subscribe: () => () => undefined,
             getSnapshot: () => ({ active: 'en' as const, revision: 0 })
         },
-        workspaces: { create: vi.fn(), rename: vi.fn(), delete: vi.fn() },
-        uiWorkspace: { openSession: vi.fn(), pickDirectory: vi.fn() },
+        workspaces: { list: { getSnapshot: () => ({ items }) }, create: vi.fn(), rename: vi.fn(), delete: vi.fn() },
+        uiWorkspace: { openSession: vi.fn() },
         sessions: { create: vi.fn() }
     };
     apply(context as Parameters<typeof apply>[0]);
     const menu = menus.find(item => item.id.endsWith('.delete-worktree'));
-    if (!menu || !overlay || !editor) throw new Error('Expected a delete contribution and shell overlays');
-    render(createElement(editor, { ...shell, t: key => en[key], useWorkspaces }));
+    if (!menu || !overlay) throw new Error('Expected a delete contribution and shell overlay');
     expect(menu.order).toBeGreaterThan(300);
     const unsubscribe = menu.observe(target).map(source => source.subscribe(() => undefined));
     await waitFor(() => expect(menu.resolve(target)).toHaveLength(1));
@@ -85,6 +113,12 @@ it.each([true, false])('deletes only the selected linked checkout record (regist
     expect(action).not.toHaveProperty('separatorBefore');
     expect(action).not.toHaveProperty('afterContent');
     for (const release of unsubscribe) release();
+    access.set(false);
+    action?.run();
+    const view = render(createElement(overlay, { ...shell, t: key => en[key] }));
+    expect(screen.queryByText(en.worktreeDeleteFolder)).toBeNull();
+    view.unmount();
+    access.set(true);
     action?.run();
     render(createElement(overlay, { ...shell, t: key => en[key] }));
     expect(screen.getByText(en.worktreeDeleteFolder)).toBeTruthy();
@@ -112,15 +146,16 @@ it('opens an explicitly new session in the selected worktree via the native work
     type Menu = Parameters<WorkspaceManagerClientContext['contextMenus']['register']>[0];
     let menu: Menu | undefined;
     let overlay: ComponentType<DshThemeProps & DshResponsiveProps & { t: (key: keyof typeof en) => string }> | undefined;
-    const workspaceCreate = vi.fn(async () => ({ workspaceId: 'registered-worktree' }));
+    const workspaceCreate = vi.fn(async ({path}: {path: string}) => ({ workspaceId: 'registered-worktree', path, title: '', createdAt: '', updatedAt: '', sessionIds: [] }));
     const sessionCreate = vi.fn(async () => 'fresh-session');
     const openSession = vi.fn().mockImplementationOnce(() => { throw new Error('Navigation failed'); });
     const target = { workspaceId: 'source', path: '/repo', displayTitle: 'Repo' };
-    const allowed = { getSnapshot: vi.fn(() => false), subscribe: () => () => undefined };
+    const allowed = createSnapshotStore(false);
+    const destination = createSnapshotStore(false);
     const context = {
-        effect: (start: () => () => void) => { dispose.push(start()); },
+        effect: (start: () => () => void) => { const release = start(); dispose.push(release); return release; },
         contextMenus: { register: (input: Menu) => { if (input.id.endsWith('.worktree')) menu = input; return () => undefined; } },
-        remoteAccess: { source: () => allowed },
+        remoteAccess: { source: (_kind: 'workspace', id: string) => id === target.workspaceId ? allowed : destination },
         slots: {
             inject: (_: string, install: () => () => void) => {
                 const release = install();
@@ -132,19 +167,19 @@ it('opens an explicitly new session in the selected worktree via the native work
                 return () => undefined;
             }
         },
-        locale: { register: () => () => undefined, bind: () => (key: keyof typeof en) => en[key], subscribe: () => () => undefined, getSnapshot: () => 0 },
-        workspaces: { create: workspaceCreate },
+        locale: { register: () => () => undefined, bind: () => (key: string) => Object.entries(en).find(([name]) => name === key)?.[1] ?? key, subscribe: () => () => undefined, getSnapshot: () => ({active: 'en' as const, revision: 0}), getLocale: () => ({active: 'en' as const, revision: 0}) },
+        workspaces: { list: { getSnapshot: () => ({items: []}) }, create: workspaceCreate, rename: vi.fn(), delete: vi.fn() },
         sessions: { create: sessionCreate },
         uiWorkspace: { openSession }
-    } as unknown as Parameters<typeof apply>[0];
+    };
     const stylesBefore = [...document.head.querySelectorAll('style')];
-    apply(context);
+    apply(context as WorkspaceManagerClientContext);
     expect([...document.head.querySelectorAll('style')]).toEqual(stylesBefore);
     if (!menu || !overlay) throw new Error('Expected a native menu contribution and a shell overlay');
     expect(menu.target).toBe('workspace');
     expect(menu.order).toBeGreaterThan(100);
     expect(menu.resolve(target)).toEqual([]);
-    allowed.getSnapshot.mockReturnValue(true);
+    allowed.set(true);
     const [action] = menu.resolve(target);
     expect(action?.label).toBe(en.worktreeTitle);
     action?.run();
@@ -153,7 +188,12 @@ it('opens an explicitly new session in the selected worktree via the native work
     fireEvent.click(screen.getByRole('button', { name: en.worktreeCheckout }));
     fireEvent.click(screen.getByRole('button', { name: 'work (/repo-worktrees/work)' }));
     fireEvent.click(screen.getByRole('button', { name: en.worktreeOpenAction }));
-    fireEvent.click(await screen.findByRole('button', { name: en.worktreeRetryOpen }));
+    const retry = await screen.findByRole('button', { name: en.worktreeRetryOpen });
+    expect(sessionCreate).not.toHaveBeenCalled();
+    destination.set(true);
+    fireEvent.click(retry);
+    await waitFor(() => expect(openSession).toHaveBeenCalledTimes(1));
+    fireEvent.click(retry);
     await waitFor(() => expect(openSession).toHaveBeenCalledTimes(2));
     expect(openSession).toHaveBeenLastCalledWith('fresh-session');
     expect(workspaceCreate).toHaveBeenCalledExactlyOnceWith({ path: '/repo-worktrees/work' });

@@ -2,7 +2,7 @@
 
 ## Linked directories
 
-Open the directory editor from the workspace menu. For each directory, enter an absolute path on the DSH Host, an alias, and an optional description. Turn on **Read only** if needed.
+In the sidebar, open the `...` menu next to a workspace and choose **Edit** to change its title or link directories. The built-in DSH **Rename** action only changes the workspace title, not the folder on disk. For each directory, enter an absolute path on the DSH Host, an alias, and an optional description. Turn on **Read only** if needed.
 
 In the global plugin settings, **Read-only protection** is on by default. It blocks writes to marked directories through the built-in DSH tools (`write`, `edit`, `write_file`, `edit_file`) and checks canonical paths, including symbolic link targets. If the primary directory is inside a linked parent directory, the parent's flag does not apply within the primary directory. This protection does not change OS permissions or restrict arbitrary processes.
 

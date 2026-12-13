@@ -1,21 +1,12 @@
-import { useEffect, useSyncExternalStore } from 'react';
-import type { UseWorkspaceSnapshot, WorkspaceSnapshot } from '../../../models/WorkspaceManagerClientContext.ts';
+import { useSyncExternalStore } from 'react';
 import type { WorkspaceEditTarget } from '../models/WorkspaceEditTarget.ts';
 import type { SnapshotStore } from '../services/snapshotStore.ts';
 
 export interface WorkspaceEditOverlayOptions {
     readonly editRequest: SnapshotStore<WorkspaceEditTarget | undefined>;
-    readonly workspaceSnapshot: SnapshotStore<WorkspaceSnapshot>;
-    readonly useWorkspaces: UseWorkspaceSnapshot;
 }
 
-export function useWorkspaceEditOverlay({ editRequest, workspaceSnapshot, useWorkspaces }: WorkspaceEditOverlayOptions) {
-    // oxlint-disable-next-line react/rules-of-hooks -- Хук приходит из стабильного слота DSH.
-    const items = useWorkspaces(snapshot => snapshot.items);
-    useEffect(() => workspaceSnapshot.set({ items }), [items, workspaceSnapshot]);
+export function useWorkspaceEditOverlay({ editRequest }: WorkspaceEditOverlayOptions) {
     const target = useSyncExternalStore(editRequest.subscribe, editRequest.getSnapshot);
-    return {
-        target,
-        close: () => editRequest.set(undefined)
-    };
+    return { target, close: () => editRequest.set(undefined) };
 }

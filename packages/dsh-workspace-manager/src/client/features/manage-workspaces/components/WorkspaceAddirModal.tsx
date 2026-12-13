@@ -20,7 +20,12 @@ export function WorkspaceAddirModal({ mobile, target, onClose, rename, removeWor
     const theme = useEffectiveTheme();
     return (
         <div className={cx('dsh-core-root', styles.root)} data-theme={theme}>
-            <Modal open title={t('title')} closeLabel={t('close')} onClose={editor.close} cardClassName={styles.modal ?? ''}>
+            <Modal
+                open={!editor.picking}
+                title={t('title')}
+                closeLabel={t('close')}
+                onClose={editor.close}
+                cardClassName={styles.modal ?? ''}>
                 <div className={styles.editor} data-testid={TestId.WorkspaceManager.Editor}>
                     <input
                         className={styles.name}

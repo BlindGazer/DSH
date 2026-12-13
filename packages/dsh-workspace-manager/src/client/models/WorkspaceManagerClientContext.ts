@@ -21,13 +21,13 @@ export interface WorkspaceSnapshot {
 
 export interface WorkspaceManagerClientContext extends DshLocalizedClientContext {
     readonly workspaces: {
+        readonly list: { getSnapshot(): WorkspaceSnapshot };
         create(input: { path: string }): Promise<WorkspaceView>;
         rename(workspaceId: string, title: string): Promise<WorkspaceView>;
         delete(workspaceId: string): Promise<void>;
     };
     readonly uiWorkspace: {
         openSession(sessionId: string): void;
-        pickDirectory(): Promise<string | null>;
     };
     readonly sessions: {
         create(options: { workspaceId: string }): Promise<string>;
@@ -47,7 +47,7 @@ export interface WorkspaceManagerClientContext extends DshLocalizedClientContext
         source(
             resource: 'workspace',
             workspaceId: string,
-            endpoint: 'session/create'
+            endpoint: 'session/create' | 'workspace/rename'
         ): { getSnapshot(): boolean; subscribe(listener: () => void): () => void };
     };
     effect(callback: () => undefined | (() => void), label?: string): () => void;

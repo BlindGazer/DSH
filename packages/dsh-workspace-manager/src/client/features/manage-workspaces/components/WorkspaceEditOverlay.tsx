@@ -9,17 +9,8 @@ export interface WorkspaceEditOverlayProps extends WorkspaceEditOverlayOptions, 
     readonly t: Translate;
 }
 
-export function WorkspaceEditOverlay({
-    editRequest,
-    mobile,
-    workspaceSnapshot,
-    useWorkspaces,
-    t,
-    rename,
-    removeWorkspace,
-    pick
-}: WorkspaceEditOverlayProps) {
-    const editor = useWorkspaceEditOverlay({ editRequest, workspaceSnapshot, useWorkspaces });
+export function WorkspaceEditOverlay({ editRequest, mobile, t, rename, removeWorkspace, pick }: WorkspaceEditOverlayProps) {
+    const editor = useWorkspaceEditOverlay({ editRequest });
     if (editor.target === undefined) return undefined;
     return (
         <WorkspaceAddirModal
