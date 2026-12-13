@@ -39,15 +39,16 @@
 
 - `[x] 5.3`: Owner chose native Rename plus a separate Edit (Изменить). Register only on workspace, no DOM patch. Use workspaces.list for fresh targets and the RC1 directory.browser factory for both pickers (uiWorkspace.pickDirectory is native-only). 134 Workspace tests passed including stale access, inspection cancellation, session creation and navigation retry; types, build and bundle passed. Edge workspace.ts in isolated RC1 confirmed the old right-click discrepancy, then both menu actions once via right-click, ellipsis and Shift+F10, Edit via Enter, Web pick/cancel and both settings after reload. Scoped run also passed right-click, picker and settings. Real Git/session lifecycle remains in 5.4. Repository fix/check still fails only on Hub 6.1.
 
+- `[x] 5.4`: Replaced addir Web prefix and wildcard CORS with six owner-only Connection routes. Build, bundle, lint, Workspace types and 137 tests passed, including a nested document base path. Real RC1 Connection plus built plugin (connection-proof.ts): 13 method/path pairs, anonymous 401 and guest 403 before any handler, owner reached each once, 404 after disposal. Edge RC1 worktree.ts: anonymous replay of prepare left no branch/tree, anonymous replace 401, owner config/list/replace 200. Distinct session and clean Git checkout survived archive and cancelled deletion. One explicit removal kept the branch and primary intact. Documented native cleanup. Desktop/profile matrix remains in 8.1. Hub type error remains for 6.1.
+
 ## 4. Current State and Open Tasks
 - **Status:** in-progress
 - **Open Tasks:**
   - `[ ] 1.2`: Defer the Router-only read proof until the other six packages are verified.
   - `[ ] 4.1`, `[ ] 4.2`, `[ ] 4.3`, `[ ] 4.4`, `[ ] 4.5`: Router delegation, patch preflight, prompt history, agent lifecycle and desktopFiles.
-  - `[ ] 5.4`: Workspace Host authorization and worktree lifecycle.
   - `[ ] 6.1`, `[ ] 6.2`, `[ ] 6.3`, `[ ] 6.4`: Hub image profile, tool error codes, account isolation and UI-owned polling in client/index.tsx, quotaPolling.ts and client-selection.test.tsx.
   - `[ ] 7.1`, `[ ] 7.2`, `[ ] 7.3`, `[ ] 7.4`: Proxy discovery, routing, Logger settings and standalone Logger Core.
   - `[ ] 8.1`, `[ ] 8.2`, `[ ] 8.3`, `[ ] 8.4`: Packaged installs, upgrade and rollback, full checks and final review.
 
 ## 5. Next Step for Resuming Agent
-- Start 5.4 with artifacts/dsh11/node_modules/node-win-x64/bin first on PATH. Use https://registry.npmjs.org/ for temporary npm prefixes. Keep unrelated staged changes out of commits. Follow sections 2, 3, 5-7 and verification in 8 without Router, then 1.2, section 4 and integrated checks.
+- Start 6.1 with artifacts/dsh11/node_modules/node-win-x64/bin first on PATH. Use https://registry.npmjs.org/ for temporary npm prefixes. Keep unrelated staged changes out of commits. Follow sections 2, 3, 5-7 and verification in 8 without Router, then 1.2, section 4 and integrated checks.

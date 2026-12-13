@@ -11,7 +11,7 @@ export default createDshHostViteConfig({
         '@deepseek-ai/dsh-fs-exec-host',
         '@deepseek-ai/dsh-llm',
         '@deepseek-ai/dsh-tools',
-        '@deepseek-ai/dsh-host-webserver',
+        '@deepseek-ai/dsh-client-connection',
         '@deepseek-ai/dsh-config-editor',
         '@deepseek-ai/schemastery'
     ]

@@ -18,7 +18,11 @@ By default, the plugin creates worktrees under `.worktrees` in the workspace dir
 
 Before deleting a worktree, move important files that Git ignores elsewhere: they do not block removal and may be lost. Uncommitted changes and untracked files that Git does not ignore do block removal.
 
-**Delete worktree** is available in the main workspace menu when additional worktrees exist. Select a worktree by branch and path. You can also request a branch merge and deletion in the dialog. Archiving a session does not remove its worktree.
+**Delete worktree** is available in the main workspace menu when additional worktrees exist. Select a worktree by branch and path. You can also request a branch merge and deletion in the dialog.
+
+**Archiving and removal.** If you created the worktree with **New worktree session** in Workspace Manager, archiving that session leaves the directory and branch in place. To remove the directory, choose **Delete worktree** separately and confirm. The branch is kept by default.
+
+The built-in DSH service follows different rules. When you archive the session that created a worktree, DSH may remove its clean checkout if no other unarchived session needs it. The branch and commits remain, but ignored files can be lost. To keep these checkouts too, turn on `retainOnArchive` in the built-in service settings. Opening an existing worktree in Workspace Manager does not change which service created it.
 
 ## VS Code
 
