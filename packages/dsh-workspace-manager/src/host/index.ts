@@ -18,6 +18,7 @@ import {
     getWorkspaceDirectoriesFingerprint,
     isWorkspaceDirectoriesMessage
 } from './context/workspaceDirectoriesContext.ts';
+import { checkPatch } from './security/writeGuard.ts';
 import { WorkspaceDirectoriesServiceImpl } from './services/WorkspaceDirectoriesService.ts';
 import { createAddTool, createListTool, createRemoveTool } from './tools/workspaceDirectoryTools.ts';
 
@@ -95,6 +96,7 @@ export class AddirProvider extends Service implements AddirService {
         // Protection guard: intercept write attempts on read-only directories
         if (resolved.enforceReadOnly) {
             ctx.on('tools/execute', async (execution, next) => {
+                if (execution.name === 'apply_patch') await checkPatch(ctx, execution, this.impl);
                 const args = execution.arguments;
                 if (['write', 'edit', 'write_file', 'edit_file'].includes(execution.name) && args && typeof args === 'object') {
                     const filePath =

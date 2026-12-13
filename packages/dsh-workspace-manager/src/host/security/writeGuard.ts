@@ -1,0 +1,80 @@
+import type { Context } from '@deepseek-ai/cordis';
+import type { ExecHostRegistry } from '@deepseek-ai/dsh-exec-host';
+import type { FsTarget } from '@deepseek-ai/dsh-fs';
+import { ExecHostFiles } from '@deepseek-ai/dsh-fs-exec-host';
+import { parsePatch } from '@deepseek-ai/dsh-fs-patch';
+import type { ToolDispatchExecution } from '@deepseek-ai/dsh-tools';
+import type { WorkingDirectoryService } from '@deepseek-ai/dsh-working-directory';
+import type { WorkspaceDirectoriesService } from '../../shared/models/WorkspaceDirectories.ts';
+
+function patchPaths(exec: ToolDispatchExecution): string[] {
+    const args = exec.arguments;
+    if (!args || typeof args !== 'object' || !('input' in args) || typeof args.input !== 'string') {
+        throw new Error('Access Denied: missing apply_patch input.');
+    }
+    const paths = parsePatch(args.input).flatMap(op =>
+        op.kind === 'update' && op.moveTo !== undefined ? [op.path, op.moveTo] : [op.path]
+    );
+    if (!paths.length || paths.some(path => !path.trim() || path.includes('\0'))) throw new Error('Access Denied: invalid patch target.');
+    return paths;
+}
+
+// Регистрация функций привязана к экземпляру службы, а не к отдельному вызову инструмента.
+const providers = new WeakMap<ExecHostRegistry, ExecHostFiles>();
+
+async function checkRemote(ctx: Context, exec: ToolDispatchExecution, paths: readonly string[], protectedRoots: boolean): Promise<void> {
+    const registry = ctx.get('execHosts');
+    const host = exec.host;
+    if (!registry || !host) throw new Error('Access Denied: execution host unavailable.');
+    let provider = providers.get(registry);
+    if (!provider) {
+        provider = new ExecHostFiles(registry);
+        providers.set(registry, provider);
+    }
+    const fs = provider.files(registry.handle(host.id));
+    const options = { ...(host.cwd === undefined ? {} : { cwd: host.cwd }), signal: exec.signal };
+    for (const path of paths) {
+        const target = await fs.resolve(path, options);
+        if (!fs.processPath(target)) throw new Error('Access Denied: unresolved execution host path.');
+    }
+    // У ExecHostFiles нет отображения каталогов Host. Совпадение строк путей на разных машинах ничего не доказывает.
+    if (protectedRoots) throw new Error('Access Denied: cannot map read-only workspace directories to the execution host.');
+}
+
+export async function checkPatch(ctx: Context, exec: ToolDispatchExecution, service: WorkspaceDirectoriesService): Promise<void> {
+    const paths = patchPaths(exec);
+    const { agent, signal } = exec;
+    const session = agent?.session;
+    if (session?.header.cwd !== undefined) service.setPrimary(session.header.cwd, session.id);
+    const entries = service.list(session?.id);
+    const protectedDirs = entries.filter(dir => dir.readOnly);
+    if (exec.host) return checkRemote(ctx, exec, paths, protectedDirs.length > 0);
+
+    const fs = ctx.get('fs');
+    if (!fs) throw new Error('Access Denied: filesystem unavailable.');
+    let cwd: string | undefined;
+    if (agent) {
+        const workingDirectory: WorkingDirectoryService | undefined = ctx.get('workingDirectory');
+        if (!workingDirectory) throw new Error('Access Denied: working directory unavailable.');
+        cwd = await workingDirectory.ensure(agent, signal);
+        if (!cwd) throw new Error('Access Denied: unresolved working directory.');
+    }
+    const options = { ...(cwd === undefined ? {} : { cwd }), signal };
+    const mapped = async (path: string): Promise<FsTarget> => {
+        const root = fs.processPathFromHostPath(path);
+        if (!root) throw new Error('Access Denied: cannot map workspace directory to the active filesystem.');
+        return fs.resolve(root, { signal });
+    };
+    const roots = await Promise.all(protectedDirs.map(dir => mapped(dir.path)));
+    const project = entries.find(dir => dir.source === 'primary');
+    const primary = project && roots.length ? await mapped(project.path) : undefined;
+    for (const path of paths) {
+        // resolve учитывает домашний каталог и реальный путь ближайшего существующего родителя новой цели.
+        const target = await fs.resolve(path, options);
+        for (const root of roots) {
+            if (!fs.contains(root, target)) continue;
+            if (primary && fs.contains(root, primary) && fs.contains(primary, target)) continue;
+            throw new Error(`Access Denied: Path "${path}" is inside a read-only workspace directory.`);
+        }
+    }
+}

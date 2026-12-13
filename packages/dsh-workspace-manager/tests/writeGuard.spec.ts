@@ -1,0 +1,191 @@
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Context } from '@deepseek-ai/cordis';
+import type { Agent } from '@deepseek-ai/dsh-agent';
+import { LocalFileSystem } from '@deepseek-ai/dsh-fs-local';
+import type { ToolCallId } from '@deepseek-ai/dsh-llm';
+import type { ToolDispatchExecution, ToolExecutionToken, ToolHostId } from '@deepseek-ai/dsh-tools';
+import { WorkingDirectoryService } from '@deepseek-ai/dsh-working-directory';
+import { expect, it, onTestFinished, vi } from 'vitest';
+import { WorkspaceDirectoriesProvider } from '../src/index.ts';
+
+const patch = (body: string) => `*** Begin Patch\n${body}\n*** End Patch`;
+const move = (from: string, to: string) => `*** Update File: ${from}\n*** Move to: ${to}\n@@\n-old\n+new`;
+const remote = { id: 'test-host' as ToolHostId, cwd: '/remote/project' };
+
+async function setup(protectedLinks = true, enforceReadOnly = true) {
+    const root = mkdtempSync(join(tmpdir(), 'workspace-guard-'));
+    const ctx = new Context();
+    onTestFinished(async () => {
+        await ctx.fiber.dispose();
+        vi.restoreAllMocks();
+        vi.unstubAllEnvs();
+        rmSync(root, { recursive: true, force: true });
+    });
+    vi.stubEnv('DSH_HOME', join(root, 'profile'));
+    vi.stubEnv(process.platform === 'win32' ? 'USERPROFILE' : 'HOME', root);
+    const cwd = join(root, 'main');
+    const locked = join(root, 'locked');
+    const worktree = join(root, 'tree');
+    for (const dir of [cwd, locked, worktree]) {
+        mkdirSync(dir);
+        writeFileSync(join(dir, 'source'), 'old\n');
+    }
+    symlinkSync(locked, join(worktree, 'link'), process.platform === 'win32' ? 'junction' : 'dir');
+    let current = cwd;
+    ctx.provide('sessionProjections', {
+        register: ({ key }: { key: string }) => ({ stateOf: () => key === 'workingDirectory' ? current : null })
+    });
+    await ctx.plugin(LocalFileSystem, { cwd }).await();
+    await ctx.plugin(WorkingDirectoryService, { defaultDirectory: cwd }).await();
+    const ensure = vi.spyOn(ctx.workingDirectory, 'ensure');
+    await ctx.plugin(WorkspaceDirectoriesProvider, {
+        defaultDirectories: protectedLinks ? [{ path: locked, readOnly: true }] : [],
+        enforceReadOnly, enableContextInjection: false, enableTools: false
+    }).await();
+    const session = {
+        id: 'session', header: { cwd },
+        append(_type: string | readonly object[], event?: object) {
+            if (event && 'cwd' in event && typeof event.cwd === 'string') current = event.cwd;
+        }
+    } as Agent['session'];
+    const fixture: Pick<Agent, 'ctx' | 'session' | 'inject'> = { ctx, session, inject() {} };
+    const agent = fixture as Agent;
+    const signal = new AbortController().signal;
+    const next = vi.fn(async () => {
+        writeFileSync(join(cwd, 'first'), 'new\n');
+        return { isError: false as const, value: 'accepted', content: [] };
+    });
+    function dispatch(input: string, overrides: Partial<ToolDispatchExecution> = {}) {
+        const execution: ToolDispatchExecution = {
+            callId: 'call' as ToolCallId, rootCallId: 'call' as ToolCallId, token: Symbol('call') as ToolExecutionToken,
+            arguments: Object.freeze({ input }), agent, signal, name: 'apply_patch', ...overrides
+        };
+        return ctx.waterfall('tools/execute', Object.freeze(execution), next);
+    }
+    function unchanged() {
+        expect(next).not.toHaveBeenCalled();
+        for (const dir of [cwd, locked, worktree]) {
+            expect(readdirSync(dir).toSorted()).toEqual(dir === worktree ? ['link','source'] : ['source']);
+            expect(readFileSync(join(dir, 'source'), 'utf8')).toBe('old\n');
+        }
+    }
+    return { ctx, root, cwd, locked, worktree, agent, signal, ensure, next, dispatch, unchanged };
+}
+
+it.each([
+    ['add', '*** Add File: ../locked/new/file\n+text'],
+    ['delete', '*** Delete File: ../locked/source'],
+    ['update', '*** Update File: ../locked/source\n@@\n-old\n+new'],
+    ['move into', move('source', '../locked/new')],
+    ['move out', move('../locked/source', 'new')],
+    ['home source', move('~/locked/source', 'new')],
+    ['home destination', move('source', '~/locked/new')]
+])('rejects the entire patch before a protected final operation: %s', async (_, last) => {
+    const h = await setup();
+    await expect(h.dispatch(patch(`*** Add File: first\n+new\n${last}`))).rejects.toThrow('read-only');
+    h.unchanged();
+});
+
+it('checks the nearest real parent of a new file from the active worktree, not the original project', async () => {
+    const h = await setup();
+    await h.ctx.workingDirectory.set(h.agent, h.worktree);
+    await expect(h.dispatch(patch('*** Add File: link/missing/file\n+new'))).rejects.toThrow('read-only');
+    expect(h.ensure).toHaveBeenCalledExactlyOnceWith(h.agent, h.signal);
+    h.unchanged();
+});
+
+it.each(['broken',patch(''),patch('*** Update File: source'),patch('*** Add File: \n+x'),patch('*** Add File: bad\0path\n+x')])('fails closed on malformed input %j', async input => {
+    const h = await setup();
+    await expect(h.dispatch(input)).rejects.toThrow();
+    h.unchanged();
+});
+
+it.each([true, false])('rechecks a patch after the active directory disappears (original available: %s)', async available => {
+    const h = await setup();
+    const temporary = join(h.root, 'temporary');
+    mkdirSync(temporary);
+    await h.ctx.workingDirectory.set(h.agent, temporary);
+    rmSync(temporary, { recursive: true });
+    if (available) symlinkSync(h.locked, join(h.cwd, 'link'), process.platform === 'win32' ? 'junction' : 'dir');
+    else rmSync(h.cwd, { recursive: true });
+    const request = h.dispatch(patch('*** Add File: link/new\n+x'));
+    if (available) {
+        await expect(request).rejects.toThrow('read-only');
+        expect(h.ctx.workingDirectory.get(h.agent.session)).toBe(h.cwd);
+    } else await expect(request).rejects.toMatchObject({ code: 'WORKING_DIRECTORY_UNAVAILABLE' });
+    expect(h.next).not.toHaveBeenCalled();
+    expect(existsSync(join(h.locked, 'new'))).toBe(false);
+});
+
+it('rejects missing input and an unresolved final destination', async () => {
+    const h = await setup();
+    await expect(h.dispatch('', { arguments: { input: 42 } })).rejects.toThrow('input');
+    const resolve = h.ctx.fs.resolve.bind(h.ctx.fs);
+    vi.spyOn(h.ctx.fs,'resolve').mockImplementation(async (path, opts) => {
+        if (path === 'unresolved') throw new Error('unavailable');
+        return resolve(path,opts);
+    });
+    await expect(h.dispatch(patch(`*** Add File: first\n+x\n${move('source','unresolved')}`))).rejects.toThrow('unavailable');
+    h.unchanged();
+});
+
+it('keeps a project writable inside a protected parent but still protects a nested read-only link', async () => {
+    const h = await setup();
+    const service = h.ctx['dsh-workspace-manager'];
+    service.setPrimary(h.cwd, h.agent.session.id);
+    const nested = join(h.cwd,'nested');
+    mkdirSync(nested);
+    for (const path of [h.root,nested]) await service.add({path,readOnly:true}, h.agent.session.id);
+    await expect(h.dispatch(patch('*** Delete File: nested/file'))).rejects.toThrow('read-only');
+    await expect(h.dispatch(patch('*** Add File: ../tree/new\n+x'))).rejects.toThrow('read-only');
+    expect(h.next).not.toHaveBeenCalled();
+    const resolve = vi.spyOn(h.ctx.fs, 'resolve');
+    const input = patch(`*** Add File: first\n+new\n${move('source','moved')}`);
+    await expect(h.dispatch(input)).resolves.toMatchObject({value:'accepted'});
+    expect(resolve.mock.calls.slice(-3).map(([path]) => path)).toEqual(['first','source','moved']);
+    expect(h.next).toHaveBeenCalledOnce();
+    expect(existsSync(join(h.cwd,'first'))).toBe(true);
+});
+
+it.each([true, false])('uses only the selected RC1 host resolver for every remote path (protected: %s)', async protectedLinks => {
+    const h = await setup(protectedLinks);
+    const local = vi.spyOn(h.ctx.fs, 'resolve');
+    const run = vi.fn(async (handle: string, request: {op:string;path:string;cwd:string}, options: {signal: AbortSignal}) => {
+        expect(handle).toBe(remote.id);
+        expect(request.op).toBe('resolve');
+        expect(request.cwd).toBe(remote.cwd);
+        expect(options.signal).toBe(h.signal);
+        const real = `/remote/project/${request.path}`;
+        return {display:real,real};
+    });
+    h.ctx.provide('execHosts', {handle: (id:string)=>id, define:()=>run, limits:{maxMessageBytes:1048576}});
+    const call = h.dispatch(patch(`*** Add File: first\n+x\n${move('~/source','new')}`),{host:remote});
+    if (protectedLinks) {
+        await expect(call).rejects.toThrow('cannot map');
+        h.unchanged();
+    } else await expect(call).resolves.toMatchObject({value:'accepted'});
+    expect(run.mock.calls.map(([,request])=>request.path)).toEqual(['first','~/source','new']);
+    expect(local).not.toHaveBeenCalled();
+    expect(h.ensure).not.toHaveBeenCalled();
+});
+
+it('rejects the whole patch when the filesystem cannot map a protected root', async () => {
+    const h = await setup();
+    vi.spyOn(h.ctx.fs, 'processPathFromHostPath').mockReturnValue(undefined);
+    await expect(h.dispatch(patch('*** Add File: first\n+new'))).rejects.toThrow('cannot map');
+    h.unchanged();
+});
+
+it('never falls back to the local filesystem for an unavailable host', async () => {
+    const h = await setup();
+    await expect(h.dispatch(patch('*** Delete File: source'),{host:remote})).rejects.toThrow('execution host unavailable');
+    h.unchanged();
+});
+
+it('leaves validation to DSH when protection is explicitly off', async () => {
+    const h = await setup(true,false);
+    await expect(h.dispatch('invalid')).resolves.toMatchObject({value:'accepted'});
+    expect(h.ensure).not.toHaveBeenCalled();
+});

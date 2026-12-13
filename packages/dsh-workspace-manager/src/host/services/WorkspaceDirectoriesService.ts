@@ -157,8 +157,13 @@ export class WorkspaceDirectoriesServiceImpl implements WorkspaceDirectoriesServ
             source: 'primary'
         };
         if (sessionId) {
+            if (this.sessionPrimaries.get(sessionId) === canonical) return entry;
             this.sessionPrimaries.set(sessionId, canonical);
             const map = this.getSessionMap(sessionId);
+            // Рабочий каталог процесса не должен давать исключение из защиты вместо корня сессии.
+            for (const [path, dir] of map) {
+                if (dir.source === 'primary') map.delete(path);
+            }
             map.set(canonical, entry);
             this.loadFromStorageForWorkspace(canonical, map);
         } else {

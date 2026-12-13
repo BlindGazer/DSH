@@ -8,6 +8,7 @@ export default createDshHostViteConfig({
     external: [
         '@deepseek-ai/cordis',
         '@deepseek-ai/dsh-agent',
+        '@deepseek-ai/dsh-fs-exec-host',
         '@deepseek-ai/dsh-llm',
         '@deepseek-ai/dsh-tools',
         '@deepseek-ai/dsh-host-webserver',

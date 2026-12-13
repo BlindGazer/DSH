@@ -6,6 +6,8 @@ Open the directory editor from the workspace menu. For each directory, enter an 
 
 In the global plugin settings, **Read-only protection** is on by default. It blocks writes to marked directories through the built-in DSH tools (`write`, `edit`, `write_file`, `edit_file`) and checks canonical paths, including symbolic link targets. If the primary directory is inside a linked parent directory, the parent's flag does not apply within the primary directory. This protection does not change OS permissions or restrict arbitrary processes.
 
+For `apply_patch`, the plugin checks additions, edits, deletions and both ends of each move before the first write. The DSH filesystem on the selected machine handles paths such as `~/` according to its own rules. Relative paths use the current execution directory, not the original project root. New files are checked against their nearest existing parent. A single protected or unverifiable target blocks the entire patch. RC1 does not map local linked directories to a remote execution host, so remote patches are refused when read-only links are present. Allowed patches still go through normal DSH checks. Rollback is not guaranteed after an I/O failure once writes have started.
+
 ## Git worktrees
 
 Choose **New worktree session** from the `...` menu. You can create a branch from a local or remote-tracking branch, use a free local branch or create one tracking an origin branch with no local counterpart, or select an existing worktree from the same repository. The original session stays unchanged, and uncommitted changes are not copied.
