@@ -23,11 +23,11 @@
 
 - `[x] 3.2`: Review found an offscreen selected option before menu height was applied. Reproduced with a failing dynamic geometry test and fixed scrolling on open and resize without overriding manual scroll. Independent repeat review passed. Root pnpm fix, check, build, test (642 tests in 100 files) and strict change validation passed. This does not cover live DSH verification.
 
+- `[x] 3.1`: Owner accepted the result and requested closure on 2026-12-13 after the Hub demo color fix. RU/EN release notes cover both overlays. No independent live DSH results were recorded for the full size, theme and language matrix.
+
 ## 4. Current State and Open Tasks
-- **Status:** in-progress
-- **Q:** Archive with 3.1 pending? -> **A:** Keep DSH-9 active and sync its requirements. Both overlay requirements are now in the main theme consistency spec alongside the Router isolation requirements.
-- **Open Tasks:**
-  - `[ ] 3.1`: RU/EN notes drafted in docs/current-release.md. Live checks pending for both examples at 320x640, 1024x768 and 1920x1080, in light/dark/custom themes, RU/EN. Do not mark complete from unit tests or the mockup.
+- **Status:** archived on 2026-12-13
+- **Open Tasks:** None. Both requirements were synced in 9a14c50.
 
 ## 5. Next Step for Resuming Agent
-- Owner chose to send results or screenshots of the updated Hub and Proxy builds for 3.1. Compare with design.md and the spec, record only observed results, and include docs/current-release.md when closing 3.1. Mockups are not live UI evidence. No authenticated browser tool; direct HTTP returned 401. If visual issues require code changes, rerun review and checks.
+- No further work planned. The owner requested archival without another spec sync.

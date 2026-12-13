@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -146,16 +147,18 @@ function harness(seed: Record<string, string> = {}, profileDir?: string): TestHo
     const updates: PluginConfig[] = [];
     let remountAfterEdit: EditRemount | undefined;
     let rejectEdit = false;
+    const editing = new AsyncLocalStorage<boolean>();
     const configEditor = {
         entries: () => [profileEntry],
         edit: async (_entry: typeof profileEntry, change: (current: PluginConfig, inherited: PluginConfig) => PluginConfig) => {
+            if (editing.getStore()) throw new Error('HMR transactions cannot be nested');
             if (rejectEdit) {
                 rejectEdit = false;
                 throw new Error('Synthetic configuration write failure');
             }
             profileEntry.config = change(profileEntry.config, { accounts: [] });
             updates.push(structuredClone(profileEntry.config));
-            await remountAfterEdit?.(profileEntry.config);
+            await editing.run(true, () => remountAfterEdit?.(profileEntry.config));
         }
     };
     const adapters: LlmAdapter[] = [];
@@ -743,6 +746,49 @@ describe('OpenAI Hub host integration', () => {
         expect(host.values.get(account.credentialKey)).toBe(oldCredential);
         expect(host.values.get(targetKey)).not.toBe(targetCredential);
         expect((await remote().snapshot()).accounts[0]).toMatchObject({ accountLabel: 'work', loggedIn: true });
+    });
+
+    it('persists the first remote catalog outside the login HMR transaction and shares a concurrent refresh', async () => {
+        const host = harness();
+        const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+        void new OpenAICodexAuthService(host.ctx);
+        host.remountAfterConfigEdit(next => {
+            host.dispose();
+            void new OpenAICodexAuthService(host.ctx, next);
+        });
+        const catalog = deferred<CodexModel[]>();
+        mocks.catalog.mockReturnValueOnce(catalog.promise);
+        mocks.oauthLogin.mockResolvedValueOnce({
+            type: 'oauth',
+            access: 'test',
+            refresh: 'test',
+            expires: Date.now() + 3600000,
+            accountId: 'work'
+        });
+        await remote().startLogin({ accountLabel: 'work', authMethod: 'device-code' });
+        await vi.waitFor(() => expect(mocks.catalog).toHaveBeenCalledTimes(1));
+        const refresh = remote().refreshCatalog({ accountLabel: 'work' });
+        catalog.resolve([model('gpt-6.3-astra')]);
+        expect((await refresh).accounts[0]?.catalogStatus).toBe('ready');
+        expect(mocks.catalog).toHaveBeenCalledTimes(1);
+        expect(host.updates).toHaveLength(2);
+        expect(host.updates[1]?.accounts[0]?.catalogLoaded).toBe(true);
+        expect((await remote().snapshot()).accounts[0]?.models).toContainEqual(choice('gpt-6.3-astra'));
+    });
+
+    it('distinguishes a catalog storage failure and keeps the previous models', async () => {
+        const account = config('work', 'work');
+        const host = harness({ [account.credentialKey]: oauth('work') });
+        const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+        void new OpenAICodexAuthService(host.ctx, { accounts: [account] });
+        host.rejectNextConfigEdit();
+        mocks.catalog.mockResolvedValueOnce([model('gpt-6.3-astra')]);
+        const previous = await remote().snapshot();
+        const result = await remote().refreshCatalog({ accountLabel: 'work' });
+        expect(result.accounts[0]).toMatchObject({ catalogStatus: 'error', models: previous.accounts[0]?.models });
+        expect(mocks.hostLog).toHaveBeenCalledWith(
+            expect.objectContaining({ event: 'catalog_refresh', phase: 'failed', errorCode: 'storage_failed' })
+        );
     });
 
     it('retains fallback models until first success; then retains the last successful set on errors and reconciles fresh catalog', async () => {

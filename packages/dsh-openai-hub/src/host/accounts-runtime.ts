@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import type { Context } from '@deepseek-ai/cordis';
 import type { ConfigEditor } from '@deepseek-ai/dsh-config-editor';
@@ -66,6 +67,11 @@ interface LoginAttempt {
     cancelled: boolean;
     committing: boolean;
 }
+// При смене конфигурации Loader создает новый экземпляр внутри транзакции HMR.
+interface ConfigEdit {
+    remounted?: AccountsRuntime;
+}
+const configEdit = new AsyncLocalStorage<ConfigEdit>();
 const loginAttempts = new WeakMap<Context, LoginAttempt>();
 const loginStatuses = new WeakMap<Context, LoginStatus>();
 export interface AccountRuntime {
@@ -198,7 +204,22 @@ export class AccountsRuntime {
         const editor: ConfigEditor | undefined = this.ctx.get('configEditor');
         const entry = editor?.entries().find(row => row.options.name === PackageId);
         if (!editor || !entry) throw new Error('OpenAI Hub configuration cannot be saved');
-        await editor.edit(entry, () => config);
+        const edit: ConfigEdit = {};
+        await configEdit.run(edit, () => editor.edit(entry, () => config));
+        // Только продолжение исходного вызова находится вне HMR, включая его асинхронный контекст.
+        edit.remounted?.refreshMissingCatalogs();
+    }
+    initializeCatalogs(): void {
+        const edit = configEdit.getStore();
+        if (edit) edit.remounted = this;
+        else this.refreshMissingCatalogs();
+    }
+    private refreshMissingCatalogs(): void {
+        if (this.disposed) return;
+        for (const account of this.accounts) {
+            if (!account.config.catalogLoaded && !account.catalogFlight)
+                void this.refreshCatalog({ accountLabel: account.config.accountLabel, afterLogin: true }).catch(() => undefined);
+        }
     }
     private removeCachedUsage(key: string): void {
         try {
@@ -762,6 +783,7 @@ export class AccountsRuntime {
             void this.logging({ event: 'catalog_refresh', phase: 'started', accountLabel });
             const flight = Promise.resolve().then(async () => {
                 const current = (): boolean => this.current(account, accountLabel) && account.catalogFlight === flight;
+                let errorCode: 'catalog_failed' | 'storage_failed' = 'catalog_failed';
                 try {
                     const credential = await this.credentials.valid(account.config, current);
                     const remoteCatalog = await requestCatalog(credential, hubFetch, diagnostic => {
@@ -793,6 +815,7 @@ export class AccountsRuntime {
                                 maxTokens: model.maxTokens
                             }))
                         };
+                        errorCode = 'storage_failed';
                         await this.persist(this.accounts.map(other => (other === account ? next : other.config)));
                         account.config = next;
                         account.catalog = catalog;
@@ -807,10 +830,9 @@ export class AccountsRuntime {
                         await this.logging({
                             event: 'catalog_refresh',
                             phase: 'failed',
-                            errorCode: 'catalog_failed',
+                            errorCode,
                             accountLabel
                         });
-                        this.diagnostic('Catalog refresh failed');
                     }
                 } finally {
                     if (account.catalogFlight === flight) account.catalogFlight = undefined;

@@ -7,7 +7,5 @@ export default defineConfig({
     root: resolve(import.meta.dirname, '../../../packages/dsh-core/demo'),
     plugins: [react({ compiler: { target: '18' } })],
     resolve: { alias: getInternalSourceAliases(resolve(import.meta.dirname, '../../..')) },
-    server: {
-        host: '127.0.0.1'
-    }
+    server: { host: '127.0.0.1', port: 5180 }
 });

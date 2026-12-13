@@ -6,7 +6,11 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { UsageCache } from '../src/host/usage-cache.ts';
 import type { AccountSnapshot } from '../src/shared/remote.ts';
 
-const { homedir } = vi.hoisted(() => ({ homedir: vi.fn<() => string>() }));
+const { homedir } = vi.hoisted(() => {
+    // В общем воркере хост мог загрузить UsageCache до установки шпиона resolveDshHome.
+    vi.resetModules();
+    return { homedir: vi.fn<() => string>() };
+});
 vi.mock(import('node:os'), async importOriginal => ({ ...(await importOriginal()), homedir }));
 vi.mock(import('@deepseek-ai/dsh-home-paths'), { spy: true });
 

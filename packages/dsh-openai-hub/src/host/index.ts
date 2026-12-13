@@ -98,10 +98,7 @@ export class OpenAICodexAuthService {
                 return true;
             }
         });
-        // Zod-конфигурация проходит обычный remount Loader, поэтому незавершенный первый каталог продолжает новый экземпляр.
-        for (const account of runtime.accounts)
-            if (!account.config.catalogLoaded)
-                void runtime.refreshCatalog({ accountLabel: account.config.accountLabel }).catch(() => undefined);
+        runtime.initializeCatalogs();
         void logging({ event: 'plugin', phase: 'started', diagnosticVersion: 3 });
     }
 }
