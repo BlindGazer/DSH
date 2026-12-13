@@ -14,6 +14,7 @@ import {
 import type { CredentialRef } from '@deepseek-ai/dsh-credentials';
 import { credentialRef } from '@deepseek-ai/dsh-credentials';
 import type { LlmAdapter, StreamChunk } from '@deepseek-ai/dsh-llm';
+import { PiAiAdapter } from '@deepseek-ai/dsh-llm-pi-ai';
 import type { AssistantMessage, AuthInteraction, Provider } from '@earendil-works/pi-ai';
 import { createAssistantMessageEventStream } from '@earendil-works/pi-ai';
 import { estimateTextAndImageContentTokens } from '@earendil-works/pi-ai/utils/estimate';
@@ -516,6 +517,39 @@ describe('OpenAI Hub host integration', () => {
         });
     });
 
+    it.each([
+        ['INVALID_TOOL_ARGUMENTS', 'model returned invalid tool arguments', true],
+        ['MALFORMED_RESPONSE', 'model returned an invalid response', false]
+    ] as const)('preserves %s and the DSH retry decision without forwarding the provider diagnostic', async (code, description, retry) => {
+        const work = config('work', 'account-work');
+        const host = harness({ [work.credentialKey]: oauth('account-work') });
+        onTestFinished(host.dispose);
+        const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+        void new OpenAICodexAuthService(host.ctx, { accounts: [work] });
+        const adapter = registeredAdapter(host);
+        const policy = adapter.providerRetryPolicy(ProviderRoute);
+        if (policy?.mode !== 'normal') throw new Error('Expected the default DSH retry policy');
+        expect(policy.retryableCodes.includes(code)).toBe(retry);
+        const original = PiAiAdapter.prototype.prepareCall;
+        const spy = vi.spyOn(PiAiAdapter.prototype, 'prepareCall').mockImplementationOnce(async function (this: PiAiAdapter, ...args) {
+            const prepared = await original.apply(this, args);
+            return {
+                ...prepared,
+                async *stream() {
+                    yield { type: 'finish', reason: { kind: 'error', failure: { code, message: 'private provider diagnostic' } } };
+                }
+            };
+        });
+        onTestFinished(() => spy.mockRestore());
+        const chunks: StreamChunk[] = [];
+        for await (const chunk of adapter.stream({ provider: ProviderRoute, model: 'work/gpt-alpha', messages: [] })) chunks.push(chunk);
+        expect(chunks).toEqual([
+            { type: 'finish', reason: { kind: 'error', failure: { code, message: `OpenAI Hub request failed: ${description}` } } }
+        ]);
+        expect(JSON.stringify(mocks.hostLog.mock.calls)).not.toContain('private provider diagnostic');
+        expect(spy).toHaveBeenCalledOnce();
+    });
+
     it('keeps the sign-in error when credential resolution fails before streaming', async () => {
         const work = config('work', 'account-work');
         const host = harness();
@@ -940,6 +974,42 @@ describe('OpenAI Hub host integration', () => {
         const fresh = await remote().refreshCatalog({ accountLabel: 'work' });
         expect(fresh.accounts[0]).toMatchObject({ catalogStatus: 'ready', catalogError: '' });
         expect(fresh.accounts[0]?.models).toEqual([choice('gpt-alpha', 'Friendly', false), choice('gpt-beta')]);
+    });
+
+    it('never substitutes another account or a different upstream ID for a retired model with the same name', async () => {
+        const id = 'vendor/shared';
+        const work = config('work', 'first', 'device-code', [choice(id, 'Custom')]);
+        const home = config('home', 'second', 'browser-oauth', [choice(id, 'Custom')]);
+        const host = harness({ [work.credentialKey]: oauth('first'), [home.credentialKey]: oauth('second') });
+        onTestFinished(host.dispose);
+        const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+        void new OpenAICodexAuthService(host.ctx, { accounts: [work, home] });
+        const adapter = registeredAdapter(host);
+        for (const [accountLabel, contextWindow] of [
+            ['work', 64000],
+            ['home', 32000]
+        ] as const) {
+            mocks.catalog.mockResolvedValueOnce([{ ...model(id), contextWindow }]);
+            await remote().refreshCatalog({ accountLabel });
+            const route = `${accountLabel}/${id}`;
+            expect(await adapter.resolveModel(ProviderRoute, route)).toMatchObject({
+                id: route,
+                name: `${accountLabel}/Custom`,
+                context: { contextWindow }
+            });
+        }
+        mocks.catalog.mockResolvedValueOnce([model('replacement', 'Custom')]);
+        await remote().refreshCatalog({ accountLabel: 'work' });
+        const stale = adapter.stream({ provider: ProviderRoute, model: `work/${id}`, messages: [] });
+        await expect(stale[Symbol.asyncIterator]().next()).rejects.toMatchObject({ code: 'MODEL_UNSUPPORTED' });
+        expect(mocks.providerStream).not.toHaveBeenCalled();
+        const survivor = `home/${id}`;
+        expect(await adapter.listModels(ProviderRoute)).toContainEqual({ provider: ProviderRoute, id: survivor, name: 'home/Custom' });
+        const stream = adapter.stream({ provider: ProviderRoute, model: survivor, messages: [] });
+        for await (const chunk of stream) expect(chunk.type).toBeDefined();
+        expect(mocks.providerStream).toHaveBeenCalledOnce();
+        expect(mocks.providerStream.mock.calls[0]?.[0].id).toBe(id);
+        expect(mocks.providerStream.mock.calls[0]?.[2]?.apiKey === 'access-second').toBe(true);
     });
 
     it('keeps the selected route through rename, refresh, restart and clearing a model name', async () => {

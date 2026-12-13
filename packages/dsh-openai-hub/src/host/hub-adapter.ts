@@ -30,6 +30,7 @@ const failureDescriptions = new Map([
     ['CONTEXT_WINDOW_EXCEEDED', 'request exceeds the model context window'],
     ['EMPTY_RESPONSE', 'model returned an empty response'],
     ['STREAM_CLOSED', 'response stream closed before completion'],
+    ['INVALID_TOOL_ARGUMENTS', 'model returned invalid tool arguments'],
     ['MALFORMED_RESPONSE', 'model returned an invalid response'],
     ['REQUEST_HEADERS', 'could not prepare request headers'],
     ['IMAGE_OFFLOAD_REQUIRED', 'request exceeds the image size or count limit; send fewer images'],
@@ -183,8 +184,19 @@ export class HubAdapter extends LlmAdapter {
             stream: options => {
                 if (!this.runtime.current(resolved.account, resolved.accountLabel))
                     throw new LlmError('Stale OpenAI Hub account', 'MODEL_UNSUPPORTED');
+                // Pi сверяет источник с исходным ID. Восстанавливаем его только для истории той же модели того же аккаунта.
+                const messages = options.messages.map(message => {
+                    if (
+                        message.role !== 'assistant' ||
+                        message.source.provider !== ProviderRoute ||
+                        message.source.model !== model ||
+                        message.source.replayState === undefined
+                    )
+                        return message;
+                    return { ...message, source: { ...message.source, model: resolved.upstreamModelId } };
+                });
                 return this.safeStream(
-                    prepared.stream({ ...options, provider: ProviderRoute, model: resolved.upstreamModelId }),
+                    prepared.stream({ ...options, messages, provider: ProviderRoute, model: resolved.upstreamModelId }),
                     resolved.accountLabel
                 );
             }
