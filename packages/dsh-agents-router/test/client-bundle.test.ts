@@ -122,6 +122,7 @@ test('client bundle registers under the package name expected by the host', asyn
             createContext: (value: RuntimeValue) => ({ Provider: 'context-provider', value }),
             useState: (initial?: RuntimeValue) => [initial === undefined ? stateValues[stateIndex++] : initial, () => {}],
             useEffect: () => {},
+            useLayoutEffect: () => {},
             useCallback: <Callback extends (...args: never[]) => RuntimeValue>(callback: Callback) => callback,
             useSyncExternalStore: (_subscribe: (callback: () => void) => () => void, getSnapshot: () => RuntimeValue) => getSnapshot(),
             useMemo: <Value>(fn: () => Value) => fn(),

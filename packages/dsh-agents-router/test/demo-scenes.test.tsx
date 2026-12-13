@@ -182,17 +182,20 @@ function settingsControls() {
 }
 
 async function selectByKeyboard(trigger: HTMLButtonElement, direction: 'ArrowDown' | 'ArrowUp') {
-    const menu = `${settingsAnchor} [data-testid="${TestId.Common.SelectMenu}"]`;
+    // Core открывает меню за пределами карточки, но в той же области темы.
+    const themeRoot = trigger.closest('[data-theme]');
+    if (!themeRoot) throw new Error('Missing settings theme root');
+    const menu = `[data-testid="${TestId.Common.SelectMenu}"]`;
     const press = (key: string) =>
         act(async () => {
             trigger.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
         });
     trigger.focus();
     await press('Enter');
-    expect(container.querySelector(menu)).toBeTruthy();
+    expect(themeRoot.querySelector(menu)).toBeTruthy();
     await press(direction);
     await press('Enter');
-    expect(container.querySelector(menu)).toBeNull();
+    expect(themeRoot.querySelector(menu)).toBeNull();
     expect(document.activeElement).toBe(trigger);
 }
 
