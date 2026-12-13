@@ -25,8 +25,8 @@
 ## 4. Current State and Open Tasks
 - **Status:** in-progress
 - No browser control. Use JSDOM for DOM and selector comparisons only. Defer visual evidence until 4.3.
+- [x] 2.2: Five Router and four settings rules matched independent Core markup in both themes. The isolation check rejects both original stylesheets.
 - **Open Tasks:**
-  - `[ ] 2.2`: Record computed values and matching rules in demo and live DSH.
   - `[ ] 3.1`: Localize settingsStyles.module.scss and the three settings entry points.
   - `[ ] 3.2`: Localize routerStyles.module.scss, JSX and state classes; update behavior tests.
   - `[ ] 3.3`: Verify compiled CSS, inline CSS and actual class names in client-bundle tests.
@@ -35,4 +35,4 @@
   - `[ ] 4.3`: Wait for owner acceptance before cleaning up temporary evidence.
 
 ## 5. Next Step for Resuming Agent
-- Continue 2.2 with the saved DOM and CSS from ee74047. No browser screenshots yet. The Core CSS references unresolved Montserrat files; check actual font before comparisons. Do not reset release notes again.
+- Continue 3.1. Keep the saved DOM and CSS from ee74047 until acceptance. No browser screenshots yet. The Core CSS references unresolved Montserrat files; check actual font before comparisons. Do not reset release notes again.
