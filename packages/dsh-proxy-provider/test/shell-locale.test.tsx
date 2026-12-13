@@ -1,5 +1,5 @@
 import type { DshLocaleSnapshot, DshLocalizedSlotProps, DshSlotRegistrationOptions } from '@kalex/dsh-core';
-import { createElement, type JSX } from 'react';
+import { createElement, type FunctionComponent } from 'react';
 import { renderToString } from 'react-dom/server';
 import { afterEach, expect, it, vi } from 'vitest';
 import { apply } from '../src/client/app/index.tsx';
@@ -37,7 +37,7 @@ it('follows the shell instead of the former plugin setting without touching prof
     interface ActionProps extends DshLocalizedSlotProps {
         subject: { pkg: { name: string } };
     }
-    let Action: ((props: ActionProps) => JSX.Element | undefined) | undefined;
+    let Action: FunctionComponent<ActionProps> | undefined;
 
     try {
         apply({
@@ -57,10 +57,11 @@ it('follows the shell instead of the former plugin setting without touching prof
             },
             slots: {
                 inject: (_name, register) => {
-                    const dispose = register();
-                    if (typeof dispose === 'function') effects.push(dispose);
+                    const cleanup = register();
+                    effects.push(cleanup);
+                    return cleanup;
                 },
-                register: <Props,>(options: DshSlotRegistrationOptions, component: (props: Props) => JSX.Element | undefined) => {
+                register: <Props,>(options: DshSlotRegistrationOptions, component: FunctionComponent<Props>) => {
                     slots.push(options);
                     if (options.name === 'plugins.detail.actions') Action = component as typeof Action;
                     return () => {};
@@ -75,6 +76,7 @@ it('follows the shell instead of the former plugin setting without touching prof
                 createElement(SettingsAction, { subject: { pkg: { name: '@kalex/dsh-proxy-provider' } }, t: key => translate(key) })
             );
 
+        const registered = [...slots];
         const footerLabel = slots.find(slot => slot.name === 'settings.models.footer')?.label;
         if (typeof footerLabel !== 'function') throw new Error('Missing localized footer label');
         expect(listeners.size).toBe(0);
@@ -92,6 +94,7 @@ it('follows the shell instead of the former plugin setting without touching prof
         snapshot = { active: 'en', revision: 2 };
         for (const listener of listeners) listener();
         expect(renderAction()).toContain('Proxy settings');
+        expect(slots).toEqual(registered);
         expect(proxyStore.snapshot.config.profiles).toEqual(profiles);
         expect(proxyStore.snapshot.config.providerBindings).toEqual(providerBindings);
         expect(proxyStore.snapshot.routes).toEqual(routes);

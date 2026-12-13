@@ -49,7 +49,11 @@ it.each([true, false])('deletes only the selected linked checkout record (regist
         contextMenus: { register: (menu: Menu) => { menus.push(menu); return () => undefined; } },
         remoteAccess: { source: () => ({ getSnapshot: () => true, subscribe: () => () => undefined }) },
         slots: {
-            inject: (_: string, install: () => void) => install(),
+            inject: (_: string, install: () => () => void) => {
+                const release = install();
+                dispose.push(release);
+                return release;
+            },
             register: ({ id }: { id: string }, component: ComponentType<{ t: (key: keyof typeof en) => string }>) => { if (id.endsWith('.delete-worktree')) overlay = component; if (id.endsWith('.editor')) editor = component as NonNullable<typeof editor>; return () => undefined; }
         },
         locale: {
@@ -106,9 +110,14 @@ it('opens an explicitly new session in the selected worktree via the native work
         contextMenus: { register: (input: Menu) => { if (input.id.endsWith('.worktree')) menu = input; return () => undefined; } },
         remoteAccess: { source: () => allowed },
         slots: {
-            inject: (_: string, install: () => void) => install(),
+            inject: (_: string, install: () => () => void) => {
+                const release = install();
+                dispose.push(release);
+                return release;
+            },
             register: ({ id }: { id: string }, component: ComponentType<{ t: (key: keyof typeof en) => string }>) => {
                 if (id.endsWith('.worktree')) overlay = component;
+                return () => undefined;
             }
         },
         locale: { register: () => () => undefined, bind: () => (key: keyof typeof en) => en[key], subscribe: () => () => undefined, getSnapshot: () => 0 },

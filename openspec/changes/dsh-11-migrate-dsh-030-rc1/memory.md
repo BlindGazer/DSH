@@ -27,11 +27,13 @@
 
 - `[x] 3.1`: React 19 compiler enabled. Plugin bundles include only React's production compiler helper, Core leaves the public subpath external. Build, graph guards, 3 demo builds and 10 bundle tests passed. Headless Edge ran RC1 bootInjections, client-modules and ui-react chunks with all five built clients (artifacts/dsh11/browser/loader.ts); all factories resolved and shared one React 19.3.1 object. Not an installed profile UI check. pnpm fix/check still reports only the 6.1 Hub field.
 
+- `[x] 3.2`: Checked RC1 locale, slots, renderer and owner contracts. Direct locale/client imports reproduce six TS2307 errors with runtime dependencies only. Core's narrowed public surface passed strict external tsc with skipLibCheck=false from a fresh tarball (artifacts/dsh11-clean/consumer/core.ts). Fixed missing slot owners and renderer dependencies. 19 tests passed including EN/RU/EN without new registrations. Workspace test logs config GET failures in jsdom; investigate during 5.3. Repository check still fails only on 6.1.
+
 ## 4. Current State and Open Tasks
 - **Status:** in-progress
 - **Open Tasks:**
   - `[ ] 1.2`: Defer the Router-only read proof until the other six packages are verified.
-  - `[ ] 3.2`, `[ ] 3.3`, `[ ] 3.4`: Core types, theme and managed styles.
+  - `[ ] 3.3`, `[ ] 3.4`: Theme, viewport and managed styles.
   - `[ ] 4.1`, `[ ] 4.2`, `[ ] 4.3`, `[ ] 4.4`, `[ ] 4.5`: Router delegation, patch preflight, prompt history, agent lifecycle and desktopFiles.
   - `[ ] 5.1`, `[ ] 5.2`, `[ ] 5.3`, `[ ] 5.4`: Workspace write guards, working directory, client menu, worktrees and access.
   - `[ ] 6.1`, `[ ] 6.2`, `[ ] 6.3`, `[ ] 6.4`: Hub image profile, tool error codes, account isolation and UI-owned polling in client/index.tsx, quotaPolling.ts and client-selection.test.tsx.
@@ -39,4 +41,4 @@
   - `[ ] 8.1`, `[ ] 8.2`, `[ ] 8.3`, `[ ] 8.4`: Packaged installs, upgrade and rollback, full checks and final review.
 
 ## 5. Next Step for Resuming Agent
-- Start 3.2 with artifacts/dsh11/node_modules/node-win-x64/bin first on PATH. Use the project registry for temporary npm prefixes. Keep unrelated staged changes out of commits. Follow sections 2, 3, 5-7 and verification in 8 without Router, then 1.2, section 4 and integrated checks.
+- Start 3.3 with artifacts/dsh11/node_modules/node-win-x64/bin first on PATH. Use https://registry.npmjs.org/ for temporary npm prefixes. Keep unrelated staged changes out of commits. Follow sections 2, 3, 5-7 and verification in 8 without Router, then 1.2, section 4 and integrated checks.
