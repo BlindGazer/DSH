@@ -1,10 +1,10 @@
 # Plugins and libraries for DeepSeek Harness
 
-[![DSH >=0.2.2-rc.5](https://img.shields.io/badge/DSH-%3E%3D0.2.2--rc.5-4B32C3)](https://github.com/deepseek-ai/deepseek-harness) [![TypeScript 7](https://img.shields.io/badge/TypeScript-7-3178C6)](https://www.typescriptlang.org/) [![React 18 / 19](https://img.shields.io/badge/React-18_%2F_19-61DAFB)](https://react.dev/) [![Vite 8](https://img.shields.io/badge/Vite-8-D97706)](https://vite.dev/) [![license ISC](https://img.shields.io/badge/license-ISC-568814)](../LICENSE.md)
+[![DSH >=0.3.0-rc.1](https://img.shields.io/badge/DSH-%3E%3D0.3.0--rc.1-4B32C3)](https://github.com/deepseek-ai/deepseek-harness) [![TypeScript 7](https://img.shields.io/badge/TypeScript-7-3178C6)](https://www.typescriptlang.org/) [![React ^19.3.1](https://img.shields.io/badge/React-%5E19.3.1-61DAFB)](https://react.dev/) [![Vite 8](https://img.shields.io/badge/Vite-8-D97706)](https://vite.dev/) [![license ISC](https://img.shields.io/badge/license-ISC-568814)](../LICENSE.md)
 
 [Русский](../README.md)
 
-This repository contains five plugins and two libraries for DeepSeek Harness (DSH). The plugins require DSH `0.2.2-rc.5` or later.
+This repository contains five plugins and two libraries for DeepSeek Harness (DSH). The plugins require DSH `0.3.0-rc.1` or later.
 
 ## Packages
 
@@ -19,6 +19,14 @@ This repository contains five plugins and two libraries for DeepSeek Harness (DS
 | [@kalex/dsh-logger-core](../packages/dsh-logger-core/docs/README_EN.md) | Logging types and adapters. |
 
 ## Installation
+
+### Upgrade and rollback
+
+1. Stop DSH. Back up the profile and plugin data, and record your DSH and package versions. The CLI requires Node.js `^24.22.3 || >=26.13.1`. Desktop includes its own runtime.
+2. Upgrade DSH to `0.3.0-rc.1` or later first, then install compatible plugin archives in the same profile. If you stay on an older DSH version, keep the previous compatible releases instead of using `latest`. Do not bypass version checks.
+3. Restart DSH. On **Plugins**, check plugin versions and status. Open the Agents Router, Workspace Manager or DSH logger card to review its settings. For Proxy Provider and OpenAI Hub, open **Settings** > **Models**.
+
+To roll back, stop DSH and restore the previous DSH and plugin versions together with the original profile and data backup. Do not open an upgraded store with an older DSH unless backward compatibility is confirmed.
 
 ### DSH Desktop
 

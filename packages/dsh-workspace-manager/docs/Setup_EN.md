@@ -1,6 +1,6 @@
 # Installation and commands
 
-Requires DSH `>=0.2.2-rc.5`. Building from source requires Node.js and pnpm. Worktree operations require Git on the DSH Host and a repository with at least one commit.
+Requires DSH `>=0.3.0-rc.1`. Before upgrading, check the [CLI requirements and upgrade steps](../../../docs/README_EN.md#upgrade-and-rollback). After activation, open **Plugins** and select the Workspace Manager card. Worktree operations require Git on the DSH Host and a repository with at least one commit.
 
 ## From a GitHub release
 

@@ -1,6 +1,6 @@
 # Installation and verification
 
-Requires DSH `>=0.3.0-rc.1` and a ChatGPT account with Codex access. The CLI requires Node.js `^24.22.3 || >=26.13.1`. Desktop includes its own runtime.
+Requires DSH `>=0.3.0-rc.1` and a ChatGPT account with Codex access. The CLI requires Node.js `^24.22.3 || >=26.13.1`. Desktop includes its own runtime. See [upgrade and rollback](../../../docs/README_EN.md#upgrade-and-rollback).
 
 ## From a GitHub release
 

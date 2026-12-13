@@ -1,10 +1,10 @@
 # Плагины и библиотеки для DeepSeek Harness
 
-[![DSH >=0.2.2-rc.5](https://img.shields.io/badge/DSH-%3E%3D0.2.2--rc.5-4B32C3)](https://github.com/deepseek-ai/deepseek-harness) [![TypeScript 7](https://img.shields.io/badge/TypeScript-7-3178C6)](https://www.typescriptlang.org/) [![React 18 / 19](https://img.shields.io/badge/React-18_%2F_19-61DAFB)](https://react.dev/) [![Vite 8](https://img.shields.io/badge/Vite-8-D97706)](https://vite.dev/) [![license ISC](https://img.shields.io/badge/license-ISC-568814)](https://github.com/BlindGazer/DSH/blob/main/LICENSE.md)
+[![DSH >=0.3.0-rc.1](https://img.shields.io/badge/DSH-%3E%3D0.3.0--rc.1-4B32C3)](https://github.com/deepseek-ai/deepseek-harness) [![TypeScript 7](https://img.shields.io/badge/TypeScript-7-3178C6)](https://www.typescriptlang.org/) [![React ^19.3.1](https://img.shields.io/badge/React-%5E19.3.1-61DAFB)](https://react.dev/) [![Vite 8](https://img.shields.io/badge/Vite-8-D97706)](https://vite.dev/) [![license ISC](https://img.shields.io/badge/license-ISC-568814)](https://github.com/BlindGazer/DSH/blob/main/LICENSE.md)
 
 [English](https://github.com/BlindGazer/DSH/blob/main/docs/README_EN.md)
 
-В репозитории пять плагинов для DeepSeek Harness (DSH) и две библиотеки. Для установки плагинов требуется DSH `0.2.2-rc.5` или новее.
+В репозитории пять плагинов для DeepSeek Harness (DSH) и две библиотеки. Для установки плагинов требуется DSH `0.3.0-rc.1` или новее.
 
 ## Пакеты
 
@@ -19,6 +19,14 @@
 | [@kalex/dsh-logger-core](https://github.com/BlindGazer/DSH/blob/main/packages/dsh-logger-core/README.md)             | Библиотека типов и адаптеров для логирования.                                                                                                   |
 
 ## Установка
+
+### Обновление и откат
+
+1. Остановите DSH. Сохраните резервную копию профиля и данных плагинов, запишите версии DSH и пакетов. Для CLI нужна Node.js `^24.22.3 || >=26.13.1`. В Desktop она уже есть.
+2. Сначала обновите DSH до `0.3.0-rc.1` или новее, затем установите совместимые архивы плагинов в тот же профиль. Если пока остаётесь на старом DSH, используйте прежние совместимые выпуски, а не `latest`. Не отключайте проверку версии.
+3. Перезапустите DSH. На странице **Плагины** проверьте версии и состояние плагинов. Откройте карточку Agents Router, Workspace Manager или DSH logger и сверьте настройки. Для Proxy Provider и OpenAI Hub откройте **Настройки** > **Модели**.
+
+Для отката остановите DSH и восстановите прежние версии DSH и плагинов вместе с исходной копией профиля и данных. Не открывайте обновлённое хранилище старым DSH без подтверждения обратной совместимости.
 
 ### DSH Desktop
 

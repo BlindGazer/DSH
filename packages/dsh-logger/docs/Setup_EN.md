@@ -1,6 +1,6 @@
 # Setup and commands
 
-Requires DSH `>=0.2.2-rc.5`.
+Requires DSH `>=0.3.0-rc.1`. Before upgrading, check the [CLI requirements and upgrade steps](../../../docs/README_EN.md#upgrade-and-rollback).
 
 ## From a GitHub release
 

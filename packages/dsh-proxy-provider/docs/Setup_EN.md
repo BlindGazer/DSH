@@ -1,6 +1,6 @@
 # Installation and commands
 
-Requires DSH `>=0.2.2-rc.5`. Building from source requires Node.js and pnpm.
+Requires DSH `>=0.3.0-rc.1`. Before upgrading, check the [CLI requirements and upgrade steps](../../../docs/README_EN.md#upgrade-and-rollback). After activation, open **Settings** > **Models** and select a provider.
 
 ## From a GitHub release
 

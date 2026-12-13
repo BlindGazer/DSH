@@ -1,6 +1,6 @@
 # [@kalex/dsh-openai-hub](..)
 
-[![DSH >=0.3.0-rc.1](https://img.shields.io/badge/DSH-%3E%3D0.3.0--rc.1-4B32C3)](https://github.com/deepseek-ai/deepseek-harness) [![CLI: Node.js ^24.22.3 or >=26.13.1](https://img.shields.io/badge/CLI_Node.js-%5E24.22.3_%7C%7C_%3E%3D26.13.1-147D73)](https://nodejs.org/) [![TypeScript 7](https://img.shields.io/badge/TypeScript-7-3178C6)](https://www.typescriptlang.org/) [![React 18 / 19](https://img.shields.io/badge/React-18_%2F_19-61DAFB)](https://react.dev/) [![Vite 8](https://img.shields.io/badge/Vite-8-D97706)](https://vite.dev/) [![license MIT](https://img.shields.io/badge/license-MIT-568814)](../LICENSE)
+[![DSH >=0.3.0-rc.1](https://img.shields.io/badge/DSH-%3E%3D0.3.0--rc.1-4B32C3)](https://github.com/deepseek-ai/deepseek-harness) [![CLI: Node.js ^24.22.3 or >=26.13.1](https://img.shields.io/badge/CLI_Node.js-%5E24.22.3_%7C%7C_%3E%3D26.13.1-147D73)](https://nodejs.org/) [![TypeScript 7](https://img.shields.io/badge/TypeScript-7-3178C6)](https://www.typescriptlang.org/) [![React ^19.3.1](https://img.shields.io/badge/React-%5E19.3.1-61DAFB)](https://react.dev/) [![Vite 8](https://img.shields.io/badge/Vite-8-D97706)](https://vite.dev/) [![license MIT](https://img.shields.io/badge/license-MIT-568814)](../LICENSE)
 
 > [GitHub BlindGazer/DSH](https://github.com/BlindGazer/DSH)
 
