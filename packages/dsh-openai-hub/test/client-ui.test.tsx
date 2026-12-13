@@ -1045,6 +1045,7 @@ describe('OpenAI Hub account settings', () => {
         const api = makeRemote({ ...snapshot, status: 'idle', accounts: [] });
         render(<CodexSettingsPanel controller={new OpenAICodexController(api)} text={text} />);
         const add = await screen.findByRole('button', { name: text('addAccount') });
+        expect(add.className).toBe('dsh-btn dsh-collection-add-btn');
         fireEvent.click(add);
         const id = screen.getByLabelText(text('accountLabel'));
         const login = screen.getByRole('button', { name: text('login') });

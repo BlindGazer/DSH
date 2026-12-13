@@ -52,9 +52,11 @@
 
 - `[x] 5.6`: Core Tooltip and InfoIcon in both forms. Verified RU/EN hover, focus, errors and ID warning. Rebuilt the offline panel from source without preview overrides. pnpm fix (including check), build, 671 tests, release verification and archive inspection passed.
 
+- `[x] 5.9`: Centered metrics at 540px and above, restored the Core Add button and made the demo compare horizontal margins. Built CSS and button classes checked in 74 tests; no browser measurement.
+
 ## 4. Current State and Open Tasks
-- **Status:** ready-for-review
-- No open implementation tasks. No profile changes or live DSH verification. With unusually long counts or two 100% limits the counter text may wrap within its column.
+- **Status:** in-progress
+- `[ ] 5.10`: Owner requested a required provider ID marker on Add only. AccountIdentityFields is shared with Rename. Keep delayed error feedback.
 
 ## 5. Next Step for Resuming Agent
 - Await the owner's live review. The demo opens at 540px. Compare 539px, 540px and 760px using the optional second Home limit. Do not install or archive without a request.

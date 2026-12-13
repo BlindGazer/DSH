@@ -172,6 +172,7 @@ it('relocalizes the built, open OpenAI Hub footer, quota and settings without fe
         expect(rules[0]).toContain('height:4px');
         expect(rules[0]).toContain('flex:none');
         expect(css.split('@container (width<=360px)')[1]?.split('@container')[0]).toContain(`.${bar.className}{width:72px`);
+        expect(css.split(`.${metrics.className}{`)[1]?.split('}')[0]).toContain('justify-content:center');
         const compact = css.split('@container (540px<=width<=605px)')[1]?.split('@container')[0];
         expect(compact).toContain(`.${metrics.parentElement?.className}{grid-template-columns:minmax(88px,1fr) minmax(0,4fr) auto`);
         expect(compact).toContain(`.${metrics.className}`);
