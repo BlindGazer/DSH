@@ -50,9 +50,11 @@
 
 - `[x] 5.8`: Shipped the 540px container boundary in Hub and the source demo. Tested the built CSS, 539/540/760 width controls, locale and optional second limit. The demo measures the footer without the outer frame.
 
+- `[x] 5.6`: Core Tooltip and InfoIcon in both forms. Verified RU/EN hover, focus, errors and ID warning. Rebuilt the offline panel from source without preview overrides. pnpm fix (including check), build, 671 tests, release verification and archive inspection passed.
+
 ## 4. Current State and Open Tasks
-- **Status:** in-progress
-- `[ ] 5.6`: Implement approved field help in AccountIdentityFields.tsx.
+- **Status:** ready-for-review
+- No open implementation tasks. No profile changes or live DSH verification. With unusually long counts or two 100% limits the counter text may wrap within its column.
 
 ## 5. Next Step for Resuming Agent
-- Update the demo and production panel, then field help. Rebuild the standalone demo from actual Hub sources. Standalone checks are not live DSH verification.
+- Await the owner's live review. The demo opens at 540px. Compare 539px, 540px and 760px using the optional second Home limit. Do not install or archive without a request.

@@ -2,7 +2,7 @@
 
 ## Accounts and sign-in
 
-In **Settings** > **Models**, the same two fields appear when you [add an account](Examples_EN.md#add-an-account) or [rename one](Examples_EN.md#rename-an-account). On a narrow screen, the second field moves below the first.
+In **Settings** > **Models**, the same two fields appear when you [add an account](Examples_EN.md#add-an-account) or [rename one](Examples_EN.md#rename-an-account). On a narrow screen, the second field moves below the first. Hover over the info icon beside a label or focus it with Tab to read the hint. Errors and the ID change warning remain visible below the field.
 
 1. **Display name** is optional. If you leave it blank, Hub shows the ID instead. This also applies to existing accounts without a name. Visible names must be unique across Hub. Comparison is case-sensitive and ignores leading and trailing spaces.
 2. **Provider ID** is required and must be unique across Hub. Use 1 to 32 characters. Start with a lowercase letter `a-z`, then use only `a-z`, digits `0-9` and hyphens `-`.

@@ -1,4 +1,4 @@
-import { type DshTranslate, TextField } from '@kalex/dsh-core';
+import { type DshTranslate, InfoIcon, TextField, Tooltip } from '@kalex/dsh-core';
 import type { OpenAICodexText } from '../../../shared/constants/localizations/OpenAICodexLocalization.ts';
 import styles from './codexStyles.module.scss';
 import type { useAccountIdentity } from './hooks/useAccountIdentity.ts';
@@ -13,7 +13,12 @@ export function AccountIdentityFields({ identity, text, disabled = false }: Acco
     return (
         <div className={styles.identityFields}>
             <div>
-                <label htmlFor={identity.nameId}>{text('accountName')}</label>
+                <div className={styles.fieldCaption}>
+                    <label htmlFor={identity.nameId}>{text('accountName')}</label>
+                    <Tooltip content={text('accountNameHint')} side="top" triggerClassName={styles.fieldHelp ?? ''}>
+                        <InfoIcon />
+                    </Tooltip>
+                </div>
                 <TextField
                     id={identity.nameId}
                     value={identity.displayName}
@@ -22,10 +27,14 @@ export function AccountIdentityFields({ identity, text, disabled = false }: Acco
                     placeholder={identity.label}
                     error={identity.nameError ? text(identity.nameError) : undefined}
                 />
-                {identity.nameError ? null : <small>{text('accountNameHint')}</small>}
             </div>
             <div>
-                <label htmlFor={identity.labelId}>{text('accountLabel')}</label>
+                <div className={styles.fieldCaption}>
+                    <label htmlFor={identity.labelId}>{text('accountLabel')}</label>
+                    <Tooltip content={text('accountLabelHint')} side="top" triggerClassName={styles.fieldHelp ?? ''}>
+                        <InfoIcon />
+                    </Tooltip>
+                </div>
                 <TextField
                     id={identity.labelId}
                     value={identity.label}
@@ -34,7 +43,6 @@ export function AccountIdentityFields({ identity, text, disabled = false }: Acco
                     spellCheck={false}
                     error={identity.labelError ? text(identity.labelError) : undefined}
                 />
-                {identity.labelError ? null : <small>{text('accountLabelHint')}</small>}
                 {identity.labelChanged ? <small className={styles.labelWarning}>{text('labelWarning')}</small> : null}
             </div>
         </div>

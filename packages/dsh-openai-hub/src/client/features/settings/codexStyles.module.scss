@@ -67,8 +67,25 @@
     min-width: 0;
 }
 
-.identityFields small {
+.fieldCaption {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    line-height: 20px;
+}
+
+.fieldCaption .fieldHelp {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
     color: var(--dsh-ui-muted);
+    cursor: help;
+}
+
+.fieldCaption .fieldHelp:hover,
+.fieldCaption .fieldHelp:focus-visible {
+    color: var(--dsh-ui-accent);
+    background: var(--dsh-ui-hover);
 }
 
 .identityFields .labelWarning {
