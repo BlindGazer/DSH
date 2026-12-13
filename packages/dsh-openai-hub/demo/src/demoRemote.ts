@@ -12,22 +12,24 @@ const ids = [
     'gpt-5.6-sol',
     'gpt-5.6-terra',
     'gpt-6-astra',
+    'gpt-5.5-astra',
+    'gpt-5.5-terra',
     'codex-auto-review'
 ];
 
-function account(accountLabel: string, displayName?: string, weeklyOnly = false): AccountSnapshot {
+function account(accountLabel: string, displayName?: string, weeklyOnly = false, usedPercent = 32): AccountSnapshot {
     const now = Date.now();
-    const weekly = { name: 'weekly', windowSeconds: 604800, usedPercent: weeklyOnly ? 46 : 24, resetAt: now + 78 * 3600000 };
+    const weekly = { name: 'weekly', windowSeconds: 604800, usedPercent, resetAt: now + 78 * 3600000 };
     const hours = { name: '5h', windowSeconds: 18000, usedPercent: 77, resetAt: now + 138 * 60000 };
     return {
         accountLabel,
         displayName,
         authMethod: weeklyOnly ? 'browser-oauth' : 'device-code',
-        autoRefreshLimits: !weeklyOnly,
+        autoRefreshLimits: true,
         models: ids.map((id, index) => ({
             id,
             name: ['Astra', 'Sol', 'Terra', 'Luna'][index] ?? id,
-            enabled: index < (weeklyOnly ? 3 : 4)
+            enabled: [0, 2, 3, 4].includes(index)
         })),
         catalogStatus: 'ready',
         catalogError: '',
@@ -47,8 +49,8 @@ function account(accountLabel: string, displayName?: string, weeklyOnly = false)
 }
 
 // Вместо сетевой границы используем состояние одной страницы. Контроллер и формы остаются настоящими.
-export function demoRemote(): OpenAIHubRemote {
-    let accounts = [account('openai-home', 'home'), account('openai-work', 'work', true)];
+export function demoRemote(twoLimits = false): OpenAIHubRemote {
+    let accounts = [account('openai-work', 'Work', true, 39), account('openai-home', 'Home', !twoLimits)];
     const snapshot = async (): Promise<OpenAICodexSnapshot> => ({
         accounts,
         status: 'done',

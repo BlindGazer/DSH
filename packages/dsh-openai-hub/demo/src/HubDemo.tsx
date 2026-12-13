@@ -14,7 +14,7 @@ export function HubDemo() {
                 </div>
                 <div className={styles.options}>
                     <span>{demo.labels.width}</span>
-                    {[320, 390, 560, 760].map(width => (
+                    {[320, 390, 539, 540, 760].map(width => (
                         <Button
                             key={width}
                             size="sm"
@@ -23,6 +23,9 @@ export function HubDemo() {
                             {width} px
                         </Button>
                     ))}
+                    <Button size="sm" onClick={demo.toggleLimits}>
+                        {demo.twoLimits ? demo.labels.single : demo.labels.double}
+                    </Button>
                     <Button size="sm" onClick={demo.toggleTheme}>
                         {demo.theme === 'light' ? demo.labels.dark : demo.labels.light}
                     </Button>

@@ -6,7 +6,7 @@ const en = {
     settings: 'OpenAI Codex settings',
     intro: 'Sign in with ChatGPT to use OpenAI models in DSH.',
     footerLoading: 'Loading account status...',
-    modelsEnabledSummary: 'Models: {enabled}/{total} enabled',
+    modelsEnabledSummary: 'Models: {enabled}/{total}',
     autoRefreshTooltip:
         'Turning this off stops automatic usage updates. When enabled, limits refresh every 5 minutes, or every minute when less than 25% remains.',
     autoRefreshInfo: 'Auto-refresh details',

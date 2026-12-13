@@ -872,7 +872,7 @@ describe('OpenAI Hub account settings', () => {
         const controller = new OpenAICodexController(api);
         render(<CodexModelsFooterEntry controller={controller} locale="en" text={text} />);
         expect(await screen.findByText('Loading the full model list...')).toBeTruthy();
-        await waitFor(() => expect(screen.getByText('Models: 2/2 enabled')).toBeTruthy(), { timeout: 4000 });
+        await waitFor(() => expect(screen.getByText('Models: 2/2')).toBeTruthy(), { timeout: 4000 });
         expect(screen.queryByText('Loading the full model list...')).toBeNull();
     });
     it('shows remaining quota, model count, automatic refresh, and restored footer order', async () => {
@@ -890,7 +890,7 @@ describe('OpenAI Hub account settings', () => {
         vi.mocked(api.updateAccount).mockResolvedValueOnce({ ...snapshot, accounts: [{ ...alpha, autoRefreshLimits: true }] });
         const controller = new OpenAICodexController(api);
         render(<CodexModelsFooterEntry controller={controller} locale="en" text={text} />);
-        expect(await screen.findByText('Models: 3/7 enabled')).toBeTruthy();
+        expect(await screen.findByText('Models: 3/7')).toBeTruthy();
         const toggle = document.querySelector('button[data-checked]');
         if (!toggle) throw new Error('Auto-refresh toggle missing');
         expect(toggle.getAttribute('data-checked')).toBe('false');

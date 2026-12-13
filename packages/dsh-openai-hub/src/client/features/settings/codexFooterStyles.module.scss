@@ -75,7 +75,30 @@
     gap: 8px;
 }
 
-@container (max-width: 605px) {
+@container (540px <= width <= 605px) {
+    .row {
+        grid-template-columns: minmax(88px, 1fr) minmax(0, 4fr) auto;
+        gap: 10px;
+    }
+
+    .quotaCharts,
+    .modelsUsageGroup,
+    .modelsUsageIndicators {
+        gap: 8px;
+        flex-wrap: nowrap;
+    }
+
+    .modelsUsageIndicators {
+        flex: none;
+    }
+
+    .modelsUsageSummary {
+        min-width: 0;
+        text-wrap: balance;
+    }
+}
+
+@container (width < 540px) {
     .row {
         gap: 12px;
         grid-template-columns: minmax(0, 1fr) auto;

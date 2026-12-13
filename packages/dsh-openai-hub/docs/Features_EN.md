@@ -15,7 +15,7 @@ When adding an account, errors appear below a field after you change it or try t
 
 Each panel shows the account name with the ID in muted text below it. If they match, the value appears only once. The account settings and **Available models** titles show the account name without the sign-in method.
 
-On a wide panel, the enabled model count, quotas and controls share a row with the name. On a narrow panel, the figures move below the name while the auto-refresh switch and settings gear stay beside it. If the account has only a weekly limit, neither the panel nor the settings show a zero or a blank row for the missing 5-hour limit.
+When the panel is at least 540 pixels wide, the enabled model count, quotas and controls share a row with the name. On a narrow panel, the figures move below the name while the auto-refresh switch and settings gear stay beside it. If the account has only a weekly limit, neither the panel nor the settings show a zero or a blank row for the missing 5-hour limit.
 
 ## Combined model catalog
 

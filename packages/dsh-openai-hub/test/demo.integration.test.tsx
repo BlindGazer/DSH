@@ -11,6 +11,25 @@ afterEach(() => {
     vi.unstubAllGlobals();
 });
 
+it('starts at the compact boundary and switches the Home limit without changing the selected width', async () => {
+    render(<HubDemo />);
+    const frame = (await screen.findByText('Home')).closest('[data-width]');
+    expect(frame?.getAttribute('data-width')).toBe('540');
+    expect(screen.queryByText(/559[.,]11/)).toBeNull();
+    for (const width of [539, 760, 540]) {
+        fireEvent.click(screen.getByText(`${width} px`));
+        expect(frame?.getAttribute('data-width')).toBe(String(width));
+    }
+    fireEvent.click(screen.getByText('Home: добавить второй лимит'));
+    const home = await screen.findByTestId(`${TestId.OpenAIHub.ModelsFooter}-openai-home`);
+    expect(home.querySelectorAll('.dsh-circular-progress')).toHaveLength(2);
+    expect(frame?.getAttribute('data-width')).toBe('540');
+    fireEvent.click(screen.getByText('EN'));
+    expect(within(home).getByText('Models: 4/13')).toBeTruthy();
+    fireEvent.click(screen.getByText('Home: show one limit'));
+    await waitFor(() => expect(frame?.querySelectorAll('.dsh-circular-progress')).toHaveLength(2));
+});
+
 it('integrates the real Hub dialogs with local demo data, theme, locale and reset', async () => {
     const network = vi.fn();
     vi.stubGlobal('fetch', network);
@@ -18,9 +37,9 @@ it('integrates the real Hub dialogs with local demo data, theme, locale and rese
     render(<HubDemo />);
     const home = await screen.findByTestId(`${TestId.OpenAIHub.ModelsFooter}-openai-home`);
     const work = screen.getByTestId(`${TestId.OpenAIHub.ModelsFooter}-openai-work`);
-    expect(within(home).getByText('Модели: 4/11')).toBeTruthy();
-    expect(within(work).getByText('Модели: 3/11')).toBeTruthy();
-    expect(home.querySelectorAll('.dsh-circular-progress')).toHaveLength(2);
+    expect(within(home).getByText('Модели: 4/13')).toBeTruthy();
+    expect(within(work).getByText('Модели: 4/13')).toBeTruthy();
+    expect(home.querySelectorAll('.dsh-circular-progress')).toHaveLength(1);
     expect(work.querySelectorAll('.dsh-circular-progress')).toHaveLength(1);
     for (const ring of document.querySelectorAll('.dsh-circular-progress')) {
         expect([ring.getAttribute('width'), ring.getAttribute('height')]).toEqual(['20', '20']);
@@ -44,7 +63,7 @@ it('integrates the real Hub dialogs with local demo data, theme, locale and rese
     if (!settings) throw new Error('Missing settings button');
     fireEvent.click(settings);
     fireEvent.click(screen.getByText(t('rename')));
-    expect(screen.getByLabelText<HTMLInputElement>(t('accountName')).value).toBe('home');
+    expect(screen.getByLabelText<HTMLInputElement>(t('accountName')).value).toBe('Home');
     fireEvent.click(screen.getByText(t('cancel')));
     fireEvent.click(screen.getByText(t('editModels')));
     expect(screen.getByDisplayValue('Astra')).toBeTruthy();

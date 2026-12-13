@@ -70,19 +70,23 @@
     background: radial-gradient(var(--dsh-ui-border) 0.8px, transparent 1px) center / 20px 20px;
 }
 
-.frame {
-    box-sizing: border-box;
+.stage .frame {
+    /* Ширина в переключателе относится к содержимому окна, а не к рамке. */
+    box-sizing: content-box;
     width: 760px;
     min-width: 0;
-    max-width: 100%;
-    padding: clamp(10px, 2vw, 20px);
+    max-width: calc(100% - 34px);
+    padding: 16px;
     border: 1px solid var(--dsh-ui-border-strong);
     border-radius: 12px;
     background: var(--dsh-ui-bg-modal);
     box-shadow: var(--dsh-ui-shadow-elevated);
 
-    &[data-width="560"] {
-        width: 560px;
+    &[data-width="540"] {
+        width: 540px;
+    }
+    &[data-width="539"] {
+        width: 539px;
     }
     &[data-width="390"] {
         width: 390px;

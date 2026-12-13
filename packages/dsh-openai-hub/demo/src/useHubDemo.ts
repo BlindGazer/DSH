@@ -10,8 +10,14 @@ export function useHubDemo() {
     const theme = useEffectiveTheme();
     const [results, setResults] = useState<string[]>([]);
     const [locale, setLocale] = useState<'ru' | 'en'>('ru');
-    const [width, setWidth] = useState(760);
+    const [width, setWidth] = useState(540);
+    const [twoLimits, setTwoLimits] = useState(false);
     const [controller, setController] = useState(() => new OpenAICodexController(demoRemote()));
+    const reset = (next: boolean) => {
+        setResults([]);
+        setTwoLimits(next);
+        setController(new OpenAICodexController(demoRemote(next)));
+    };
     return {
         controller,
         locale,
@@ -30,9 +36,8 @@ export function useHubDemo() {
             setLocale(locale === 'ru' ? 'en' : 'ru');
         },
         toggleTheme: () => document.documentElement.setAttribute('data-theme', theme === 'light' ? 'dark' : 'light'),
-        reset: () => {
-            setResults([]);
-            setController(new OpenAICodexController(demoRemote()));
-        }
+        twoLimits,
+        toggleLimits: () => reset(!twoLimits),
+        reset: () => reset(twoLimits)
     };
 }
