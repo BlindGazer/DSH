@@ -107,12 +107,9 @@ function button(label: string): HTMLButtonElement {
     if (!(element instanceof HTMLButtonElement)) throw new Error(`Missing button: ${label}`);
     return element;
 }
-function expectSectionStyles(): void {
+function expectNoInlineStyles(): void {
     const section = document.querySelector('section.dsh-core-root');
-    const style = section?.querySelector('style');
-    expect(style).not.toBeNull();
-    // Vitest отключает CSS в source suite; содержимое и хеши проверяются через production loader.
-    expect(section?.querySelectorAll('style')).toHaveLength(1);
+    expect(section?.querySelectorAll('style')).toHaveLength(0);
 }
 function click(element: HTMLElement): void {
     act(() => element.click());
@@ -451,7 +448,7 @@ describe('approved LoggerManagementPanel integration', () => {
         document.body.append(host);
         root = createRoot(host);
         await act(async () => root?.render(<LoggerSettingsSection remote={remote} text={key => loggerDictionaries.en[key]} />));
-        expectSectionStyles();
+        expectNoInlineStyles();
         expect(document.body.textContent).toContain(loggerDictionaries.en.loading);
         expect(document.querySelector('form')).toBeNull();
         expect(button('Reload').disabled).toBe(true);
@@ -478,7 +475,7 @@ describe('approved LoggerManagementPanel integration', () => {
         root = createRoot(host);
         await act(async () => root?.render(<LoggerSettingsSection remote={remote} text={key => loggerDictionaries[locale][key]} />));
         expect(document.querySelector('form')).toBeNull();
-        expectSectionStyles();
+        expectNoInlineStyles();
         expect(document.querySelector('aside')?.textContent).toContain(loggerDictionaries[locale].errorRead);
         await act(async () => button(loggerDictionaries[locale].reload).click());
         expect(document.querySelector('form')).not.toBeNull();

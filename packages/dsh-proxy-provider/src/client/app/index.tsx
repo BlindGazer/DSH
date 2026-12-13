@@ -6,7 +6,6 @@ import { ProviderCardProxyEntry } from '../features/provider-card/components/Pro
 import { ModelsFooterProxyEntry } from '../features/settings-modal/components/ModelsFooterProxyEntry.tsx';
 import { ProxySettingsModal } from '../features/settings-modal/components/ProxySettingsModal.tsx';
 import { proxyStore } from './proxyStore.ts';
-import { ensureProxyStyles } from './proxyStyles.ts';
 
 const namespace = 'dsh-proxy-provider';
 
@@ -25,7 +24,6 @@ export function apply(ctx: ProxyClientContext): void {
     ctx.effect(() => ctx.locale.register(namespace, 'en', proxyDictionaries.en), 'proxy: en');
     ctx.effect(() => ctx.locale.register(namespace, 'ru', proxyDictionaries.ru), 'proxy: ru');
     const tLabel = ctx.locale.bind(namespace);
-    ensureProxyStyles();
     proxyStore.refresh().catch(() => {});
 
     ctx.slots.inject('plugins.detail.actions', () =>

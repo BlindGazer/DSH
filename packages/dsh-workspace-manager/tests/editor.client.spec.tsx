@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import type { WorkspaceEditorProps } from '../src/client/features/manage-workspaces/components/WorkspaceAddirModal.tsx'
 import type * as AddirApi from '../src/client/features/manage-workspaces/services/addirApi.ts'
 import { ru } from '../src/shared/constants/localizations/WorkspaceManagerLocalization.ts'
-import { ensureWorkspaceManagerStyles } from '../src/client/features/manage-workspaces/workspaceManagerStyles.ts'
+import styles from '../src/client/features/manage-workspaces/WorkspaceManager.module.scss'
 
 const api = '../src/client/features/manage-workspaces/services/addirApi.ts'
 const fetchWorkspaceDirectories = vi.fn<typeof AddirApi.fetchWorkspaceDirectories>()
@@ -49,20 +49,16 @@ describe('project editor', () => {
     }
   })
 
-  it.each(['light', 'dark'])('applies the themed background to the actual addir modal card in %s mode', async theme => {
+  it.each(['light', 'dark'])('scopes the editor card to its %s theme root', async theme => {
     document.documentElement.dataset.theme = theme
-    vi.mocked(fetchWorkspaceDirectories).mockResolvedValue([])
-    ensureWorkspaceManagerStyles()
+    fetchWorkspaceDirectories.mockResolvedValue([])
     await editor()
     await loaded()
 
     const dialog = screen.getByTestId('dsh-modal-card')
-    const stylesTag = document.querySelector('style[data-plugin-css="@kalex/dsh-workspace-manager/styles"]')
-
-    expect(dialog.classList.contains('addir-modal')).toBe(true)
-    expect(dialog.closest('.dsh-core-root')?.getAttribute('data-theme')).toBe(theme)
-    expect(stylesTag?.textContent).toContain('.addir-modal')
-    expect(stylesTag?.textContent).toContain('background: var(--dsh-ui-bg-modal)')
+    expect(dialog.matches(`.${styles.modal}`)).toBe(true)
+    expect(dialog.closest(`.dsh-core-root.${styles.root}`)?.getAttribute('data-theme')).toBe(theme)
+    expect(screen.getByRole('button', { name: ru.add }).matches(`.${styles.addFolder}`)).toBe(true)
   })
 
   it('calls the native picker directly and commits the complete draft only on Save', async () => {

@@ -1,4 +1,4 @@
-import { buildCoreThemeStyles, cx, type DshActiveLocale, type DshLocalizedSlotProps, Spinner, useDshThemeRevision } from '@kalex/dsh-core';
+import { cx, type DshActiveLocale, type DshLocalizedSlotProps, Spinner } from '@kalex/dsh-core';
 import type React from 'react';
 import { useRef, useState } from 'react';
 import { AuditProjectTab } from '../features/audit-project/AuditProjectTab.tsx';
@@ -15,7 +15,6 @@ import { useRouterPolling } from '../features/router/hooks/useRouterPolling.ts';
 import { useRouterVisibility } from '../features/router/hooks/useRouterVisibility.ts';
 import { useEffectiveTheme } from '../theme/useEffectiveTheme.ts';
 import styles from './routerStyles.module.scss';
-import routerStyleText from './routerStyles.module.scss?inline';
 
 const TAB_KEYS = ['memory', 'catalog', 'diagnostics', 'auditProject'] as const;
 
@@ -37,14 +36,12 @@ export function RouterView({ sessionId, t, locale }: RouterViewProps): React.JSX
     const pollInterval = data?.globalSettings?.pollingIntervalMs ?? 3000;
     const pollActive = tab === 'memory' && hostVisible;
     const effectiveTheme = useEffectiveTheme(data?.globalSettings?.theme ?? 'auto', rootRef);
-    const themeRevision = useDshThemeRevision();
     useRouterPolling(pollActive, pollInterval, reload);
 
     if (!data || !settings) {
         const inactiveSession = error.includes('session is not active in this DSH process');
         return (
             <main ref={rootRef} className={cx('ar-root', styles.root)} data-theme={effectiveTheme}>
-                <style data-theme-revision={themeRevision}>{`${buildCoreThemeStyles()}\n${routerStyleText}`}</style>
                 <h2>{t('router')}</h2>
                 {error ? (
                     <>
@@ -78,7 +75,6 @@ export function RouterView({ sessionId, t, locale }: RouterViewProps): React.JSX
 
     return (
         <main ref={rootRef} className={cx('ar-root', styles.root)} data-theme={effectiveTheme}>
-            <style data-theme-revision={themeRevision}>{`${buildCoreThemeStyles()}\n${routerStyleText}`}</style>
             <RouterHeader
                 data={data}
                 t={t}

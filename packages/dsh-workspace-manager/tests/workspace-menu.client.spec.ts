@@ -77,6 +77,41 @@ describe('workspace menu adapter', () => {
     expect(state.open).toHaveBeenLastCalledWith(state.targets.two)
   })
 
+  it.each([
+    '<div data-slot="actions"><div data-slot-item="rename"></div></div>',
+    '<div data-slot-factory="Menu"><div data-slot-factory-children="Menu:row"></div></div>'
+  ])('opens the workspace once through RC1 roots: %s', async roots => {
+    const state = setup()
+    state.show(state.anchor('one'))
+    const row = queryElement('.native-wrap')
+    row.insertAdjacentHTML('beforebegin', roots)
+    const root = queryElement('[data-slot-item], [data-slot-factory-children]')
+    root.append(row)
+    const button = queryElement<HTMLButtonElement>('.native-wrap button')
+    button.insertAdjacentHTML('beforebegin', '<div data-slot-factory="Action"></div>')
+    queryElement('[data-slot-factory="Action"]').append(button)
+    await flush()
+
+    const edit = queryElement<HTMLButtonElement>('[role="menuitem"][aria-label="编辑"]')
+    expect(edit).toBe(button)
+    expect(edit.closest('[data-addir-menu]')).toBe(row)
+    expect(root.hasAttribute('data-addir-menu')).toBe(false)
+    edit.click()
+    await flush()
+    expect(state.open).toHaveBeenCalledExactlyOnceWith(state.targets.one)
+  })
+
+  it('does not treat an arbitrary nested container as a transparent RC1 root', async () => {
+    const state = setup()
+    state.show(state.anchor('one'))
+    const row = queryElement('.native-wrap')
+    row.insertAdjacentHTML('beforebegin', '<div role="group"></div>')
+    queryElement('[role="group"]').append(row)
+    await flush()
+    expect(queryElement('[role="menuitem"]').textContent).toBe('Rename')
+    expect(queryOptional('[data-addir-menu]')).toBeUndefined()
+  })
+
   it('keeps the Edit entry when upstream adds workspace menu actions', async () => {
     const state = setup()
     state.show(state.anchor('one'))

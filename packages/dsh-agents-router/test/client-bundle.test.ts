@@ -20,6 +20,7 @@ interface RuntimeClient {
 }
 interface ModuleRegistration {
     id: string;
+    meta(): { stylesheets: Record<string, { text(context: { asset(path: string): string }): string }> };
     factory(load: (id: string) => RuntimeObject): RuntimeClient;
 }
 interface PackageManifest {
@@ -69,7 +70,7 @@ test('client bundle registers under the package name expected by the host', asyn
     const root = new URL('../', import.meta.url);
     const pkg = JSON.parse(await readFile(new URL('package.json', root), 'utf8')) as PackageManifest;
     const source = await readFile(new URL('lib/client.js', root), 'utf8');
-    const styles = await readFile(new URL('lib/dsh-agents-router.css', root), 'utf8');
+    const stylesheetPath = 'lib/dsh-agents-router.css';
     assert.equal(pkg.peerDependencies.react, '^19.3.1');
     assert.equal(pkg.peerDependencies['react-dom'], pkg.peerDependencies.react);
     assert.ok(!source.includes('"aria-selected"'));
@@ -96,6 +97,13 @@ test('client bundle registers under the package name expected by the host', asyn
     const registration = registrations[0];
     assert.ok(registration);
     assert.equal(registration.id, pkg.name);
+    const { stylesheets } = registration.meta();
+    assert.deepEqual(Object.keys(stylesheets), [stylesheetPath]);
+    const stylesheet = stylesheets[stylesheetPath];
+    assert.ok(stylesheet);
+    const styles = stylesheet.text({ asset: path => path });
+    assert.equal(styles, await readFile(new URL(stylesheetPath, root), 'utf8'));
+    assert.match(styles, /--dsh-ui-accent\s*:/);
     const moduleRequests = new Set<string>();
     const stateValues: RuntimeValue[] = [{ theme: 'dark', pollingIntervalMs: 3000, globalLogging: false }, '', '', false];
     let stateIndex = 0;
@@ -210,17 +218,12 @@ test('client bundle registers under the package name expected by the host', asyn
     assert.equal(view.tag, 'div');
     assert.equal(view.props['data-theme'], 'dark', 'Router preference overrides the light shell');
     assert.match(String(view.props.className), /\bar-settings-root\b/);
-    const [styleValue, cardValue] = view.props.children as RuntimeValue[];
-    const style = asElement(styleValue);
-    const layout = asElement(cardValue);
+    const layout = asElement(view.props.children);
     assert.isUndefined(layout.props['data-theme']);
-    const card = asElement((layout.props.children as RuntimeValue[])[1]);
-    assert.equal(style.tag, 'style');
-    const inline = String(style.props.children);
-    assert.match(inline, /--dsh-ui-accent/);
+    const card = asElement(layout.props.children);
     assert.equal(card.tag, 'section');
     assert.equal(card.props.id, 'agents-router-global-settings');
-    for (const css of [inline, styles]) assert.include(css, `.${String(card.props.className)}{`);
+    assert.include(styles, `.${String(card.props.className)}{`);
     const nodes: RenderedElement[] = [];
     const visit = (value: RuntimeValue): void => {
         if (Array.isArray(value)) {
@@ -239,14 +242,14 @@ test('client bundle registers under the package name expected by the host', asyn
     const [row] = form.props.children as RenderedElement[];
     assert.ok(row?.props.className);
     assert.equal(nodes.filter(node => node.props.className === row.props.className).length, 3);
-    for (const css of [inline, styles]) assert.include(css, `.${String(row.props.className)}{`);
+    assert.include(styles, `.${String(row.props.className)}{`);
     nodes.length = 0;
     visit(asElement(action));
     const gear = nodes.find(node => node.tag === 'button');
     assert.ok(gear);
     assert.include(String(gear.props.className), 'dsh-btn-sm');
     assert.equal(asElement(gear.props.children).tag, 'svg');
-    for (const css of [inline, styles]) assert.include(css, '.dsh-btn-sm');
+    assert.include(styles, '.dsh-btn-sm');
     assert.ok(memoCalls > 0, 'Compiled components must use the shared React dispatcher');
     for (const dispose of disposers) dispose();
     assert.equal(dictionaries.size, 0);

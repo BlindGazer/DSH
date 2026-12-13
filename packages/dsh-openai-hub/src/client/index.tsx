@@ -1,11 +1,9 @@
-import { ensureCoreStyles } from '@kalex/dsh-core';
 import { openAICodexLocaleDictionaries } from '../shared/constants/localizations/OpenAICodexLocalization.ts';
 import { TYPERT_REMOTE } from '../shared/remote.ts';
 import { startAccountPolling } from './features/settings/accountPollingLifetime.ts';
 import { CodexModelsFooterEntry } from './features/settings/CodexModelsFooterEntry.tsx';
 import { CodexQuotaDock } from './features/settings/CodexQuotaDock.tsx';
 import { CodexUsageNotification } from './features/settings/CodexUsageNotification.tsx';
-import { ensureCodexFooterStyles } from './features/settings/codexFooterStyles.ts';
 import type { OpenAICodexClientContext } from './features/settings/openAICodexRuntime.ts';
 import { OpenAICodexController, registerCodexSlot } from './features/settings/openAICodexRuntime.ts';
 import { createOpenAIHubRemote } from './features/settings/remoteBoundary.ts';
@@ -13,8 +11,6 @@ import { createOpenAIHubRemote } from './features/settings/remoteBoundary.ts';
 export const name = '@kalex/dsh-openai-hub';
 export const inject: readonly string[] = ['slots', 'locale', 'theme', 'remote', 'modelDirectories'];
 export async function apply(context: OpenAICodexClientContext): Promise<() => Promise<void>> {
-    ensureCoreStyles();
-    ensureCodexFooterStyles();
     const disposeRemote = await context.remote.$mount(TYPERT_REMOTE);
     const wire = context.get('remote.openaiHub');
     if (!wire) {

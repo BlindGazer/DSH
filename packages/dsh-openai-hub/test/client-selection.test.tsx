@@ -146,8 +146,7 @@ describe('selected OpenAI Hub account', () => {
         expect(status.querySelector('[title], title')).toBeNull();
         fireEvent.pointerOver(trigger);
         const tooltip = screen.getByText('Codex: 10%');
-        expect(tooltip.parentElement).toBe(document.body);
-        expect(tooltip.getAttribute('data-theme')).toBe(status.getAttribute('data-theme'));
+        expect(tooltip.closest('[data-theme]')).toBe(status);
         expect(screen.queryByRole('dialog')).toBeNull();
         fireEvent.pointerOut(trigger);
         expect(screen.queryByText('Codex: 10%')).toBeNull();

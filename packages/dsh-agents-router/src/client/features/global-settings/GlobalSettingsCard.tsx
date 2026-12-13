@@ -1,18 +1,10 @@
-import {
-    buildCoreThemeStyles,
-    type DshLocalizedSlotProps,
-    Spinner,
-    SwitchControl,
-    ThemedSelect,
-    useDshThemeRevision
-} from '@kalex/dsh-core';
+import { type DshLocalizedSlotProps, Spinner, SwitchControl, ThemedSelect } from '@kalex/dsh-core';
 import type React from 'react';
 import { useRef } from 'react';
 import type { GlobalSettings } from '../../../shared/models/RouterModels.ts';
 import { useEffectiveTheme } from '../../theme/useEffectiveTheme.ts';
 import { useGlobalSettings } from './hooks/useGlobalSettings.ts';
 import styles from './settingsStyles.module.scss';
-import settingsStyleText from './settingsStyles.module.scss?inline';
 
 export interface GlobalSettingsCardProps extends DshLocalizedSlotProps {
     isModal?: boolean;
@@ -28,10 +20,8 @@ export function GlobalSettingsCard({ isModal = false, onClose, t }: GlobalSettin
 export function SettingsRoot({ preference, children }: { preference: GlobalSettings['theme']; children: React.ReactNode }) {
     const rootRef = useRef<HTMLDivElement | null>(null);
     const effectiveTheme = useEffectiveTheme(preference, rootRef);
-    const themeRevision = useDshThemeRevision();
     return (
         <div ref={rootRef} className={`ar-settings-root ${styles.root}`} data-theme={effectiveTheme}>
-            <style data-theme-revision={themeRevision}>{`${buildCoreThemeStyles()}\n${settingsStyleText}`}</style>
             {children}
         </div>
     );
@@ -47,7 +37,6 @@ function GlobalSettingsContent({ state, isModal, onClose, t }: GlobalSettingsCar
 
     return (
         <div className={styles.layout}>
-            {isModal ? <style>{settingsStyleText}</style> : undefined}
             <section id="agents-router-global-settings" className={styles.card}>
                 <div className={styles.heading}>
                     <div>

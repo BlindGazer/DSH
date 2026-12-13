@@ -38,9 +38,6 @@ afterEach(async () => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
     for (const dispose of disposers.splice(0).toReversed()) await dispose();
-    document.querySelectorAll('style').forEach(style => {
-        style.remove();
-    });
 });
 
 async function mountBundle(locale = 'ru', readState: ReadState = 'ready') {
@@ -90,11 +87,19 @@ async function mountBundle(locale = 'ru', readState: ReadState = 'ready') {
         apply(value: typeof context): Promise<Disposer>;
     }
     let plugin: BundlePlugin | undefined;
+    let css = '';
     const browser = {
         addEventListener: window.addEventListener.bind(window),
         removeEventListener: window.removeEventListener.bind(window),
         __ModuleLoader__: {
-            load({ factory }: { factory: (resolve: typeof resolveRuntime) => BundlePlugin }) {
+            load({
+                factory,
+                meta
+            }: {
+                factory: (resolve: typeof resolveRuntime) => BundlePlugin;
+                meta(): { stylesheets: Record<string, { text(): string }> };
+            }) {
+                css = required(meta().stylesheets['lib/dsh-logger.css']).text();
                 plugin = factory(resolveRuntime);
             }
         }
@@ -135,7 +140,7 @@ async function mountBundle(locale = 'ru', readState: ReadState = 'ready') {
     };
     await setLocale(locale);
     if (readState === 'ready') expect(document.body.textContent).toContain('pkg');
-    return { wire, setLocale };
+    return { wire, setLocale, css };
 }
 
 it('matches literal Russian mockup labels and keeps global/plugin collections independent', async () => {
@@ -200,15 +205,14 @@ it('matches literal Russian mockup labels and keeps global/plugin collections in
     expect(document.body.textContent).toContain('Есть несохранённые изменения');
 });
 
-it.each(['loading', 'error'] as const)('injects compiled section styles in the %s state without mounting a panel', async state => {
+it.each(['loading', 'error'] as const)('uses the loader stylesheet in the %s state without mounting a panel', async state => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    await mountBundle('en', state);
+    const { css } = await mountBundle('en', state);
     expect(document.querySelector('form')).toBeNull();
     const section = required(document.querySelector('section.dsh-core-root'));
     const featureClass = [...section.classList].find(name => name !== 'dsh-core-root');
-    const styles = section.querySelectorAll('style');
-    expect(styles).toHaveLength(1);
-    expect(required(styles[0]).textContent?.includes(`.${featureClass}`)).toBe(true);
+    expect(section.querySelector('style')).toBeNull();
+    expect(css).toContain(`.${featureClass}`);
     expect(document.body.textContent).toContain(state === 'loading' ? 'Loading logger settings...' : 'Could not load logger settings.');
 });
 
@@ -298,12 +302,12 @@ it('updates the mounted settings section without refetching or translating raw d
 });
 
 // Проверяет доставку CSS production bundle, не геометрию или скриншот браузера.
-it('injects feature CSS matching the compiled panel classes through the DSH loader', async () => {
-    await mountBundle();
+it('supplies feature CSS matching the compiled panel classes through the DSH loader', async () => {
+    const { css } = await mountBundle();
     const panel = required(document.querySelector('form'));
     const featureClass = [...panel.classList].find(name => name !== 'dsh-core-root');
     expect(featureClass).toBeTruthy();
-    const css = [...document.querySelectorAll('style')].map(style => style.textContent).join('\n');
+    expect(document.querySelector('style')).toBeNull();
     expect(css.includes(`.${featureClass}`), `Missing injected CSS for ${featureClass}`).toBe(true);
     const declarations = (element: Element, suffix = '') => {
         const className = [...element.classList].find(name => name.startsWith('_'));
@@ -342,8 +346,4 @@ it('injects feature CSS matching the compiled panel classes through the DSH load
         'grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr))'
     );
     expect(css).toMatch(/grid-template-columns:\s*repeat\(auto-fit,\s*minmax\(min\(100%,\s*14rem\),\s*1fr\)\)/);
-    React.act(() => required(root).unmount());
-    root = undefined;
-    const remaining = [...document.querySelectorAll('style')].map(style => style.textContent).join('\n');
-    expect(remaining.includes(`.${featureClass}`)).toBe(false);
 });

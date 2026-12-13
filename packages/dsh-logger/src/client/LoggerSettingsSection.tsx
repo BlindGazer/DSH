@@ -2,7 +2,6 @@ import { IconButton, Notification, RefreshIcon, Spinner, useEffectiveTheme } fro
 import type { LoggerText } from '../shared/localization.ts';
 import type { LoggerSettingsRemote } from '../shared/remote.ts';
 import styles from './LoggerManagementPanel.module.css';
-import panelCss from './LoggerManagementPanel.module.css?inline';
 import { LoggerManagementPanel } from './LoggerManagementPanel.tsx';
 import { useLoggerManagement } from './useLoggerManagement.ts';
 
@@ -15,7 +14,6 @@ export function LoggerSettingsSection({ remote, text }: LoggerSettingsSectionPro
     const theme = useEffectiveTheme();
     return (
         <section className={`dsh-core-root ${styles.section}`} data-theme={theme}>
-            {!state.config ? <style>{panelCss}</style> : null}
             {state.status === 'loading' && !state.config ? (
                 <div>
                     <Spinner />

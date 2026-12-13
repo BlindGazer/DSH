@@ -2,7 +2,7 @@
 import type { DshResponsiveProps, DshThemeProps } from '@kalex/dsh-core';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { type ComponentType, createElement } from 'react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createWorktreeMenuSource } from '../src/client/features/worktree/worktreeMenuSource.ts';
 import { apply } from '../src/client/index.tsx';
 import type { UseWorkspaceSnapshot, WorkspaceManagerClientContext } from '../src/client/models/WorkspaceManagerClientContext.ts';
@@ -97,7 +97,13 @@ it.each([true, false])('deletes only the selected linked checkout record (regist
     else expect(context.workspaces.delete).not.toHaveBeenCalled();
     expect(screen.queryByText(en.worktreeDeleteFolder)).toBeNull();
 });
+beforeEach(() => {
+    const config = { enableTools: true, enableContextInjection: true, enforceReadOnly: true };
+    vi.stubGlobal('fetch', async () => Response.json({ ok: true, config }));
+});
+
 afterEach(() => {
+    vi.unstubAllGlobals();
     cleanup();
     for (const effect of dispose.splice(0)) effect();
 });
@@ -131,7 +137,9 @@ it('opens an explicitly new session in the selected worktree via the native work
         sessions: { create: sessionCreate },
         uiWorkspace: { openSession }
     } as unknown as Parameters<typeof apply>[0];
+    const stylesBefore = [...document.head.querySelectorAll('style')];
     apply(context);
+    expect([...document.head.querySelectorAll('style')]).toEqual(stylesBefore);
     if (!menu || !overlay) throw new Error('Expected a native menu contribution and a shell overlay');
     expect(menu.target).toBe('workspace');
     expect(menu.order).toBeGreaterThan(100);

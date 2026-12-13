@@ -76,7 +76,7 @@ function rules(css: string) {
     return collect(sheet.cssRules);
 }
 
-test('released inline and extracted styles match Router markup without adding selectors on Core controls', async () => {
+test('released stylesheet matches Router markup without adding selectors on Core controls', async () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     const container = document.createElement('div');
     document.body.append(container);
@@ -119,30 +119,28 @@ test('released inline and extracted styles match Router markup without adding se
                 .toSorted();
         const core = matching(rules(buildCoreThemeStyles()));
         expect(core.length).toBeGreaterThan(0);
-        const inline = [...main.querySelectorAll('style')].map(style => style.textContent).join('\n');
-        const external = await readFile(resolve(import.meta.dirname, '../lib/dsh-agents-router.css'), 'utf8');
-        for (const css of [inline, external]) {
-            const list = rules(css);
-            expect(matching(list)).toEqual(core);
-            const declarations = (selector: string) => {
-                const element = container.querySelector(selector);
-                if (!element || !main.contains(element)) throw new Error(`Missing Router element: ${selector}`);
-                const rule = list.find(item => item.selectorText.split(', ').includes(selector) && element.matches(item.selectorText));
-                if (!rule) throw new Error(`Missing style: ${selector}`);
-                return rule.style;
-            };
-            const tabs = declarations(`.${router.tabs}`);
-            expect(tabs.display).toBe('inline-flex');
-            expect(tabs.width).toBe('max-content');
-            expect(tabs.maxWidth).toBe('100%');
-            expect(tabs.padding).toBe('5px 6px');
-            expect(declarations(`.${router.tabs} button.${router.selected}`).borderColor).toBe('var(--ar-border)');
-            expect(declarations(`.${router.root}`).getPropertyValue('--ar-bg')).toContain('--dsh-ui-');
-            expect(declarations(`.${router.modal}`).position).toBe('fixed');
-            expect(declarations(`.${settings.card}`).padding).toBe('20px');
-            expect(declarations(`.${settings.button}`).height).toBe('32px');
-            expect(declarations(`.${settings.row} .${settings.select}`).width).toBe('220px');
-        }
+        expect(main.querySelector('style')).toBeNull();
+        const list = rules(await readFile(resolve(import.meta.dirname, '../lib/dsh-agents-router.css'), 'utf8'));
+        expect(matching(list)).toEqual(core);
+        expect(list.some(rule => rule.style.getPropertyValue('--dsh-ui-accent') && main.matches(rule.selectorText))).toBe(true);
+        const declarations = (selector: string) => {
+            const element = container.querySelector(selector);
+            if (!element || !main.contains(element)) throw new Error(`Missing Router element: ${selector}`);
+            const rule = list.find(item => item.selectorText.split(', ').includes(selector) && element.matches(item.selectorText));
+            if (!rule) throw new Error(`Missing style: ${selector}`);
+            return rule.style;
+        };
+        const tabs = declarations(`.${router.tabs}`);
+        expect(tabs.display).toBe('inline-flex');
+        expect(tabs.width).toBe('max-content');
+        expect(tabs.maxWidth).toBe('100%');
+        expect(tabs.padding).toBe('5px 6px');
+        expect(declarations(`.${router.tabs} button.${router.selected}`).borderColor).toBe('var(--ar-border)');
+        expect(declarations(`.${router.root}`).getPropertyValue('--ar-bg')).toContain('--dsh-ui-');
+        expect(declarations(`.${router.modal}`).position).toBe('fixed');
+        expect(declarations(`.${settings.card}`).padding).toBe('20px');
+        expect(declarations(`.${settings.button}`).height).toBe('32px');
+        expect(declarations(`.${settings.row} .${settings.select}`).width).toBe('220px');
     } finally {
         await act(async () => root.unmount());
         container.remove();

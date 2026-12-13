@@ -3,6 +3,11 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build, loadConfigFromFile } from 'vite';
 
+interface ClientRegistration {
+    meta(): { stylesheets: Record<string, { text(context: { asset(reference: string): string }): string }> };
+    factory: (load: (specifier: string) => object) => object;
+}
+
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const consumers = ['dsh-agents-router', 'dsh-proxy-provider', 'dsh-openai-hub', 'dsh-workspace-manager'];
 const targets = consumers.flatMap(name => [
@@ -100,10 +105,25 @@ for (const target of targets) {
     if (target.side === 'client') {
         // Vite finalizes extracted CSS after ordinary generateBundle hooks.
         const output = (Array.isArray(result) ? result : [result]).flatMap(item => item.output);
-        assert.ok(
-            output.some(item => item.type === 'asset' && item.fileName.endsWith('.css') && item.source.length > 0),
-            `${target.name}: required stylesheet missing`
-        );
+        const stylesheet = output.find(item => item.type === 'asset' && item.fileName.endsWith('.css'));
+        assert.ok(stylesheet?.type === 'asset' && stylesheet.source.length > 0, `${target.name}: required stylesheet missing`);
+        if (target.name !== 'dsh-core') {
+            const entry = output.find(item => item.type === 'chunk' && item.isEntry);
+            assert.ok(entry?.type === 'chunk');
+            const registrations: ClientRegistration[] = [];
+            new Function('window', entry.code)({
+                __ModuleLoader__: { load: (registration: ClientRegistration) => registrations.push(registration) }
+            });
+            assert.equal(registrations.length, 1);
+            const [registration] = registrations;
+            const sheets = registration.meta().stylesheets;
+            const path = `lib/${stylesheet.fileName}`;
+            assert.deepEqual(Object.keys(sheets), [path]);
+            const css = sheets[path].text({ asset: reference => reference });
+            assert.equal(css, stylesheet.source);
+            assert.ok(css.includes('--dsh-ui-text:') && css.includes('.dsh-btn{'), `${target.name}: incomplete Core styles`);
+            assert.ok(!registration.factory.toString().includes('.dsh-btn{'), `${target.name}: duplicate Core styles`);
+        }
     }
 }
 

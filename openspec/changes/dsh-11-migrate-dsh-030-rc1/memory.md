@@ -31,11 +31,12 @@
 
 - `[x] 3.3`: All five clients select active.colorScheme via Core. Explicit Router settings override it. Workspace editor avoids autofocus on mobile. 48 focused tests, Proxy and Router release checks, all builds and four strict TSX examples against packed Core passed. Edge gallery (artifacts/dsh11/browser/gallery.ts) switched light/dark/light and reflowed at 360px without horizontal overflow. Lint clean, check still fails on Hub 6.1 only.
 
+- `[x] 3.4`: Five client bundles register one matching stylesheet each, with no second Core copy in the factory. Frozen install, all builds, 12 source graphs, release checks for Proxy/Router/Workspace and 164 tests passed. Edge RC1 profile.ts verified four non-Router packages from staged archives via UI disable/enable and reload, normal and isolated, native sibling unchanged. Checked list and factory roots, palette changes and Hub tooltip with a mock account in loader.ts. Workspace jsdom config requests are stubbed. Check fails only on 6.1. Repeat with Router at integration; this was not the package-manager install in 8.1.
+
 ## 4. Current State and Open Tasks
 - **Status:** in-progress
 - **Open Tasks:**
   - `[ ] 1.2`: Defer the Router-only read proof until the other six packages are verified.
-  - `[ ] 3.4`: Renderer-managed styles, lifecycle and scoped roots.
   - `[ ] 4.1`, `[ ] 4.2`, `[ ] 4.3`, `[ ] 4.4`, `[ ] 4.5`: Router delegation, patch preflight, prompt history, agent lifecycle and desktopFiles.
   - `[ ] 5.1`, `[ ] 5.2`, `[ ] 5.3`, `[ ] 5.4`: Workspace write guards, working directory, client menu, worktrees and access.
   - `[ ] 6.1`, `[ ] 6.2`, `[ ] 6.3`, `[ ] 6.4`: Hub image profile, tool error codes, account isolation and UI-owned polling in client/index.tsx, quotaPolling.ts and client-selection.test.tsx.
@@ -43,4 +44,4 @@
   - `[ ] 8.1`, `[ ] 8.2`, `[ ] 8.3`, `[ ] 8.4`: Packaged installs, upgrade and rollback, full checks and final review.
 
 ## 5. Next Step for Resuming Agent
-- Start 3.4 with artifacts/dsh11/node_modules/node-win-x64/bin first on PATH. Use https://registry.npmjs.org/ for temporary npm prefixes. Keep unrelated staged changes out of commits. Follow sections 2, 3, 5-7 and verification in 8 without Router, then 1.2, section 4 and integrated checks.
+- Start 5.1 with artifacts/dsh11/node_modules/node-win-x64/bin first on PATH. Use https://registry.npmjs.org/ for temporary npm prefixes. Keep unrelated staged changes out of commits. Follow sections 2, 3, 5-7 and verification in 8 without Router, then 1.2, section 4 and integrated checks.

@@ -1,9 +1,10 @@
-import { Button, Modal, Notification, RadioCardGroup, Spinner, useEffectiveTheme } from '@kalex/dsh-core';
+import { Button, cx, Modal, Notification, RadioCardGroup, Spinner, useEffectiveTheme } from '@kalex/dsh-core';
 import { useId, useSyncExternalStore } from 'react';
 import type { Translate } from '../../../shared/constants/localizations/WorkspaceManagerLocalization.ts';
 import type { WorkspaceEditTarget } from '../manage-workspaces/models/WorkspaceEditTarget.ts';
 import type { SnapshotStore } from '../manage-workspaces/services/snapshotStore.ts';
 import { useVscodeWorkflow } from './hooks/useVscodeWorkflow.ts';
+import styles from './VscodeOverlay.module.scss';
 
 interface VscodeOverlayProps {
     readonly request: SnapshotStore<WorkspaceEditTarget | undefined>;
@@ -17,10 +18,10 @@ export function VscodeOverlay({ request, t }: VscodeOverlayProps) {
     const { view, selection, setSelection, isLaunching, submit, close } = useVscodeWorkflow(request, target);
     if (view === undefined) return null;
     return (
-        <div className="dsh-core-root" data-theme={theme}>
+        <div className={cx('dsh-core-root', styles.root)} data-theme={theme}>
             {view.kind === 'pending' ? (
-                <Modal key="pending" open onClose={close} cardClassName="workspace-manager-vscode-pending-card">
-                    <div className="workspace-manager-vscode-progress">
+                <Modal key="pending" open onClose={close} cardClassName={styles.pendingCard ?? ''}>
+                    <div className={styles.progress}>
                         <Spinner /> {t('vscodeOpening')}
                     </div>
                 </Modal>
@@ -52,7 +53,7 @@ export function VscodeOverlay({ request, t }: VscodeOverlayProps) {
                     }>
                     <RadioCardGroup
                         name={groupId}
-                        className="workspace-manager-vscode-files"
+                        className={styles.files ?? ''}
                         label={t('vscodeSelectWorkspace')}
                         value={selection}
                         options={view.files.map(file => ({ value: file, label: file.split(/[\\/]/).at(-1) ?? file, description: file }))}

@@ -24,6 +24,15 @@ function queryElement<T extends Element>(parent: Element, selector: string): T |
     return parent.querySelector<T>(selector) ?? undefined;
 }
 
+// Корни слотов и фабрик RC1 не являются строками меню и не должны получать метку адаптера.
+function menuParent(element: Element): HTMLElement | undefined {
+    let parent = element.parentElement;
+    while (parent?.matches('[data-slot], [data-slot-item], [data-slot-factory], [data-slot-factory-children]')) {
+        parent = parent.parentElement;
+    }
+    return parent ?? undefined;
+}
+
 /**
  * Добавляет пункт редактирования в меню рабочего пространства без вмешательства в его другие действия.
  * @param doc Документ с элементами меню рабочего пространства.
@@ -66,15 +75,9 @@ export function installWorkspaceMenu(doc: Document, actions: WorkspaceMenuAction
 
         const nativeRows = menu.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]');
         const rename = [...nativeRows].find(button => button.textContent?.trim() === actions.nativeRenameLabel());
-        const wrapper = rename?.parentElement ?? undefined;
-        // Переиспользуем строку переименования, чтобы не создавать дублирующий пункт меню.
-        if (
-            nativeRows.length < 2 ||
-            rename === undefined ||
-            wrapper === undefined ||
-            wrapper.parentElement?.getAttribute('role') !== 'presentation'
-        )
-            return;
+        if (nativeRows.length < 2 || rename === undefined) return;
+        const wrapper = menuParent(rename);
+        if (wrapper === undefined || menuParent(wrapper)?.getAttribute('role') !== 'presentation') return;
 
         const findLabel = () =>
             [...rename.querySelectorAll('span')].find(

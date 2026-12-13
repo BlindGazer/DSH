@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { StrictMode } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createSnapshotStore } from '../src/client/features/manage-workspaces/services/snapshotStore.ts';
+import styles from '../src/client/features/vscode/VscodeOverlay.module.scss';
 import { en } from '../src/shared/constants/localizations/WorkspaceManagerLocalization.ts';
 
 const api = '../src/client/worktreeApi.ts';
@@ -39,6 +40,7 @@ it('launches only the selected workspace file', async () => {
     const { discoverVscode, launchVscode, request, view } = await setup(['/repo/alpha.code-workspace', '/repo/nested/beta.code-workspace']);
     render(view);
     const selected = await screen.findByRole('radio', { name: /beta\.code-workspace/ });
+    expect(selected.closest(`.${styles.files}`)).not.toBeNull();
     expect(launchVscode).not.toHaveBeenCalled();
     fireEvent.click(selected);
     fireEvent.click(screen.getByRole('button', { name: en.vscodeOpen }));
@@ -69,7 +71,10 @@ it('shows the modal only after 300 ms during a slow automatic launch', async () 
     expect(screen.queryByTestId(TestId.Common.ModalBackdrop)).toBeNull();
 
     await act(async () => vi.advanceTimersByTimeAsync(1));
-    expect(screen.getByTestId(TestId.Common.ModalCard).contains(screen.getByText(en.vscodeOpening))).toBe(true);
+    const card = screen.getByTestId(TestId.Common.ModalCard);
+    expect(card.matches(`.${styles.pendingCard}`)).toBe(true);
+    expect(card.closest(`.dsh-core-root.${styles.root}`)).not.toBeNull();
+    expect(card.querySelector(`.${styles.progress}`)?.textContent?.trim()).toBe(en.vscodeOpening);
 
     await act(async () => launch.resolve());
     expect(screen.queryByTestId(TestId.Common.ModalBackdrop)).toBeNull();

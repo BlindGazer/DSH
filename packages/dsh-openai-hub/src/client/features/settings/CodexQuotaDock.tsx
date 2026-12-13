@@ -31,7 +31,7 @@ export function CodexQuotaDock({ controller, directories, sessionId, locale, tex
     const primaryLabel = `${limitLabel(primaryLimit.windowSeconds, primaryLimit.name)}: ${percent.format(primaryRemaining / 100)}`;
     return (
         <span className={`dsh-core-root ${styles.modelsUsageIndicators}`} data-theme={theme} data-testid={TestId.OpenAIHub.QuotaDock}>
-            <Tooltip triggerElement="span" side="top" portal="body" content={primaryLabel}>
+            <Tooltip triggerElement="span" side="top" content={primaryLabel}>
                 <Popover
                     {...(styles.quotaDockTrigger ? { triggerClassName: styles.quotaDockTrigger } : {})}
                     content={

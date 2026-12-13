@@ -4,6 +4,7 @@ import type { Translate } from '../../../../shared/constants/localizations/Works
 import { TestId } from '../../../../shared/constants/testId.ts';
 import type { ClientLinkedDirectory } from '../services/addirApi.ts';
 import { getPathBasename } from '../services/workspaceLabels.ts';
+import styles from '../WorkspaceManager.module.scss';
 
 interface DirectoryRowProps {
     readonly directory: ClientLinkedDirectory;
@@ -15,15 +16,15 @@ interface DirectoryRowProps {
 
 export function DirectoryRow({ directory, index, busy, setDirectories, t }: DirectoryRowProps) {
     return (
-        <div className="addir-folder" data-testid={TestId.WorkspaceManager.DirectoryRow}>
-            <div className="addir-folder-info">
-                <span className="addir-folder-name">{directory.alias || getPathBasename(directory.path)}</span>
+        <div className={styles.folder} data-testid={TestId.WorkspaceManager.DirectoryRow}>
+            <div className={styles.folderInfo}>
+                <span className={styles.folderName}>{directory.alias || getPathBasename(directory.path)}</span>
                 <Tooltip content={directory.path} triggerElement="span">
-                    <span className="addir-folder-path">{directory.path}</span>
+                    <span className={styles.folderPath}>{directory.path}</span>
                 </Tooltip>
             </div>
-            <div className="addir-folder-actions">
-                <div className="addir-check">
+            <div className={styles.folderActions}>
+                <div className={styles.check}>
                     <Checkbox
                         checked={directory.readOnly}
                         disabled={busy}

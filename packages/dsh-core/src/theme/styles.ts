@@ -1,6 +1,6 @@
 import coreStyles from './coreStyles.module.scss';
 import coreStyleText from './coreStyles.module.scss?inline';
-import { buildThemeCssVariables, getDshTheme, listDshThemes, subscribeDshThemeChanges } from './palettes.ts';
+import { buildThemeRules, subscribeDshThemeChanges } from './palettes.ts';
 
 const CORE_STYLE_ELEMENT_ID = 'kalex-dsh-core-theme-styles';
 
@@ -9,27 +9,14 @@ export const coreStyleScopeClass = coreStyles.scope;
 /**
  * Формирует таблицу базовых стилей и переменных зарегистрированных тем.
  */
-export function buildCoreThemeStyles(rootSelectors: readonly string[] = ['.dsh-core-root', '.ar-root', '.ar-settings-root']): string {
-    const baseSelector = rootSelectors.join(',');
-    const darkVars = buildThemeCssVariables(getDshTheme('dark').tokens);
-    const lightSelectors = rootSelectors.map(sel => `${sel}[data-theme="light"]`).join(',');
-    const lightVars = buildThemeCssVariables(getDshTheme('light').tokens);
-    const themes = listDshThemes();
-    const customThemeRules = (Array.isArray(themes) ? themes : [])
-        .filter(theme => theme.id !== 'dark' && theme.id !== 'light')
-        .map(theme => {
-            const selectors = rootSelectors.map(selector => `${selector}[data-theme="${theme.id}"]`).join(',');
-            return `${selectors}{${buildThemeCssVariables(theme.tokens)}}`;
-        })
-        .join('\n');
-
-    return `${baseSelector}{${darkVars}}\n${lightSelectors}{${lightVars}}\n${customThemeRules}\n${coreStyleText}`;
+export function buildCoreThemeStyles(rootSelectors?: readonly string[]): string {
+    return `${buildThemeRules(rootSelectors)}\n${coreStyleText}`;
 }
 
 /**
  * Экземпляр базовой таблицы стилей темы по умолчанию.
  */
-export const coreThemeStyles: string = buildCoreThemeStyles();
+export const coreThemeStyles: string = /* @__PURE__ */ buildCoreThemeStyles();
 
 const injectedCoreStyles = new Map<string, string | undefined>();
 let themeChangesSubscribed = false;

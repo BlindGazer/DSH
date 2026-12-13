@@ -122,13 +122,21 @@ it('relocalizes the built, open OpenAI Hub footer, quota and settings without fe
         apply(value: typeof context): Promise<() => Promise<void>>;
     }
     let plugin: BundlePlugin | undefined;
+    let css = '';
     const browser = {
         addEventListener: window.addEventListener.bind(window),
         removeEventListener: window.removeEventListener.bind(window),
         setInterval: window.setInterval.bind(window),
         clearInterval: window.clearInterval.bind(window),
         __ModuleLoader__: {
-            load({ factory }: { factory: (resolve: typeof resolveRuntime) => BundlePlugin }) {
+            load({
+                factory,
+                meta
+            }: {
+                factory: (resolve: typeof resolveRuntime) => BundlePlugin;
+                meta(): { stylesheets: Record<string, { text(): string }> };
+            }) {
+                css = meta().stylesheets['lib/dsh-openai-hub.css']?.text() ?? '';
                 plugin = factory(resolveRuntime);
             }
         }
@@ -169,7 +177,8 @@ it('relocalizes the built, open OpenAI Hub footer, quota and settings without fe
         const bar = row.querySelector('[data-enabled]')?.parentElement;
         const metrics = bar?.parentElement?.parentElement;
         if (!bar || !metrics) throw new Error('Missing model count or quota group');
-        const css = document.querySelector('style[data-plugin-css="@kalex/dsh-openai-hub/footer-styles"]')?.textContent ?? '';
+        expect(document.querySelector('style[data-plugin-css]')).toBeNull();
+        expect(css).toContain('--dsh-ui-text:');
         const rules = css
             .split(`.${bar.className}{`)
             .slice(1)

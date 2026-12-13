@@ -184,9 +184,6 @@ importers:
       esbuild:
         specifier: 0.28.2
         version: 0.28.2
-      magic-string:
-        specifier: ^1.4.5
-        version: 1.4.5
       oxc-transform-react:
         specifier: 0.156.0
         version: 0.156.0

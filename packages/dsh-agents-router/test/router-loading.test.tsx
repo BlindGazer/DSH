@@ -9,11 +9,13 @@ describe('router loading states', () => {
         const markup = renderToString(<RouterView t={key => key} locale="en" sessionId="loading-session" />);
 
         expect(markup).toContain(`data-testid="${TestId.Common.Loading}"`);
+        expect(markup).not.toContain('<style');
     });
 
     it('shows the shared loading indicator while global settings are pending', () => {
         const markup = renderToString(<GlobalSettingsCard t={key => key} />);
 
         expect(markup).toContain(`data-testid="${TestId.Common.Loading}"`);
+        expect(markup).not.toContain('<style');
     });
 });

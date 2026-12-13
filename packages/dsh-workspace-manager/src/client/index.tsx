@@ -8,7 +8,6 @@ import { fetchGlobalConfig, vscodeEnabled } from './features/manage-workspaces/s
 import { createSnapshotStore } from './features/manage-workspaces/services/snapshotStore.ts';
 import { getWorkspaceDisplayTitle } from './features/manage-workspaces/services/workspaceLabels.ts';
 import { installWorkspaceMenu } from './features/manage-workspaces/services/workspaceMenuAdapter.ts';
-import { ensureWorkspaceManagerStyles } from './features/manage-workspaces/workspaceManagerStyles.ts';
 import { VscodeMenuIcon } from './features/vscode/VscodeMenuIcon.tsx';
 import { VscodeOverlay } from './features/vscode/VscodeOverlay.tsx';
 import { WorkspaceFeaturesSettings } from './features/vscode/WorkspaceFeaturesSettings.tsx';
@@ -62,7 +61,6 @@ export function apply(context: WorkspaceManagerClientContext): void {
 
     context.effect(() => context.locale.register(namespace, 'en', en), 'workspace-manager: localized copy (en)');
     context.effect(() => context.locale.register(namespace, 'ru', ru), 'workspace-manager: localized copy (ru)');
-    ensureWorkspaceManagerStyles();
     void fetchGlobalConfig().catch(() => undefined);
 
     const canCreate = (workspaceId: string) => context.remoteAccess.source('workspace', workspaceId, 'session/create');
