@@ -8,7 +8,7 @@ A DeepSeek Harness (DSH) plugin for signing into ChatGPT accounts and using thei
 
 ## Proxy for OpenAI Hub requests
 
-In a compatible proxy plugin such as [DSH Proxy Provider](../../dsh-proxy-provider/docs/README_EN.md), select a proxy profile only on the **OpenAI Hub** (`openai-hub`) row. This is the provider ID, not the proxy profile name. You do not need to assign the same profile to the `openai` or `openai-codex` rows.
+In a compatible proxy plugin such as [DSH Proxy Provider](../../dsh-proxy-provider/docs/README_EN.md), select a proxy profile only on the **OpenAI Hub** (`openai-hub`) row. This is the shared route for all accounts, not the proxy profile name or the [Provider ID in account settings](Features_EN.md#accounts-and-sign-in). You do not need to assign the same profile to the `openai` or `openai-codex` rows.
 
 Hub tags its server-side requests with `openai-hub`, including sign-in, token exchange and refresh, model catalog and quotas, limit resets, and model requests. DSH Proxy Provider uses only the `openai-hub` binding. Without that binding, requests use the Host's normal network path, not another provider's domain binding. If the assigned proxy is unavailable, the request is not retried directly. Hub does not read proxy settings or require a proxy plugin. The verification page on a computer or phone uses the browser's network settings.
 

@@ -1,6 +1,6 @@
 {
   "name": "@kalex/dsh-workspace-manager",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "Multi-directory workspaces for DeepSeek Harness",
   "icon": "assets/icon.svg",
   "repository": {
@@ -87,7 +87,7 @@
   ],
   "license": "ISC",
   "dependencies": {
-    "ignore": "^7.0.16",
+    "ignore": "^7.0.17",
     "react": "^18.0.0 || ^19.0.0",
     "react-compiler-runtime": "^1.0.0"
   },
@@ -109,13 +109,13 @@
     "@deepseek-ai/dsh-tools": "^0.2.2-rc.5",
     "@deepseek-ai/schemastery": "^3.18.1",
     "@testing-library/react": "^16.3.3",
-    "@types/node": "^26.6.6",
-    "@types/react": "^19.0.0",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.3",
     "@types/react-dom": "^19.0.0",
-    "jsdom": "^31.0.1",
+    "jsdom": "^31.2.0",
     "react": "19.3.1",
     "react-compiler-runtime": "1.0.0",
     "react-dom": "19.3.1",
-    "vitest": "^5.1.1"
+    "vitest": "^5.1.2"
   }
 }

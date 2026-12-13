@@ -24,7 +24,7 @@ export function startAccountPolling(controller: OpenAICodexController): () => vo
             const delay = usageRefreshInterval(account, selection?.model.slice(prefix.length));
             const previous = retained.get(account.accountLabel);
             if (previous?.delay === delay) continue;
-            retained.set(account.accountLabel, { delay, release: retainQuotaPolling(controller, account.accountLabel, delay) });
+            retained.set(account.accountLabel, { delay, release: retainQuotaPolling(controller, account.accountLabel, delay, true) });
             previous?.release();
         }
     };

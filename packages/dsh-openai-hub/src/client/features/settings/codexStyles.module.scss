@@ -18,11 +18,6 @@
     min-width: 0;
 }
 
-.grow {
-    flex: 1 1 180px;
-    min-width: 0;
-}
-
 .panel h2,
 .panel h3,
 .panel p {
@@ -49,6 +44,50 @@
     border: 1px solid var(--dsh-ui-border);
     border-radius: 12px;
     background: var(--dsh-ui-surface);
+}
+
+.identityFields {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+    align-items: start;
+    gap: 12px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.identityFields > div {
+    display: grid;
+    gap: 6px;
+    min-width: 0;
+}
+
+.fieldCaption {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    line-height: 20px;
+}
+
+.requiredMark {
+    color: var(--dsw-alias-state-error-primary, var(--dsh-ui-danger));
+}
+
+.fieldCaption .fieldHelp {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    color: var(--dsh-ui-muted);
+    cursor: help;
+}
+
+.fieldCaption .fieldHelp:hover,
+.fieldCaption .fieldHelp:focus-visible {
+    color: var(--dsh-ui-accent);
+    background: var(--dsh-ui-hover);
+}
+
+.identityFields .labelWarning {
+    color: var(--dsh-ui-warning);
 }
 
 .verificationLink {
@@ -143,11 +182,6 @@
     margin: 0;
     color: var(--dsh-ui-muted);
     font-size: 12px;
-}
-
-.renameEditor {
-    display: grid;
-    gap: 6px;
 }
 
 .usageRow {
@@ -308,7 +342,7 @@
     overflow: hidden;
 }
 
-// :global Ð½ÑƒÐ¶ÐµÐ½ Ð´Ð»Ñ ÑƒÐ¿Ñ€Ð°Ð²Ð»ÐµÐ½Ð¸Ñ DOM Ð·Ð°Ð³Ð¾Ð»Ð¾Ð²ÐºÐ° Ð¾Ð±Ñ‰ÐµÐ³Ð¾ Core Modal Ð²Ð½ÑƒÑ‚Ñ€Ð¸ Ð»Ð¾ÐºÐ°Ð»ÑŒÐ½Ð¾Ð¹ ÐºÐ°Ñ€Ñ‚Ð¾Ñ‡ÐºÐ¸.
+// Core Modal не принимает класс заголовка. При сжатии окна место уступает список, а не заголовок.
 .modalCard :global(.dsh-modal-header) {
     flex: 0 0 auto;
 }
@@ -428,12 +462,44 @@
     font-size: inherit;
 }
 
+.modalCard.modelEditor {
+    max-height: calc(100dvh - 32px);
+    overflow: hidden;
+}
+
+// У Core Modal нет свойства для класса обертки между карточкой и прокручиваемой частью формы.
+.modalCard > :global(.dsh-modal-body) {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    padding: 0;
+}
+
+.modelEditor > :global(.dsh-modal-footer) {
+    flex: none;
+}
+
+.modalCard > :global(.dsh-modal-header) > :first-child {
+    max-height: 2lh;
+    overflow: hidden;
+}
+
+.modelScroll {
+    box-sizing: border-box;
+    min-height: 0;
+    padding: 16px;
+    overflow: auto;
+    overscroll-behavior: contain;
+    scroll-padding-block: 12px 4rem;
+    container-type: inline-size;
+    font-size: 0.875rem;
+    line-height: 1.4;
+}
+
 .modelList {
     display: flex;
     flex-direction: column;
-    width: 100%;
     min-width: 0;
-    overflow: hidden;
     border: 1px solid var(--dsh-ui-border);
     border-radius: 8px;
 }
@@ -519,21 +585,48 @@
 }
 
 .modelId {
-    min-width: 0;
-    overflow: hidden;
+    overflow-wrap: anywhere;
     color: var(--dsh-ui-muted);
-    text-overflow: ellipsis;
-    white-space: nowrap;
 }
 
-.modelRow input:not([type="checkbox"]) {
-    box-sizing: border-box;
+.modelNameColumn > span {
     width: 100%;
     min-width: 0;
-    border: 1px solid var(--dsh-ui-border-strong);
-    border-radius: 8px;
-    padding: 8px;
-    color: var(--dsh-ui-text);
+    overflow-wrap: anywhere;
+}
+
+.modelNameLabel {
+    display: none;
+}
+
+@container (max-width: 600px) {
+    .modelHeader {
+        display: none;
+    }
+
+    .modelRow {
+        flex-wrap: wrap;
+    }
+
+    .modelIdColumn {
+        flex: 1 1 calc(100% - 48px);
+    }
+
+    .modelEnabledColumn {
+        flex: none;
+    }
+
+    .modelNameColumn {
+        flex: 1 1 14rem;
+        flex-direction: column;
+        align-items: stretch;
+        gap: 4px;
+    }
+
+    .modelNameLabel {
+        display: block;
+        color: var(--dsh-ui-muted);
+    }
 }
 
 .checkLabel {

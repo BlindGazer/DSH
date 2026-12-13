@@ -140,17 +140,20 @@ function fakeGithub() {
     const objects = new Map<string, { sha: string; owner: string }>();
     const releases = new Map<string, FakeRelease>();
     const writes: string[][] = [];
-    const pr = { head: '', state: 'open' };
+    const pr = { head: '', state: 'open', branch: 'feature/versions-support' };
 
     command.github = (...args) => {
         const [group, action, name = ''] = args;
         const field = (key: string) => args.find(arg => arg.startsWith(`${key}=`))?.slice(key.length + 1) ?? '';
         if (group === 'api') {
-            if (action === `${api}/pulls/1`) return [pr.state, pr.head, 'feature/versions-support', repository, 'main'].join('\t');
+            if (action === `${api}/pulls/1`) return [pr.state, pr.head, pr.branch, repository, 'main'].join('\t');
             if (action === `${api}/contents/package.json?ref=${pr.head}`) return Buffer.from('{"version":"2.0.10"}').toString('base64');
             if (action === `${api}/contents/packages?ref=main`) return 'dsh-test';
-            if (action === `${api}/git/matching-refs/tags/versions-support-v`) {
+            const matching = `${api}/git/matching-refs/tags/`;
+            if (action?.startsWith(matching) && action.endsWith('-v')) {
+                const prefix = decodeURIComponent(action.slice(matching.length));
                 return [...refs]
+                    .filter(([ref]) => ref.startsWith(prefix))
                     .map(([ref, object]) => `refs/tags/${ref}\t${objects.has(object) ? 'tag' : 'commit'}\t${object}`)
                     .join('\n');
             }
@@ -433,6 +436,56 @@ describe('publication', () => {
         });
     });
 
+    test.each([
+        ['feature/dsh-8-test', 'reserved for stable tags'],
+        ['bugfix/DSH-42', 'Expected a descriptive preview name']
+    ])('rejects an invalid or reserved normalized name for %s before writing', (branch, reason) => {
+        withGit(({ commit }) => {
+            const github = fakeGithub();
+            github.pr.head = commit('2.0.10', note('Проверка', 'Preview'));
+            github.pr.branch = branch;
+            expect(() => reconcilePreview('publish', '1', repository, github.pr.head)).toThrow(reason);
+            expect(github.writes).toHaveLength(0);
+        });
+    });
+
+    test('replaces the numbered preview only after successful publication and preserves foreign tags', () => {
+        withGit(({ commit }) => {
+            const github = fakeGithub();
+            const head = commit('2.0.10', note('Проверка', 'Preview'));
+            github.pr.head = head;
+            github.pr.branch = 'feature/dsh-8-versions-support';
+            const legacy = `dsh-8-${tag}`;
+            github.objects.set('previous', { sha: head, owner });
+            github.refs.set(legacy, 'previous');
+            github.releases.set(legacy, { id: 1, tag_name: legacy, draft: false, prerelease: true, body: marker, assets: [] });
+            github.refs.set('dsh-8-versions-support-v1.0.0', 'manual');
+            github.refs.set(tag, 'unrelated');
+            github.objects.set('unrelated', { sha: head, owner: 'DSH preview PR #2' });
+
+            expect(() => reconcilePreview('publish', '1', repository, head)).toThrow('not owned by this PR');
+            expect(github.writes).toHaveLength(0);
+            github.refs.delete(tag);
+
+            const api = command.github;
+            command.github = (...args) => {
+                if (args[1] === 'edit' && args[2] === tag) throw new Error('Publication failed');
+                return api(...args);
+            };
+            expect(() => reconcilePreview('publish', '1', repository, head)).toThrow('Publication failed');
+            expect(github.refs.get(legacy)).toBe('previous');
+            expect(github.releases.has(legacy)).toBe(true);
+            command.github = api;
+
+            reconcilePreview('publish', '1', repository, head);
+            expect(github.target(tag)).toBe(head);
+            expect(github.releases.get(tag)).toMatchObject({ draft: false, assets: [{ payload: head }] });
+            expect(github.refs.has(legacy)).toBe(false);
+            expect(github.releases.has(legacy)).toBe(false);
+            expect(github.refs.get('dsh-8-versions-support-v1.0.0')).toBe('manual');
+        });
+    });
+
     test('closing the PR cleans up owned previews with current and legacy bodies but preserves another PR', () => {
         withGit(({ commit }) => {
             const github = fakeGithub();
@@ -442,7 +495,8 @@ describe('publication', () => {
             reconcilePreview('publish', '1', repository, head);
             const published = github.releases.get(tag);
             if (!published) throw new Error('Expected a published preview');
-            const legacy = 'versions-support-v2.0.9';
+            github.pr.branch = 'bugfix/DSH-42-versions-support';
+            const legacy = 'DSH-42-versions-support-v2.0.9';
             const unrelated = 'versions-support-v2.0.8';
             github.releases.set(legacy, { ...published, id: 2, tag_name: legacy, body: owner });
             github.releases.set(unrelated, { ...published, id: 3, tag_name: unrelated, body: '<!-- DSH preview PR #2 -->' });
@@ -450,12 +504,15 @@ describe('publication', () => {
             github.objects.set('unrelated', { sha: head, owner: 'DSH preview PR #2' });
             github.refs.set(legacy, 'legacy');
             github.refs.set(unrelated, 'unrelated');
+            const mismatched = 'DSH-42-versions-support-v2.0.7';
+            github.refs.set(mismatched, 'legacy');
+            github.releases.set(mismatched, { ...published, id: 4, tag_name: mismatched, prerelease: false });
             github.pr.state = 'closed';
 
             reconcilePreview('cleanup', '1', repository);
 
-            expect([...github.releases.keys()]).toStrictEqual([unrelated]);
-            expect([...github.refs.keys()]).toStrictEqual([unrelated]);
+            expect([...github.releases.keys()]).toStrictEqual([unrelated, mismatched]);
+            expect([...github.refs.keys()]).toStrictEqual([unrelated, mismatched]);
         });
     });
 });
@@ -470,7 +527,14 @@ describe('preview tag', () => {
 
     test.each([
         ['feature/versions-support', 'versions-support-v2.0.0'],
-        ['feature/DSH-42-absolute-router', 'DSH-42-absolute-router-v2.0.0'],
+        ['feature/DSH-42-absolute-router', 'absolute-router-v2.0.0'],
+        ['feature/dsh-8-improve-usability', 'improve-usability-v2.0.0'],
+        ['bugfix/Dsh-103-router-42', 'router-42-v2.0.0'],
+        ['feature/dsh-unused-code', 'dsh-unused-code-v2.0.0'],
+        ['feature/astra-6.3', 'astra-6.3-v2.0.0'],
+        ['feature/team-dsh-8-router', 'team-dsh-8-router-v2.0.0'],
+        ['feature/dsh-8', undefined],
+        ['bugfix/DSH-8-', undefined],
         ['bugfix/proxy-timeout', 'proxy-timeout-v2.0.0'],
         ['feature/team/router', 'team/router-v2.0.0'],
         ['docs/versioning', undefined]

@@ -10,7 +10,8 @@ import type {
 import { LlmAdapter, LlmError, resolveRetryPolicy } from '@deepseek-ai/dsh-llm';
 import type { ResolvedPiAiProviderProfile } from '@deepseek-ai/dsh-llm-pi-ai';
 import { PiAiAdapter } from '@deepseek-ai/dsh-llm-pi-ai';
-import { splitModelId } from '../shared/accounts.ts';
+import { accountName } from '../shared/accountIdentity.ts';
+import { type AccountConfig, duplicateModelIds, modelName, splitModelId } from '../shared/accounts.ts';
 import { ProviderRoute } from '../shared/constants/runtime.ts';
 import type { AccountsRuntime } from './accounts-runtime.ts';
 import type { HubLogger } from './logging.ts';
@@ -54,6 +55,24 @@ function publicRequestFailure({ code, status, message, providerRetryAfterMs, off
     };
 }
 
+function publishedModels(account: Pick<AccountConfig, 'accountLabel' | 'displayName' | 'models'>): LlmModelInfo[] {
+    const prefix = accountName(account);
+    const restored = duplicateModelIds(account.models);
+    // Исходное имя может совпасть с псевдонимом следующей модели из старых настроек.
+    while (restored.size) {
+        const conflicts = duplicateModelIds(account.models, restored);
+        if (!conflicts.size) break;
+        for (const id of conflicts) restored.add(id);
+    }
+    return account.models
+        .filter(model => model.enabled)
+        .map(model => ({
+            provider: ProviderRoute,
+            id: `${account.accountLabel}/${model.id}`,
+            name: `${prefix}/${restored.has(model.id) ? model.id : modelName(model)}`
+        }));
+}
+
 export class HubAdapter extends LlmAdapter {
     constructor(
         private readonly ctx: Context,
@@ -70,23 +89,13 @@ export class HubAdapter extends LlmAdapter {
     }
     override async listModels(): Promise<readonly LlmModelInfo[]> {
         const snapshot = await this.runtime.snapshot();
-        return snapshot.accounts
-            .filter(account => account.loggedIn)
-            .flatMap(account =>
-                account.models
-                    .filter(model => model.enabled)
-                    .map(model => ({
-                        provider: ProviderRoute,
-                        id: `${account.accountLabel}/${model.id}`,
-                        name: `${account.accountLabel}/${model.id}`
-                    }))
-            );
+        return snapshot.accounts.filter(account => account.loggedIn).flatMap(publishedModels);
     }
     private resolve(id: string) {
         const { accountLabel, upstreamModelId } = splitModelId(id);
         const account = this.runtime.find(accountLabel);
-        if (!account.config.models.some(model => model.id === upstreamModelId && model.enabled))
-            throw new LlmError('Stale OpenAI Hub model; select a current model', 'MODEL_UNSUPPORTED');
+        const published = publishedModels(account.config).find(model => model.id === id);
+        if (!published) throw new LlmError('Stale OpenAI Hub model; select a current model', 'MODEL_UNSUPPORTED');
         // Внутренний снимок вызова не регистрирует аккаунт как отдельный маршрут и не разделяет состояние параллельных запросов.
         const profile: ResolvedPiAiProviderProfile = {
             provider: ProviderRoute,
@@ -137,7 +146,7 @@ export class HubAdapter extends LlmAdapter {
             },
             resolveAttachments: () => this.ctx.get('attachments')
         });
-        return { account, accountLabel, upstreamModelId, adapter };
+        return { account, accountLabel, upstreamModelId, adapter, published };
     }
     override imageRequestTarget(
         _provider: string,
@@ -150,13 +159,13 @@ export class HubAdapter extends LlmAdapter {
     override async resolveModel(_provider: string, model: string, signal?: AbortSignal): Promise<LlmResolvedModelInfo> {
         const resolved = this.resolve(model);
         const metadata = await resolved.adapter.resolveModel(ProviderRoute, resolved.upstreamModelId, signal);
-        return { ...metadata, provider: ProviderRoute, id: model, name: model };
+        return { ...metadata, ...resolved.published };
     }
     override async prepareCall(_provider: string, model: string, signal?: AbortSignal): Promise<PreparedAdapterCall> {
         const resolved = this.resolve(model);
         const prepared = await resolved.adapter.prepareCall(ProviderRoute, resolved.upstreamModelId, signal);
         return {
-            model: { ...prepared.model, provider: ProviderRoute, id: model, name: model },
+            model: { ...prepared.model, ...resolved.published },
             stream: options => {
                 if (!this.runtime.current(resolved.account, resolved.accountLabel))
                     throw new LlmError('Stale OpenAI Hub account', 'MODEL_UNSUPPORTED');

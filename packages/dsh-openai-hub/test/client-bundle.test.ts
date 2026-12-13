@@ -157,9 +157,32 @@ it('relocalizes the built, open OpenAI Hub footer, quota and settings without fe
                 React.createElement(quota.component, { sessionId: 'session', t: (key, params) => bind(quota.options.locale)(key, params) })
             );
         const { rerender } = render(view());
-        const summary = await screen.findByText('Models: 1/1 enabled');
+        const summary = await screen.findByText('Models: 1/1');
         const row = screen.getByTestId('openai-hub-models-footer-work');
-        const settingsButton = [...row.querySelectorAll('button')].find(button => !button.hasAttribute('data-checked'));
+        // Проверяем подключенные к реальной разметке правила, а не хеши CSS Modules или размеры из jsdom.
+        const bar = row.querySelector('[data-enabled]')?.parentElement;
+        const metrics = bar?.parentElement?.parentElement;
+        if (!bar || !metrics) throw new Error('Missing model count or quota group');
+        const css = document.querySelector('style[data-plugin-css="@kalex/dsh-openai-hub/footer-styles"]')?.textContent ?? '';
+        const rules = css
+            .split(`.${bar.className}{`)
+            .slice(1)
+            .map(rule => rule.split('}')[0]);
+        expect(rules[0]).toContain('width:98px');
+        expect(rules[0]).toContain('height:4px');
+        expect(rules[0]).toContain('flex:none');
+        expect(css.split('@container (width<=360px)')[1]?.split('@container')[0]).toContain(`.${bar.className}{width:72px`);
+        expect(css.split(`.${metrics.className}{`)[1]?.split('}')[0]).toContain('justify-content:center');
+        const compact = css.split('@container (540px<=width<=605px)')[1]?.split('@container')[0];
+        expect(compact).toContain(`.${metrics.parentElement?.className}{grid-template-columns:minmax(88px,1fr) minmax(0,4fr) auto`);
+        expect(compact).toContain(`.${metrics.className}`);
+        expect(compact).toContain('flex-wrap:nowrap');
+        expect(css.split('@container (width<540px)')[1]?.split('@container')[0]).toContain(
+            `.${metrics.className}{justify-content:space-between`
+        );
+        const settingsButton = [...row.querySelectorAll('button')].find(
+            button => !button.hasAttribute('data-checked') && !button.textContent?.trim()
+        );
         if (!settingsButton) throw new Error('Account settings button missing');
         fireEvent.click(settingsButton);
         const settings = screen.getByTestId('dsh-modal-card');
@@ -191,7 +214,7 @@ it('relocalizes the built, open OpenAI Hub footer, quota and settings without fe
         active = 'en';
         rerender(view());
         expect(within(settings).getByRole('button', { name: 'Close' })).toBe(close);
-        expect(summary.textContent).toBe('Models: 1/1 enabled');
+        expect(summary.textContent).toBe('Models: 1/1');
         expect(quotaDetails?.textContent).toBe('5-hour limit');
         expect(calls()).toStrictEqual(before);
     } finally {

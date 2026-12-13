@@ -74,6 +74,9 @@ Run these commands from the repository root:
 | --- | --- |
 | `pnpm install` | Install dependencies. |
 | `pnpm build` | Build the packages. |
+| `pnpm demo-core` | Start the Core demo (default port: 5180). |
+| `pnpm demo-agents-router` | Start the Agents Router demo (default port: 5181). |
+| `pnpm demo-openai-hub` | Start the OpenAI Hub demo (default port: 5182). |
 | `pnpm test` | Run tests. |
 | `pnpm test:watch` | Rerun tests when files change. |
 | `pnpm typecheck` | Check types. |

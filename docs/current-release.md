@@ -1,25 +1,19 @@
 ## Русский
 
-- OpenAI Hub запрашивает каталог с актуальной стабильной версией Codex, чтобы новые модели аккаунта появлялись без обновления плагина.
+**Улучшения интерфейса и удобства работы (UI/UX)**
 
-- В этом репозитории `/backlog-add` сохраняет задачи с вложениями, а `/backlog-plan` помогает согласовать их перенос в OpenSpec.
-
-- Плагины DSH теперь можно установить из готовых архивов GitHub Releases без локальной сборки. Библиотеки также доступны в стабильном выпуске. Для тестирования изменений используйте архивы проверенной сборки PR.
-- Router: исправлен доступ к правилам и навыкам проекта при запуске или возобновлении сессии.
-- Proxy Provider: редактор профилей теперь явно подписывает поле тестового URL, а проверка соединения точнее объясняет причины ошибки, включая неверный URL, проблемы с сертификатом и отказ SOCKS5.
-- OpenAI Hub: ошибки запросов к моделям теперь поясняют причину. Если обновление не удалось, Hub показывает уведомление и сохраняет последние известные лимиты и баланс, для которых нет новых данных. Безлимитные кредиты отображаются и без суммы баланса.
-- Ссылка на тестовый пакет из PR больше не содержит SHA коммита. Пока версия в теге не меняется, по одному адресу доступна последняя успешно опубликованная сборка.
-- Тестовый выпуск и стабильный релиз показывают двуязычное описание из того же коммита, из которого собраны пакеты.
+- OpenAI Hub автоматически сохраняет список моделей после входа без повторных нажатий на обновление. Встроенный список теперь включает GPT-6.3 Astra.
+- В OpenAI Hub можно переименовывать аккаунты и модели без смены ID. Панель лимитов стала компактнее, а ошибки при добавлении аккаунта появляются только после ввода или попытки входа.
+- Длинные подсказки переносятся на несколько строк. Список профилей прокси не обрезается у края окна и прокручивается отдельно.
+- Router больше не меняет оформление других плагинов. Его настройки можно закрыть даже во время загрузки или при ошибке.
+- Ссылки на тестовые сборки теперь без номера задачи. Новую ссылку можно скопировать из итогов проверки PR.
 
 ## English
 
-- OpenAI Hub requests the catalog using the latest stable Codex version so newly available account models can appear without a plugin update.
+**Interface and usability improvements (UI/UX)**
 
-- In this repository, `/backlog-add` captures requests with attachments and `/backlog-plan` lets you approve how they become OpenSpec changes.
-
-- Install DSH plugins from ready-to-use GitHub Releases archives without building locally. Libraries are also available in the stable release. To try changes, use archives from the verified PR build.
-- Router: fixed access to project rules and skills when starting or resuming a session.
-- Proxy Provider: the profile editor now labels the test URL field, and the connection test gives clearer reasons for failures, including an invalid URL, certificate problems, and SOCKS5 rejection.
-- OpenAI Hub: model request errors now explain what went wrong. If a refresh fails, Hub shows a notification and keeps the last known limits and balance where no new data is available. Unlimited credits are displayed even without a balance amount.
-- PR preview package URLs no longer include a commit SHA. While the tag version stays the same, the same URL serves the latest successfully published build.
-- Preview and stable releases show bilingual notes from the same commit as their packages.
+- OpenAI Hub now saves the model list automatically after sign-in without repeated manual refreshes. The built-in list now includes GPT-6.3 Astra.
+- In OpenAI Hub, you can rename accounts and models without changing their IDs. The usage panel is more compact, and the add account form shows errors only after you edit a field or try to sign in.
+- Long tooltips wrap across lines. The proxy profile list scrolls independently and no longer gets cut off at the edge of the dialog.
+- Router no longer changes how other plugins look. You can close its settings even while they load or if loading fails.
+- Preview links now omit the task ID. Copy the new link from the PR check summary.

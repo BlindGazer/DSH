@@ -1,4 +1,5 @@
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 
 const cacheDir = new URL('../node_modules/dsh-github-styles/', import.meta.url);
 const apiUrl = 'https://api.github.com/repos/deepseek-ai/deepseek-harness/contents/packages/client/ui-theme/src/styles?ref=master';
@@ -51,27 +52,20 @@ if (unchanged) {
     process.exit(0);
 }
 
-const temporaryDir = new URL('../node_modules/.dsh-github-styles.tmp/', import.meta.url);
-await rm(temporaryDir, { recursive: true, force: true });
-await mkdir(temporaryDir, { recursive: true });
-for (const name of styleNames) {
-    const content = await fetchText(`${rawBase}${name}`);
-    await writeFile(new URL(name, temporaryDir), content, 'utf8');
+// Core и Router могут запускаться одновременно. Не удаляем общий кэш и публикуем манифест последним.
+await mkdir(cacheDir, { recursive: true });
+const temporaryDir = await mkdtemp(new URL('.sync-', cacheDir));
+try {
+    for (const name of styleNames) {
+        const content = await fetchText(`${rawBase}${name}`);
+        await writeFile(join(temporaryDir, name), content, 'utf8');
+    }
+    const manifest = { source: 'https://github.com/deepseek-ai/deepseek-harness', ref: 'master', files: remoteSha };
+    await writeFile(join(temporaryDir, manifestName), `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
+    for (const name of [...styleNames, manifestName]) {
+        await rename(join(temporaryDir, name), new URL(name, cacheDir));
+    }
+} finally {
+    await rm(temporaryDir, { recursive: true, force: true });
 }
-await writeFile(
-    new URL(manifestName, temporaryDir),
-    `${JSON.stringify(
-        {
-            source: 'https://github.com/deepseek-ai/deepseek-harness',
-            ref: 'master',
-            files: remoteSha
-        },
-        null,
-        2
-    )}\n`,
-    'utf8'
-);
-await rm(cacheDir, { recursive: true, force: true });
-await mkdir(new URL('../node_modules/', import.meta.url), { recursive: true });
-await rename(temporaryDir, cacheDir);
 console.log(`[dsh-core demo] Updated ${styleNames.length} DSH style files from master`);

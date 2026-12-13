@@ -16,7 +16,12 @@ function schedule(entry: PollingEntry): void {
     entry.delay = Math.min(...entry.owners.values());
     entry.timer = setInterval(entry.refresh, entry.delay);
 }
-export function retainQuotaPolling(controller: OpenAICodexController, accountLabel: string, delay: number): () => void {
+export function retainQuotaPolling(
+    controller: OpenAICodexController,
+    accountLabel: string,
+    delay: number,
+    startImmediately = false
+): () => void {
     let accounts = controllers.get(controller);
     if (!accounts) {
         accounts = new Map();
@@ -53,7 +58,8 @@ export function retainQuotaPolling(controller: OpenAICodexController, accountLab
     entry.owners.set(owner, delay);
     if (entry.timer === undefined || entry.delay !== Math.min(...entry.owners.values())) schedule(entry);
     const account = controller.getSnapshot().snapshot?.accounts.find(candidate => candidate.accountLabel === accountLabel);
-    if (firstOwner && account?.usageLimits.length === 0) entry.refresh();
+    // Только запуск автообновления запрашивает недостающие лимиты, а не открытие панели.
+    if (startImmediately && firstOwner && account?.usageLimits.length === 0) entry.refresh();
     const retained = entry;
     return () => {
         retained.owners.delete(owner);

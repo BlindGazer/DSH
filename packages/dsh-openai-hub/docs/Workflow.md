@@ -6,7 +6,8 @@ This English-language reference describes runtime internals. For user actions an
 
 - Installable package: `@kalex/dsh-openai-hub`.
 - Remote service key: `openai-hub`; Remote namespace: `openaiHub`.
-- The plugin registers one static LLM provider route: `openai-hub`. Account login, removal, and label changes do not create or replace routes.
+- The plugin registers one static LLM provider route: `openai-hub`. The **Provider ID** field sets the account label (`accountLabel`), not the route.
+- The optional `displayName` falls back to `accountLabel`. Changing only the name preserves model keys. Changing `accountLabel` changes the `<accountLabel>/<upstream model ID>` keys without rewriting historical references.
 - Provider group: `OpenAI Hub`.
 - An external DSH subagent presentation may prepend `openai-hub/` to the public model ID; that prefix is not part of the plugin model name.
 - Credential Store references use the SDK-compatible internal form `openai_hub_device_code_<8-hex-hash>` or `openai_hub_browser_oauth_<8-hex-hash>`. The OpenSpec logical reference is `openai-hub-<authMethod>-<8-hex-hash(accountId)>`; the underscore spelling is an internal adapter key required by the SDK validator. Neither form contains tokens.
@@ -27,7 +28,7 @@ Browser OAuth uses a localhost callback URL on port 1455. The Host validates the
 
 ## Catalog and fallback behavior
 
-The Host merges the API and local `pi-ai` catalogs by upstream ID. A successful empty API response uses the local catalog. A refresh error retains the last available list and sets a separate Host status without requiring an error message in account settings.
+The Host merges the API and local `pi-ai` catalogs by upstream ID. A successful empty API response uses the local catalog. A refresh error retains the last available list and sets a separate Host status. Only the first post-login request and explicit model refreshes can trigger a notification. Joining a pending request does not duplicate it, and later snapshots do not replay background errors.
 
 Unknown API models use the bundled Codex protocol metadata template. API context and output token limits override that template when supplied. Persisted ID, context, and output metadata survive Loader configuration remounts. Saving account settings uses the normal DSH Loader lifecycle; an incomplete initial catalog resumes in the new Host instance after a remount.
 

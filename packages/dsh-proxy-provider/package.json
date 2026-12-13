@@ -1,6 +1,6 @@
 {
   "name": "@kalex/dsh-proxy-provider",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "Selective HTTP/HTTPS/SOCKS5 proxy routing per model provider for DeepSeek Harness",
   "icon": "assets/icon.svg",
   "type": "module",
@@ -80,8 +80,8 @@
   "license": "ISC",
   "packageManager": "pnpm@12.16.1",
   "dependencies": {
-    "undici": "8.13.1",
     "react": "^18.0.0 || ^19.0.0",
-    "react-compiler-runtime": "^1.0.0"
+    "react-compiler-runtime": "^1.0.0",
+    "undici": "8.14.1"
   }
 }

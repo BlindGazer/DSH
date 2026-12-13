@@ -13,6 +13,7 @@ import type { AuthMethod } from '../../../shared/accounts.ts';
 import type { OpenAICodexText } from '../../../shared/constants/localizations/OpenAICodexLocalization.ts';
 import { TestId } from '../../../shared/constants/testId.ts';
 import type { AccountSnapshot } from '../../../shared/remote.ts';
+import { AccountIdentityFields } from './AccountIdentityFields.tsx';
 import { CodexLoginProgress } from './CodexLoginProgress.tsx';
 import styles from './codexStyles.module.scss';
 import { useCodexSettingsPanel } from './hooks/useCodexSettingsPanel.ts';
@@ -20,7 +21,6 @@ import type { OpenAICodexController } from './openAICodexRuntime.ts';
 export interface CodexSettingsPanelProps {
     readonly controller: OpenAICodexController;
     readonly text: DshTranslate<OpenAICodexText>;
-    readonly hideHeading?: boolean;
     readonly reauthenticateAccount?: Pick<AccountSnapshot, 'accountLabel' | 'authMethod'>;
     readonly onReauthenticationClose?: () => void;
 }
@@ -45,14 +45,6 @@ export function CodexSettingsPanel({ controller, text, reauthenticateAccount, on
         ) : undefined;
     return (
         <section className={styles.panel} data-testid={TestId.OpenAIHub.Settings}>
-            {!panel.snapshot?.accounts.length ? (
-                <header className={styles.header}>
-                    <div className={styles.grow}>
-                        <h2>{text('title')}</h2>
-                        <p>{text('intro')}</p>
-                    </div>
-                </header>
-            ) : undefined}
             {panel.state.status === 'error' && !panel.snapshot ? (
                 <div className={styles.card}>
                     <p>{text('usageError')}</p>
@@ -66,18 +58,20 @@ export function CodexSettingsPanel({ controller, text, reauthenticateAccount, on
                     {verification}
                 </div>
             ) : undefined}
-            {panel.snapshot?.status === 'error' && !panel.loginOpen ? (
+            {panel.snapshot?.status === 'error' && !panel.snapshot.loginErrors && !panel.loginOpen ? (
                 <div className={styles.card}>
                     <p>{panel.snapshotLoginError}</p>
                 </div>
             ) : undefined}
             <CollectionAddButton onClick={panel.openLogin}>
-                {text(panel.snapshot?.accounts.length ? 'addAccount' : 'addFirstAccount')}
+                {panel.snapshot && panel.snapshot.accounts.length > 1
+                    ? text('addAccountWithCount', { count: panel.snapshot.accounts.length })
+                    : text('addAccount')}
             </CollectionAddButton>
             <Modal
                 open={panel.loginOpen}
                 onClose={panel.closeLogin}
-                title={panel.isReauthentication ? `${text('signIn')}: ${panel.label}` : text('addAccountDialog')}
+                title={panel.isReauthentication ? `${text('signIn')}: ${panel.accountName}` : text('addAccountDialog')}
                 closeLabel={text('close')}
                 {...(styles.modalCard ? { cardClassName: styles.modalCard } : {})}>
                 <div className={styles.modalBody}>
@@ -108,24 +102,17 @@ export function CodexSettingsPanel({ controller, text, reauthenticateAccount, on
                                 </div>
                             ) : undefined}
                         </>
-                    ) : panel.snapshot?.status === 'error' && panel.snapshot.retryAvailable ? null : panel.loginStarted &&
+                    ) : panel.snapshot?.status === 'error' && panel.retryAvailable ? null : panel.loginStarted &&
                       panel.snapshot?.status === 'done' &&
                       !panel.busy ? (
                         <p>{text('connected')}</p>
                     ) : panel.isReauthentication ? (
                         <div className={styles.card}>
-                            <p>{text('reauthenticateHint', { account: panel.label })}</p>
+                            <p>{text('reauthenticateHint', { account: panel.accountName })}</p>
                         </div>
                     ) : (
                         <>
-                            <label htmlFor={panel.labelId}>{text('accountLabel')}</label>
-                            <TextField
-                                id={panel.labelId}
-                                value={panel.label}
-                                maxLength={32}
-                                onChange={panel.setLabel}
-                                error={panel.labelError}
-                            />
+                            <AccountIdentityFields identity={panel.identity} text={text} disabled={panel.busy} requireProviderId />
                             <RadioCardGroup<AuthMethod>
                                 name={`${panel.labelId}-auth-method`}
                                 label={text('authMethod')}
@@ -159,7 +146,7 @@ export function CodexSettingsPanel({ controller, text, reauthenticateAccount, on
                         <Button onClick={panel.closeLogin}>
                             {text(panel.loginStarted && panel.snapshot?.status === 'done' && !panel.busy ? 'close' : 'cancel')}
                         </Button>
-                        {panel.signingIn ? undefined : panel.snapshot?.retryAvailable ? (
+                        {panel.signingIn ? undefined : panel.retryAvailable ? (
                             <Button
                                 data-testid={TestId.OpenAIHub.Login}
                                 variant="primary"
@@ -180,7 +167,7 @@ export function CodexSettingsPanel({ controller, text, reauthenticateAccount, on
                             <Button
                                 data-testid={TestId.OpenAIHub.Login}
                                 variant="primary"
-                                disabled={panel.busy}
+                                disabled={panel.busy || (!panel.isReauthentication && panel.identity.invalid)}
                                 onClick={() => void panel.startLogin()}>
                                 {panel.busy ? text('working') : text(panel.isReauthentication ? 'signIn' : 'login')}
                             </Button>

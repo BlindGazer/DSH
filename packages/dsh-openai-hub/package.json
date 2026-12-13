@@ -1,6 +1,6 @@
 {
   "name": "@kalex/dsh-openai-hub",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "Use OpenAI Codex models in DSH through one or more ChatGPT accounts.",
   "icon": "assets/icon.svg",
   "type": "module",
@@ -52,6 +52,7 @@
     }
   },
   "scripts": {
+    "demo": "vite --config ../../configs/packages/dsh-openai-hub/vite.config.demo.ts",
     "build": "node scripts/build.ts",
     "build:client": "vite build --config ../../configs/packages/dsh-openai-hub/vite.config.ts",
     "build:host": "node scripts/build.ts --host-only",
@@ -87,7 +88,7 @@
     "access": "public"
   },
   "dependencies": {
-    "@earendil-works/pi-ai": "1.6.0",
+    "@earendil-works/pi-ai": "1.10.0",
     "react": "^18.0.0 || ^19.0.0",
     "react-compiler-runtime": "^1.0.0",
     "zod": "^4.6.7"
@@ -104,8 +105,9 @@
   "devDependencies": {
     "@deepseek-ai/cordis": "~4.1.0",
     "@deepseek-ai/dsh-config-editor": "^0.2.2-rc.5",
+    "@deepseek-ai/dsh-home-paths": "0.2.2-rc.5",
     "@testing-library/react": "16.3.3",
-    "jsdom": "31.0.1",
+    "jsdom": "31.2.0",
     "qrcode.react": "4.2.0"
   }
 }

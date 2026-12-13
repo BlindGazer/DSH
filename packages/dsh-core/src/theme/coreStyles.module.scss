@@ -121,13 +121,15 @@
     }
     .dsh-select-menu,
     .ar-themed-select-menu {
-        position: absolute;
-        z-index: 30;
-        top: calc(100% + 4px);
-        left: 0;
-        right: 0;
-        max-height: 220px;
+        position: fixed;
+        inset: auto;
+        margin: 0;
+        z-index: 10000;
+        box-sizing: border-box;
+        color: var(--dsh-ui-text);
         overflow: auto;
+        overflow-wrap: anywhere;
+        overscroll-behavior: contain;
         padding: 4px;
         border: 1px solid var(--dsh-ui-border-strong);
         border-radius: 8px;
@@ -159,11 +161,12 @@
         text-align: left;
         cursor: pointer;
         transition: background-color 120ms ease;
+        @include disabled-control;
     }
-    .dsh-select-option:hover,
-    .dsh-select-option.active,
-    .ar-themed-select-menu button:hover,
-    .ar-themed-select-menu button.active {
+    .dsh-select-option:hover:not(:disabled),
+    .dsh-select-option.active:not(:disabled),
+    .ar-themed-select-menu button:hover:not(:disabled),
+    .ar-themed-select-menu button.active:not(:disabled) {
         background: var(--dsh-ui-hover);
         color: var(--dsh-ui-text) !important;
     }
@@ -769,8 +772,8 @@
     }
     .dsh-tooltip-content {
         width: max-content;
-        max-width: min(50vw, calc(100vw - 24px));
-        padding: 3px 7px;
+        max-width: min(300px, calc(100vw - 24px));
+        padding: 8px 12px;
         border-radius: var(--dsw-radius-sm);
         background: var(--dsw-alias-tooltip-bg, var(--dsh-ui-text));
         --dsh-tooltip-surface: var(--dsw-specific-menu);
@@ -780,7 +783,7 @@
         line-height: 20px;
         cursor: default;
         white-space: pre-line;
-        overflow-wrap: break-word;
+        overflow-wrap: anywhere;
         pointer-events: none;
     }
     .dsh-popover-content {

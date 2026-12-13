@@ -2,15 +2,30 @@
 
 ## Accounts and sign-in
 
-Add an account in **Settings** > **Models**. Before signing in, enter a unique label of 1 to 32 characters. Start with a lowercase ASCII letter and use only lowercase ASCII letters, digits, or hyphens for the remaining characters. You can change the label in the account card. You can [sign in by link or device code](Examples_EN.md#add-an-account). If the account is already connected using the same method, use **Sign in** on the existing entry to keep its settings.
+In **Settings** > **Models**, the same two fields appear when you [add an account](Examples_EN.md#add-an-account) or [rename one](Examples_EN.md#rename-an-account). On a narrow screen, the second field moves below the first. Hover over the info icon beside a label or focus it with Tab to read the hint. Errors and the ID change warning remain visible below the field.
+
+1. **Display name** is optional. If you leave it blank, Hub shows the ID instead. This also applies to existing accounts without a name. Visible names must be unique across Hub. Comparison is case-sensitive and ignores leading and trailing spaces.
+2. **Provider ID** is required and must be unique across Hub. Use 1 to 32 characters. Start with a lowercase letter `a-z`, then use only `a-z`, digits `0-9` and hyphens `-`.
+
+If the ID is blank or matches the suggestion for the previous name, it follows the name as you type. Hub trims leading and trailing spaces, lowercases Latin letters and replaces each run of spaces with one hyphen: `Home Office` becomes `home-office`. A different ID, such as `openai-home`, stays unchanged when you edit the name. Clear the ID field to restore the suggestion. If the name cannot produce a valid ID or the suggestion is taken, enter an ID manually.
+
+When adding an account, errors appear below a field after you change it or try to sign in. When renaming an account, Hub checks both fields immediately. You cannot sign in or save changes until you correct all errors. If the server detects a conflict, the form keeps your input. To sign in again using the same method, select **Sign in** on the existing entry to keep its name and settings.
+
+## Account panels
+
+Each panel shows the account name with the ID in muted text below it. If they match, the value appears only once. The account settings and **Available models** titles show the account name without the sign-in method.
+
+When the panel is at least 540 pixels wide, the enabled model count, quotas and controls share a row with the name. On a narrow panel, the figures move below the name while the auto-refresh switch and settings gear stay beside it. If the account has only a weekly limit, neither the panel nor the settings show a zero or a blank row for the missing 5-hour limit.
 
 ## Combined model catalog
 
-OpenAI Hub registers one `openai-hub` route for all accounts under `OpenAI Hub`. Public model IDs use `<label>/<upstream ID>`. For a request, the plugin uses the matching account's credentials and sends the original model ID to the API.
+In the `OpenAI Hub` group, each model name takes the form `<account name>/<model name>`. DSH uses the key `<provider ID>/<upstream model ID>` for configuration and routing. See the [two-account example](Examples_EN.md#two-account-model-list).
+
+All accounts share one `openai-hub` route. DSH may show the `openai-hub/` prefix in places such as the subagent list, but it is not part of the model name. For proxy settings, use the shared route rather than an individual account's ID.
 
 After sign-in and on manual refresh, Hub looks up the latest stable `@openai/codex` version in the public npm registry and uses it to request the account's catalog. No account credentials are sent to npm. If the registry is unavailable, the list is not replaced. Hub merges it with the local `pi-ai` catalog by ID: local models stay in the list, and the API can add models and update metadata for matching models, such as the context window and output token limit. For models not in the local catalog, Hub uses the Codex metadata template and applies the API token limits when supplied. A successful empty API response yields the local catalog, not an empty list. If refresh fails, Hub keeps the last available list, or the local catalog if no fetch has succeeded yet. The Host records a separate refresh error status.
 
-Each account has its own model list settings. Refresh preserves display names, order, and enabled state for models that remain in the merged catalog. New models are enabled by default, and models no longer in the merged catalog are removed from the list. Renaming a label changes public IDs without rewriting history, so you may need to select a model again in an existing conversation.
+Each account has its own model list settings. Refresh preserves display names, order, and enabled state for models that remain in the merged catalog. New models are enabled by default, and models no longer in the merged catalog are removed from the list.
 
 ## Quota display and refresh
 
@@ -18,7 +33,15 @@ The chat indicator is shown only for the selected OpenAI Hub model and its accou
 
 Automatic quota refresh is configured per account and enabled by default. If no limit windows are available when auto-refresh is enabled, Hub requests them immediately, even if the credit balance is already known. It then normally polls every five minutes. For the account of the selected chat model, it runs every minute if less than 25% of the applicable quota remains. Window priority for choosing the interval is hourly, then five-hour, then daily. Polling pauses while the DSH page is hidden and runs once when it becomes visible again.
 
-Turning off auto-refresh does not discard the last known limits. The Host saves them per account and restores them on startup; a failed refresh or a response without limit windows does not replace the saved windows. If the response omits credit information, Hub keeps the last known balance and shows an error notification. An explicit response that there are no credits clears the old balance without an error. [Manual refresh and reset cards](Examples_EN.md#quotas) apply to the selected account.
+If the first model list request after sign-in or a manual **Refresh models** request fails, Hub shows one notification for that account. Background retries, returning to the tab and quota refreshes do not trigger these notifications. Opening the panel does not replay earlier errors.
+
+Hub stores its cache in the `openai-hub` folder under the DSH home directory (`~/.dsh/openai-hub` by default, or `$DSH_HOME/openai-hub` if configured). It keeps profiles and accounts separate and restores the data on startup. Turning off auto-refresh does not discard it.
+
+- **Limits** remain available even if a new response contains no limit windows.
+- **Credits** shows the ordinary balance. A failed request or missing credit information leaves it unchanged. An explicit response that there are no credits clears it.
+- **Reset cards** shows a separate count of available resets. It can update even when the quota request fails. If card details are unavailable, Hub keeps the last known count. Opening the section does not request cards. Using one requires the specific card details and your confirmation.
+
+See the [service outage example](Examples_EN.md#quotas).
 
 ## Account removal
 

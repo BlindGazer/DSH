@@ -13,8 +13,12 @@ interface Manifest {
     readonly version?: string;
 }
 
-export function previewStem(branch: string): string | undefined {
+function branchSuffix(branch: string): string | undefined {
     return /^(?:feature|bugfix)\/(.+)$/.exec(branch)?.[1];
+}
+
+export function previewStem(branch: string): string | undefined {
+    return branchSuffix(branch)?.replace(/^dsh-\d+(?:-|$)/i, '') || undefined;
 }
 
 export function previewTag(stem: string, manifest: string): string {
@@ -167,14 +171,15 @@ export function reconcilePreview(mode: PreviewMode, number: string, repository: 
         '--jq',
         '[.state, .head.sha, .head.ref, (.head.repo.full_name // ""), .base.ref] | @tsv'
     ).split('\t');
-    const stem = previewStem(branch);
+    const original = branchSuffix(branch);
     const action = previewAction(mode, state, base, head, verified);
-    if (stem === undefined || source !== repository || action === 'skip') return;
-    git('check-ref-format', `refs/tags/${stem}-v0.0.0`);
+    if (!original || source !== repository || action === 'skip') return;
+    const stem = previewStem(branch);
     const owner = `DSH preview PR #${number}`;
-    const refs = previewRefs(stem);
     let desired: string | undefined;
     if (action === 'update') {
+        if (!stem || stem.startsWith('-')) throw new Error('Expected a descriptive preview name after the task ID');
+        git('check-ref-format', `refs/tags/${stem}-v0.0.0`);
         const manifest = github(`repos/{owner}/{repo}/contents/package.json?ref=${head}`, '--jq', '.content');
         desired = previewTag(stem, Buffer.from(manifest, 'base64').toString('utf8'));
         const packageDir = `dsh-${stem}`;
@@ -186,6 +191,9 @@ export function reconcilePreview(mode: PreviewMode, number: string, repository: 
             throw new Error(`Preview name ${stem} is reserved for stable tags`);
         }
     }
+    // Старые выпуски содержат номер задачи. Ищем их и при обновлении, и при закрытии PR.
+    const refs = previewRefs(original);
+    if (stem && stem !== original) refs.push(...previewRefs(stem));
     const obsolete = obsoletePreviewTags(refs, owner, desired);
     if (desired !== undefined) {
         const release = releaseByTag(desired);
@@ -255,7 +263,8 @@ export function reconcilePreview(mode: PreviewMode, number: string, repository: 
     }
     for (const name of obsolete) {
         const release = releaseByTag(name);
-        if (release && ownsPreview(release, owner)) github(`repos/{owner}/{repo}/releases/${release.id}`, '-X', 'DELETE');
+        if (release && !ownsPreview(release, owner)) continue;
+        if (release) github(`repos/{owner}/{repo}/releases/${release.id}`, '-X', 'DELETE');
         github(`repos/{owner}/{repo}/git/refs/${tagPath(name)}`, '-X', 'DELETE');
         console.log(`Removed preview ${name}`);
     }
