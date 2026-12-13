@@ -40,10 +40,11 @@
 
 - `[x] 5.2`: Compared compiled panel CSS with the reference. Restored 98/72 x 4 bars, 20px rings, 605/535/360/285px container rules, spacing, actions and palette. Independent UX review led to stricter demo measurements for wrapping and edge alignment. Compiled CSS and component regressions, root fix/check/build and 668 tests passed. No real browser measurements were available.
 
+- `[x] 5.5`: Separate offline docs/backlog/files/dsh-8-hints.html opens Add with Core Tooltip and InfoIcon beside labels. Verified focus and pointer events on both fields in Add and Rename, empty submission and visible ID warning in the standalone DOM. Original reference and production fields unchanged.
+
 ## 4. Current State and Open Tasks
 - **Status:** in-progress
-- **Decision:** Owner reported layout, cache and validation defects and requested a standalone demo. Only change field help in production after explicit preview approval.
-- `[ ] 5.5`: Update the preview with Core help icons.
+- **Decision:** Awaiting owner review of dsh-8-hints.html. Only change field help in production after explicit preview approval.
 - `[ ] 5.6`: Await approval before changing AccountIdentityFields.tsx.
 
 ## 5. Next Step for Resuming Agent
