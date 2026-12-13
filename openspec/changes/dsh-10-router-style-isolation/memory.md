@@ -10,6 +10,8 @@
 - **Q:** Keep screenshots under the package? -> **A:** No. Keep them temporarily under the change instead.
 - **Q:** Create dsh-10-router-style-isolation with temporary before/after/diff evidence? -> **A:** Yes, on the named feature branch. No image commits; remove only after owner acceptance, before archive.
 - **Q:** Start implementation with the demo and keep production styles unchanged until baseline capture? -> **A:** Yes, start with the demo.
+- **Q:** Browser tool or owner captures? -> **A:** Owner asked how the tool would connect and whether a new profile was needed. No choice yet. No profile creation, browser launch or configuration changes.
+- **Q:** Replace the pre-edit browser gate with DOM and compiled CSS evidence? -> **A:** Yes. Update existing items 2.1, 2.2 and 4.x. Compare against ee74047. Browser screenshots and live DSH checks are a separate final step, not a prerequisite for implementation.
 - **Decision:** Core Modal and Tabs share ar-modal, ar-modal-card and ar-tabs selectors with Router. Source overlap is proven, browser impact is not. Keep theme markers, slot IDs and the settings anchor. Do not edit Core or other plugins.
 
 ## 3. Progress and Completed Tasks
@@ -18,10 +20,12 @@
 - [x] 1.1 (92b6b24): standalone demo. HTTP, both transport aliases, package build/verify, npm pack dry run and network-free jsdom integration passed.
 - [x] 1.2: five scenes, theme switching, independent settings slots and Core controls. 101 Router tests and pnpm fix/check passed. The static Vite entry (79 modules) excludes both Router styles, UI and transport. Combined mode mounts Router below the control in the same document. Demo clock uses metrics.lastUpdated and polling is paused.
 
+- [x] 2.1: 40 DOM fragments and both inline CSS files match the intended ee74047 baseline. Git exclusions checked. Temporary probe under screenshots; run with PHASE=after and pnpm --filter @kalex/dsh-agents-router exec vitest run --config ../../openspec/changes/dsh-10-router-style-isolation/screenshots/vitest.config.ts for comparison.
+
 ## 4. Current State and Open Tasks
 - **Status:** in-progress
+- No browser control. Use JSDOM for DOM and selector comparisons only. Defer visual evidence until 4.3.
 - **Open Tasks:**
-  - `[ ] 2.1`: Exclude temporary screenshots from Git and capture originals. No browser control was available during planning. Stop before UI edits if evidence is missing.
   - `[ ] 2.2`: Record computed values and matching rules in demo and live DSH.
   - `[ ] 3.1`: Localize settingsStyles.module.scss and the three settings entry points.
   - `[ ] 3.2`: Localize routerStyles.module.scss, JSX and state classes; update behavior tests.
@@ -31,4 +35,4 @@
   - `[ ] 4.3`: Wait for owner acceptance before cleaning up temporary evidence.
 
 ## 5. Next Step for Resuming Agent
-- Continue 2.1 using pnpm demo-agents-router. Obtain supported browser access or owner evidence before changing production styles. No browser screenshots yet. The Core CSS references unresolved Montserrat files; check actual font before comparisons. Do not reset release notes again.
+- Continue 2.2 with the saved DOM and CSS from ee74047. No browser screenshots yet. The Core CSS references unresolved Montserrat files; check actual font before comparisons. Do not reset release notes again.
