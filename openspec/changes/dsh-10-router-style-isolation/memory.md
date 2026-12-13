@@ -22,17 +22,16 @@
 - [x] 2.1: 40 DOM fragments and both inline CSS files match the intended ee74047 baseline. Git exclusions checked. Temporary probe under screenshots; run with PHASE=after and pnpm --filter @kalex/dsh-agents-router exec vitest run --config ../../openspec/changes/dsh-10-router-style-isolation/screenshots/vitest.config.ts for comparison.
 - [x] 2.2: Five Router and four settings rules matched independent Core markup in both themes. The isolation check rejects both original stylesheets.
 - [x] 3.1: Local settings classes, self-contained buttons and Core control props. All three entry points passed light/dark interactions and focus checks. No settings rules matched the independent Core controls.
-
 - [x] 3.2: Panel and state classes migrated across nine components, including responsive rules and keyframes. Vitest uses scoped CSS. 105 tests passed, including focus, selection and empty navigation clicks.
+- [x] 3.3: Mounted the shipped client alongside real Core controls. Both inline and extracted CSS matched Core alone. Reintroducing each old stylesheet failed with the expected 5 and 4 extra rules. 106 Router tests, package build and verify passed.
 
 ## 4. Current State and Open Tasks
 - **Status:** in-progress
 - No browser control. Use JSDOM for DOM and selector comparisons only. Defer visual evidence until 4.3.
 - **Open Tasks:**
-  - `[ ] 3.3`: Verify compiled CSS, inline CSS and actual class names in client-bundle tests.
   - `[ ] 4.1`: Compare DOM and compiled styles, document results and add bilingual release notes.
   - `[ ] 4.2`: Independent UI and code review, repository checks, strict validation.
   - `[ ] 4.3`: Browser comparison and live DSH verification. Wait for owner acceptance before cleaning up temporary evidence.
 
 ## 5. Next Step for Resuming Agent
-- Continue 3.3. Keep the saved DOM and CSS from ee74047 until acceptance. No browser screenshots yet. The Core CSS references unresolved Montserrat files; check actual font before comparisons. Do not reset release notes again.
+- Continue 4.1. Keep the saved DOM and CSS from ee74047 until acceptance. No browser screenshots yet. The Core CSS references unresolved Montserrat files; check actual font before comparisons. Do not reset release notes again.
