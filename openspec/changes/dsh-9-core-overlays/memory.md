@@ -9,6 +9,7 @@
 - **Q:** Confirm the two changes and Hub layouts? -> **A:** Yes, with field-local validation in DSH-8.
 - **Q:** Approve tooltip v1? -> **A:** Owner questioned the tight standard DSH padding (3/7px) and requested a comparison.
 - **Q:** Which v2 variant? -> **A:** Owner approved B and requested implementation on 2026-12-12. Use 8px vertical and 12px horizontal padding, 300px cap, 12px window margins, multiline above then below unless a side is specified.
+- **Decision:** Preserve DSH tooltip and popover colors. Only sizing, wrapping and placement change for tooltips. The gray background was specific to the standalone Hub demo, not Core.
 - **Decision:** Hub account work, proxy routing and the deferred testid inspector are unrelated.
 
 ## 3. Progress and Completed Tasks
@@ -23,7 +24,8 @@
 - `[x] 3.2`: Review found an offscreen selected option before menu height was applied. Reproduced with a failing dynamic geometry test and fixed scrolling on open and resize without overriding manual scroll. Independent repeat review passed. Root pnpm fix, check, build, test (642 tests in 100 files) and strict change validation passed. This does not cover live DSH verification.
 
 ## 4. Current State and Open Tasks
-- **Status:** awaiting owner evidence for 3.1
+- **Status:** in-progress
+- **Q:** Archive with 3.1 pending? -> **A:** Keep DSH-9 active and sync its requirements. Both overlay requirements are now in the main theme consistency spec alongside the Router isolation requirements.
 - **Open Tasks:**
   - `[ ] 3.1`: RU/EN notes drafted in docs/current-release.md. Live checks pending for both examples at 320x640, 1024x768 and 1920x1080, in light/dark/custom themes, RU/EN. Do not mark complete from unit tests or the mockup.
 
