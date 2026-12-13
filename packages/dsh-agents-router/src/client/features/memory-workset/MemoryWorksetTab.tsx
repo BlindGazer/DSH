@@ -1,6 +1,7 @@
-import type { DshActiveLocale } from '@kalex/dsh-core';
+import { cx, type DshActiveLocale } from '@kalex/dsh-core';
 import type React from 'react';
 import type { DiscoveredRuleWithState, RouterPostBody, RouterStateResponse } from '../../../shared/models/RouterModels.ts';
+import styles from '../../app/routerStyles.module.scss';
 import { RuleRow } from '../../components/common/RuleRow.tsx';
 import { ContextBar, TokenChart } from './ContextCharts.tsx';
 
@@ -38,46 +39,46 @@ export function MemoryWorksetTab({
     always
 }: MemoryWorksetTabProps): React.JSX.Element {
     return (
-        <section className="ar-panel">
-            <div className="ar-grid ar-grid-wide">
-                <article className="ar-card">
-                    <div className="ar-card-heading">
+        <section className={styles.panel}>
+            <div className={cx(styles.grid, styles.gridWide)}>
+                <article className={styles.card}>
+                    <div className={styles.cardHeading}>
                         <h2>{t('contextStructure')}</h2>
-                        <span className="ar-muted">
+                        <span className={styles.muted}>
                             {t('currentSet')}: {(data.metrics.uniqueCurrentSetCharacters ?? 0).toLocaleString(locale)} {t('chars')}
                         </span>
                     </div>
                     <ContextBar data={data} t={t} locale={locale} />
-                    <div className="ar-footnote">
+                    <div className={styles.footnote}>
                         {t('visibleHistory')}: {(data.metrics.visibleKnownPluginCharacters ?? 0).toLocaleString(locale)} {t('chars')}
                     </div>
                 </article>
-                <article className="ar-card">
-                    <div className="ar-card-heading">
+                <article className={styles.card}>
+                    <div className={styles.cardHeading}>
                         <h2>{t('tokenTrend')}</h2>
-                        <span className="ar-pill">
+                        <span className={styles.pill}>
                             {t('budget')}: {data.metrics.tokenBudget.toLocaleString(locale)}
                         </span>
                     </div>
                     <TokenChart points={points} locale={locale} t={t} budget={data.metrics.tokenBudget} />
                 </article>
             </div>
-            <div className="ar-grid ar-grid-workset">
-                <article className="ar-card">
+            <div className={cx(styles.grid, styles.gridWorkset)}>
+                <article className={styles.card}>
                     <h2>{t('workset')}</h2>
-                    <form className="ar-inline" onSubmit={addPath}>
+                    <form className={styles.inline} onSubmit={addPath}>
                         <input placeholder="src/front/components/File.ts" value={path} onChange={event => setPath(event.target.value)} />
-                        <button className="ar-btn" disabled={busy || !data.canReset} type="submit">
+                        <button className={styles.button} disabled={busy || !data.canReset} type="submit">
                             {t('add')}
                         </button>
                     </form>
                     {data.activePaths?.length ? (
-                        <ul className="ar-list">
+                        <ul className={styles.list}>
                             {data.activePaths.map(item => (
-                                <li className="ar-workset-item" key={item}>
-                                    <code className="ar-workset-path">{item}</code>
+                                <li className={styles.worksetItem} key={item}>
+                                    <code className={styles.worksetPath}>{item}</code>
                                     <button
-                                        className="ar-btn ar-btn-sm"
+                                        className={styles.button}
                                         type="button"
                                         disabled={busy || !data.canReset}
                                         onClick={() => void run(() => post('workset', { action: 'release', path: item }).then(() => {}))}>
@@ -87,23 +88,23 @@ export function MemoryWorksetTab({
                             ))}
                         </ul>
                     ) : (
-                        <p className="ar-muted">{t('noPaths')}</p>
+                        <p className={styles.muted}>{t('noPaths')}</p>
                     )}
                 </article>
-                <article className="ar-card">
+                <article className={styles.card}>
                     <h2>
                         {t('matchedRules')} ({activeRules.length})
                     </h2>
-                    <div className="ar-list">
+                    <div className={styles.list}>
                         {matched.map(rule => (
                             <RuleRow key={rule.source} rule={rule} sessionId={data.sessionId} openFile={openFile} t={t} locale={locale} />
                         ))}
                     </div>
-                    <details className="ar-subcard">
+                    <details className={styles.subcard}>
                         <summary>
                             {t('alwaysRules')} ({always.length})
                         </summary>
-                        <div className="ar-list">
+                        <div className={styles.list}>
                             {always.map(rule => (
                                 <RuleRow
                                     key={rule.source}

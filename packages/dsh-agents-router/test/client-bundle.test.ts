@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
 import { assert, test } from 'vitest';
+import router from '../src/client/app/routerStyles.module.scss';
 
 type RuntimeValue =
     | string
@@ -73,13 +74,12 @@ test('client bundle registers under the package name expected by the host', asyn
     assert.ok(source.includes('e("react")'), 'React must be resolved from the host runtime');
     assert.ok(source.includes('e("react/jsx-runtime")'), 'React JSX runtime must be resolved from the host runtime');
     assert.ok(source.includes('memo_cache_sentinel'), 'React Compiler optimization must remain enabled');
-    assert.match(styles, /\.ar-tabs\{[^}]*display:inline-flex/);
-    assert.match(styles, /\.ar-tabs\{[^}]*width:max-content/);
-    assert.match(styles, /\.ar-tabs\{[^}]*max-width:100%/);
-    assert.match(styles, /\.ar-tabs\{[^}]*padding:5px 6px/);
-    assert.match(styles, /\.ar-tabs button\.selected,[^}]*border-color:var\(--ar-border\)/);
-    assert.ok(source.includes('`ar-tabs`'));
-    assert.ok(source.includes('ar-tab-btn'));
+    const tabStyles = styles.split(`.${router.tabs}{`)[1]?.split('}')[0];
+    assert.ok(tabStyles);
+    for (const rule of ['display:inline-flex', 'width:max-content', 'max-width:100%', 'padding:5px 6px']) assert.include(tabStyles, rule);
+    const active = styles.split(`.${router.tabs} button.${router.selected}`)[1]?.split('}')[0];
+    assert.ok(active);
+    assert.include(active, 'border-color:var(--ar-border)');
     assert.ok(!source.includes('"aria-selected"'));
     assert.ok(source.includes('rootInstructionFileNames'));
     assert.ok(source.includes('instructionDirectoryNames'));

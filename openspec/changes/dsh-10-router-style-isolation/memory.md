@@ -23,15 +23,16 @@
 - [x] 2.2: Five Router and four settings rules matched independent Core markup in both themes. The isolation check rejects both original stylesheets.
 - [x] 3.1: Local settings classes, self-contained buttons and Core control props. All three entry points passed light/dark interactions and focus checks. No settings rules matched the independent Core controls.
 
+- [x] 3.2: Panel and state classes migrated across nine components, including responsive rules and keyframes. Vitest uses scoped CSS. 105 tests passed, including focus, selection and empty navigation clicks.
+
 ## 4. Current State and Open Tasks
 - **Status:** in-progress
 - No browser control. Use JSDOM for DOM and selector comparisons only. Defer visual evidence until 4.3.
 - **Open Tasks:**
-  - `[ ] 3.2`: Localize routerStyles.module.scss, JSX and state classes; update behavior tests.
   - `[ ] 3.3`: Verify compiled CSS, inline CSS and actual class names in client-bundle tests.
   - `[ ] 4.1`: Compare DOM and compiled styles, document results and add bilingual release notes.
   - `[ ] 4.2`: Independent UI and code review, repository checks, strict validation.
   - `[ ] 4.3`: Browser comparison and live DSH verification. Wait for owner acceptance before cleaning up temporary evidence.
 
 ## 5. Next Step for Resuming Agent
-- Continue 3.2. Keep the saved DOM and CSS from ee74047 until acceptance. No browser screenshots yet. The Core CSS references unresolved Montserrat files; check actual font before comparisons. Do not reset release notes again.
+- Continue 3.3. Keep the saved DOM and CSS from ee74047 until acceptance. No browser screenshots yet. The Core CSS references unresolved Montserrat files; check actual font before comparisons. Do not reset release notes again.

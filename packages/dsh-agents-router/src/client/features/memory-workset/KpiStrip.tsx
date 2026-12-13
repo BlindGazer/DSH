@@ -1,6 +1,7 @@
-import { type DshActiveLocale, Tooltip } from '@kalex/dsh-core';
+import { cx, type DshActiveLocale, Tooltip } from '@kalex/dsh-core';
 import type React from 'react';
 import type { RouterStateResponse } from '../../../shared/models/RouterModels.ts';
+import styles from '../../app/routerStyles.module.scss';
 
 export interface KpiStripProps {
     data: RouterStateResponse;
@@ -18,7 +19,7 @@ export function KpiStrip({ data, t, lastPoint, percent, locale }: KpiStripProps)
     const skillsCharacters = data.metrics.skillCatalog?.characters ?? 0;
 
     return (
-        <section className="ar-kpis">
+        <section className={styles.kpis}>
             <Kpi
                 title={t('rules')}
                 value={rulesCount.toLocaleString(locale)}
@@ -36,10 +37,10 @@ export function KpiStrip({ data, t, lastPoint, percent, locale }: KpiStripProps)
             />
             <Kpi
                 title={
-                    <span className="ar-kpi-title">
+                    <span className={styles.kpiTitle}>
                         {t('memoryBudget')}
                         <Tooltip content={t('memoryBudgetHint')} triggerElement="span">
-                            <span className="ar-help">?</span>
+                            <span className={styles.help}>?</span>
                         </Tooltip>
                     </span>
                 }
@@ -60,10 +61,10 @@ export interface KpiProps {
 
 export function Kpi({ title, value, detail, tone }: KpiProps): React.JSX.Element {
     return (
-        <article className="ar-card ar-kpi">
-            <div className="ar-muted">{title}</div>
-            <div className={`ar-kpi-value ${tone ? `ar-${tone}` : ''}`}>{value}</div>
-            <div className="ar-muted">{detail}</div>
+        <article className={cx(styles.card, styles.kpi)}>
+            <div className={styles.muted}>{title}</div>
+            <div className={cx(styles.kpiValue, tone && styles[tone])}>{value}</div>
+            <div className={styles.muted}>{detail}</div>
         </article>
     );
 }
