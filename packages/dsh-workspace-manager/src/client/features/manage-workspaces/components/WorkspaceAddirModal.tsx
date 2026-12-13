@@ -8,12 +8,13 @@ import { getPathBasename } from '../services/workspaceLabels.ts';
 import { DirectoryRow } from './DirectoryRow.tsx';
 
 export interface WorkspaceEditorProps extends WorkspaceEditActions {
+    readonly mobile?: boolean;
     readonly target: WorkspaceEditTarget;
     readonly onClose: () => void;
     readonly t: Translate;
 }
 
-export function WorkspaceAddirModal({ target, onClose, rename, removeWorkspace, pick, t }: WorkspaceEditorProps) {
+export function WorkspaceAddirModal({ mobile, target, onClose, rename, removeWorkspace, pick, t }: WorkspaceEditorProps) {
     const editor = useWorkspaceEditor(target, { rename, removeWorkspace, pick }, onClose, t);
     const theme = useEffectiveTheme();
     return (
@@ -24,8 +25,8 @@ export function WorkspaceAddirModal({ target, onClose, rename, removeWorkspace, 
                         className="addir-name"
                         value={editor.title}
                         disabled={editor.busy || editor.picking}
-                        // biome-ignore lint/a11y/noAutofocus: Общая модалка не переводит фокус внутрь диалога.
-                        autoFocus
+                        // biome-ignore lint/a11y/noAutofocus: На мобильном устройстве не открываем клавиатуру до нажатия.
+                        autoFocus={!mobile}
                         onChange={event => editor.setTitle(event.target.value)}
                     />
                     {editor.confirmRemove ? (

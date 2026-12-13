@@ -1,4 +1,4 @@
-import { type DshLocalizedClientContext, ensureCoreStyles } from '@kalex/dsh-core';
+import { type DshLocalizedClientContext, type DshLocalizedSlotProps, ensureCoreStyles, withDshTheme } from '@kalex/dsh-core';
 import { loggerDictionaries } from '../shared/localization.ts';
 import { TYPERT_REMOTE } from '../shared/remote.ts';
 import { LoggerSettingsSection } from './LoggerSettingsSection.tsx';
@@ -12,7 +12,7 @@ export interface LoggerClientContext extends DshLocalizedClientContext {
     effect(callback: () => () => void, label?: string): void;
 }
 export const name = '@kalex/dsh-logger';
-export const inject = ['slots', 'locale', 'remote'];
+export const inject = ['slots', 'locale', 'theme', 'remote'];
 export async function apply(context: LoggerClientContext): Promise<() => void | Promise<void>> {
     ensureCoreStyles();
     const dispose = await context.remote.$mount(TYPERT_REMOTE);
@@ -28,7 +28,7 @@ export async function apply(context: LoggerClientContext): Promise<() => void | 
     context.slots.inject('settings.section', () =>
         context.slots.register(
             { name: 'settings.section', id: 'dsh-logger', order: 70, locale: namespace, label: () => translateLabel('title') },
-            ({ t }) => <LoggerSettingsSection remote={remote} text={t} />
+            withDshTheme<DshLocalizedSlotProps>(({ t }) => <LoggerSettingsSection remote={remote} text={t} />)
         )
     );
     return dispose;

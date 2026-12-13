@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { runInNewContext } from 'node:vm';
+import type { DshThemeProps } from '@kalex/dsh-core';
 import * as React from 'react';
 import * as jsxRuntime from 'react/jsx-runtime';
 import * as ReactDOM from 'react-dom';
@@ -43,7 +44,10 @@ afterEach(async () => {
 });
 
 async function mountBundle(locale = 'ru', readState: ReadState = 'ready') {
-    const registrations = new Map<string, { namespace: string; component: React.ComponentType<{ t: (key: string) => string }> }>();
+    const registrations = new Map<
+        string,
+        { namespace: string; component: React.ComponentType<DshThemeProps & { t: (key: string) => string }> }
+    >();
     const dictionaries = new Map<string, Readonly<Record<string, string>>>();
     let activeLocale = locale;
     const translator = (namespace: string, language: string) => (key: string) =>
@@ -71,7 +75,10 @@ async function mountBundle(locale = 'ru', readState: ReadState = 'ready') {
         effect: (callback: () => Disposer) => disposers.push(callback()),
         slots: {
             inject: (_name: string, callback: () => Disposer) => disposers.push(callback()),
-            register: (options: { id: string; locale: string }, component: React.ComponentType<{ t: (key: string) => string }>) => {
+            register: (
+                options: { id: string; locale: string },
+                component: React.ComponentType<DshThemeProps & { t: (key: string) => string }>
+            ) => {
                 registrations.set(options.id, { namespace: options.locale, component });
                 return () => {
                     registrations.delete(options.id);
@@ -117,7 +124,14 @@ async function mountBundle(locale = 'ru', readState: ReadState = 'ready') {
     const { namespace, component } = required(registrations.get('dsh-logger'), 'Logger settings did not register');
     const setLocale = async (language: string) => {
         activeLocale = language;
-        await React.act(async () => mountedRoot.render(React.createElement(component, { t: translator(namespace, language) })));
+        await React.act(async () =>
+            mountedRoot.render(
+                React.createElement(component, {
+                    useTheme: select => select({ active: { colorScheme: 'dark' } }),
+                    t: translator(namespace, language)
+                })
+            )
+        );
     };
     await setLocale(locale);
     if (readState === 'ready') expect(document.body.textContent).toContain('pkg');

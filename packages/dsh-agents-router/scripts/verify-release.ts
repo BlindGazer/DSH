@@ -76,22 +76,11 @@ await check('exactly one ModuleLoader registration uses package id', () => {
 });
 
 if (registration) {
-    const react = {
-        Component: class {
-            state = {};
-        },
-        useState: value => [value, () => {}],
-        useEffect() {},
-        useRef: current => ({ current }),
-        useCallback: fn => fn,
-        useMemo: fn => fn()
-    };
-    const jsxRuntime = {
-        jsx: (type, props) => ({ type, props }),
-        jsxs: (type, props) => ({ type, props }),
-        Fragment: Symbol.for('fragment')
-    };
-    const client = registration.factory(id => (id === 'react' ? react : id === 'react/jsx-runtime' ? jsxRuntime : {}));
+    const react = await import('react');
+    const jsxRuntime = await import('react/jsx-runtime');
+    const dom = await import('react-dom');
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const client = registration.factory(id => (id === 'react' ? react : id === 'react/jsx-runtime' ? jsxRuntime : dom));
     const registrations = [];
     const rawContext = {
         effect: setup => setup(),
@@ -112,7 +101,7 @@ if (registration) {
         }
     });
     await check('client context dependencies match declared inject', () => {
-        assert.deepEqual([...allowed].toSorted(), ['locale', 'slots']);
+        assert.deepEqual([...allowed].toSorted(), ['locale', 'slots', 'theme']);
         assert.ok(pkg.dsh.client.inject.every(id => typeof id === 'string'));
     });
     await check('apply reads only injected context properties', () => client.apply(strictContext));
@@ -122,7 +111,11 @@ if (registration) {
     await check('plugin detail action filters unrelated bundles', () => {
         const action = registrations.find(({ options }) => options.name === 'plugins.detail.actions')?.component;
         assert.equal(typeof action, 'function');
-        assert.equal(action({ subject: { kind: 'bundle', pkg: { name: '@unrelated/plugin' } } }), undefined);
+        const element = react.createElement(action, {
+            useTheme: select => select({ active: { colorScheme: 'light' } }),
+            subject: { kind: 'bundle', pkg: { name: '@unrelated/plugin' } }
+        });
+        assert.equal(renderToStaticMarkup(element), '');
     });
 }
 

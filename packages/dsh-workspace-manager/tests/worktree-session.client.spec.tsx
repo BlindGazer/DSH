@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import type { DshResponsiveProps, DshThemeProps } from '@kalex/dsh-core';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { type ComponentType, createElement } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -17,6 +18,11 @@ vi.mock('../src/client/worktreeApi.ts', () => ({
     deleteWorktree: vi.fn(async () => ['branchDeleteFailed'])
 }));
 
+const shell: DshThemeProps & DshResponsiveProps = {
+    useTheme: select => select({ active: { colorScheme: 'light' } }),
+    useMobile: () => false,
+    useMediaQuery: () => false
+};
 const dispose: Array<() => void> = [];
 
 it.each([true, false])('hides deletion without selectable checkouts (linked: %s)', async isLinkedWorktree => {
@@ -36,14 +42,14 @@ it.each([true, false])('deletes only the selected linked checkout record (regist
     const other = { path: 'D:/repo-worktrees/other', branch: 'other' };
     const items = [target, { workspaceId: 'other', path: other.path }, ...(registered ? [{ workspaceId: 'work', path: 'D:\\repo-worktrees\\work' }] : [])].map(item => ({ ...item, title: '', createdAt: '', updatedAt: '', sessionIds: [] }));
     const useWorkspaces: UseWorkspaceSnapshot = select => select({ items });
-    let editor: ComponentType<{ t: (key: keyof typeof en) => string; useWorkspaces: UseWorkspaceSnapshot }> | undefined;
+    let editor: ComponentType<DshThemeProps & DshResponsiveProps & { t: (key: keyof typeof en) => string; useWorkspaces: UseWorkspaceSnapshot }> | undefined;
     vi.mocked(inspectWorktrees).mockResolvedValueOnce({
         currentBranch: 'main', isLinkedWorktree: false, defaultBasePath: 'D:/repo-worktrees',
         branches: ['main', 'work'], occupiedBranches: ['main', 'work'], checkouts: [other, checkout], deletableCheckouts: [other, checkout]
     });
     type Menu = Parameters<WorkspaceManagerClientContext['contextMenus']['register']>[0];
     const menus: Menu[] = [];
-    let overlay: ComponentType<{ t: (key: keyof typeof en) => string }> | undefined;
+    let overlay: ComponentType<DshThemeProps & DshResponsiveProps & { t: (key: keyof typeof en) => string }> | undefined;
     const context = {
         effect: (start: () => () => void) => { const release = start(); dispose.push(release); return release; },
         contextMenus: { register: (menu: Menu) => { menus.push(menu); return () => undefined; } },
@@ -54,7 +60,7 @@ it.each([true, false])('deletes only the selected linked checkout record (regist
                 dispose.push(release);
                 return release;
             },
-            register: ({ id }: { id: string }, component: ComponentType<{ t: (key: keyof typeof en) => string }>) => { if (id.endsWith('.delete-worktree')) overlay = component; if (id.endsWith('.editor')) editor = component as NonNullable<typeof editor>; return () => undefined; }
+            register: ({ id }: { id: string }, component: ComponentType<DshThemeProps & DshResponsiveProps & { t: (key: keyof typeof en) => string }>) => { if (id.endsWith('.delete-worktree')) overlay = component; if (id.endsWith('.editor')) editor = component as NonNullable<typeof editor>; return () => undefined; }
         },
         locale: {
             register: () => () => undefined,
@@ -70,7 +76,7 @@ it.each([true, false])('deletes only the selected linked checkout record (regist
     apply(context as Parameters<typeof apply>[0]);
     const menu = menus.find(item => item.id.endsWith('.delete-worktree'));
     if (!menu || !overlay || !editor) throw new Error('Expected a delete contribution and shell overlays');
-    render(createElement(editor, { t: key => en[key], useWorkspaces }));
+    render(createElement(editor, { ...shell, t: key => en[key], useWorkspaces }));
     expect(menu.order).toBeGreaterThan(300);
     const unsubscribe = menu.observe(target).map(source => source.subscribe(() => undefined));
     await waitFor(() => expect(menu.resolve(target)).toHaveLength(1));
@@ -80,7 +86,7 @@ it.each([true, false])('deletes only the selected linked checkout record (regist
     expect(action).not.toHaveProperty('afterContent');
     for (const release of unsubscribe) release();
     action?.run();
-    render(createElement(overlay, { t: key => en[key] }));
+    render(createElement(overlay, { ...shell, t: key => en[key] }));
     expect(screen.getByText(en.worktreeDeleteFolder)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: en.worktreeCheckout }));
     fireEvent.click(screen.getByRole('button', { name: `work (${checkout.path})` }));
@@ -99,7 +105,7 @@ afterEach(() => {
 it('opens an explicitly new session in the selected worktree via the native workspace menu', async () => {
     type Menu = Parameters<WorkspaceManagerClientContext['contextMenus']['register']>[0];
     let menu: Menu | undefined;
-    let overlay: ComponentType<{ t: (key: keyof typeof en) => string }> | undefined;
+    let overlay: ComponentType<DshThemeProps & DshResponsiveProps & { t: (key: keyof typeof en) => string }> | undefined;
     const workspaceCreate = vi.fn(async () => ({ workspaceId: 'registered-worktree' }));
     const sessionCreate = vi.fn(async () => 'fresh-session');
     const openSession = vi.fn().mockImplementationOnce(() => { throw new Error('Navigation failed'); });
@@ -115,7 +121,7 @@ it('opens an explicitly new session in the selected worktree via the native work
                 dispose.push(release);
                 return release;
             },
-            register: ({ id }: { id: string }, component: ComponentType<{ t: (key: keyof typeof en) => string }>) => {
+            register: ({ id }: { id: string }, component: ComponentType<DshThemeProps & DshResponsiveProps & { t: (key: keyof typeof en) => string }>) => {
                 if (id.endsWith('.worktree')) overlay = component;
                 return () => undefined;
             }
@@ -134,7 +140,7 @@ it('opens an explicitly new session in the selected worktree via the native work
     const [action] = menu.resolve(target);
     expect(action?.label).toBe(en.worktreeTitle);
     action?.run();
-    render(createElement(overlay, { t: key => en[key] }));
+    render(createElement(overlay, { ...shell, t: key => en[key] }));
     fireEvent.click(await screen.findByRole('radio', { name: /Open existing worktree/i }));
     fireEvent.click(screen.getByRole('button', { name: en.worktreeCheckout }));
     fireEvent.click(screen.getByRole('button', { name: 'work (/repo-worktrees/work)' }));

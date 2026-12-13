@@ -26,6 +26,15 @@ export type DshThemeId = DshThemeMode | string;
  */
 export type DshThemePreference = 'auto' | DshThemeId;
 
+export interface DshThemeProps {
+    useTheme<Selected>(selector: (snapshot: { readonly active: { readonly colorScheme: DshThemeMode } }) => Selected): Selected;
+}
+
+export interface DshResponsiveProps {
+    useMobile(): boolean;
+    useMediaQuery(query: string): boolean;
+}
+
 /**
  * Параметры регистрации UI-компонента в слоте оболочки DSH.
  */

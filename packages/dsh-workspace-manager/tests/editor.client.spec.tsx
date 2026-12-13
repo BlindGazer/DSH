@@ -37,6 +37,18 @@ async function editor(overrides: Partial<WorkspaceEditorProps> = {}) {
 async function loaded() { await waitFor(() => expect(screen.getByRole('button', { name: 'Сохранить' }).hasAttribute('disabled')).toBe(false)) }
 
 describe('project editor', () => {
+  it.each([true, false])('only focuses the name on desktop (mobile: %s)', async mobile => {
+    fetchWorkspaceDirectories.mockResolvedValue([])
+    const focus = vi.spyOn(HTMLInputElement.prototype, 'focus')
+    try {
+      await editor({ mobile })
+      await loaded()
+      expect(focus.mock.contexts.includes(screen.getByDisplayValue<HTMLInputElement>('Project'))).toBe(!mobile)
+    } finally {
+      focus.mockRestore()
+    }
+  })
+
   it.each(['light', 'dark'])('applies the themed background to the actual addir modal card in %s mode', async theme => {
     document.documentElement.dataset.theme = theme
     vi.mocked(fetchWorkspaceDirectories).mockResolvedValue([])

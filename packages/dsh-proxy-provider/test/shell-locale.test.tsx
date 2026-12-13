@@ -1,4 +1,4 @@
-import type { DshLocaleSnapshot, DshLocalizedSlotProps, DshSlotRegistrationOptions } from '@kalex/dsh-core';
+import type { DshLocaleSnapshot, DshLocalizedSlotProps, DshSlotRegistrationOptions, DshThemeProps } from '@kalex/dsh-core';
 import { createElement, type FunctionComponent } from 'react';
 import { renderToString } from 'react-dom/server';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -34,7 +34,7 @@ it('follows the shell instead of the former plugin setting without touching prof
     const dictionaries = new Map<string, Readonly<Record<string, string>>>();
     const slots: DshSlotRegistrationOptions[] = [];
     const translate = (key: string) => dictionaries.get(snapshot.active)?.[key] ?? key;
-    interface ActionProps extends DshLocalizedSlotProps {
+    interface ActionProps extends DshLocalizedSlotProps, DshThemeProps {
         subject: { pkg: { name: string } };
     }
     let Action: FunctionComponent<ActionProps> | undefined;
@@ -73,7 +73,11 @@ it('follows the shell instead of the former plugin setting without touching prof
         if (!SettingsAction) throw new Error('Missing Proxy settings action');
         const renderAction = () =>
             renderToString(
-                createElement(SettingsAction, { subject: { pkg: { name: '@kalex/dsh-proxy-provider' } }, t: key => translate(key) })
+                createElement(SettingsAction, {
+                    useTheme: select => select({ active: { colorScheme: 'light' } }),
+                    subject: { pkg: { name: '@kalex/dsh-proxy-provider' } },
+                    t: key => translate(key)
+                })
             );
 
         const registered = [...slots];

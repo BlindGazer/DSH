@@ -3,7 +3,7 @@
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { runInNewContext } from 'node:vm';
-import { buildCoreThemeStyles, TestId } from '@kalex/dsh-core';
+import { buildCoreThemeStyles, type DshThemeProps, TestId } from '@kalex/dsh-core';
 import React, { act, type ComponentType } from 'react';
 import * as jsx from 'react/jsx-runtime';
 import * as ReactDOM from 'react-dom';
@@ -26,7 +26,7 @@ async function loadView() {
         ['react-dom', ReactDOM],
         ['react/jsx-runtime', jsx]
     ]);
-    let view: ComponentType<{ sessionId: string; t: (key: string) => string }> | undefined;
+    let view: ComponentType<DshThemeProps & { sessionId: string; t: (key: string) => string }> | undefined;
     const load = (entry: Entry) => {
         const client = entry.factory(id => {
             const dependency = modules.get(id);
@@ -83,14 +83,21 @@ test('released inline and extracted styles match Router markup without adding se
     const root = createRoot(container);
     try {
         const View = await loadView();
-        await act(async () =>
-            root.render(
-                <>
-                    <CoreControl />
-                    <View sessionId="test" t={key => key} />
-                </>
-            )
-        );
+        const show = (colorScheme: 'dark' | 'light') =>
+            act(async () =>
+                root.render(
+                    <>
+                        <CoreControl />
+                        <View sessionId="test" t={key => key} useTheme={select => select({ active: { colorScheme } })} />
+                    </>
+                )
+            );
+        await show('light');
+        const mounted = container.querySelector('main.ar-root');
+        expect(mounted?.getAttribute('data-theme')).toBe('light');
+        await show('dark');
+        expect(container.querySelector('main.ar-root')).toBe(mounted);
+        expect(mounted?.getAttribute('data-theme')).toBe('dark');
         const click = async (label: string) => {
             const button = [...container.querySelectorAll('button')].find(node => node.textContent === label);
             if (!button) throw new Error(`Missing button: ${label}`);

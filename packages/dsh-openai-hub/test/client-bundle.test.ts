@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { runInNewContext } from 'node:vm';
-import type { DshTranslate } from '@kalex/dsh-core';
+import type { DshThemeProps, DshTranslate } from '@kalex/dsh-core';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import * as React from 'react';
 import * as jsxRuntime from 'react/jsx-runtime';
@@ -24,10 +24,12 @@ interface SlotOptions {
     readonly locale: string;
 }
 
+const useTheme: DshThemeProps['useTheme'] = select => select({ active: { colorScheme: 'light' } });
+
 it('relocalizes the built, open OpenAI Hub footer, quota and settings without fetching again', async () => {
     const registrations = new Map<
         string,
-        { options: SlotOptions; component: React.ComponentType<{ t: DshTranslate; sessionId?: string }> }
+        { options: SlotOptions; component: React.ComponentType<DshThemeProps & { t: DshTranslate; sessionId?: string }> }
     >();
     const dictionaries = new Map<string, Readonly<Record<string, string>>>();
     const disposers: (() => void)[] = [];
@@ -110,7 +112,7 @@ it('relocalizes the built, open OpenAI Hub footer, quota and settings without fe
             inject: (_name: string, callback: () => void) => {
                 callback();
             },
-            register: (options: SlotOptions, component: React.ComponentType<{ t: DshTranslate; sessionId?: string }>) => {
+            register: (options: SlotOptions, component: React.ComponentType<DshThemeProps & { t: DshTranslate; sessionId?: string }>) => {
                 registrations.set(`${options.name}:${options.id ?? ''}`, { options, component });
                 return () => registrations.delete(`${options.name}:${options.id ?? ''}`);
             }
@@ -153,8 +155,12 @@ it('relocalizes the built, open OpenAI Hub footer, quota and settings without fe
             React.createElement(
                 React.Fragment,
                 undefined,
-                React.createElement(footer.component, { t: (key, params) => bind(footer.options.locale)(key, params) }),
-                React.createElement(quota.component, { sessionId: 'session', t: (key, params) => bind(quota.options.locale)(key, params) })
+                React.createElement(footer.component, { useTheme, t: (key, params) => bind(footer.options.locale)(key, params) }),
+                React.createElement(quota.component, {
+                    useTheme,
+                    sessionId: 'session',
+                    t: (key, params) => bind(quota.options.locale)(key, params)
+                })
             );
         const { rerender } = render(view());
         const summary = await screen.findByText('Models: 1/1');

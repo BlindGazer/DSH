@@ -1,4 +1,4 @@
-import type { DshLocalizedClientContext } from '@kalex/dsh-core';
+import { type DshLocalizedClientContext, type DshLocalizedSlotProps, withDshTheme } from '@kalex/dsh-core';
 import { KNOWN_SETTINGS_NS } from '../../shared/constants/endpoints.ts';
 import { proxyDictionaries } from '../../shared/constants/localizations/ProxyLocalization.ts';
 import { ProxyPluginSettingsAction } from '../features/locale-settings/components/ProxyPluginSettingsAction.tsx';
@@ -15,7 +15,7 @@ interface ProxyClientContext extends DshLocalizedClientContext {
 }
 
 export const name = 'dsh-proxy-provider-client';
-export const inject: readonly string[] = ['slots', 'locale'];
+export const inject: readonly string[] = ['slots', 'locale', 'theme'];
 
 /**
  * Точка входа клиентского плагина @kalex/dsh-proxy-provider.
@@ -36,7 +36,7 @@ export function apply(ctx: ProxyClientContext): void {
                 locale: namespace,
                 order: 50
             },
-            props => <ProxyPluginSettingsAction {...props} active={ctx.locale.getSnapshot().active} />
+            withDshTheme<DshLocalizedSlotProps>(props => <ProxyPluginSettingsAction {...props} active={ctx.locale.getSnapshot().active} />)
         )
     );
 
@@ -49,7 +49,7 @@ export function apply(ctx: ProxyClientContext): void {
                 order: 50,
                 label: () => tLabel('Proxy settings')
             },
-            ({ t }) => <ModelsFooterProxyEntry t={t} active={ctx.locale.getSnapshot().active} />
+            withDshTheme<DshLocalizedSlotProps>(({ t }) => <ModelsFooterProxyEntry t={t} active={ctx.locale.getSnapshot().active} />)
         )
     );
 
@@ -68,7 +68,7 @@ export function apply(ctx: ProxyClientContext): void {
                             locale: namespace,
                             key
                         },
-                        ProviderCardProxyEntry
+                        withDshTheme(ProviderCardProxyEntry)
                     )
                 );
             } catch {

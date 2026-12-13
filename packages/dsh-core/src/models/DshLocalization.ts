@@ -1,6 +1,6 @@
 import type { LocaleId } from '@deepseek-ai/dsh-client-locale';
 import type { FunctionComponent } from 'react';
-import type { DshClientContext, DshSlotRegistrationOptions, DshSlotsService } from './DshContext.ts';
+import type { DshClientContext, DshSlotRegistrationOptions, DshSlotsService, DshThemeProps } from './DshContext.ts';
 
 export interface DshLocaleService {
     getLocale(): DshLocaleSnapshot;
@@ -34,7 +34,7 @@ export interface DshLocalizedSlotProps {
 export interface DshLocalizedSlotsService extends DshSlotsService {
     register<Props extends object = Record<never, never>>(
         options: DshLocalizedSlotRegistrationOptions,
-        component: FunctionComponent<Props & DshLocalizedSlotProps>
+        component: FunctionComponent<Props & DshLocalizedSlotProps & DshThemeProps>
     ): () => void;
     register<Props extends object = Record<never, never>>(
         options: DshSlotRegistrationOptions,

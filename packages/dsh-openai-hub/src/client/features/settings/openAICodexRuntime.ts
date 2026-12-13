@@ -1,4 +1,10 @@
-import type { DshActiveLocale, DshLocalizedClientContext, DshSlotRegistrationOptions, DshTranslate } from '@kalex/dsh-core';
+import {
+    type DshActiveLocale,
+    type DshLocalizedClientContext,
+    type DshSlotRegistrationOptions,
+    type DshTranslate,
+    withDshTheme
+} from '@kalex/dsh-core';
 import { createClientLogger } from '@kalex/dsh-logger-core';
 import type { ReactElement } from 'react';
 import { createElement, useSyncExternalStore } from 'react';
@@ -282,11 +288,14 @@ export function registerCodexSlot<TProps extends object>(
 ): void {
     const componentId = options.id ?? options.name;
     context.slots.inject(options.name, () =>
-        context.slots.register<{ sessionId?: string }>(options, ({ t, ...slotProps }) =>
-            createElement(
-                CodexRenderErrorBoundary,
-                { fallbackText: t('renderFailure'), componentId, onError, onReady },
-                createElement(component, { ...slotProps, ...props, locale: context.locale.getSnapshot().active, text: t })
+        context.slots.register<{ sessionId?: string }>(
+            options,
+            withDshTheme(({ t, ...slotProps }) =>
+                createElement(
+                    CodexRenderErrorBoundary,
+                    { fallbackText: t('renderFailure'), componentId, onError, onReady },
+                    createElement(component, { ...slotProps, ...props, locale: context.locale.getSnapshot().active, text: t })
+                )
             )
         )
     );

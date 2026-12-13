@@ -1,4 +1,4 @@
-import { Button, Checkbox, Modal, Notification, Spinner, ThemedSelect, useEffectiveTheme } from '@kalex/dsh-core';
+import { Button, Checkbox, Modal, Notification, Spinner, ThemedSelect } from '@kalex/dsh-core';
 import { useId } from 'react';
 import type { Translate } from '../../../shared/constants/localizations/WorkspaceManagerLocalization.ts';
 import type { WorktreeRepository } from '../../../shared/models/Worktree.ts';
@@ -17,14 +17,13 @@ export interface DeleteWorktreeModalProps {
 
 export function DeleteWorktreeModal({ target, repository, t, onClose, onDeleted }: DeleteWorktreeModalProps) {
     const dialog = useDeleteWorktree(target.workspaceId, repository, onDeleted);
-    const theme = useEffectiveTheme();
     const id = useId();
     const close = () => {
         if (!dialog.busy) onClose();
     };
 
     return (
-        <div className="dsh-core-root" data-theme={theme}>
+        <>
             <Modal
                 open
                 title={t('worktreeDelete')}
@@ -119,6 +118,6 @@ export function DeleteWorktreeModal({ target, repository, t, onClose, onDeleted 
                     onClose={() => dialog.setError(undefined)}
                 />
             ) : null}
-        </div>
+        </>
     );
 }

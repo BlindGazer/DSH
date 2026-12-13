@@ -3,6 +3,7 @@ import { glob, readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import vm from 'node:vm';
+import type { DshThemeProps } from '@kalex/dsh-core';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const pkg = JSON.parse(await readFile(resolve(root, 'package.json'), 'utf8'));
@@ -87,20 +88,13 @@ await check('one ModuleLoader registration with package id', () => {
     assert.equal(typeof registration?.factory, 'function');
 });
 
+const useTheme: DshThemeProps['useTheme'] = select => select({ active: { colorScheme: 'light' } });
 if (registration) {
-    const react = {
-        useState: value => [typeof value === 'function' ? value() : value, () => {}],
-        useEffect() {},
-        useRef: current => ({ current }),
-        useCallback: fn => fn,
-        useMemo: fn => fn()
-    };
-    const jsxRuntime = {
-        jsx: (type, props) => ({ type, props }),
-        jsxs: (type, props) => ({ type, props }),
-        Fragment: Symbol.for('fragment')
-    };
-    const client = registration.factory(id => (id === 'react' ? react : id === 'react/jsx-runtime' ? jsxRuntime : {}));
+    const react = await import('react');
+    const jsxRuntime = await import('react/jsx-runtime');
+    const dom = await import('react-dom');
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const client = registration.factory(id => (id === 'react' ? react : id === 'react/jsx-runtime' ? jsxRuntime : dom));
     const registrations = [];
     const effects: Array<() => void> = [];
     const dictionaries = new Map<string, Map<string, Readonly<Record<string, string>>>>();
@@ -174,8 +168,8 @@ if (registration) {
             ({ options }) => options.name === 'plugins.detail.actions' && options.id === 'dsh-proxy-provider-settings-action'
         )?.component;
         assert.equal(typeof action, 'function');
-        const element = action({ subject: { kind: 'row', pkg: { name: '@other/plugin' } } });
-        assert.equal(element?.type(element.props), undefined);
+        const element = react.createElement(action, { useTheme, subject: { kind: 'row', pkg: { name: '@other/plugin' } } });
+        assert.equal(renderToStaticMarkup(element), '');
     });
     await check('localized slots use the registered dictionaries and active shell locale', () => {
         const footer = registrations.find(({ options }) => options.name === 'settings.models.footer');
@@ -194,9 +188,10 @@ if (registration) {
                 assert.equal(revision, seatRevision);
                 return bound(key, params);
             };
-            const rendered = footer.component({ t: injectedTranslate });
-            assert.equal(rendered.props.t, injectedTranslate);
-            assert.equal(rendered.props.active, language);
+            const rendered = renderToStaticMarkup(react.createElement(footer.component, { t: injectedTranslate, useTheme }));
+            assert.ok(rendered.includes('data-theme="light"'));
+            assert.ok(rendered.includes(label));
+            assert.ok(rendered.includes(injectedTranslate('summary', { profiles: 0, providers: 0 })));
             assert.equal(footer.options.label(), label);
             assert.equal(injectedTranslate('summary', { profiles: 2, providers: 1 }), summary);
         };

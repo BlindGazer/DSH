@@ -54,6 +54,8 @@ const asElement = (value: RuntimeValue): RenderedElement => {
     throw new Error('expected a rendered element');
 };
 
+const useTheme = (select: (value: RuntimeObject) => RuntimeValue) => select({ active: { colorScheme: 'light' } });
+
 interface SlotRegistration {
     id?: string;
     name?: string;
@@ -80,6 +82,7 @@ test('client bundle registers under the package name expected by the host', asyn
     assert.ok(pkg.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-renderer'));
     assert.ok(pkg.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-plugin-manager'));
     assert.ok(pkg.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-slots'));
+    assert.ok(pkg.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-theme'));
     const registrations: ModuleRegistration[] = [];
     runInNewContext(source, {
         window: {
@@ -94,7 +97,7 @@ test('client bundle registers under the package name expected by the host', asyn
     assert.ok(registration);
     assert.equal(registration.id, pkg.name);
     const moduleRequests = new Set<string>();
-    const stateValues: RuntimeValue[] = [{ theme: 'auto', pollingIntervalMs: 3000, globalLogging: false }, '', '', false];
+    const stateValues: RuntimeValue[] = [{ theme: 'dark', pollingIntervalMs: 3000, globalLogging: false }, '', '', false];
     let stateIndex = 0;
     let memoCalls = 0;
     const reactInternals = {
@@ -118,7 +121,8 @@ test('client bundle registers under the package name expected by the host', asyn
         return {
             __CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE: reactInternals,
             Component: mockReactComponent,
-            createContext: (value: RuntimeValue) => ({ Provider: 'context-provider', value }),
+            createContext: () => (props: RuntimeObject) => props.children,
+            useContext: () => 'light',
             useState: (initial?: RuntimeValue) => [initial === undefined ? stateValues[stateIndex++] : initial, () => {}],
             useEffect: () => {},
             useLayoutEffect: () => {},
@@ -189,15 +193,22 @@ test('client bundle registers under the package name expected by the host', asyn
     assert.equal(mainTab.label(), 'Маршрутизатор');
     language = 'en';
     assert.equal(actionTab.id, 'agents-router-settings-action');
-    assert.equal(Boolean(actionTab.component({ t: translate, subject: { kind: 'bundle', pkg: { name: '@other/plugin' } } })), false);
-    const rowAction = actionTab.component({ t: translate, subject: { kind: 'row', pkg: { name: pkg.name } } });
+    const renderAction = (kind: string, name: string) => {
+        const provider = actionTab.component({ t: translate, useTheme, subject: { kind, pkg: { name } } }) as RuntimeObject;
+        const child = (provider.props as RuntimeObject).children as RuntimeObject;
+        const render = child.tag as (props: RuntimeObject) => RuntimeValue;
+        return render(child.props as RuntimeObject);
+    };
+    assert.isUndefined(renderAction('bundle', '@other/plugin'));
+    const rowAction = renderAction('row', pkg.name);
     assert.ok(rowAction);
     const rowActionChildren = (rowAction as RuntimeObject).props as RuntimeObject;
     const action = (rowActionChildren.children as RuntimeValue[])[0];
     assert.equal(settingsTab.id, 'agents-router-global-settings');
     assert.equal(settingsTab.key, pkg.name);
-    const view = asElement(settingsTab.component({ t: translate }));
+    const view = asElement(settingsTab.component({ t: translate, useTheme }));
     assert.equal(view.tag, 'div');
+    assert.equal(view.props['data-theme'], 'dark', 'Router preference overrides the light shell');
     assert.match(String(view.props.className), /\bar-settings-root\b/);
     const [styleValue, cardValue] = view.props.children as RuntimeValue[];
     const style = asElement(styleValue);

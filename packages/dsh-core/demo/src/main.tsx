@@ -23,7 +23,8 @@ import {
     Tabs,
     TextField,
     ThemedSelect,
-    Tooltip
+    Tooltip,
+    useEffectiveTheme
 } from '../../src/index.ts';
 import dshGithubStyles from './dsh-github-styles.css?inline';
 import galleryStyles from './style.module.css';
@@ -45,6 +46,7 @@ const tabs = [
 
 function ComponentGallery() {
     const [dark, setDark] = useState(false);
+    const theme = useEffectiveTheme(dark ? 'dark' : 'light');
     const [checked, setChecked] = useState(true);
     const [selected, setSelected] = useState('one');
     const [tab, setTab] = useState('components');
@@ -61,7 +63,7 @@ function ComponentGallery() {
     }, [dark]);
 
     return (
-        <main className={`dsh-core-root ${galleryStyles.gallery}`} data-theme={dark ? 'dark' : 'light'}>
+        <main className={`dsh-core-root ${galleryStyles.gallery}`} data-theme={theme}>
             <header className="gallery-header">
                 <div>
                     <p className="eyebrow">@kalex/dsh-core</p>

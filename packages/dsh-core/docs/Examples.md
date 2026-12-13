@@ -19,4 +19,22 @@ export function SaveButton() {
 }
 ```
 
+В DSH оберните компонент в `withDshTheme` один раз при регистрации слота. В режиме `auto` Core использует `active.colorScheme` оболочки без наблюдения за DOM. Явная тема имеет приоритет. Стили Core подключите через `meta().stylesheets` клиентской сборки.
+
+```tsx
+import { type DshResponsiveProps, useEffectiveTheme, withDshTheme } from '@kalex/dsh-core';
+
+export const Toolbar = withDshTheme(function Toolbar({ useMediaQuery }: DshResponsiveProps) {
+    const theme = useEffectiveTheme();
+    const narrow = useMediaQuery('(max-width: 580px)');
+    return (
+        <div className="dsh-core-root" data-theme={theme}>
+            {narrow ? <details><summary>Помощь</summary>Описание команд</details> : <p>Описание команд</p>}
+        </div>
+    );
+});
+```
+
+Для примера добавьте `theme` и `uiResponsive` в `inject` клиента, а `@deepseek-ai/dsh-client-ui-theme` и `@deepseek-ai/dsh-client-ui-responsive` в `dsh.client.inject` пакета. `useMobile()` определяет тип устройства, а не ширину окна. Если меняется только оформление, используйте CSS.
+
 [Установка и команды](Setup.md) | [English](Examples_EN.md)

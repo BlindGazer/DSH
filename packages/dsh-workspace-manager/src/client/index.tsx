@@ -1,4 +1,4 @@
-import { Notification, useEffectiveTheme } from '@kalex/dsh-core';
+import { type DshLocalizedSlotProps, type DshResponsiveProps, Notification, useEffectiveTheme, withDshTheme } from '@kalex/dsh-core';
 import { useSyncExternalStore } from 'react';
 import { type CopyKey, en, ru } from '../shared/constants/localizations/WorkspaceManagerLocalization.ts';
 import { AddirSettingsSection } from './features/manage-workspaces/components/SettingsSection.tsx';
@@ -38,7 +38,7 @@ function workspacePathKey(path: string): string {
 
 const vscodeIconKey = '@kalex/dsh-workspace-manager.vscode';
 
-export const inject = ['slots', 'locale', 'workspaces', 'uiWorkspace', 'sessions', 'contextMenus', 'remoteAccess'];
+export const inject = ['slots', 'locale', 'theme', 'uiResponsive', 'workspaces', 'uiWorkspace', 'sessions', 'contextMenus', 'remoteAccess'];
 
 const namespace = 'dsh-workspace-manager';
 
@@ -181,14 +181,15 @@ export function apply(context: WorkspaceManagerClientContext): void {
     );
 
     context.slots.inject('shell.overlay', () =>
-        context.slots.register<{ readonly useWorkspaces: UseWorkspaceSnapshot }>(
+        context.slots.register<DshResponsiveProps & { readonly useWorkspaces: UseWorkspaceSnapshot }>(
             {
                 name: 'shell.overlay',
                 id: '@kalex/dsh-workspace-manager.editor',
                 locale: namespace
             },
-            ({ useWorkspaces, t }) => (
+            withDshTheme(({ useWorkspaces, useMobile, t }) => (
                 <WorkspaceEditOverlay
+                    mobile={useMobile()}
                     editRequest={editRequest}
                     workspaceSnapshot={workspaceSnapshot}
                     useWorkspaces={useWorkspaces}
@@ -199,48 +200,49 @@ export function apply(context: WorkspaceManagerClientContext): void {
                     removeWorkspace={workspaceId => context.workspaces.delete(workspaceId)}
                     pick={pick}
                 />
-            )
+            ))
         )
     );
 
     context.slots.inject('shell.overlay', () =>
-        context.slots.register({ name: 'shell.overlay', id: '@kalex/dsh-workspace-manager.worktree', locale: namespace }, ({ t }) => (
-            <WorktreeOverlay request={worktreeRequest} t={t} pick={pick} />
-        ))
+        context.slots.register(
+            { name: 'shell.overlay', id: '@kalex/dsh-workspace-manager.worktree', locale: namespace },
+            withDshTheme<DshLocalizedSlotProps>(({ t }) => <WorktreeOverlay request={worktreeRequest} t={t} pick={pick} />)
+        )
     );
 
     context.slots.inject('shell.overlay', () =>
         context.slots.register(
             { name: 'shell.overlay', id: '@kalex/dsh-workspace-manager.delete-worktree', locale: namespace },
-            ({ t }) => {
+            withDshTheme<DshLocalizedSlotProps>(({ t }) => {
                 const current = useSyncExternalStore(deleteRequest.subscribe, deleteRequest.getSnapshot);
                 const warnings = useSyncExternalStore(deleteWarnings.subscribe, deleteWarnings.getSnapshot);
                 const theme = useEffectiveTheme();
+                if (!current && warnings.length === 0) return null;
                 return (
-                    <>
+                    <div className="dsh-core-root" data-theme={theme}>
                         {current ? <DeleteWorktreeModal {...current} t={t} onClose={() => deleteRequest.set(undefined)} /> : null}
                         {warnings.length > 0 ? (
-                            <div className="dsh-core-root" data-theme={theme}>
-                                <Notification
-                                    severity="warning"
-                                    title={t('worktreeFolderRemoved')}
-                                    message={warnings.map(key => t(key)).join('\n')}
-                                    copyLabel={t('vscodeCopy')}
-                                    closeLabel={t('close')}
-                                    onClose={() => deleteWarnings.set([])}
-                                />
-                            </div>
+                            <Notification
+                                severity="warning"
+                                title={t('worktreeFolderRemoved')}
+                                message={warnings.map(key => t(key)).join('\n')}
+                                copyLabel={t('vscodeCopy')}
+                                closeLabel={t('close')}
+                                onClose={() => deleteWarnings.set([])}
+                            />
                         ) : null}
-                    </>
+                    </div>
                 );
-            }
+            })
         )
     );
 
     context.slots.inject('shell.overlay', () =>
-        context.slots.register({ name: 'shell.overlay', id: '@kalex/dsh-workspace-manager.vscode', locale: namespace }, ({ t }) => (
-            <VscodeOverlay request={vscodeRequest} t={t} />
-        ))
+        context.slots.register(
+            { name: 'shell.overlay', id: '@kalex/dsh-workspace-manager.vscode', locale: namespace },
+            withDshTheme<DshLocalizedSlotProps>(({ t }) => <VscodeOverlay request={vscodeRequest} t={t} />)
+        )
     );
 
     context.slots.inject('plugins.bundle.config', () =>
@@ -252,7 +254,7 @@ export function apply(context: WorkspaceManagerClientContext): void {
                 order: 30,
                 locale: namespace
             },
-            ({ t }) => <WorkspaceFeaturesSettings t={t} />
+            withDshTheme<DshLocalizedSlotProps>(({ t }) => <WorkspaceFeaturesSettings t={t} />)
         )
     );
 
@@ -265,7 +267,7 @@ export function apply(context: WorkspaceManagerClientContext): void {
                 locale: namespace,
                 label: () => translateLabel('globalTitle')
             },
-            ({ useWorkspaces, t }) => (
+            withDshTheme(({ useWorkspaces, t }) => (
                 <AddirSettingsSection
                     t={t}
                     useWorkspaces={useWorkspaces}
@@ -274,7 +276,7 @@ export function apply(context: WorkspaceManagerClientContext): void {
                         if (target !== undefined) editRequest.set(target);
                     }}
                 />
-            )
+            ))
         )
     );
 }

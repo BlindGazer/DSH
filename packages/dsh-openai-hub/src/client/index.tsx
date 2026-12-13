@@ -11,7 +11,7 @@ import { OpenAICodexController, registerCodexSlot } from './features/settings/op
 import { createOpenAIHubRemote } from './features/settings/remoteBoundary.ts';
 
 export const name = '@kalex/dsh-openai-hub';
-export const inject: readonly string[] = ['slots', 'locale', 'remote', 'modelDirectories'];
+export const inject: readonly string[] = ['slots', 'locale', 'theme', 'remote', 'modelDirectories'];
 export async function apply(context: OpenAICodexClientContext): Promise<() => Promise<void>> {
     ensureCoreStyles();
     ensureCodexFooterStyles();
