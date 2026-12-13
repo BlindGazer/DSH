@@ -42,6 +42,8 @@ test('Router demo integration: all four tabs and settings work without a DSH ses
             filter.dispatchEvent(new Event('input', { bubbles: true }));
         });
         expect(container.querySelectorAll('details pre')).toHaveLength(1);
+        await clickButton(container, '+ ещё 1');
+        expect(container.querySelector('footer')?.textContent).toContain('src/ui/Dialog.module.scss');
         await act(async () => container.querySelector('summary')?.click());
         expect(container.querySelector('details[open] pre')?.textContent).toContain('После закрытия диалога');
         const file = container.querySelector<HTMLAnchorElement>('details[open] a');

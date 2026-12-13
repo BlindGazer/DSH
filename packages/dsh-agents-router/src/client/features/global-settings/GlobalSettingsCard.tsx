@@ -40,18 +40,6 @@ export function SettingsRoot({ preference, children }: { preference: GlobalSetti
 function GlobalSettingsContent({ state, isModal, onClose, t }: GlobalSettingsCardProps & { state: ReturnType<typeof useGlobalSettings> }) {
     const { settings, notice, error, busy, update, resetDefaults, save } = state;
 
-    if (!settings) {
-        return (
-            <div className={styles.layout}>
-                {isModal ? <style>{settingsStyleText}</style> : undefined}
-                <section id="agents-router-global-settings" className={styles.card}>
-                    <h2>{t('router')}</h2>
-                    {error ? <p>{error}</p> : <Spinner />}
-                </section>
-            </div>
-        );
-    }
-
     const onSave = (event: React.FormEvent): void => {
         event.preventDefault();
         void save(t('saved'));
@@ -75,79 +63,85 @@ function GlobalSettingsContent({ state, isModal, onClose, t }: GlobalSettingsCar
                         ) : null}
                     </div>
                 </div>
-                <form onSubmit={onSave}>
-                    <div className={styles.row}>
-                        <span className={styles.copy}>
-                            <strong>{t('theme')}</strong>
-                            <small>{t('themeHint')}</small>
-                        </span>
-                        <ThemedSelect
-                            className={styles.select ?? ''}
-                            triggerClassName={styles.trigger ?? ''}
-                            value={settings.theme}
-                            disabled={busy}
-                            onChange={value => update('theme', value)}
-                            options={[
-                                { value: 'auto', label: t('autoTheme') },
-                                { value: 'dark', label: t('dark') },
-                                { value: 'light', label: t('light') }
-                            ]}
-                        />
-                    </div>
-                    <div className={styles.row}>
-                        <span className={styles.copy}>
-                            <strong>{t('polling')}</strong>
-                            <small>{t('pollingHint')}</small>
-                        </span>
-                        <ThemedSelect
-                            className={styles.select ?? ''}
-                            triggerClassName={styles.trigger ?? ''}
-                            value={String(settings.pollingIntervalMs)}
-                            disabled={busy}
-                            onChange={value => {
-                                if (value === '2000') update('pollingIntervalMs', 2000);
-                                else if (value === '3000') update('pollingIntervalMs', 3000);
-                                else if (value === '5000') update('pollingIntervalMs', 5000);
-                                else if (value === '10000') update('pollingIntervalMs', 10000);
-                            }}
-                            options={[
-                                { value: '2000', label: `2 ${t('seconds')}` },
-                                { value: '3000', label: `3 ${t('seconds')}` },
-                                { value: '5000', label: `5 ${t('seconds')}` },
-                                { value: '10000', label: `10 ${t('seconds')}` }
-                            ]}
-                        />
-                    </div>
-                    <div className={styles.row}>
-                        <span className={styles.copy}>
-                            <strong id="ar-global-logging-label">{t('globalLogging')}</strong>
-                            <small>{t('loggingHint')}</small>
-                        </span>
-                        <SwitchControl
-                            className={styles.switch ?? ''}
-                            checked={settings.globalLogging}
-                            disabled={busy}
-                            onChange={checked => update('globalLogging', checked)}
-                        />
-                    </div>
-                    <div className={styles.footer}>
-                        <div>
-                            {error ? (
-                                <span className={styles.error}>{error}</span>
-                            ) : notice ? (
-                                <span className={styles.success}>{notice}</span>
-                            ) : null}
+                {settings ? (
+                    <form onSubmit={onSave}>
+                        <div className={styles.row}>
+                            <span className={styles.copy}>
+                                <strong>{t('theme')}</strong>
+                                <small>{t('themeHint')}</small>
+                            </span>
+                            <ThemedSelect
+                                className={styles.select ?? ''}
+                                triggerClassName={styles.trigger ?? ''}
+                                value={settings.theme}
+                                disabled={busy}
+                                onChange={value => update('theme', value)}
+                                options={[
+                                    { value: 'auto', label: t('autoTheme') },
+                                    { value: 'dark', label: t('dark') },
+                                    { value: 'light', label: t('light') }
+                                ]}
+                            />
                         </div>
-                        <div className={styles.buttons}>
-                            <button className={styles.button} type="button" disabled={busy} onClick={resetDefaults}>
-                                {t('resetDefaults')}
-                            </button>
-                            <button className={`${styles.button} ${styles.primary}`} type="submit" disabled={busy}>
-                                {t('save')}
-                            </button>
+                        <div className={styles.row}>
+                            <span className={styles.copy}>
+                                <strong>{t('polling')}</strong>
+                                <small>{t('pollingHint')}</small>
+                            </span>
+                            <ThemedSelect
+                                className={styles.select ?? ''}
+                                triggerClassName={styles.trigger ?? ''}
+                                value={String(settings.pollingIntervalMs)}
+                                disabled={busy}
+                                onChange={value => {
+                                    if (value === '2000') update('pollingIntervalMs', 2000);
+                                    else if (value === '3000') update('pollingIntervalMs', 3000);
+                                    else if (value === '5000') update('pollingIntervalMs', 5000);
+                                    else if (value === '10000') update('pollingIntervalMs', 10000);
+                                }}
+                                options={[
+                                    { value: '2000', label: `2 ${t('seconds')}` },
+                                    { value: '3000', label: `3 ${t('seconds')}` },
+                                    { value: '5000', label: `5 ${t('seconds')}` },
+                                    { value: '10000', label: `10 ${t('seconds')}` }
+                                ]}
+                            />
                         </div>
-                    </div>
-                </form>
+                        <div className={styles.row}>
+                            <span className={styles.copy}>
+                                <strong id="ar-global-logging-label">{t('globalLogging')}</strong>
+                                <small>{t('loggingHint')}</small>
+                            </span>
+                            <SwitchControl
+                                className={styles.switch ?? ''}
+                                checked={settings.globalLogging}
+                                disabled={busy}
+                                onChange={checked => update('globalLogging', checked)}
+                            />
+                        </div>
+                        <div className={styles.footer}>
+                            <div>
+                                {error ? (
+                                    <span className={styles.error}>{error}</span>
+                                ) : notice ? (
+                                    <span className={styles.success}>{notice}</span>
+                                ) : null}
+                            </div>
+                            <div className={styles.buttons}>
+                                <button className={styles.button} type="button" disabled={busy} onClick={resetDefaults}>
+                                    {t('resetDefaults')}
+                                </button>
+                                <button className={`${styles.button} ${styles.primary}`} type="submit" disabled={busy}>
+                                    {t('save')}
+                                </button>
+                            </div>
+                        </div>
+                    </form>
+                ) : error ? (
+                    <p className={styles.error}>{error}</p>
+                ) : (
+                    <Spinner />
+                )}
             </section>
         </div>
     );

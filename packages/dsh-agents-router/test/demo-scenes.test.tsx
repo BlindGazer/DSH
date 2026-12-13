@@ -106,6 +106,34 @@ test('reloading the same example restores the initial working set', async () => 
 
 const settingsAnchor = '#agents-router-global-settings';
 
+test.each(['router', 'action'])('%s: close settings during loading and after a failed request', async mode => {
+    const { globalSettingsApi } = await import('../src/client/features/global-settings/globalSettingsApi.ts');
+    const load = vi.spyOn(globalSettingsApi, 'load');
+    const open = mode === 'router' ? labels.pluginSettings : labels.settingsAction;
+    try {
+        await openDemo(`mode=${mode}`);
+        load.mockImplementationOnce(
+            signal =>
+                new Promise((_, reject) => {
+                    signal?.addEventListener('abort', () => reject(new Error('Cancelled')), { once: true });
+                })
+        );
+        await click(open);
+        expect(container.querySelector(`${settingsAnchor} [data-testid="${TestId.Common.Loading}"]`)).toBeTruthy();
+        await click(labels.close);
+        expect(container.querySelector(settingsAnchor)).toBeNull();
+        expect(load.mock.calls[0]?.[0]?.aborted).toBe(true);
+
+        load.mockRejectedValueOnce(new Error('Settings unavailable'));
+        await click(open);
+        expect(container.querySelector(settingsAnchor)?.textContent).toContain('Settings unavailable');
+        await click(labels.close);
+        expect(container.querySelector(settingsAnchor)).toBeNull();
+    } finally {
+        load.mockRestore();
+    }
+});
+
 function settingsControls() {
     const card = container.querySelector(settingsAnchor);
     if (!card) throw new Error('Missing settings card');
