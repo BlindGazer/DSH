@@ -1,6 +1,7 @@
 import { Button } from '@kalex/dsh-core';
 import type React from 'react';
 import type { DiagnosisData, RouterStateResponse } from '../../../shared/models/RouterModels.ts';
+import styles from '../../app/routerStyles.module.scss';
 
 export interface DiagnosticsTabProps {
     data: RouterStateResponse;
@@ -14,13 +15,13 @@ export interface DiagnosticsTabProps {
 
 export function DiagnosticsTab({ data, t, inspect, inspectPath, setInspectPath, busy, diagnosis }: DiagnosticsTabProps): React.JSX.Element {
     return (
-        <section className="ar-panel">
-            <article className="ar-card">
+        <section className={styles.panel}>
+            <article className={styles.card}>
                 <h2>
                     {t('warnings')} ({data.diagnostics.length})
                 </h2>
                 {data.diagnostics.length ? (
-                    <ul className="ar-list">
+                    <ul className={styles.list}>
                         {data.diagnostics.map((item: { key: string; path: string; code: string; message: string }) => (
                             <li key={item.key}>
                                 <span>
@@ -30,25 +31,25 @@ export function DiagnosticsTab({ data, t, inspect, inspectPath, setInspectPath, 
                         ))}
                     </ul>
                 ) : (
-                    <p className="ar-muted">{t('noWarnings')}</p>
+                    <p className={styles.muted}>{t('noWarnings')}</p>
                 )}
             </article>
-            <article className="ar-card">
+            <article className={styles.card}>
                 <h2>{t('inspect')}</h2>
-                <form className="ar-inline" onSubmit={inspect}>
+                <form className={styles.inline} onSubmit={inspect}>
                     <input
                         placeholder={t('inspectPlaceholder')}
                         value={inspectPath}
                         onChange={event => setInspectPath(event.target.value)}
                     />
-                    <Button className="ar-btn" disabled={busy} type="submit">
+                    <Button className={styles.button ?? ''} disabled={busy} type="submit">
                         {t('check')}
                     </Button>
                 </form>
-                {diagnosis?.note ? <p className="ar-muted">{diagnosis.note}</p> : null}
+                {diagnosis?.note ? <p className={styles.muted}>{diagnosis.note}</p> : null}
                 {diagnosis?.results?.map(row => (
-                    <div className="ar-grid" key={row.path}>
-                        <article className="ar-subcard">
+                    <div className={styles.grid} key={row.path}>
+                        <article className={styles.subcard}>
                             <h3>{t('connected')}</h3>
                             {row.rules
                                 .filter(rule => rule.applies)
@@ -59,7 +60,7 @@ export function DiagnosticsTab({ data, t, inspect, inspectPath, setInspectPath, 
                                     </p>
                                 ))}
                         </article>
-                        <article className="ar-subcard">
+                        <article className={styles.subcard}>
                             <h3>{t('skippedRules')}</h3>
                             {row.rules
                                 .filter(rule => !rule.applies)
@@ -73,10 +74,10 @@ export function DiagnosticsTab({ data, t, inspect, inspectPath, setInspectPath, 
                     </div>
                 ))}
             </article>
-            <article className="ar-card">
+            <article className={styles.card}>
                 <details>
                     <summary>{t('coverage')}</summary>
-                    <ul className="ar-list">
+                    <ul className={styles.list}>
                         {data.coverage?.map((item: { tool: string; pathField: string; coverage: string }) => (
                             <li key={item.tool}>
                                 <code>{item.tool}</code>

@@ -1,6 +1,7 @@
-import { type DshActiveLocale, Tooltip } from '@kalex/dsh-core';
+import { cx, type DshActiveLocale, Tooltip } from '@kalex/dsh-core';
 import type React from 'react';
 import type { RouterStateResponse } from '../../../shared/models/RouterModels.ts';
+import styles from '../../app/routerStyles.module.scss';
 
 export interface ContextBarProps {
     data: RouterStateResponse;
@@ -15,26 +16,27 @@ export function ContextBar({ data, t, locale }: ContextBarProps): React.JSX.Elem
     const loadedCount = data.metrics.loadedSkills?.characters ?? 0;
 
     const values: [string, number, string][] = [
-        [t('rulesLabel'), rulesCount, 'ar-blue'],
-        [t('areasLabel'), areasCount, 'ar-violet'],
-        [t('skillCatalogMetric'), skillsCount, 'ar-amber'],
-        [t('invokedSkills'), loadedCount, 'ar-green']
+        [t('rulesLabel'), rulesCount, styles.blue ?? ''],
+        [t('areasLabel'), areasCount, styles.violet ?? ''],
+        [t('skillCatalogMetric'), skillsCount, styles.amber ?? ''],
+        [t('invokedSkills'), loadedCount, styles.green ?? '']
     ];
+    // Пропорции зависят от фактического числа символов в каждом разделе сессии.
     const stackColumns = values.map(([, count]) => `${count}fr`).join(' ');
 
     return (
         <>
-            <div className="ar-stack" style={{ gridTemplateColumns: stackColumns }}>
+            <div className={styles.stack} style={{ gridTemplateColumns: stackColumns }}>
                 {values.map(([name, count, color]) => (
                     <Tooltip key={color} className={color} content={`${name}: ${count.toLocaleString(locale)}`} triggerElement="span">
                         {null}
                     </Tooltip>
                 ))}
             </div>
-            <div className="ar-grid ar-legend">
+            <div className={cx(styles.grid, styles.legend)}>
                 {values.map(([name, count, color]) => (
-                    <div className="ar-subcard" key={color}>
-                        <span className={`ar-dot ${color}`} />
+                    <div className={styles.subcard} key={color}>
+                        <span className={cx(styles.dot, color)} />
                         {name}
                         <strong>
                             {count.toLocaleString(locale)} {t('chars')}
@@ -59,7 +61,7 @@ export interface TokenChartProps {
 }
 
 export function TokenChart({ points, budget, locale, t }: TokenChartProps): React.JSX.Element {
-    if (!points.length) return <p className="ar-muted">{t('loading')}</p>;
+    if (!points.length) return <p className={styles.muted}>{t('loading')}</p>;
 
     const width = 600;
     const height = 120;
@@ -76,16 +78,16 @@ export function TokenChart({ points, budget, locale, t }: TokenChartProps): Reac
     const formatTime = (point?: TokenPoint): string => (point ? new Date(point.timestamp).toLocaleTimeString(locale) : '');
 
     return (
-        <div className="ar-chart">
+        <div className={styles.chart}>
             <svg viewBox={`0 0 ${width} ${height}`}>
-                <path d={area} className="ar-chart-area" />
-                <path d={line} className="ar-chart-line" />
-                <line x1="0" x2={width} y1={budgetY} y2={budgetY} className="ar-chart-budget" />
+                <path d={area} className={styles.chartArea} />
+                <path d={line} className={styles.chartLine} />
+                <line x1="0" x2={width} y1={budgetY} y2={budgetY} className={styles.chartBudget} />
                 {coords.map(point => (
-                    <circle key={point.x} cx={point.x} cy={point.y} r="3" className="ar-chart-point" />
+                    <circle key={point.x} cx={point.x} cy={point.y} r="3" className={styles.chartPoint} />
                 ))}
             </svg>
-            <div className="ar-chart-labels">
+            <div className={styles.chartLabels}>
                 <span>{formatTime(points[0])}</span>
                 <span>{formatTime(points.at(-1))}</span>
             </div>

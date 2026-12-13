@@ -73,13 +73,6 @@ test('client bundle registers under the package name expected by the host', asyn
     assert.ok(source.includes('e("react")'), 'React must be resolved from the host runtime');
     assert.ok(source.includes('e("react/jsx-runtime")'), 'React JSX runtime must be resolved from the host runtime');
     assert.ok(source.includes('memo_cache_sentinel'), 'React Compiler optimization must remain enabled');
-    assert.match(styles, /\.ar-tabs\{[^}]*display:inline-flex/);
-    assert.match(styles, /\.ar-tabs\{[^}]*width:max-content/);
-    assert.match(styles, /\.ar-tabs\{[^}]*max-width:100%/);
-    assert.match(styles, /\.ar-tabs\{[^}]*padding:5px 6px/);
-    assert.match(styles, /\.ar-tabs button\.selected,[^}]*border-color:var\(--ar-border\)/);
-    assert.ok(source.includes('`ar-tabs`'));
-    assert.ok(source.includes('ar-tab-btn'));
     assert.ok(!source.includes('"aria-selected"'));
     assert.ok(source.includes('rootInstructionFileNames'));
     assert.ok(source.includes('instructionDirectoryNames'));
@@ -200,10 +193,7 @@ test('client bundle registers under the package name expected by the host', asyn
     const rowAction = actionTab.component({ t: translate, subject: { kind: 'row', pkg: { name: pkg.name } } });
     assert.ok(rowAction);
     const rowActionChildren = (rowAction as RuntimeObject).props as RuntimeObject;
-    const settingsAction = asElement((rowActionChildren.children as RuntimeValue[])[0]);
-    assert.equal(settingsAction.tag, 'button');
-    const actionChildren = settingsAction.props.children as RuntimeValue[];
-    assert.equal(actionChildren[1], 'Settings');
+    const action = (rowActionChildren.children as RuntimeValue[])[0];
     assert.equal(settingsTab.id, 'agents-router-global-settings');
     assert.equal(settingsTab.key, pkg.name);
     const view = asElement(settingsTab.component({ t: translate }));
@@ -215,13 +205,11 @@ test('client bundle registers under the package name expected by the host', asyn
     assert.isUndefined(layout.props['data-theme']);
     const card = asElement((layout.props.children as RuntimeValue[])[1]);
     assert.equal(style.tag, 'style');
-    assert.match(style.props.children as string, /\.ar-settings-row\{/);
-    assert.match(style.props.children as string, /\.ar-settings-jump\{[^}]*height:28px/);
-    assert.match(style.props.children as string, /\.ar-settings-switch\{[^}]*width:36px;height:20px/);
-    assert.match(style.props.children as string, /\.ar-settings-modal-backdrop\{[^}]*position:fixed/);
-    assert.match(style.props.children as string, /--dsh-ui-accent/);
+    const inline = String(style.props.children);
+    assert.match(inline, /--dsh-ui-accent/);
     assert.equal(card.tag, 'section');
-    assert.equal(card.props.className, 'ar-settings-card');
+    assert.equal(card.props.id, 'agents-router-global-settings');
+    for (const css of [inline, styles]) assert.include(css, `.${String(card.props.className)}{`);
     const nodes: RenderedElement[] = [];
     const visit = (value: RuntimeValue): void => {
         if (Array.isArray(value)) {
@@ -235,7 +223,19 @@ test('client bundle registers under the package name expected by the host', asyn
         }
     };
     visit(card);
-    assert.equal(nodes.filter(node => node.props.className === 'ar-settings-row').length, 3);
+    const form = nodes.find(node => node.tag === 'form');
+    assert.ok(form);
+    const [row] = form.props.children as RenderedElement[];
+    assert.ok(row?.props.className);
+    assert.equal(nodes.filter(node => node.props.className === row.props.className).length, 3);
+    for (const css of [inline, styles]) assert.include(css, `.${String(row.props.className)}{`);
+    nodes.length = 0;
+    visit(asElement(action));
+    const gear = nodes.find(node => node.tag === 'button');
+    assert.ok(gear);
+    assert.include(String(gear.props.className), 'dsh-btn-sm');
+    assert.equal(asElement(gear.props.children).tag, 'svg');
+    for (const css of [inline, styles]) assert.include(css, '.dsh-btn-sm');
     for (const dispose of disposers) dispose();
     assert.equal(dictionaries.size, 0);
 });

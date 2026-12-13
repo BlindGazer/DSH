@@ -19,6 +19,7 @@
     "verify:code-sharing": "node scripts/verify-code-sharing.ts",
     "version:sync": "node scripts/version-sync.ts",
     "demo-openai-hub": "pnpm --filter @kalex/dsh-openai-hub demo --host 127.0.0.1",
+    "demo-agents-router": "node packages/dsh-core/scripts/sync-demo-styles.ts && vite --config configs/packages/dsh-agents-router/vite.demo.config.ts",
     "demo-core": "pnpm --filter @kalex/dsh-core demo --host 127.0.0.1"
   },
   "devDependencies": {

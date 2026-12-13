@@ -22,6 +22,7 @@ export default defineConfig({
     environment: "node",
     globals: true,
     isolate: false,
+    css: { include: /\.module\.scss/, modules: { classNameStrategy: "scoped" } },
     include: [
       "packages/**/{test,tests}/**/*.{test,spec}.{ts,tsx}",
       "scripts/**/*.{test,spec}.{ts,tsx}",

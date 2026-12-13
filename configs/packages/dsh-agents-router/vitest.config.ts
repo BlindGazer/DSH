@@ -7,6 +7,7 @@ export default defineConfig({
         environment: 'node',
         globals: true,
         isolate: false,
+        css: { include: /\.module\.scss/, modules: { classNameStrategy: 'scoped' } },
         include: ['test/**/*.{test,spec}.{ts,tsx,js,mjs}']
     },
     resolve: {
