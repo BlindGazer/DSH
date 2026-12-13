@@ -17,8 +17,14 @@ interface RejectedIdentity {
 export function useAccountIdentity(accounts: readonly AccountSnapshot[], account?: AccountSnapshot) {
     const nameId = useId();
     const labelId = useId();
-    const initial = { displayName: account?.displayName ?? '', label: account?.accountLabel ?? '' };
-    const [{ displayName, label }, setDraft] = useState(initial);
+    const initial = {
+        displayName: account?.displayName ?? '',
+        label: account?.accountLabel ?? '',
+        checkName: account !== undefined,
+        checkLabel: account !== undefined
+    };
+    const [draft, setDraft] = useState(initial);
+    const { displayName, label, checkName, checkLabel } = draft;
     const [rejected, setRejected] = useState<RejectedIdentity>();
     const candidate = { displayName, accountLabel: label };
     const name = accountName(candidate);
@@ -31,20 +37,23 @@ export function useAccountIdentity(accounts: readonly AccountSnapshot[], account
         labelId,
         displayName,
         label,
-        nameError,
-        labelError,
-        invalid: Boolean(nameError || labelError),
+        nameError: checkName ? nameError : undefined,
+        labelError: checkLabel ? labelError : undefined,
+        invalid: Boolean((checkName && nameError) || (checkLabel && labelError)),
+        validate: () => {
+            setDraft({ ...draft, checkName: true, checkLabel: true });
+            return !nameError && !labelError;
+        },
         labelChanged: account !== undefined && account.accountLabel !== label,
         reject: (issues: AccountErrors) => setRejected({ name, label, errors: issues }),
         reset: () => {
             setRejected(undefined);
             setDraft(initial);
         },
-        changeName: (value: string) =>
-            setDraft({
-                displayName: value,
-                label: !label || label === suggestedLabel(displayName) ? suggestedLabel(value) : label
-            }),
-        changeLabel: (value: string) => setDraft({ displayName, label: value || suggestedLabel(displayName) })
+        changeName: (value: string) => {
+            const nextLabel = !label || label === suggestedLabel(displayName) ? suggestedLabel(value) : label;
+            setDraft({ displayName: value, label: nextLabel, checkName: true, checkLabel: checkLabel || nextLabel !== label });
+        },
+        changeLabel: (value: string) => setDraft({ ...draft, label: value || suggestedLabel(displayName), checkLabel: true })
     };
 }

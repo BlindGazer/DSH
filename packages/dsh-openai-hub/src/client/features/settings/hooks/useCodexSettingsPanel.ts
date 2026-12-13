@@ -132,7 +132,7 @@ export function useCodexSettingsPanel(
     };
     const startLogin = async () => {
         const displayName = isReauthentication ? undefined : identity.displayName.trim() || undefined;
-        if (busy || (!isReauthentication && identity.invalid)) return;
+        if (busy || (!isReauthentication && !identity.validate())) return;
         setBusy(true);
         setError(undefined);
         setLoginStarted(true);

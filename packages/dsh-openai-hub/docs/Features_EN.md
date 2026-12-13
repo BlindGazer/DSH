@@ -9,7 +9,7 @@ In **Settings** > **Models**, the same two fields appear when you [add an accoun
 
 If the ID is blank or matches the suggestion for the previous name, it follows the name as you type. Hub trims leading and trailing spaces, lowercases Latin letters and replaces each run of spaces with one hyphen: `Home Office` becomes `home-office`. A different ID, such as `openai-home`, stays unchanged when you edit the name. Clear the ID field to restore the suggestion. If the name cannot produce a valid ID or the suggestion is taken, enter an ID manually.
 
-Each invalid field shows the reason below it. You cannot sign in or save changes until you correct all errors. If the server detects a conflict, the form keeps your input. To sign in again using the same method, select **Sign in** on the existing entry to keep its name and settings.
+When adding an account, errors appear below a field after you change it or try to sign in. When renaming an account, Hub checks both fields immediately. You cannot sign in or save changes until you correct all errors. If the server detects a conflict, the form keeps your input. To sign in again using the same method, select **Sign in** on the existing entry to keep its name and settings.
 
 ## Account panels
 

@@ -1041,6 +1041,87 @@ describe('OpenAI Hub account settings', () => {
         await waitFor(() => expect(screen.queryByTestId('dsh-modal-card')).toBeNull(), { timeout: 3000 });
         expect(controller.getSnapshot().snapshot?.accounts).toEqual([account('work')]);
     });
+    it('checks an untouched form on the first login attempt without sending a request and resets on close', async () => {
+        const api = makeRemote({ ...snapshot, status: 'idle', accounts: [] });
+        render(<CodexSettingsPanel controller={new OpenAICodexController(api)} text={text} />);
+        const add = await screen.findByRole('button', { name: text('addAccount') });
+        fireEvent.click(add);
+        const id = screen.getByLabelText(text('accountLabel'));
+        const login = screen.getByRole('button', { name: text('login') });
+        expect(id.dataset.invalid).toBeUndefined();
+        expect(screen.queryByText(text('requiredLabel'))).toBeNull();
+        expect(login).toHaveProperty('disabled', false);
+
+        fireEvent.click(login);
+        expect(id.nextElementSibling?.textContent).toBe(text('requiredLabel'));
+        expect(id.dataset.invalid).toBe('true');
+        expect(login).toHaveProperty('disabled', true);
+        expect(api.startLogin).not.toHaveBeenCalled();
+
+        fireEvent.click(screen.getByRole('button', { name: text('cancel') }));
+        fireEvent.click(add);
+        expect(screen.getByLabelText(text('accountLabel')).dataset.invalid).toBeUndefined();
+        expect(screen.queryByText(text('requiredLabel'))).toBeNull();
+        expect(screen.getByRole('button', { name: text('login') })).toHaveProperty('disabled', false);
+    });
+
+    it('validates an automatic ID when it changes but not when it stays empty', async () => {
+        const api = makeRemote(snapshot);
+        render(<CodexSettingsPanel controller={new OpenAICodexController(api)} text={text} />);
+        fireEvent.click(await screen.findByRole('button', { name: text('addAccountWithCount', { count: 2 }) }));
+        const name = screen.getByLabelText(text('accountName'));
+        const id = screen.getByLabelText(text('accountLabel'));
+        const login = screen.getByRole('button', { name: text('login') });
+        fireEvent.change(name, { target: { value: 'Дом' } });
+        expect(id).toHaveProperty('value', '');
+        expect(id.dataset.invalid).toBeUndefined();
+        expect(login).toHaveProperty('disabled', false);
+        fireEvent.change(name, { target: { value: 'Alpha' } });
+        expect(id).toHaveProperty('value', 'alpha');
+        expect(id.nextElementSibling?.textContent).toBe(text('duplicateLabel'));
+        expect(login).toHaveProperty('disabled', true);
+        fireEvent.change(name, { target: { value: 'Дом' } });
+        expect(id.nextElementSibling?.textContent).toBe(text('requiredLabel'));
+        fireEvent.change(id, { target: { value: 'home' } });
+        expect(login).toHaveProperty('disabled', false);
+        fireEvent.click(login);
+        await waitFor(() =>
+            expect(api.startLogin).toHaveBeenCalledExactlyOnceWith({ accountLabel: 'home', displayName: 'Дом', authMethod: 'device-code' })
+        );
+    });
+
+    it('checks the untouched fallback name on login even when the entered ID is available', async () => {
+        const api = makeRemote({ ...snapshot, accounts: [{ ...account('alpha'), displayName: 'home' }] });
+        render(<CodexSettingsPanel controller={new OpenAICodexController(api)} text={text} />);
+        fireEvent.click(await screen.findByRole('button', { name: text('addAccount') }));
+        const name = screen.getByLabelText(text('accountName'));
+        const id = screen.getByLabelText(text('accountLabel'));
+        const login = screen.getByRole('button', { name: text('login') });
+        fireEvent.change(id, { target: { value: 'home' } });
+        expect(name.dataset.invalid).toBeUndefined();
+        expect(login).toHaveProperty('disabled', false);
+        fireEvent.click(login);
+        expect(name.nextElementSibling?.textContent).toBe(text('duplicateName'));
+        expect(id.dataset.invalid).toBeUndefined();
+        expect(login).toHaveProperty('disabled', true);
+        expect(api.startLogin).not.toHaveBeenCalled();
+        fireEvent.change(id, { target: { value: 'work' } });
+        expect(screen.queryByText(text('duplicateName'))).toBeNull();
+        expect(login).toHaveProperty('disabled', false);
+    });
+
+    it('shows existing name conflicts immediately on rename', async () => {
+        const api = makeRemote({ ...snapshot, accounts: [{ ...account('alpha'), displayName: 'beta' }, account('beta')] });
+        render(<CodexModelsFooterEntry controller={new OpenAICodexController(api)} locale="en" text={text} />);
+        fireEvent.click(settingsButton(await screen.findByTestId('openai-hub-models-footer-alpha')));
+        fireEvent.click(await screen.findByRole('button', { name: text('rename') }));
+        const name = screen.getByLabelText(text('accountName'));
+        expect(name.nextElementSibling?.textContent).toBe(text('duplicateName'));
+        expect(screen.getByRole('button', { name: text('save') })).toHaveProperty('disabled', true);
+        fireEvent.change(name, { target: { value: 'Home' } });
+        expect(screen.getByRole('button', { name: text('save') })).toHaveProperty('disabled', false);
+    });
+
     it('follows the name until a manual ID is entered and restores the suggestion when cleared', async () => {
         const api = makeRemote({ ...snapshot, accounts: [] });
         const controller = new OpenAICodexController(api);
@@ -1146,6 +1227,11 @@ describe('OpenAI Hub account settings', () => {
             const button = screen.getByRole('button', { name: text(action) });
             if (action === 'save') expect(button).toHaveProperty('disabled', false);
             fireEvent.change(name, { target: { value: ' Дом ' } });
+            if (!value && action === 'login') {
+                expect(name.nextElementSibling?.textContent).toBe(text('duplicateName'));
+                expect(id.dataset.invalid).toBeUndefined();
+                fireEvent.change(id, { target: { value: 'temporary' } });
+            }
             fireEvent.change(id, { target: { value } });
             expect(name.dataset.invalid).toBe('true');
             expect(id.dataset.invalid).toBe('true');
