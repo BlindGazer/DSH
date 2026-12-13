@@ -25,11 +25,13 @@
 
 - `[x] 2.4`: Updated RU/EN compatibility, upgrade/rollback and settings paths. Checked CLI add syntax in RC1, package scripts, plugin manager labels and detail rendering against client slot registrations. Installed UI verification remains in integration tasks.
 
+- `[x] 3.1`: React 19 compiler enabled. Plugin bundles include only React's production compiler helper, Core leaves the public subpath external. Build, graph guards, 3 demo builds and 10 bundle tests passed. Headless Edge ran RC1 bootInjections, client-modules and ui-react chunks with all five built clients (artifacts/dsh11/browser/loader.ts); all factories resolved and shared one React 19.3.1 object. Not an installed profile UI check. pnpm fix/check still reports only the 6.1 Hub field.
+
 ## 4. Current State and Open Tasks
 - **Status:** in-progress
 - **Open Tasks:**
   - `[ ] 1.2`: Defer the Router-only read proof until the other six packages are verified.
-  - `[ ] 3.1`, `[ ] 3.2`, `[ ] 3.3`, `[ ] 3.4`: Vite, React, Core types, theme and managed styles.
+  - `[ ] 3.2`, `[ ] 3.3`, `[ ] 3.4`: Core types, theme and managed styles.
   - `[ ] 4.1`, `[ ] 4.2`, `[ ] 4.3`, `[ ] 4.4`, `[ ] 4.5`: Router delegation, patch preflight, prompt history, agent lifecycle and desktopFiles.
   - `[ ] 5.1`, `[ ] 5.2`, `[ ] 5.3`, `[ ] 5.4`: Workspace write guards, working directory, client menu, worktrees and access.
   - `[ ] 6.1`, `[ ] 6.2`, `[ ] 6.3`, `[ ] 6.4`: Hub image profile, tool error codes, account isolation and UI-owned polling in client/index.tsx, quotaPolling.ts and client-selection.test.tsx.
@@ -37,4 +39,4 @@
   - `[ ] 8.1`, `[ ] 8.2`, `[ ] 8.3`, `[ ] 8.4`: Packaged installs, upgrade and rollback, full checks and final review.
 
 ## 5. Next Step for Resuming Agent
-- Start 3.1 with artifacts/dsh11/node_modules/node-win-x64/bin first on PATH. Use the project registry for temporary npm prefixes. Keep unrelated staged changes out of commits. Follow sections 2, 3, 5-7 and verification in 8 without Router, then 1.2, section 4 and integrated checks.
+- Start 3.2 with artifacts/dsh11/node_modules/node-win-x64/bin first on PATH. Use the project registry for temporary npm prefixes. Keep unrelated staged changes out of commits. Follow sections 2, 3, 5-7 and verification in 8 without Router, then 1.2, section 4 and integrated checks.

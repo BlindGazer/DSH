@@ -35,8 +35,7 @@
 	"author": "kalex.developer@gmail.com",
 	"license": "ISC",
 	"dependencies": {
-		"@deepseek-ai/dsh-client-locale": "0.3.0-rc.1",
-		"react-compiler-runtime": "^1.0.0"
+		"@deepseek-ai/dsh-client-locale": "0.3.0-rc.1"
 	},
 	"peerDependencies": {
 		"react": "^19.3.1",

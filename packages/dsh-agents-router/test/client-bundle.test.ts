@@ -24,7 +24,7 @@ interface ModuleRegistration {
 }
 interface PackageManifest {
     name: string;
-    dependencies: { react?: string; 'react-compiler-runtime'?: string };
+    peerDependencies: { react: string; 'react-dom': string };
     dsh: { client: { inject: string[] } };
 }
 function mockReactComponent(): RuntimeValue {
@@ -68,11 +68,8 @@ test('client bundle registers under the package name expected by the host', asyn
     const pkg = JSON.parse(await readFile(new URL('package.json', root), 'utf8')) as PackageManifest;
     const source = await readFile(new URL('lib/client.js', root), 'utf8');
     const styles = await readFile(new URL('lib/dsh-agents-router.css', root), 'utf8');
-    assert.equal(pkg.dependencies.react, '^18.0.0 || ^19.0.0', 'React 18 and 19 must be supported');
-    assert.equal(pkg.dependencies['react-compiler-runtime'], '^1.0.0', 'React Compiler runtime must be installed with the package');
-    assert.ok(source.includes('e("react")'), 'React must be resolved from the host runtime');
-    assert.ok(source.includes('e("react/jsx-runtime")'), 'React JSX runtime must be resolved from the host runtime');
-    assert.ok(source.includes('memo_cache_sentinel'), 'React Compiler optimization must remain enabled');
+    assert.equal(pkg.peerDependencies.react, '^19.3.1');
+    assert.equal(pkg.peerDependencies['react-dom'], pkg.peerDependencies.react);
     assert.ok(!source.includes('"aria-selected"'));
     assert.ok(source.includes('rootInstructionFileNames'));
     assert.ok(source.includes('instructionDirectoryNames'));
@@ -99,10 +96,12 @@ test('client bundle registers under the package name expected by the host', asyn
     const moduleRequests = new Set<string>();
     const stateValues: RuntimeValue[] = [{ theme: 'auto', pollingIntervalMs: 3000, globalLogging: false }, '', '', false];
     let stateIndex = 0;
+    let memoCalls = 0;
     const reactInternals = {
-        ReactCurrentDispatcher: {
-            current: {
-                useMemoCache: (size: number) => Array.from({ length: size }, () => Symbol.for('react.memo_cache_sentinel'))
+        H: {
+            useMemoCache(size: number) {
+                memoCalls++;
+                return Array.from({ length: size }, () => Symbol.for('react.memo_cache_sentinel'));
             }
         }
     };
@@ -117,7 +116,7 @@ test('client bundle registers under the package name expected by the host', asyn
         if (id === 'react-dom') return { createPortal: (children: RuntimeValue) => children };
         assert.equal(id, 'react');
         return {
-            __SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED: reactInternals,
+            __CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE: reactInternals,
             Component: mockReactComponent,
             createContext: (value: RuntimeValue) => ({ Provider: 'context-provider', value }),
             useState: (initial?: RuntimeValue) => [initial === undefined ? stateValues[stateIndex++] : initial, () => {}],
@@ -237,6 +236,7 @@ test('client bundle registers under the package name expected by the host', asyn
     assert.include(String(gear.props.className), 'dsh-btn-sm');
     assert.equal(asElement(gear.props.children).tag, 'svg');
     for (const css of [inline, styles]) assert.include(css, '.dsh-btn-sm');
+    assert.ok(memoCalls > 0, 'Compiled components must use the shared React dispatcher');
     for (const dispose of disposers) dispose();
     assert.equal(dictionaries.size, 0);
 });

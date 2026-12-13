@@ -87,8 +87,7 @@
   ],
   "license": "ISC",
   "dependencies": {
-    "ignore": "^7.0.17",
-    "react-compiler-runtime": "^1.0.0"
+    "ignore": "^7.0.17"
   },
   "peerDependencies": {
     "react": "^19.3.1",

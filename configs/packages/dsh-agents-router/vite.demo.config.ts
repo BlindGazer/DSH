@@ -10,7 +10,7 @@ const transport = resolve(root, 'src/data/api.ts');
 export default defineConfig({
     root,
     plugins: [
-        react({ compiler: true }),
+        react({ compiler: { target: '19' } }),
         {
             name: 'router-demo-snapshot',
             enforce: 'pre',

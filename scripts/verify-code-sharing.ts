@@ -65,6 +65,24 @@ for (const target of targets) {
                         assert.ok(!externalIds.some(id => id.startsWith('node:')), `${target.name}: Node external in browser-safe graph`);
                     }
                     if (target.side === 'client') {
+                        for (const id of modules) {
+                            assert.ok(
+                                !/\/node_modules\/(?:react-dom\/|react\/(?!compiler-runtime\.js|cjs\/react-compiler-runtime\.production\.js))/.test(
+                                    id
+                                ),
+                                `${target.name}: embedded React module ${id}`
+                            );
+                        }
+                        if (target.name !== 'dsh-core') {
+                            assert.ok(
+                                modules.some(id => id.endsWith('/react/cjs/react-compiler-runtime.production.js')),
+                                `${target.name}: missing compiler helper`
+                            );
+                            assert.ok(
+                                !chunks.some(chunk => chunk.imports.includes('react/compiler-runtime')),
+                                `${target.name}: compiler helper unavailable in DSH`
+                            );
+                        }
                         assert.ok(
                             modules.some(id => id.includes('/packages/dsh-core/src/')),
                             `${target.name}: required Core sources missing`

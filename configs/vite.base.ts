@@ -37,7 +37,7 @@ export function createDshClientViteConfig(options: {
 
     return defineConfig({
         root: options.packageRoot,
-        plugins: [react({ compiler: { target: '18' } }), dshModuleLoaderPlugin(options.packageName)],
+        plugins: [react({ compiler: { target: '19' } }), dshModuleLoaderPlugin(options.packageName)],
         define: { 'process.env.NODE_ENV': JSON.stringify('production') },
         resolve: {
             alias: getInternalSourceAliases(monorepoRoot)
