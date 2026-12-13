@@ -9,7 +9,22 @@ const transport = resolve(root, 'src/data/api.ts');
 
 export default defineConfig({
     root,
-    plugins: [react({ compiler: true })],
+    plugins: [
+        react({ compiler: true }),
+        {
+            name: 'router-demo-snapshot',
+            enforce: 'pre',
+            transform(source, id) {
+                // Только в демо график использует время снимка и не меняется при возврате фокуса.
+                if (id.endsWith('/features/router/hooks/useRouterData.ts')) {
+                    return source.replace('timestamp: Date.now()', 'timestamp: body.metrics.lastUpdated');
+                }
+                if (id.endsWith('/features/router/hooks/useRouterVisibility.ts')) {
+                    return 'export function useRouterVisibility() { return false; }';
+                }
+            }
+        }
+    ],
     server: { host: '127.0.0.1' },
     resolve: {
         alias: {

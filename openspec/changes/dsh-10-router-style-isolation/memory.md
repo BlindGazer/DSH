@@ -15,11 +15,12 @@
 ## 3. Progress and Completed Tasks
 - Branch created from local main at 8fd3a6b. Proposal, design, both specification deltas and tasks passed strict validation. Production UI and SCSS remain unchanged.
 - Release notes reset once for this branch. The pre-existing deletion of openspec/bugfix/bugfix/assets/select-not-fix-modal.png is unrelated. It became staged during planning. Preserve the owner's index and exclude this path from task commits.
+- [x] 1.1 (92b6b24): standalone demo. HTTP, both transport aliases, package build/verify, npm pack dry run and network-free jsdom integration passed.
+- [x] 1.2: five scenes, theme switching, independent settings slots and Core controls. 101 Router tests and pnpm fix/check passed. The static Vite entry (79 modules) excludes both Router styles, UI and transport. Combined mode mounts Router below the control in the same document. Demo clock uses metrics.lastUpdated and polling is paused.
 
 ## 4. Current State and Open Tasks
 - **Status:** in-progress
 - **Open Tasks:**
-  - `[ ] 1.2`: Repeatable scenes, themes and clean Core controls in the same document.
   - `[ ] 2.1`: Exclude temporary screenshots from Git and capture originals. No browser control was available during planning. Stop before UI edits if evidence is missing.
   - `[ ] 2.2`: Record computed values and matching rules in demo and live DSH.
   - `[ ] 3.1`: Localize settingsStyles.module.scss and the three settings entry points.
@@ -30,4 +31,4 @@
   - `[ ] 4.3`: Wait for owner acceptance before cleaning up temporary evidence.
 
 ## 5. Next Step for Resuming Agent
-- Continue task 1.2. Task 1.1 passed: Vite HTTP 200, local transport for both services in dev and build, 91 Router tests including jsdom tabs, filter, file link, audit and settings with zero fetch calls, package build, verify, npm pack dry run, pnpm fix/check and strict validation. No browser screenshots yet. The Core CSS references unresolved Montserrat files; check actual font before comparisons. Do not reset release notes again.
+- Continue 2.1 using pnpm demo-agents-router. Obtain supported browser access or owner evidence before changing production styles. No browser screenshots yet. The Core CSS references unresolved Montserrat files; check actual font before comparisons. Do not reset release notes again.

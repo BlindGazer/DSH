@@ -1,10 +1,11 @@
 import { DEFAULT_GLOBAL_SETTINGS, DEFAULT_PROJECT_SETTINGS } from '../../../src/shared/constants/constants.ts';
 import type { DiagnosisData, GlobalSettings, ProjectSettings } from '../../../src/shared/models/RouterModels.ts';
 import { validateGlobalSettings, validateProjectSettings } from '../../../src/shared/utils/validation.ts';
+import { example } from '../options.ts';
 import { demoState, initialAudit, initialPath, rulesFor } from './fixtures.ts';
 
 // Один экземпляр демо живет до перезагрузки страницы, без хранилища и доступа к DSH.
-const paths = new Set([initialPath]);
+const paths = new Set(example === 'empty' ? [] : [initialPath]);
 let settings: ProjectSettings = { ...DEFAULT_PROJECT_SETTINGS, projectLogging: true };
 let globalSettings: GlobalSettings = { ...DEFAULT_GLOBAL_SETTINGS, globalLogging: true };
 let audit = initialAudit;
@@ -71,6 +72,15 @@ function respond(route: string, options: RequestInit): object {
 }
 
 export async function request<T = Record<string, string | number | boolean>>(route: string, options: RequestInit = {}): Promise<T> {
-    options.signal?.throwIfAborted();
+    const signal = options.signal;
+    signal?.throwIfAborted();
+    if (route.startsWith('/state?')) {
+        if (example === 'error') throw new Error('Не удалось получить данные демонстрационной сессии.');
+        if (example === 'loading') {
+            return new Promise<T>((_, reject) => {
+                signal?.addEventListener('abort', () => reject(new DOMException('Cancelled', 'AbortError')), { once: true });
+            });
+        }
+    }
     return structuredClone(respond(route, options)) as T;
 }

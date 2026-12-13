@@ -1,8 +1,6 @@
 import { RouterView } from '../../src/client/app/RouterView.tsx';
-import { locales } from '../../src/shared/constants/localizations/RouterUiLocalization.ts';
-
-const dictionary: Readonly<Record<string, string>> = locales.ru;
+import { translate } from './translate.ts';
 
 export function RouterDemo() {
-    return <RouterView sessionId="demo" locale="ru" t={key => dictionary[key] ?? key} />;
+    return <RouterView sessionId="demo" locale="ru" t={translate} />;
 }
