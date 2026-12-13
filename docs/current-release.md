@@ -1,11 +1,13 @@
 ## Русский
 
-- В OpenAI Hub можно задать понятные имена аккаунтам и моделям, не меняя их технические идентификаторы. При добавлении аккаунта ошибки появляются только после изменения поля или попытки входа, а кнопки редактора остаются на экране при прокрутке списка.
-- При ширине панели от 540 пикселей имя аккаунта, показатели и кнопки остаются в одной строке. В формах добавления и переименования пояснения открываются при наведении на значок рядом с подписью или переходе к нему клавишей Tab.
-- Фоновые сбои обновления больше не вызывают уведомлений. Число доступных сбросов сохраняется отдельно от обычного баланса, в том числе после перезапуска.
+**Улучшения интерфейса и удобства работы (UI/UX)**
+
+- В OpenAI Hub можно переименовывать аккаунты и модели без смены ID. Панель лимитов стала компактнее, а форма добавления аккаунта показывает ошибки только после ввода или попытки входа.
+- Длинные подсказки переносятся на несколько строк. Список профилей прокси больше не обрезается у края окна и прокручивается отдельно.
 
 ## English
 
-- OpenAI Hub lets you name accounts and models without changing their technical IDs. When adding an account, errors appear only after you change a field or try to sign in, and editor buttons stay visible while you scroll through the model list.
-- The account name, usage indicators and controls share one row in panels at least 540 pixels wide. When adding or renaming an account, hover over the info icon beside a label or focus it with Tab to read the hint.
-- Background refresh failures no longer trigger notifications. The available reset count is saved separately from the ordinary credit balance and survives a restart.
+**Interface and usability improvements (UI/UX)**
+
+- In OpenAI Hub, you can rename accounts and models without changing their IDs. The usage panel is more compact, and the add account form shows errors only after you edit a field or try to sign in.
+- Long tooltips wrap across lines. The proxy profile list no longer gets cut off at the edge of the dialog and scrolls independently.

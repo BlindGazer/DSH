@@ -1,26 +1,31 @@
 # Session Memory: dsh-9-core-overlays
 
 ## 1. Initial Command and Goal
-- **User Command:** /backlog-plan, defer item 4.
-- **Goal:** Plan shared tooltip and dropdown placement for items 3 and 7 in dsh-core, not plugin-specific workarounds.
+- **User Command:** /backlog-plan, defer item 4; /openspec-apply-change dsh-9-core-overlays.
+- **Goal:** Implement shared tooltip and dropdown placement for items 3 and 7 in dsh-core, not plugin-specific workarounds.
 
 ## 2. Clarifications and Decisions
 - **Q:** Approve three changes? -> **A:** Merge both Hub groups into DSH-8; keep DSH-9 separate.
 - **Q:** Confirm the two changes and Hub layouts? -> **A:** Yes, with field-local validation in DSH-8.
-- **Decision:** Hub name uniqueness and account mockups belong to DSH-8. DSH-9 tooltip mockups still need explicit owner approval before tooltip implementation. Proxy routing and the deferred testid inspector are unrelated.
+- **Q:** Approve tooltip v1? -> **A:** Owner questioned the tight standard DSH padding (3/7px) and requested a comparison.
+- **Q:** Which v2 variant? -> **A:** Owner approved B and requested implementation on 2026-12-12. Use 8px vertical and 12px horizontal padding, 300px cap, 12px window margins, multiline above then below unless a side is specified.
+- **Decision:** Hub account work, proxy routing and the deferred testid inspector are unrelated.
 
 ## 3. Progress and Completed Tasks
-- Planning artifacts complete and strict validation passed. No implementation tasks completed.
+- `[x] 1.1`: Compared DSH Desktop 0.2.2-rc.5 CSS/JS, Hub screenshot and external references. Approved docs/backlog/files/dsh-9-preview.html v2 B for 320x640, 1024x768 and 1920x1080 in design.md. Release notes reset once on this branch.
+
+- `[x] 1.2`: Tooltip hook and SCSS match v2 B by compiled styles and measured-box tests for all three sizes, focus/hover, translated labels, resize and nested scroll. RU/EN docs updated. Build and all 626 tests passed. Live verification remains in 3.1.
+
+- `[x] 2.1`: Portaled ThemedSelect to its dialog or theme root and used manual popover for the browser top layer above clipping and stacking contexts. Verified up/down, viewport bounds, last option, theme, scroll, resize and hidden fields in Core and Logger tests (83 passed).
+
+- `[x] 2.2`: Verified pointer, search, disabled items, Tab, Escape, focus restoration and cleanup. Compared proxy-dropdown-clipped.png with Proxy modal overflow rules and tests for bottom-edge opening/selection without parent scroll. Added RU/EN docs. 133 targeted tests passed. DOM tests do not verify live rendering.
+
+- `[x] 3.2`: Review found an offscreen selected option before menu height was applied. Reproduced with a failing dynamic geometry test and fixed scrolling on open and resize without overriding manual scroll. Independent repeat review passed. Root pnpm fix, check, build, test (642 tests in 100 files) and strict change validation passed. This does not cover live DSH verification.
 
 ## 4. Current State and Open Tasks
-- **Status:** ready-for-review
+- **Status:** awaiting owner evidence for 3.1
 - **Open Tasks:**
-  - `[ ] 1.1`: compare installed DSH and established practices; obtain approval for narrow, regular and wide tooltip layouts in design.md.
-  - `[ ] 1.2`: Tooltip, tooltip-placement.ts and coreStyles.module.scss allow excessive width on large screens. Verify wrapping and document it.
-  - `[ ] 2.1`: ThemedSelect menu is absolutely positioned inside a clipping ancestor. Check theme and viewport bounds.
-  - `[ ] 2.2`: root-only focus and outside checks need to include the detached menu. Verify keyboard, search, dismissal and docs.
-  - `[ ] 3.1`: verify both examples in DSH and prepare bilingual notes.
-  - `[ ] 3.2`: repository checks, strict validation and final review.
+  - `[ ] 3.1`: RU/EN notes drafted in docs/current-release.md. Live checks pending for both examples at 320x640, 1024x768 and 1920x1080, in light/dark/custom themes, RU/EN. Do not mark complete from unit tests or the mockup.
 
 ## 5. Next Step for Resuming Agent
-- Wait for explicit implementation authorization. Then load openspec-apply-change, run `openspec instructions apply --change dsh-9-core-overlays --json`, read context files and start 1.1 before tooltip edits.
+- Owner chose to send results or screenshots of the updated Hub and Proxy builds for 3.1. Compare with design.md and the spec, record only observed results, and include docs/current-release.md when closing 3.1. Mockups are not live UI evidence. No authenticated browser tool; direct HTTP returned 401. If visual issues require code changes, rerun review and checks.
