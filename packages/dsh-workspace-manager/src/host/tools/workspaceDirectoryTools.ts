@@ -1,4 +1,4 @@
-import { defineTool } from '@deepseek-ai/dsh-tools';
+import { defineTool, type ToolRunContext } from '@deepseek-ai/dsh-tools';
 import type { AddDirectoryOptions, LinkedDirectory, WorkspaceDirectoriesService } from '../../shared/models/WorkspaceDirectories.ts';
 
 const directorySchema = {
@@ -13,6 +13,13 @@ const directorySchema = {
         source: { type: 'string', enum: ['primary', 'config', 'dynamic'], required: true }
     }
 } as const;
+
+// Инструменты доступны и при отключенной передаче списка каталогов в контекст.
+function bindWorkspace(service: WorkspaceDirectoriesService, exec: ToolRunContext): string | undefined {
+    const session = exec.agent?.session;
+    if (session?.header.cwd !== undefined) service.setPrimary(session.header.cwd, session.id);
+    return session?.id;
+}
 
 function toToolDirectory(entry: LinkedDirectory) {
     return {
@@ -29,7 +36,7 @@ export function createListTool(service: WorkspaceDirectoriesService, toolName = 
     return defineTool({
         name: toolName,
         description:
-            'List all root and linked directories associated with the current workspace, including primary cwd, aliases, descriptions, and read-only flags.',
+            'List all root and linked directories associated with the current workspace, including the original project root, aliases, descriptions, and read-only flags.',
         parameters: {
             schemaVersion: {
                 type: 'string',
@@ -55,7 +62,7 @@ export function createListTool(service: WorkspaceDirectoriesService, toolName = 
         },
         isConcurrencySafe: () => true,
         async execute(_args, exec) {
-            const sessionId = exec.agent?.session.id;
+            const sessionId = bindWorkspace(service, exec);
             return service.list(sessionId).map(toToolDirectory);
         }
     });
@@ -99,7 +106,7 @@ export function createAddTool(service: WorkspaceDirectoriesService, toolName = '
         },
         isConcurrencySafe: () => false,
         async execute(args, exec) {
-            const sessionId = exec.agent?.session.id;
+            const sessionId = bindWorkspace(service, exec);
             const addOptions: AddDirectoryOptions = {
                 path: String(args.path),
                 ...(args.alias ? { alias: String(args.alias) } : {}),
@@ -136,7 +143,7 @@ export function createRemoveTool(service: WorkspaceDirectoriesService, toolName 
         },
         isConcurrencySafe: () => false,
         async execute(args, exec) {
-            const sessionId = exec.agent?.session.id;
+            const sessionId = bindWorkspace(service, exec);
             return service.remove(String(args.pathOrAlias), sessionId);
         }
     });

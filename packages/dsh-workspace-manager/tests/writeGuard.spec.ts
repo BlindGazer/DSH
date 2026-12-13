@@ -9,6 +9,7 @@ import type { ToolDispatchExecution, ToolExecutionToken, ToolHostId } from '@dee
 import { WorkingDirectoryService } from '@deepseek-ai/dsh-working-directory';
 import { expect, it, onTestFinished, vi } from 'vitest';
 import { WorkspaceDirectoriesProvider } from '../src/index.ts';
+import { createAddTool, createListTool, createRemoveTool } from '../src/host/tools/workspaceDirectoryTools.ts';
 
 const patch = (body: string) => `*** Begin Patch\n${body}\n*** End Patch`;
 const move = (from: string, to: string) => `*** Update File: ${from}\n*** Move to: ${to}\n@@\n-old\n+new`;
@@ -102,7 +103,56 @@ it.each(['broken',patch(''),patch('*** Update File: source'),patch('*** Add File
     h.unchanged();
 });
 
-it.each([true, false])('rechecks a patch after the active directory disappears (original available: %s)', async available => {
+it.each([
+    ['write', 'file_path'], ['edit', 'file_path'], ['write_file', 'path'], ['edit_file', 'target']
+])('checks %s from the active tree and again after returning to the project', async (name, field) => {
+    const h = await setup();
+    const request = { name, arguments: Object.freeze({ [field]: 'link/source' }) };
+    await h.ctx.workingDirectory.set(h.agent, h.worktree);
+    await expect(h.dispatch('', request)).rejects.toThrow('read-only');
+    h.unchanged();
+    await h.ctx.workingDirectory.set(h.agent, h.cwd);
+    await expect(h.dispatch('', request)).resolves.toMatchObject({ value: 'accepted' });
+    expect(h.next).toHaveBeenCalledOnce();
+    expect(h.ensure).toHaveBeenCalledTimes(2);
+});
+
+it('binds addir tools to the original root without a prompt and keeps session aliases through directory changes', async () => {
+    const h = await setup(false);
+    const service = h.ctx['dsh-workspace-manager'];
+    const exec = {
+        callId: 'add' as ToolCallId, rootCallId: 'add' as ToolCallId, token: Symbol('add') as ToolExecutionToken,
+        agent: h.agent, signal: h.signal, name: 'addir_add', arguments: {}, deferContext() {}, concludeTurn() {}
+    };
+    await h.ctx.workingDirectory.set(h.agent, h.worktree);
+    mkdirSync(join(h.cwd, 'docs'));
+    await createAddTool(service).execute({ path: 'docs', alias: 'ref', readOnly: true }, exec);
+    const list = createListTool(service);
+    const dirs = await list.execute({}, exec);
+    expect(dirs).toEqual([
+        expect.objectContaining({ source: 'primary', path: h.cwd }),
+        expect.objectContaining({ alias: 'ref', path: join(h.cwd, 'docs'), readOnly: true })
+    ]);
+    for (const path of ['[ref]/file', 'ref:file']) {
+        expect(service.resolvePath(path, h.agent.session.id)).toBe(join(h.cwd, 'docs', 'file'));
+    }
+    await expect(h.dispatch('', { name: 'write', arguments: { file_path: 'docs/file' } })).resolves.toMatchObject({ value: 'accepted' });
+    await h.ctx.workingDirectory.set(h.agent, h.cwd);
+    await expect(h.dispatch('', { name: 'write', arguments: { file_path: 'docs/file' } })).rejects.toThrow('read-only');
+    expect(await list.execute({}, exec)).toEqual(dirs);
+    expect(await createRemoveTool(service).execute({ pathOrAlias: 'ref' }, exec)).toBe(true);
+    expect(await list.execute({}, exec)).toHaveLength(1);
+});
+
+it.each([{}, { file_path: 42 }, { path: '  ' }, { target: 'bad\0path' }])('refuses an unverified write target %j', async args => {
+    const h = await setup();
+    await expect(h.dispatch('', { name: 'write', arguments: args })).rejects.toThrow('invalid file path');
+    h.unchanged();
+});
+
+it.each([
+    ['apply_patch', true], ['apply_patch', false], ['write', true], ['edit', false]
+] as const)('rechecks %s after the active directory disappears (original available: %s)', async (name, available) => {
     const h = await setup();
     const temporary = join(h.root, 'temporary');
     mkdirSync(temporary);
@@ -110,7 +160,9 @@ it.each([true, false])('rechecks a patch after the active directory disappears (
     rmSync(temporary, { recursive: true });
     if (available) symlinkSync(h.locked, join(h.cwd, 'link'), process.platform === 'win32' ? 'junction' : 'dir');
     else rmSync(h.cwd, { recursive: true });
-    const request = h.dispatch(patch('*** Add File: link/new\n+x'));
+    const request = name === 'apply_patch'
+        ? h.dispatch(patch('*** Add File: link/new\n+x'))
+        : h.dispatch('', { name, arguments: { file_path: 'link/new' } });
     if (available) {
         await expect(request).rejects.toThrow('read-only');
         expect(h.ctx.workingDirectory.get(h.agent.session)).toBe(h.cwd);

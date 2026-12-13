@@ -47,7 +47,8 @@ describe('context injection', () => {
     expect(prompt).toContain('- [primary] `/workspace/main` (Primary root)')
     expect(prompt).toContain('- [sub-service] `/workspace/sub-service` - Microservice logic')
     expect(prompt).toContain('- [docs] `/workspace/docs` [Read-Only] - Architecture documentation')
-    expect(prompt).toContain('All file reading, searching, and execution tools accept paths located inside any of these directories.')
+    expect(prompt).toContain('They do not grant additional permissions.')
+    expect(prompt).toContain('DSH resolves relative file paths from the active working directory.')
   })
 
   it('fingerprint ignores addedAt and directory ordering', () => {

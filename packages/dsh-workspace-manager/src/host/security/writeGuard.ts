@@ -7,8 +7,16 @@ import type { ToolDispatchExecution } from '@deepseek-ai/dsh-tools';
 import type { WorkingDirectoryService } from '@deepseek-ai/dsh-working-directory';
 import type { WorkspaceDirectoriesService } from '../../shared/models/WorkspaceDirectories.ts';
 
-function patchPaths(exec: ToolDispatchExecution): string[] {
+function writePaths(exec: ToolDispatchExecution): string[] {
     const args = exec.arguments;
+    if (exec.name !== 'apply_patch') {
+        if (!['write', 'edit', 'write_file', 'edit_file'].includes(exec.name)) return [];
+        if (args && typeof args === 'object') {
+            const path = 'file_path' in args ? args.file_path : 'path' in args ? args.path : 'target' in args ? args.target : undefined;
+            if (typeof path === 'string' && path.trim() && !path.includes('\0')) return [path];
+        }
+        throw new Error('Access Denied: missing or invalid file path.');
+    }
     if (!args || typeof args !== 'object' || !('input' in args) || typeof args.input !== 'string') {
         throw new Error('Access Denied: missing apply_patch input.');
     }
@@ -41,8 +49,9 @@ async function checkRemote(ctx: Context, exec: ToolDispatchExecution, paths: rea
     if (protectedRoots) throw new Error('Access Denied: cannot map read-only workspace directories to the execution host.');
 }
 
-export async function checkPatch(ctx: Context, exec: ToolDispatchExecution, service: WorkspaceDirectoriesService): Promise<void> {
-    const paths = patchPaths(exec);
+export async function checkWriteTargets(ctx: Context, exec: ToolDispatchExecution, service: WorkspaceDirectoriesService): Promise<void> {
+    const paths = writePaths(exec);
+    if (!paths.length) return;
     const { agent, signal } = exec;
     const session = agent?.session;
     if (session?.header.cwd !== undefined) service.setPrimary(session.header.cwd, session.id);

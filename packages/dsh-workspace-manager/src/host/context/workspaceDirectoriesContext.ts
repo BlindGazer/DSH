@@ -59,8 +59,8 @@ export function formatWorkspaceDirectoriesPrompt(directories: readonly LinkedDir
 
     lines.push('');
     lines.push('**Navigation and Guidelines**:');
-    lines.push('- All file reading, searching, and execution tools accept paths located inside any of these directories.');
-    lines.push('- You can use full absolute paths or alias-prefixed paths (e.g. `[alias]/path/to/file` or `alias:path/to/file`).');
+    lines.push('- These links belong to the original workspace. They do not grant additional permissions.');
+    lines.push('- Use absolute paths for linked files. DSH resolves relative file paths from the active working directory.');
     lines.push(
         '- Respect directories marked with `[Read-Only]`: only inspect and read from them, do not attempt to write or edit files there.'
     );

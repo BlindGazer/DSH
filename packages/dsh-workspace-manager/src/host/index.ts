@@ -18,7 +18,7 @@ import {
     getWorkspaceDirectoriesFingerprint,
     isWorkspaceDirectoriesMessage
 } from './context/workspaceDirectoriesContext.ts';
-import { checkPatch } from './security/writeGuard.ts';
+import { checkWriteTargets } from './security/writeGuard.ts';
 import { WorkspaceDirectoriesServiceImpl } from './services/WorkspaceDirectoriesService.ts';
 import { createAddTool, createListTool, createRemoveTool } from './tools/workspaceDirectoryTools.ts';
 
@@ -96,19 +96,7 @@ export class AddirProvider extends Service implements AddirService {
         // Protection guard: intercept write attempts on read-only directories
         if (resolved.enforceReadOnly) {
             ctx.on('tools/execute', async (execution, next) => {
-                if (execution.name === 'apply_patch') await checkPatch(ctx, execution, this.impl);
-                const args = execution.arguments;
-                if (['write', 'edit', 'write_file', 'edit_file'].includes(execution.name) && args && typeof args === 'object') {
-                    const filePath =
-                        'file_path' in args ? args.file_path : 'path' in args ? args.path : 'target' in args ? args.target : undefined;
-                    if (typeof filePath === 'string') {
-                        const sessionId = execution.agent?.session.id;
-                        const resolvedPath = this.resolvePath(filePath, sessionId);
-                        if (this.isReadOnly(resolvedPath, sessionId)) {
-                            throw new Error(`Access Denied: Path "${filePath}" is inside a read-only workspace directory.`);
-                        }
-                    }
-                }
+                await checkWriteTargets(ctx, execution, this.impl);
                 return next();
             });
         }
