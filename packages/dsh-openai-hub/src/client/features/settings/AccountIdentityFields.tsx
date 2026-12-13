@@ -7,9 +7,10 @@ interface AccountIdentityFieldsProps {
     readonly identity: ReturnType<typeof useAccountIdentity>;
     readonly text: DshTranslate<OpenAICodexText>;
     readonly disabled?: boolean;
+    readonly requireProviderId?: boolean;
 }
 
-export function AccountIdentityFields({ identity, text, disabled = false }: AccountIdentityFieldsProps) {
+export function AccountIdentityFields({ identity, text, disabled = false, requireProviderId = false }: AccountIdentityFieldsProps) {
     return (
         <div className={styles.identityFields}>
             <div>
@@ -31,12 +32,14 @@ export function AccountIdentityFields({ identity, text, disabled = false }: Acco
             <div>
                 <div className={styles.fieldCaption}>
                     <label htmlFor={identity.labelId}>{text('accountLabel')}</label>
+                    {requireProviderId ? <span className={styles.requiredMark}>*</span> : null}
                     <Tooltip content={text('accountLabelHint')} side="top" triggerClassName={styles.fieldHelp ?? ''}>
                         <InfoIcon />
                     </Tooltip>
                 </div>
                 <TextField
                     id={identity.labelId}
+                    required={requireProviderId}
                     value={identity.label}
                     onChange={identity.changeLabel}
                     disabled={disabled}

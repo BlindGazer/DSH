@@ -54,9 +54,11 @@
 
 - `[x] 5.9`: Centered metrics at 540px and above, restored the Core Add button and made the demo compare horizontal margins. Built CSS and button classes checked in 74 tests; no browser measurement.
 
+- `[x] 5.10`: Add alone marks provider ID with a red star and native required attribute. Verified both languages, Rename and delayed errors. Checked the error color rule in the offline demo and package, and added the missing narrow left edge check. Build, check and 681 tests passed.
+
 ## 4. Current State and Open Tasks
-- **Status:** in-progress
-- `[ ] 5.10`: Owner requested a required provider ID marker on Add only. AccountIdentityFields is shared with Rename. Keep delayed error feedback.
+- **Status:** ready-for-review
+- No open implementation tasks. Browser layout and installed DSH remain unverified.
 
 ## 5. Next Step for Resuming Agent
 - Await the owner's live review. The demo opens at 540px. Compare 539px, 540px and 760px using the optional second Home limit. Do not install or archive without a request.

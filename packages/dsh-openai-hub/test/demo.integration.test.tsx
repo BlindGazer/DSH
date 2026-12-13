@@ -53,6 +53,9 @@ it.each(['ru', 'en'] as const)('shows field help only on hover or keyboard focus
         for (const field of ['accountName', 'accountLabel'] as const) {
             const caption = screen.getByText(t(field), { selector: 'label' }).parentElement;
             if (!caption) throw new Error('Missing field caption');
+            const required = form === 'add' && field === 'accountLabel';
+            expect(screen.getByLabelText(t(field))).toHaveProperty('required', required);
+            expect(within(caption).queryByText('*') !== null).toBe(required);
             const trigger = within(caption).getByRole('button');
             const hint = t(`${field}Hint`);
             expect(trigger.tabIndex).toBe(0);

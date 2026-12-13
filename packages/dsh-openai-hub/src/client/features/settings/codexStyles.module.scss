@@ -68,6 +68,10 @@
     line-height: 20px;
 }
 
+.requiredMark {
+    color: var(--dsw-alias-state-error-primary, var(--dsh-ui-danger));
+}
+
 .fieldCaption .fieldHelp {
     width: 24px;
     height: 24px;

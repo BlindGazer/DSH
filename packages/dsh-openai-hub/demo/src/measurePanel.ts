@@ -18,7 +18,7 @@ export function measurePanel() {
         const narrow = width < 540;
         const centered = Math.abs(group.left - metrics.left - (metrics.right - limits.right)) < 1;
         const aligned = narrow
-            ? metrics.top >= Math.max(identity.bottom, actions.bottom)
+            ? metrics.top >= Math.max(identity.bottom, actions.bottom) && Math.abs(group.left - metrics.left) < 1
             : centered && metrics.right < actions.left && identity.right < metrics.left && group.height <= 21 && limits.height <= 22;
         const gap = width <= 360 || (!narrow && width <= 605) ? 8 : 12;
         const stacked = width <= 285 || (narrow && group.width + limits.width + gap > metrics.width + 0.1);

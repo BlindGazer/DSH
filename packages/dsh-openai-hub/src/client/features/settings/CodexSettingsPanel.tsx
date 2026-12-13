@@ -112,7 +112,7 @@ export function CodexSettingsPanel({ controller, text, reauthenticateAccount, on
                         </div>
                     ) : (
                         <>
-                            <AccountIdentityFields identity={panel.identity} text={text} disabled={panel.busy} />
+                            <AccountIdentityFields identity={panel.identity} text={text} disabled={panel.busy} requireProviderId />
                             <RadioCardGroup<AuthMethod>
                                 name={`${panel.labelId}-auth-method`}
                                 label={text('authMethod')}

@@ -9,6 +9,7 @@ export interface TextFieldProps {
     readonly onChange: (value: string) => void;
     readonly placeholder?: string;
     readonly disabled?: boolean;
+    readonly required?: boolean;
     readonly type?: InputHTMLAttributes<HTMLInputElement>['type'];
     readonly className?: string;
     readonly id?: string;
@@ -45,6 +46,7 @@ export function TextField(props: TextFieldProps) {
             onChange={handleChange}
             placeholder={placeholder}
             disabled={disabled}
+            required={props.required}
             id={id}
             maxLength={maxLength}
             autoComplete={autoComplete}
