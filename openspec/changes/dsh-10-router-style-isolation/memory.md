@@ -24,14 +24,14 @@
 - [x] 3.1: Local settings classes, self-contained buttons and Core control props. All three entry points passed light/dark interactions and focus checks. No settings rules matched the independent Core controls.
 - [x] 3.2: Panel and state classes migrated across nine components, including responsive rules and keyframes. Vitest uses scoped CSS. 105 tests passed, including focus, selection and empty navigation clicks.
 - [x] 3.3: Mounted the shipped client alongside real Core controls. Both inline and extracted CSS matched Core alone. Reintroducing each old stylesheet failed with the expected 5 and 4 extra rules. 106 Router tests, package build and verify passed.
+- [x] 4.1: 40 paired DOM fragments matched without class names. No Router or settings rules matched Core in either theme. Declaration differences limited to removed scope markers and settings. See design.md. Bilingual release notes added.
 
 ## 4. Current State and Open Tasks
 - **Status:** in-progress
 - No browser control. Use JSDOM for DOM and selector comparisons only. Defer visual evidence until 4.3.
 - **Open Tasks:**
-  - `[ ] 4.1`: Compare DOM and compiled styles, document results and add bilingual release notes.
   - `[ ] 4.2`: Independent UI and code review, repository checks, strict validation.
   - `[ ] 4.3`: Browser comparison and live DSH verification. Wait for owner acceptance before cleaning up temporary evidence.
 
 ## 5. Next Step for Resuming Agent
-- Continue 4.1. Keep the saved DOM and CSS from ee74047 until acceptance. No browser screenshots yet. The Core CSS references unresolved Montserrat files; check actual font before comparisons. Do not reset release notes again.
+- Continue 4.2. Keep the saved DOM and CSS from ee74047 until acceptance. No browser screenshots yet. The Core CSS references unresolved Montserrat files; check actual font before comparisons. Do not reset release notes again.
