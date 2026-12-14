@@ -90,10 +90,12 @@ export function useImportExportHandlers(options: {
             setExportPasswordPromptOpen(true);
             return;
         }
+        const owner = proxyStore.lifetime;
         try {
             const exportData = await proxyStore.exportConfig({
                 includeCredentials: false
             });
+            if (owner !== proxyStore.lifetime) return;
             triggerDownloadJson(exportData, false);
         } catch (err) {
             const errorObj = err as { message?: string };
@@ -113,11 +115,13 @@ export function useImportExportHandlers(options: {
             return;
         }
         setIoNotice(null);
+        const owner = proxyStore.lifetime;
         try {
             const exportData = await proxyStore.exportConfig({
                 includeCredentials: true,
                 password: exportPassword
             });
+            if (owner !== proxyStore.lifetime) return;
             setExportPasswordPromptOpen(false);
             setExportPassword('');
             triggerDownloadJson(exportData, true);
@@ -136,9 +140,11 @@ export function useImportExportHandlers(options: {
         if (!file) return;
         setIoNotice(null);
         setExportPasswordPromptOpen(false);
+        const owner = proxyStore.lifetime;
         let parsed: ImportedPayloadCandidate;
         try {
             parsed = JSON.parse(await file.text()) as ImportedPayloadCandidate;
+            if (owner !== proxyStore.lifetime) return;
         } catch {
             // Сообщение JSON.parse может содержать фрагмент файла с учетными данными.
             setIoNotice({ ok: false, text: 'Invalid JSON file for proxy settings import' });

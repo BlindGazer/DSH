@@ -29,6 +29,17 @@ export function ProviderCardProxyEntry({ provider, t }: ProviderCardProxyEntryPr
         );
     }
 
+    if (snap.error === 'proxyOwnerRequired') {
+        return (
+            <div
+                className={`dsh-core-root ${proxyClasses('cardBar')}`}
+                data-theme={effectiveTheme}
+                data-testid={ProxyTestId.providerCard(providerId)}>
+                <span className={proxyClasses('alert', 'alertError')}>{t('proxyOwnerRequired')}</span>
+            </div>
+        );
+    }
+
     const profiles = snap.config?.profiles || [];
     const bindingId = snap.providers.find(row => row.id === providerId)?.bindingId ?? providerId;
     const boundProfileId = snap.config?.providerBindings?.[bindingId] || '';
@@ -43,18 +54,6 @@ export function ProviderCardProxyEntry({ provider, t }: ProviderCardProxyEntryPr
         }))
     ];
 
-    const handleSelectChange = async (nextVal: string): Promise<void> => {
-        const nextId = nextVal || null;
-        try {
-            await proxyStore.bindProvider(providerId, nextId);
-        } catch (err) {
-            const errorObj = err as { message?: string };
-            proxyStore.publish({
-                error: errorObj?.message || 'Failed to update proxy binding'
-            });
-        }
-    };
-
     return (
         <div
             className={`dsh-core-root ${proxyClasses('cardBar')}`}
@@ -65,7 +64,7 @@ export function ProviderCardProxyEntry({ provider, t }: ProviderCardProxyEntryPr
                     value={activeProfile ? activeProfile.id : ''}
                     options={dropdownOptions}
                     onChange={nextVal => {
-                        handleSelectChange(nextVal).catch(() => {});
+                        proxyStore.bindProvider(providerId, nextVal || null).catch(() => {});
                     }}
                     showCheckmark={true}
                 />

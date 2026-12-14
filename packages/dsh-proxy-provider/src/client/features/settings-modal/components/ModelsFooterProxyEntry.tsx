@@ -30,7 +30,9 @@ export function ModelsFooterProxyEntry({ t, active }: DshLocalizedSlotProps & { 
                         {t('Proxy settings')}
                     </button>
                     <span className={proxyClasses('hostSub')}>
-                        {t('summary', { profiles: format.format(profilesCount), providers: format.format(activeCount) })}
+                        {snap.error === 'proxyOwnerRequired'
+                            ? t('proxyOwnerRequired')
+                            : t('summary', { profiles: format.format(profilesCount), providers: format.format(activeCount) })}
                     </span>
                     {conflictsCount > 0 ? (
                         <span className={proxyClasses('badge', 'badgeWarn')}>
