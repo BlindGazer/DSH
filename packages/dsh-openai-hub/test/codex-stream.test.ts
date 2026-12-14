@@ -237,6 +237,65 @@ describe('OpenAI Hub with the Codex SSE transport', () => {
         expect(JSON.stringify(failure.data)).not.toContain('omit');
     });
 
+    it.each([
+        [502, '<html>body-only</html>', 'HTTP 502 Bad Gateway'],
+        [502, '', 'HTTP 502 Bad Gateway'],
+        [400, '{"error":{"message":"OpenAI Hub: Already labeled"}}', 'Already labeled'],
+        [400, '{"detail":"body-only"}', 'HTTP 400 Bad Request'],
+        [400, 'body-only', 'HTTP 400 Bad Request'],
+        [400, '{"error":{"message":"  "},"detail":"body-only"}', 'HTTP 400 Bad Request'],
+        [429, '{"error":{"message":"Wait for quota"},"detail":"body-only"}', 'Wait for quota'],
+        [400, '{"message":"Request rejected","detail":"body-only"}', 'Request rejected']
+    ] as const)('reports the provider message or HTTP status for %i %s', async (status, body, expected) => {
+        const { adapter, options, logging } = setup(new Response(body, { status, headers: { 'retry-after': '3' } }));
+        const chunks = await collect(adapter.stream(options));
+        expect(chunks.at(-1)).toMatchObject({
+            reason: { kind: 'error', failure: { message: `OpenAI Hub: ${expected}`, status, providerRetryAfterMs: 3000 } }
+        });
+        const failed = logging.mock.calls.at(-1)?.[0];
+        expect(failed).toMatchObject({ phase: 'failed', httpStatus: status, message: expected });
+        expect(JSON.stringify(failed)).not.toContain('body-only');
+    });
+
+    it.each(['{model} unavailable', '{"type":"error","message":"retry later"}'])('keeps an explicit SSE message: %s', async text => {
+        const { adapter, options } = setup(sse([{ type: 'error', message: text, detail: 'body-only' }]));
+        const chunks = await collect(adapter.stream(options));
+        expect(chunks.at(-1)).toMatchObject({ reason: { failure: { message: `OpenAI Hub: Codex error: ${text}` } } });
+    });
+
+    it('prefers an explicit nested SSE message to an empty outer one', async () => {
+        const { adapter, options, logging } = setup(
+            sse([{ type: 'error', message: '', error: { message: 'Failed upstream' }, detail: 'body-only' }])
+        );
+        const chunks = await collect(adapter.stream(options));
+        expect(chunks.at(-1)).toMatchObject({ reason: { failure: { message: 'OpenAI Hub: Codex error: Failed upstream' } } });
+        expect(logging.mock.calls.at(-1)?.[0].message).toBe('Codex error: Failed upstream');
+    });
+
+    it('does not expose an SSE error event without a message or code', async () => {
+        const { adapter, options, logging } = setup(sse([{ type: 'error', detail: 'body-only' }]));
+        const chunks = await collect(adapter.stream(options));
+        expect(chunks.at(-1)).toMatchObject({ reason: { failure: { message: 'OpenAI Hub: Codex stream error' } } });
+        expect(logging.mock.calls.at(-1)?.[0].message).toBe('Codex stream error');
+    });
+
+    it('keeps a response.failed description even when it matches a local parser prefix', async () => {
+        const text = 'Invalid Codex SSE JSON: provider detail';
+        const { adapter, options, logging } = setup(sse([{ type: 'response.failed', response: { error: { message: text } } }]));
+        const chunks = await collect(adapter.stream(options));
+        expect(chunks.at(-1)).toMatchObject({ reason: { failure: { message: `OpenAI Hub: ${text}` } } });
+        expect(logging.mock.calls.at(-1)?.[0].message).toBe(text);
+    });
+
+    it('does not quote malformed SSE data in a protocol failure', async () => {
+        const { adapter, options, logging } = setup(
+            new Response('data: body-only\n\n', { headers: { 'content-type': 'text/event-stream' } })
+        );
+        const chunks = await collect(adapter.stream(options));
+        expect(chunks.at(-1)).toMatchObject({ reason: { failure: { message: 'OpenAI Hub: Invalid Codex SSE JSON' } } });
+        expect(logging.mock.calls.at(-1)?.[0].message).toBe('Invalid Codex SSE JSON');
+    });
+
     it('records a socket reset after HTTP 200 without reading the stream twice', async () => {
         const body = new ReadableStream<Uint8Array>({
             pull(controller) {
@@ -258,10 +317,12 @@ describe('OpenAI Hub with the Codex SSE transport', () => {
     });
 
     it('keeps the actual HTTP status when Codex replaces the upstream error text', async () => {
-        const { adapter, options, logging } = setup(Response.json({ error: { message: 'private-detail' } }, { status: 407 }));
+        const { adapter, options, logging } = setup(
+            Response.json({ error: { message: 'private-detail' } }, { status: 407, headers: { 'x-request-id': 'synthetic-85' } })
+        );
         const chunks = await collect(adapter.stream(options));
         expect(chunks.at(-1)).toMatchObject({
-            reason: { failure: { message: 'OpenAI Hub: private-detail' } }
+            reason: { failure: { message: 'OpenAI Hub: private-detail', requestId: 'synthetic-85' } }
         });
         const started = logging.mock.calls[0]?.[0];
         expect(started?.requestId).toBeTruthy();
@@ -317,17 +378,19 @@ describe('OpenAI Hub with the Codex SSE transport', () => {
         expect(success).not.toHaveProperty('error');
     });
 
-    it('keeps the original parser message in chat without publishing a malformed tool call', async () => {
-        const { adapter, options, requests, logging } = setup(sse(toolEvents('{"key":"private-detail"')));
+    it.each([
+        ['{"key":"private-detail"', /Expected ',' or '}' after property value in JSON at position \d+/],
+        ['private-detail', /invalid JSON/i],
+        ['["private-detail"]', /must be a JSON object/]
+    ] as const)('keeps the tool and parser reason without echoing %s', async (args, reason) => {
+        const { adapter, options, requests, logging } = setup(sse(toolEvents(args)));
         const chunks: StreamChunk[] = [];
         const consume = async () => {
             for await (const chunk of adapter.stream(options)) chunks.push(chunk);
         };
         const failure = {
             code: 'INVALID_TOOL_ARGUMENTS',
-            message: expect.stringMatching(
-                /^OpenAI Hub: Tool call "lookup": .*position \d+.*\n\nReceived arguments:\n\{"key":"private-detail"$/
-            )
+            message: expect.stringMatching(/^OpenAI Hub: Tool call "lookup": [^\n]+$/)
         };
         await expect(consume()).rejects.toMatchObject({ ...failure, failure });
         expect(logging).toHaveBeenLastCalledWith(
@@ -341,8 +404,10 @@ describe('OpenAI Hub with the Codex SSE transport', () => {
             })
         );
         const failed = logging.mock.calls.at(-1)?.[0];
-        expect(failed?.message).toContain('private-detail');
-        expect(failed?.error).toBeInstanceOf(Error);
+        expect(failed?.message).toMatch(reason);
+        expect(failed?.error).toMatchObject({ message: failed?.message, code: 'INVALID_TOOL_ARGUMENTS' });
+        expect(failed?.error?.stack).toContain('    at ');
+        expect([failed?.message, failed?.error?.stack, JSON.stringify(failed)].join(' ')).not.toMatch(/private-detail|Received arguments/);
         expect(chunks.map(chunk => chunk.type)).toEqual(['block-start', 'tool-call-delta', 'usage']);
         expect(requests).toHaveLength(1);
     });

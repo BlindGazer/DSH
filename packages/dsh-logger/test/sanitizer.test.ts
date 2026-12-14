@@ -18,6 +18,7 @@ describe('mandatory logging rules', () => {
         JSON.stringify(JSON.stringify({ token: 'omit' })),
         'cookie=omit; sid=omit',
         'OAuth callback failed: {"code":"omit","state":"omit"}',
+        'OAuth callback failed: {"code":"omit"}',
         'Bad JSON\n\nReceived arguments:\n{\n    at omit\n}',
         '{"access_token":["omit"]}',
         '{"credential":{"value":"omit"}}',
@@ -42,9 +43,20 @@ describe('mandatory logging rules', () => {
         expect(sanitizeText(masked)).toBe(masked);
     });
 
+    it.each(['CERT_HAS_EXPIRED', 'ECONNRESET'])('distinguishes network.code %s from OAuth parameters across nested causes', code => {
+        const text = `OAuth callback failed: {"network":{"cause":{"oauth":{"code":"omit"}},"code":"${code}"},"code":"omit"}`;
+        expect(sanitizeText(text)).toBe(text.replaceAll('omit', '[Redacted]'));
+    });
+
     it('preserves actual diagnostics and code assignments', () => {
         const text = 'Failed to extract accountId from token; code=ECONNREFUSED state=failed';
         expect(sanitizeText(text)).toBe(text);
+        const socket = 'Connection callback failed: {"code":"ECONNRESET"}';
+        expect(sanitizeText(socket)).toBe(socket);
+        const nested = 'OAuth callback failed: {"network":{"code":"ECONNREFUSED"}}';
+        expect(sanitizeText(nested)).toBe(nested);
+        const mixed = 'OAuth callback failed: {"code":"omit","network":{"name":"Error","code":"UND_ERR_SOCKET"}}';
+        expect(sanitizeText(mixed)).toBe(mixed.replace('omit', '[Redacted]'));
         expect(sanitizeText('OAuth failed code=ECONNRESET state=failed')).toBe('OAuth failed code=ECONNRESET state=failed');
         expect(sanitizeText('callback?code=omit&state=omit code=ECONNRESET')).toBe(
             'callback?code=[Redacted]&state=[Redacted] code=ECONNRESET'

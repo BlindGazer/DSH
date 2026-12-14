@@ -54,6 +54,19 @@ function endOfContainer(value: string, start: number) {
     return value.length;
 }
 
+// Учитываем только прямое поле network.code. Код OAuth внутри вложенной причины по-прежнему защищен.
+function networkCodes(value: string) {
+    const offsets = new Set<number>();
+    const scope: boolean[] = [];
+    for (const match of value.matchAll(/"network"\s*:\s*\{|"(?:[^"\\]|\\.)*"|[{}]/g)) {
+        const token = match[0];
+        if (token.endsWith('{')) scope.push(token !== '{');
+        else if (token === '}') scope.pop();
+        else if (token === '"code"' && scope.at(-1)) offsets.add(match.index + 1);
+    }
+    return offsets;
+}
+
 export function sanitizeText(input: string): string {
     if (!/[:=]|\b(?:Bearer\s|Basic\s|sk-|eyJ)/i.test(input)) return input;
     let value = input;
@@ -61,14 +74,17 @@ export function sanitizeText(input: string): string {
     if (value.includes('Received arguments:')) value = value.replace(/(\r?\n\r?\nReceived arguments:\r?\n)[\s\S]*/, `$1${mask}`);
     if (/(?:code|state)=/i.test(value)) value = value.replace(/\S+/g, maskOAuthParameters);
     const oauthJson =
-        /\b(?:oauth2?|callback|code[_-]?verifier|grant_type|redirect_uri)\b/i.test(value) &&
-        /["'](?:state|code[_-]?verifier|grant_type|redirect_uri)["']\s*:/i.test(value);
+        /\boauth2?\b/i.test(value) ||
+        (/\b(?:callback|code[_-]?verifier|grant_type|redirect_uri)\b/i.test(value) &&
+            /["'](?:state|code[_-]?verifier|grant_type|redirect_uri)["']\s*:/i.test(value));
+    const network = oauthJson && value.includes('"network"') ? networkCodes(value) : undefined;
     let output = '';
     let cursor = 0;
     for (const match of value.matchAll(assignment)) {
         const key = match[1];
         if (!key || match.index < cursor || !protectedKey(key, oauthJson && match[0].includes(':'))) continue;
         const start = match.index + match[0].length;
+        if (network?.has(match.index) && /^"[A-Z][A-Z0-9_]*"/.test(value.slice(start))) continue;
         const first = value.charAt(start);
         if (first === '[' || first === '{') {
             output += value.slice(cursor, start) + mask;

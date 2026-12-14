@@ -35,6 +35,8 @@ For models that accept images, each request allows up to 20 MiB of Base64-encode
 
 By default, DSH retries the request when the model returns invalid tool arguments (`INVALID_TOOL_ARGUMENTS`). It does not automatically retry a protocol error (`MALFORMED_RESPONSE`) under the default policy.
 
+When a request fails, chat shows the original provider or network message. If the server supplies no description, Hub shows the status, such as `HTTP 502 Bad Gateway`, instead of the response body. For invalid tool arguments, Hub reports the tool name and reason when available, without the arguments themselves. Logger masks recognized secrets only in the log. Check the error text before sharing a screenshot.
+
 ## Quota display and refresh
 
 The chat indicator is shown only for the selected OpenAI Hub model and its account, when at least one limit window is available. It is hidden for another provider, a stale selection, or missing data. Missing data does not mean zero remaining quota.
