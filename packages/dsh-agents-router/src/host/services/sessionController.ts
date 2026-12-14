@@ -294,7 +294,9 @@ export async function readRouterState(
     if (!snapshot) throw new Error('project discovery is unavailable after refresh');
     state.invalidateSkills();
     const availableSkills = (await ctx.skills.list({ cwd: state.projectRoot, scope: agent })).filter(
-        skill => skill.provider === 'agents-router-project'
+        skill =>
+            skill.provider === 'agents-router-project' &&
+            (skill.invocation?.userInvocable !== false || skill.invocation?.modelInvocable !== false)
     );
     const modelSkills = availableSkills.filter(skill => skill.invocation?.modelInvocable !== false);
     const selected = new Map(state.rules.map(rule => [rule.id ?? rule.sourcePath, rule]));

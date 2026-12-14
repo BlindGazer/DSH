@@ -198,7 +198,7 @@ test('loads the full skill body only on native provider request', async () => {
     assert.ok(skill);
     assert.equal(Object.hasOwn(skill, 'content'), false);
     const settings: ProjectSettings = DEFAULT_PROJECT_SETTINGS;
-    const definition = await loadSkillDefinition(demo, settings, { name: skill.name, sourcePath: skill.sourcePath });
+    const definition = await loadSkillDefinition(snapshot, settings, { name: skill.name, sourcePath: skill.sourcePath });
     assert.ok(definition);
     assert.ok(definition.content);
     assert.match(definition.content, /Review the supplied diff/);

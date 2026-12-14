@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { realpath, stat } from 'node:fs/promises';
 import { createHostLogger, createOptionalLogger } from '@kalex/dsh-logger-core';
 import type { PendingFeedback, RouterAgent, RouterHostContext, RouterMessage, RouterState } from './sessionController.ts';
-import type { SkillProviderScope } from './skillsProvider.ts';
+import type { SkillHostContext, SkillProviderScope } from './skillsProvider.ts';
 
 interface UserMessageInput {
     readonly content: { readonly type: 'text'; readonly text: string }[];
@@ -168,6 +168,7 @@ interface AgentBinding {
 }
 
 interface PluginContext extends RouterHostContext {
+    readonly skills: RouterHostContext['skills'] & SkillHostContext['skills'];
     effect(setup: () => () => Promise<void>, name: string): void;
     readonly workingDirectory: PreflightContext['workingDirectory'];
     readonly tools: PreflightContext['tools'];
@@ -175,6 +176,7 @@ interface PluginContext extends RouterHostContext {
     get(name: 'execHosts'): PreflightContext['execHosts'];
     get(name: 'desktopFiles'): DesktopFiles | undefined;
     get(name: 'toolExecHosts'): { readonly localAlias: string } | undefined;
+    get(name: 'agentPresets'): { composedPreset(ctx: PluginAgent['ctx']): string | undefined } | undefined;
     readonly agents: { list(): PluginAgent[] };
     on<K extends keyof PluginEvents>(event: K, callback: PluginEvents[K], options?: { readonly prepend: boolean }): void;
     inject(keys: readonly string[], action: (scope: ConnectionScope) => void): void;
@@ -184,6 +186,9 @@ export const name = PLUGIN_ID;
 export const inject = ['agents', 'tools', 'skills', 'systemPrompt', 'workingDirectory'];
 
 export async function apply(ctx: PluginContext): Promise<void> {
+    // Нужен экземпляр Host: связь агента с пресетом хранится в самом модуле DSH.
+    const scopeModule: string = '@deepseek-ai/dsh-scope';
+    const scopes: { scopeParentOf(agent: PluginAgent): object | undefined } | undefined = await import(scopeModule).catch(() => undefined);
     const store = new RouterStore();
     const states = new Map<string, RouterState>();
     const feedbackByStep = new WeakMap<object, Map<string, PendingFeedback>>();
@@ -320,8 +325,13 @@ export async function apply(ctx: PluginContext): Promise<void> {
                     text: 'Project instructions are selected from the session project root and the current router workset. Use built-in file tools for project files; before a terminal or other opaque tool accesses project files, call agents_router_paths(action="add", paths=[...]) first. If a file operation is denied because instructions were refreshed, read the current runtime context and re-plan; do not repeat the same call unchanged.'
                 });
 
-                state.invalidateSkills = registerSkillsProvider(scope, ctx, projectRoot, store, items =>
-                    reportDiagnostics(scopedContext, store, state, items)
+                state.invalidateSkills = registerSkillsProvider(
+                    scope,
+                    ctx,
+                    projectRoot,
+                    store,
+                    items => reportDiagnostics(scopedContext, store, state, items),
+                    () => scopes?.scopeParentOf(agent) ?? (ctx.get('agentPresets')?.composedPreset(agent.ctx) ? false : undefined)
                 );
                 scope.tools.register(makePathTool(scopedContext, store, state, { refreshState, currentDirectory }));
 

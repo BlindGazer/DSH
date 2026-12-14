@@ -16,6 +16,7 @@ import {
     inside,
     posixRelative,
     type RuleDiscoveryOptions,
+    type SkillDiscoveryOptions,
     safeDirectory
 } from './discoveryFs.ts';
 import { parseInstruction } from './frontmatter.ts';
@@ -26,6 +27,7 @@ interface ProjectDiscoverySnapshot {
     instructionsRoot?: string;
     rules: DiscoveredRule[];
     skills: DiscoveredSkill[];
+    primarySkills: Set<DiscoveredSkill>;
     areas: Map<string, AreaDefinition>;
     areasConfigValid: boolean;
     diagnostics: RouterDiagnostic[];
@@ -36,6 +38,7 @@ interface ProjectDiscoverySnapshot {
 interface SkillLocator {
     name?: string;
     sourcePath?: string;
+    primary?: boolean;
 }
 
 /** Discover configured project instructions without creating or modifying project files. */
@@ -47,6 +50,7 @@ export async function discoverProject(
     const snapshot: ProjectDiscoverySnapshot = {
         rules: [],
         skills: [],
+        primarySkills: new Set(),
         areas: new Map(),
         areasConfigValid: false,
         diagnostics,
@@ -75,13 +79,14 @@ export async function discoverProject(
     }
     if (!instructionsRoot && mode === 'strict') {
         snapshot.rulesComplete = !diagnostics.some(({ message }) => /EACCES|EPERM|EIO|EMFILE|ENFILE/.test(message));
+        snapshot.complete = snapshot.rulesComplete;
         return snapshot;
     }
 
     const excluded = (relative: string) => snapshot.areasConfigValid && matchInstructionRedirect([relative], settings) !== undefined;
     const ruleOptions: RuleDiscoveryOptions = { seenFiles: new Set<string>(), excluded };
     let excludedRoot = false;
-    const seenSkillFiles = new Set<string>();
+    const skillOptions = { seenFiles: new Set<string>(), excluded };
     if (instructionsRoot) {
         snapshot.instructionsRoot = instructionsRoot;
         const configDirectory = path.join(instructionsRoot, 'dsh');
@@ -145,31 +150,36 @@ export async function discoverProject(
             projectRoot,
             snapshot.skills,
             diagnostics,
-            seenSkillFiles
+            skillOptions
         );
         for (const [name, area] of [...snapshot.areas].toSorted(([a], [b]) => compare(a, b))) {
             if (!area.available || !area.enabled) continue;
             const directory = path.join(instructionsRoot, ...name.split('/'));
             await addRuleFile(path.join(directory, settings.mainFile), name, projectRoot, snapshot.rules, diagnostics, true, agentRules);
             await collectRules(path.join(directory, settings.rulesFolder), name, projectRoot, snapshot.rules, diagnostics, agentRules);
-            await collectSkills(
-                path.join(directory, settings.skillsFolder),
-                name,
-                projectRoot,
-                snapshot.skills,
-                diagnostics,
-                seenSkillFiles
-            );
+            await collectSkills(path.join(directory, settings.skillsFolder), name, projectRoot, snapshot.skills, diagnostics, skillOptions);
         }
     }
+    // Приоритет даёт происхождение из основного каталога, а не место назначения ссылки.
+    if (configuredInstructionsRoot && path.relative(rootLexical, path.join(projectRoot, 'agents')) === '')
+        snapshot.primarySkills = new Set(snapshot.skills);
     if (mode === 'merge' || (mode === 'fallback' && (!configuredInstructionsRoot || excludedRoot))) {
-        await discoverWorkspaceSources(projectRoot, snapshot, diagnostics, ruleOptions, seenSkillFiles);
+        await discoverWorkspaceSources(projectRoot, snapshot, diagnostics, ruleOptions, skillOptions);
     }
     snapshot.rules.sort((a, b) => compare(areaOrder(a.area), areaOrder(b.area)) || compare(a.sourcePath, b.sourcePath));
     snapshot.skills.sort((a, b) => compare(a.name, b.name) || compare(a.sourcePath, b.sourcePath));
     snapshot.complete = !diagnostics.some(
         ({ code, message }) =>
-            ['skills-folder', 'skill-folder', 'file-discovery'].includes(code) && /EACCES|EPERM|EIO|EMFILE|ENFILE/.test(message)
+            [
+                'instructions-root',
+                'area-config',
+                'missing-area',
+                'skills-folder',
+                'skill-folder',
+                'skill-file',
+                'file-discovery',
+                'commands-folder'
+            ].includes(code) && /EACCES|EPERM|EIO|EMFILE|ENFILE/.test(message)
     );
     snapshot.rulesComplete = !diagnostics.some(
         ({ code, message }) => ['rules-folder', 'file-discovery'].includes(code) && /EACCES|EPERM|EIO|EMFILE|ENFILE/.test(message)
@@ -182,7 +192,7 @@ async function discoverWorkspaceSources(
     snapshot: ProjectDiscoverySnapshot,
     diagnostics: RouterDiagnostic[],
     ruleOptions: RuleDiscoveryOptions,
-    seenSkillFiles: Set<string>
+    skillOptions: SkillDiscoveryOptions
 ): Promise<void> {
     for (const name of ['AGENTS.md', 'AGENT.md', 'CLAUDE.md', '.cursorrules']) {
         await addRuleFile(path.join(projectRoot, name), 'global', projectRoot, snapshot.rules, diagnostics, true, {
@@ -197,7 +207,7 @@ async function discoverWorkspaceSources(
         sourceVendor: 'cursor',
         ...ruleOptions
     });
-    await collectSkills(path.join(cursor, 'skills'), 'global', projectRoot, snapshot.skills, diagnostics, seenSkillFiles);
+    await collectSkills(path.join(cursor, 'skills'), 'global', projectRoot, snapshot.skills, diagnostics, skillOptions);
 
     const claude = path.join(projectRoot, '.claude');
     await addRuleFile(path.join(claude, 'CLAUDE.md'), 'global', projectRoot, snapshot.rules, diagnostics, true, {
@@ -209,36 +219,48 @@ async function discoverWorkspaceSources(
         sourceVendor: 'claude',
         ...ruleOptions
     });
-    await collectSkills(path.join(claude, 'skills'), 'global', projectRoot, snapshot.skills, diagnostics, seenSkillFiles);
-    await collectCommandSkills(path.join(claude, 'commands'), projectRoot, snapshot.skills, diagnostics, seenSkillFiles);
+    await collectSkills(path.join(claude, 'skills'), 'global', projectRoot, snapshot.skills, diagnostics, skillOptions);
+    await collectCommandSkills(path.join(claude, 'commands'), projectRoot, snapshot.skills, diagnostics, skillOptions);
 
     const codex = path.join(projectRoot, '.codex');
     const codexRules = { sourceVendor: 'codex' as const, defaultAlwaysApply: true, ...ruleOptions };
     await collectRules(path.join(codex, 'rules'), 'global', projectRoot, snapshot.rules, diagnostics, codexRules);
     await collectTopLevelRules(codex, 'global', projectRoot, snapshot.rules, diagnostics, codexRules);
-    await collectSkills(path.join(codex, 'skills'), 'global', projectRoot, snapshot.skills, diagnostics, seenSkillFiles);
+    await collectSkills(path.join(codex, 'skills'), 'global', projectRoot, snapshot.skills, diagnostics, skillOptions);
+}
+
+// Не подменяем выбор DSH порядком обхода дополнительных каталогов.
+export function projectSkills(snapshot: ProjectDiscoverySnapshot): DiscoveredSkill[] {
+    if (!snapshot.complete) return [];
+    const grouped = Map.groupBy(
+        snapshot.skills.filter(skill => skill.enabled),
+        skill => skill.name
+    );
+    return [...grouped.values()].flatMap(group => {
+        const preferred = group.filter(skill => snapshot.primarySkills.has(skill));
+        const candidates = preferred.length ? preferred : group;
+        // При неоднозначности не перекрываем результат штатного каталога, включая отсутствие имени.
+        return candidates.length === 1 ? candidates : [];
+    });
 }
 
 /** Load a skill's full body only after the native DSH loader asks for it. */
 export async function loadSkillDefinition(
-    projectRoot: string,
+    snapshot: ProjectDiscoverySnapshot,
     settings: ProjectSettings,
-    locator?: SkillLocator
+    locator: SkillLocator
 ): Promise<DiscoveredSkill | undefined> {
-    let canonicalRoot: string;
-    try {
-        canonicalRoot = await realpath(projectRoot);
-    } catch {
-        return undefined;
-    }
-    const snapshot = await discoverProject(canonicalRoot, settings);
-    const matchingNames = snapshot.skills.filter(skill => skill.name === locator?.name && skill.enabled);
-    if (matchingNames.length !== 1) return undefined;
-    const current = matchingNames.find(skill => skill.sourcePath === locator?.sourcePath);
-    if (!current) return undefined;
+    const canonicalRoot = snapshot.projectRoot;
+    if (!canonicalRoot) return undefined;
+    const current = projectSkills(snapshot).find(skill => skill.name === locator.name && skill.sourcePath === locator.sourcePath);
+    if (!current || (locator?.primary !== undefined && snapshot.primarySkills.has(current) !== locator.primary)) return undefined;
     try {
         const canonicalFile = await realpath(current.filePath);
-        if (!inside(canonicalRoot, canonicalFile)) return undefined;
+        if (
+            !inside(canonicalRoot, canonicalFile) ||
+            (snapshot.areasConfigValid && matchInstructionRedirect([posixRelative(canonicalRoot, canonicalFile)], settings))
+        )
+            return undefined;
         const text = await readFile(canonicalFile, 'utf8');
         const { metadata, content } = parseInstruction(text, 'skill');
         if (!metadata.enabled) return undefined;

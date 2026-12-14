@@ -77,6 +77,20 @@ Router excludes selected files and directories when collecting rules, even witho
 
 **After changing isolation settings, save them and start a new session.** Previously loaded instructions may remain in the old session's history cards, model requests and compaction summaries. Restoring a session does not clear its history.
 
+## Skill selection
+
+In an active project session, an enabled skill in `agents/` takes precedence over a global skill and other Router sources with the same name. Area names include a prefix, for example `front-review`. The selected skill's `user-invocable` and `disable-model-invocation` settings apply. A denied invocation does not fall back to another copy.
+
+Router's own catalog skips skills and commands in excluded directories, even when there are no replacements. Router offers a single additional skill if the global DSH catalog and current preset do not already provide the name. If multiple additional copies compete without a unique `agents/` replacement, Router leaves the native result unchanged. For example, DSH does not search `.claude/` and `.codex/` by default, so a name shared by both may be unavailable.
+
+If you exclude `.agents/` before creating a chat, DSH can still discover a skill in `.agents/skills/`. In the new chat with the standard preset, Router hides that copy from the first `/` menu and blocks it for both `/name` and the `skill` tool. If `agents/` has no replacement, a global skill with the same name remains available under its own invocation settings.
+
+If the same skill exists in `.dsh/skills/`, `.agents/skills/` and the global directory, excluding only `.dsh/` leaves the `.agents/skills/` copy in effect. Router uses the current chat's preset sources even when another chat already uses a newer revision of that preset.
+
+**Start a new chat after changing isolation settings.** In DSH 0.3.0-rc.1, the `/` menu caches a separate list for each chat. The previous chat may retain old descriptions and preview links. Selecting a menu item inserts the name, not the contents. When you send it, DSH checks the current skill and its invocation settings.
+
+If you add or remove a skill file without changing isolation settings, refresh the Router catalog in the active chat. In Web, reload the page to update a previously opened `/` menu. You do not need to restart DSH.
+
 ## Diagnostics
 
 - In the session, open **Router** > **Memory and Workset** > **Connected rules** to see the active rules.
