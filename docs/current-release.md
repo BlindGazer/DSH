@@ -1,19 +1,15 @@
 ## Русский
 
-**Улучшения интерфейса и удобства работы (UI/UX)**
-
-- OpenAI Hub автоматически сохраняет список моделей после входа без повторных нажатий на обновление. Встроенный список теперь включает GPT-6.3 Astra.
-- В OpenAI Hub можно переименовывать аккаунты и модели без смены ID. Панель лимитов стала компактнее, а ошибки при добавлении аккаунта появляются только после ввода или попытки входа.
-- Длинные подсказки переносятся на несколько строк. Список профилей прокси не обрезается у края окна и прокручивается отдельно.
-- Router больше не меняет оформление других плагинов. Его настройки можно закрыть даже во время загрузки или при ошибке.
-- Ссылки на тестовые сборки теперь без номера задачи. Новую ссылку можно скопировать из итогов проверки PR.
+- Для новых версий Agents Router, Workspace Manager, OpenAI Hub, Proxy Provider и Logger нужен DSH 0.3.0-rc.1 или новее. Сохраните копию профиля и данных плагинов, обновите DSH, затем плагины. На DSH 0.2.2-rc.5 оставьте прежние версии.
+- Workspace Manager блокирует `edit` и `apply_patch` в подключённых каталогах только для чтения независимо от того, включён ли Agents Router.
+- При обновлении Agents Router в том же профиле сохраняются общие настройки и настройки правил проекта.
+- Если автообновление лимитов включено, OpenAI Hub опрашивает аккаунт только на видимой странице с открытым окном аккаунта или чатом с его моделью. Встроенный каталог в Desktop и Web по-прежнему включает GPT-6.3 Astra.
+- После обновления сохраняются подключения каталогов, маршруты прокси, привязки аккаунтов, имена доступных моделей и настройки журнала.
 
 ## English
 
-**Interface and usability improvements (UI/UX)**
-
-- OpenAI Hub now saves the model list automatically after sign-in without repeated manual refreshes. The built-in list now includes GPT-6.3 Astra.
-- In OpenAI Hub, you can rename accounts and models without changing their IDs. The usage panel is more compact, and the add account form shows errors only after you edit a field or try to sign in.
-- Long tooltips wrap across lines. The proxy profile list scrolls independently and no longer gets cut off at the edge of the dialog.
-- Router no longer changes how other plugins look. You can close its settings even while they load or if loading fails.
-- Preview links now omit the task ID. Copy the new link from the PR check summary.
+- The new versions of Agents Router, Workspace Manager, OpenAI Hub, Proxy Provider and Logger require DSH 0.3.0-rc.1 or later. Back up your profile and plugin data, update DSH, then update the plugins. On DSH 0.2.2-rc.5, keep the previous versions.
+- Workspace Manager blocks `edit` and `apply_patch` in linked read-only directories with or without Agents Router.
+- Upgrading Agents Router in the same profile preserves global settings and project rule settings.
+- When automatic usage refresh is enabled, OpenAI Hub checks limits only on a visible page with the account dialog or a chat using one of its models open. The built-in catalog still includes GPT-6.3 Astra on both Desktop and Web.
+- The upgrade preserves linked directories, proxy routes, account references, custom names for available models and logging settings.

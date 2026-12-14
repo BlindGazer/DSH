@@ -22,9 +22,12 @@ This repository contains five plugins and two libraries for DeepSeek Harness (DS
 
 ### Upgrade and rollback
 
+If your proxy requires authentication, [export the credentials with a password](../packages/dsh-proxy-provider/docs/Examples_EN.md) before stopping DSH. The encryption key is stored [outside the profile](../packages/dsh-proxy-provider/docs/Security_EN.md). Without it, a copy of the settings alone cannot restore the username and password.
+
 1. Stop DSH. Back up the profile and plugin data, and record your DSH and package versions. The CLI requires Node.js `^24.22.3 || >=26.13.1`. Desktop includes its own runtime.
-2. Upgrade DSH to `0.3.0-rc.1` or later first, then install compatible plugin archives in the same profile. If you stay on an older DSH version, keep the previous compatible releases instead of using `latest`. Do not bypass version checks.
-3. Restart DSH. On **Plugins**, check plugin versions and status. Open the Agents Router, Workspace Manager or DSH logger card to review its settings. For Proxy Provider and OpenAI Hub, open **Settings** > **Models**.
+2. Upgrade DSH to `0.3.0-rc.1` or later. If you stay on an older DSH version, keep the previous compatible releases instead of using `latest`. Do not bypass version checks.
+3. Install compatible archives in the same profile using the CLI, or start Web or Desktop and open **Plugins**. Reusing the same URL or path may return `already-installed`. Use the archive URL from a specific release or a different path to the new archive. Restarting alone does not update the package.
+4. Restart DSH. On **Plugins**, check plugin versions and status. Check Workspace Manager settings and the global Agents Router settings on their plugin cards. To check project rules, open a session in that project and select **Router** > **Log and Project** > **Current project settings**. For DSH logger, open **Settings** > **DSH logger**. For Proxy Provider and OpenAI Hub, open **Settings** > **Models**.
 
 To roll back, stop DSH and restore the previous DSH and plugin versions together with the original profile and data backup. Do not open an upgraded store with an older DSH unless backward compatibility is confirmed.
 
@@ -32,7 +35,7 @@ To roll back, stop DSH and restore the previous DSH and plugin versions together
 
 In DSH Desktop, open **Plugins** > **Add plugin**. In **Package name or address**, paste the archive URL for the plugin you want.
 
-The `latest` URLs will work after the first stable release with ready-to-install `.tgz` files is published. If the [latest release](https://github.com/BlindGazer/DSH/releases/latest) does not have plugin archives yet, use the local build instructions below.
+The `latest` URLs point to the [latest stable release](https://github.com/BlindGazer/DSH/releases/latest), not the current branch. Check compatibility with your DSH version before installing.
 
 ![Adding a plugin in DSH Desktop](https://github.com/user-attachments/assets/fe3f5650-f18e-43dc-a613-dc05d3b38c5a)
 
