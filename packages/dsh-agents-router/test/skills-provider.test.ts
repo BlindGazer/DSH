@@ -85,7 +85,6 @@ test('drops all agent registrations on Router unload and restores each live agen
         };
     ctx.provide('agents', { list: () => agents });
     ctx.provide('workingDirectory', { get: () => projectRoot });
-    ctx.provide('sessionController', {});
     ctx.provide('tools', { register: track('tool') });
     ctx.provide('skills', {
         list: async () => [],

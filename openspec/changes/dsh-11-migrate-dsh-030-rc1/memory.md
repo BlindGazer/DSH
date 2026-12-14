@@ -61,7 +61,7 @@
 - **Status:** in-progress
 - **Open Tasks:**
   - `[ ] 1.2`, `[ ] 4.1`: RC1 read delegation blocked; see diagnostics below.
-  - `[ ] 4.3`, `[ ] 4.4`, `[ ] 4.5`: Router prompt history, agent lifecycle and desktopFiles.
+  - `[ ] 4.3`: Router prompt history and isolation.
   - `[ ] 8.1`, `[ ] 8.2`, `[ ] 8.3`, `[ ] 8.4`: Packaged installs, upgrade and rollback, full checks and final review.
 
 ## 5. Next Step for Resuming Agent
@@ -73,5 +73,7 @@
 
 - 4.4: private browser/lifecycle44.ts on RC1 AgentLoop, AgentRegistry, Cordis, SkillRegistry, ToolsService and system prompt with synthetic stream. Reproduced unload retaining tools and prompt; child injection now released on either lifetime. Checked alpha inner/target vs beta [] then target, distinct same-name skill bodies, rejected cross-agent call, exact handler counts, repeated assembly, disable/enable, one agent disposed, others operational. Both reviews and follow-ups: reproduced pending skill delivery after unload and late-enable startup reusing prior paths (including a session initially created with Router off); fixed both. Optional header.createdAt marker distinguishes different creation times on same id and root, not a unique nonce; accept undated legacy sets unchanged. Never publish failed bindings to preflight. Full fix/check, build, 893/893 tests and verify passed. This does not purge prompt history or cancel already captured runtime steps.
 
-Next: 4.5. Keep 1.2/4.1/4.3 open. Do not close section 8 until Router is verified separately and together. Preserve b8a3ec3 history. Obtain independent openai-home and openai-work gpt-6.2-sol reviews in parallel for each task before advancing.
+- 4.5: private lifecycle44.ts routes drift unload: RC1 anonymous admission 401, guest 403 for all 12 method/path pairs, absent/disabled desktopFiles 503 without loss of rules/settings, unlisted/cross-session 404. Both reviews: reproduced and fixed retargeted in-project junction (200 to 404, stable link still opens), unload (500 to 499, caller abort too) and plain-text 404 JSON error. Fix/check, build, test 898/898, verify passed. Candidate 3f32c2170e90485e8b9f23743b7e51738e695b8b34e66e6a13e399713bb87323 on isolated Desktop 4GEVSF after restart: real session/create, state, forbidden path 404, native reveal 200 (not Explorer visual inspection). Web G9gn9t: browser prefix rewrite /base/api to /api, settings GET/POST and forbidden path, off/on and restart. Built conversation.view with settings exercised in Vitest. No atomicity guarantee after native handoff.
+
+Next: section 8. Keep 1.2/4.1/4.3 open. Do not close section 8 until Router is verified separately and together. Preserve b8a3ec3 history. Obtain independent openai-home and openai-work gpt-6.2-sol reviews in parallel for each task before advancing.
 - Put artifacts/dsh11/node_modules/node-win-x64/bin first on PATH. Use isolated profiles only. Preserve unrelated staged changes. Finish six-package checks in 8 before Router 1.2, section 4 and integrated verification. No publish or owner profile changes.

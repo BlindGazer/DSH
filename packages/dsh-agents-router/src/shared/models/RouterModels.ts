@@ -39,6 +39,7 @@ export interface DiscoveredRule extends Partial<NormalizedRuleMetadata> {
     readonly area: string;
     readonly sourcePath: string;
     readonly filePath: string;
+    readonly canonicalPath?: string;
     readonly appliesTo?: readonly string[];
     readonly enabled: boolean;
     readonly description?: string;

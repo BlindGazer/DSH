@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { realpath, stat } from 'node:fs/promises';
-import { createHostLogger, createOptionalLogger, type DshLogger } from '@kalex/dsh-logger-core';
+import { createHostLogger, createOptionalLogger } from '@kalex/dsh-logger-core';
 import type { PendingFeedback, RouterAgent, RouterHostContext, RouterMessage, RouterState } from './sessionController.ts';
 import type { SkillProviderScope } from './skillsProvider.ts';
 
@@ -32,8 +32,9 @@ import {
     USAGE_SECTION,
     USAGE_SECTION_ORDER
 } from '../../shared/constants/constants.ts';
-import { createRouterHandler } from '../api/httpRoutes.ts';
+import { routerRoutes } from '../api/httpRoutes.ts';
 import { recordAudit } from './auditLogger.ts';
+import { inside } from './discoveryFs.ts';
 import { filterRootInstructionMessages } from './instructionRedirection.ts';
 import { createPathTool as makePathTool } from './pathTool.ts';
 import { createPreflightHook, type PreflightContext, PreflightTargets } from './preflightHook.ts';
@@ -124,20 +125,14 @@ interface ToolExecutionResult {
     readonly additionalContexts?: readonly RouterMessage[];
 }
 
-interface WorkspacePathController {
-    canOpenWorkspacePath(): boolean;
-    openWorkspacePath(
-        request: { readonly action: 'reveal'; readonly path: string },
-        signal: AbortSignal
-    ): Promise<{ readonly opened: true }>;
+interface DesktopFiles {
+    canOpen(): boolean;
+    open(request: { readonly action: 'reveal'; readonly path: string }, signal: AbortSignal): Promise<{ readonly opened: true }>;
 }
 
-interface WebServerScope {
-    readonly dshLogger?: DshLogger;
-    readonly webServer: {
-        register(value: { readonly kind: 'prefix'; readonly path: string; readonly handler: ReturnType<typeof createRouterHandler> }): void;
-    };
-    effect(action: () => void, name: string): void;
+interface ConnectionScope {
+    readonly connection: { readonly fetch: { register(route: ReturnType<typeof routerRoutes>[number]): () => Promise<void> } };
+    effect(setup: () => () => void, name: string): void;
 }
 
 interface PluginEvents {
@@ -167,14 +162,14 @@ interface PluginContext extends RouterHostContext {
     readonly tools: PreflightContext['tools'];
     get(name: 'fs'): PreflightContext['fs'];
     get(name: 'execHosts'): PreflightContext['execHosts'];
-    readonly sessionController: WorkspacePathController;
+    get(name: 'desktopFiles'): DesktopFiles | undefined;
     readonly agents: { list(): PluginAgent[] };
     on<K extends keyof PluginEvents>(event: K, callback: PluginEvents[K], options?: { readonly prepend: boolean }): void;
-    inject(keys: readonly string[], action: (scope: WebServerScope) => void): void;
+    inject(keys: readonly string[], action: (scope: ConnectionScope) => void): void;
 }
 
 export const name = PLUGIN_ID;
-export const inject = ['agents', 'tools', 'skills', 'systemPrompt', 'workingDirectory', 'sessionController'];
+export const inject = ['agents', 'tools', 'skills', 'systemPrompt', 'workingDirectory'];
 
 export async function apply(ctx: PluginContext): Promise<void> {
     const store = new RouterStore();
@@ -440,7 +435,9 @@ export async function apply(ctx: PluginContext): Promise<void> {
         const failure = agent && failures.get(agent);
         return failure ? { ok: false, status: 503, error: failure } : readRouterState(scopedContext, store, states, sessionId);
     };
-    ctx.inject(['webServer'], scope => {
+    ctx.inject(['connection'], scope => {
+        const lifetime = new AbortController();
+        scope.effect(() => () => lifetime.abort(), 'agents-router: desktop requests');
         const actions = {
             state: stateForSession,
             reinitialize: async (sessionId: string) => {
@@ -463,31 +460,29 @@ export async function apply(ctx: PluginContext): Promise<void> {
             refresh: (sessionId: string) => refreshRouterProject(scopedContext, store, states, sessionId),
             reset: (sessionId: string) => resetRouterWorkset(scopedContext, store, states, sessionId),
             diagnose: (sessionId: string, filePath: string) => diagnoseRouterPath(scopedContext, store, states, sessionId, filePath),
-            openFile: async (sessionId: string, filePath: string) => {
+            openFile: async (sessionId: string, filePath: string, signal: AbortSignal) => {
                 const agent = ctx.agents.list().find(item => item.session.id === sessionId);
-                const state = agent === undefined ? undefined : states.get(agent.id);
-                if (!state?.snapshot?.rules.some(rule => rule.filePath === filePath))
-                    return { ok: false, status: 404, error: 'rule file is not available in this session' };
-                if (!ctx.sessionController.canOpenWorkspacePath())
-                    return { ok: false, status: 503, error: 'workspace file opening is unavailable' };
-                try {
-                    await ctx.sessionController.openWorkspacePath({ path: filePath, action: 'reveal' }, new AbortController().signal);
-                    return { ok: true };
-                } catch (error) {
-                    return { ok: false, status: 500, error: error instanceof Error ? error.message : String(error) };
-                }
+                const state = agent && states.get(agent.id);
+                const denied = { ok: false, status: 404, error: 'rule file is not available in this session' };
+                if (!state || state.agent !== agent || !state.snapshot?.rules.some(rule => rule.filePath === filePath)) return denied;
+                const target = await realpath(filePath).catch(() => undefined);
+                if (!target || !inside(state.projectRoot, target) || !(await stat(target).catch(() => undefined))?.isFile()) return denied;
+                signal.throwIfAborted();
+                // Ссылка могла сменить цель даже внутри проекта после обнаружения правила.
+                if (
+                    states.get(agent.id) !== state ||
+                    !state.snapshot?.rules.some(rule => rule.filePath === filePath && rule.canonicalPath === target)
+                )
+                    return denied;
+                const desktop = ctx.get('desktopFiles');
+                if (!desktop?.canOpen()) return { ok: false, status: 503, error: 'workspace file opening is unavailable' };
+                await desktop.open({ path: target, action: 'reveal' }, signal);
+                return { ok: true };
             },
             workset: (sessionId: string, action: string, filePath: string) =>
                 updateRouterWorkset(scopedContext, store, states, sessionId, action, filePath)
         };
-        scope.effect(
-            () =>
-                scope.webServer.register({
-                    kind: 'prefix',
-                    path: '/agents-router',
-                    handler: createRouterHandler(actions)
-                }),
-            'agents-router: web routes'
-        );
+        const routes = routerRoutes(actions, lifetime.signal, route => logger.error(`agents-router: ${route} failed`));
+        for (const route of routes) scope.connection.fetch.register(route);
     });
 }

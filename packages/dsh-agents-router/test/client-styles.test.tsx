@@ -59,7 +59,11 @@ async function loadView() {
         clearInterval,
         setTimeout,
         clearTimeout,
-        fetch: async (url: string, options: RequestInit) => Response.json(await request(url.slice(PREFIX.length), options))
+        fetch: async (url: string, options: RequestInit) => {
+            const target = new URL(url, 'https://fixture.invalid/base/');
+            if (!target.pathname.startsWith(`/base${PREFIX}/`)) throw new Error('Router URL lost the base path');
+            return Response.json(await request(target.pathname.slice(`/base${PREFIX}`.length) + target.search, options));
+        }
     });
     if (!view) throw new Error('Missing Router slot');
     return view;

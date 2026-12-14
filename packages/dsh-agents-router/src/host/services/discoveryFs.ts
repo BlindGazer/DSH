@@ -175,6 +175,7 @@ async function parseRuleFile(
             hash,
             sourcePath,
             filePath,
+            canonicalPath: canonical,
             area,
             ...metadata,
             content

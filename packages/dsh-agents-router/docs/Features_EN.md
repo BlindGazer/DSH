@@ -114,7 +114,7 @@ The host runs in Cordis. The interface uses React, builds use Vite, and tests us
 Three-layer modular architecture:
 
 - `src/shared/` - models, constants, validators, localization (no Node.js or React).
-- `src/host/` - server logic: rule discovery, selection, isolation, `/agents-router` API.
+- `src/host/` - server logic: rule discovery, selection, isolation, owner-only `/api/agents-router` API. Revealing a rule in the file manager requires `desktopFiles` support. The tab, rules and settings also work without it.
 - `src/client/` - React UI: settings, router panel, diagnostics, catalog, memory.
 
 Both `host` and `client` use modules from `shared`. The host does not import client code or React.

@@ -55,6 +55,11 @@ test('retries state loading after a request error', async () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
 });
 
+test.each([401, 403, 404])('reports a non-JSON Connection error as HTTP %i', async status => {
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValueOnce(new Response('unavailable', { status })));
+    await expect(routerApi.loadState('session-1', new AbortController().signal)).rejects.toThrow(`HTTP ${status}`);
+});
+
 test('passes cancellation through to the state request', async () => {
     const fetchMock = vi.fn<typeof fetch>(
         (_input, init) =>
