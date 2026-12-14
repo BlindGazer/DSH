@@ -12,7 +12,7 @@ function plugin(name = 'dsh-workspace-manager', entry = './lib/index.js') {
             name: `@kalex/${name}`,
             main,
             engines: { dsh: '>=0.3.0-rc.1' },
-            dsh: { bundle: { patch: './cordis.patch.yml' } },
+            dsh: { bundle: { patch: './cordis.patch.yml' }, client: { platform: 'web' } },
             exports: { '.': main, './client': { default: './lib/client.js' }, './cordis.patch.yml': './cordis.patch.yml' }
         }),
         'cordis.patch.yml': `- insert:\n    - id: ${name}\n      name: '${entry}'`,
@@ -35,6 +35,22 @@ describe('archive contract', () => {
         expect(() => inspect({ ...files, 'package.json': files['package.json'].replace('>=0.3.0-rc.1', range) })).toThrow(
             'invalid plugin manifest'
         );
+    });
+
+    it.each(['{}', '{"platform":"desktop"}'])('rejects client metadata %s', client => {
+        const files = plugin();
+        expect(() => inspect({ ...files, 'package.json': files['package.json'].replace('{"platform":"web"}', client) })).toThrow(
+            'invalid plugin manifest'
+        );
+    });
+
+    it('rejects a client import that disagrees with the DSH entry', () => {
+        const files = plugin();
+        const manifest = files['package.json'].replace(
+            '"default":"./lib/client.js"',
+            '"import":"./lib/missing.js","default":"./lib/client.js"'
+        );
+        expect(() => inspect({ ...files, 'package.json': manifest })).toThrow('invalid client entry');
     });
 
     it.each(['../lib/index.js', './lib/client.js', '@kalex/dsh-logger'])('rejects wrong patch entry %s', entry => {

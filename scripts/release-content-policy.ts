@@ -8,14 +8,25 @@ const metadata = /^(?:package\.json|README\.md|LICEN[CS]E(?:\.md)?|cordis\.patch
 const declaration = /\.d\.[cm]?ts$/i;
 const mapComment = /\/\/[#@]\s*sourceMappingURL\s*=|\/\*[#@]\s*sourceMappingURL\s*=/;
 
+interface ConditionalEntry {
+    default?: string;
+    import?: string;
+    types?: string;
+}
+
+function matchesEntry(entry: string | ConditionalEntry | undefined, path: string): boolean {
+    if (typeof entry === 'string') return entry === path;
+    return entry?.default === path && (entry.import === undefined || entry.import === path);
+}
+
 interface ReleaseManifest {
     readonly name: string;
     readonly version: string;
     readonly main: string;
     readonly types?: string;
-    readonly exports?: Record<string, string | { default?: string; import?: string; types?: string }>;
+    readonly exports?: Record<string, string | ConditionalEntry>;
     readonly engines?: { dsh?: string };
-    readonly dsh?: { bundle?: { patch?: string } };
+    readonly dsh?: { bundle?: { patch?: string }; client?: { platform?: string } };
 }
 
 export function checkArchive(packageName: string, files: readonly string[], read: (path: string) => string): ReleaseManifest {
@@ -26,13 +37,7 @@ export function checkArchive(packageName: string, files: readonly string[], read
     const manifest: ReleaseManifest = JSON.parse(requireFile('package.json'));
     const main = packageName === 'dsh-logger' ? './lib/plugin.js' : './lib/index.js';
     const root = manifest.exports?.['.'];
-    const target = typeof root === 'string' ? root : root?.default;
-    if (
-        manifest.name !== `@kalex/${packageName}` ||
-        manifest.main !== main ||
-        target !== main ||
-        (typeof root === 'object' && root.import !== undefined && root.import !== main)
-    ) {
+    if (manifest.name !== `@kalex/${packageName}` || manifest.main !== main || !matchesEntry(root, main)) {
         throw new Error(`${packageName}: invalid package name or entry`);
     }
     if (declarations.has(packageName)) {
@@ -48,6 +53,7 @@ export function checkArchive(packageName: string, files: readonly string[], read
     } else {
         if (
             manifest.engines?.dsh !== '>=0.3.0-rc.1' ||
+            manifest.dsh?.client?.platform !== 'web' ||
             manifest.types !== undefined ||
             (typeof root === 'object' && root.types !== undefined)
         ) {
@@ -69,9 +75,7 @@ export function checkArchive(packageName: string, files: readonly string[], read
         ) {
             throw new Error(`${packageName}: invalid Cordis entry`);
         }
-        const client = manifest.exports?.['./client'];
-        if ((typeof client === 'string' ? client : client?.default) !== './lib/client.js')
-            throw new Error(`${packageName}: invalid client entry`);
+        if (!matchesEntry(manifest.exports?.['./client'], './lib/client.js')) throw new Error(`${packageName}: invalid client entry`);
         requireFile('lib/client.js');
     }
     requireFile(main.slice(2));
