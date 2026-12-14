@@ -3,6 +3,9 @@ export const loggerDictionaries = {
         title: 'DSH logger',
         defaultLevel: 'Default level',
         fileLimitHelp: 'A separate limit for each plugin file.',
+        sanitizerRequired: 'Required masking rules (read-only)',
+        sanitizerRequiredHelp:
+            'Key names match regardless of case or separators, for example accountId, account_id and ACCOUNT-ID. The access and refresh rules match whole names only. Values of code and state are masked only for OAuth.',
         sanitizerGlobal: 'Global collections for all plugins. Base protection is always enabled.',
         saving: 'Saving logger settings...',
         reloadTitle: 'Reload logger settings?',
@@ -92,6 +95,9 @@ export const loggerDictionaries = {
         title: 'DSH logger',
         defaultLevel: 'Уровень по умолчанию',
         fileLimitHelp: 'Отдельный лимит для каждого файла плагина',
+        sanitizerRequired: 'Обязательные правила скрытия данных (только для чтения)',
+        sanitizerRequiredHelp:
+            'Регистр и разделители в именах ключей не важны: например, accountId, account_id и ACCOUNT-ID равнозначны. Правила access и refresh действуют только при полном совпадении имени. Значения code и state скрываются только для OAuth.',
         sanitizerGlobal: 'Общие коллекции для всех плагинов. Базовая защита всегда включена.',
         saving: 'Сохранение настроек логирования...',
         reloadTitle: 'Перезагрузить настройки логирования?',

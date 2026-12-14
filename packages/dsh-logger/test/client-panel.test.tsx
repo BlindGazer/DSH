@@ -7,6 +7,7 @@ import { TestId } from '../../dsh-core/src/constants/testId.ts';
 import type { LoggerManagementPanelProps } from '../src/client/LoggerManagementPanel.tsx';
 import type { LoggerConfig } from '../src/shared/index.ts';
 import { loggerDictionaries } from '../src/shared/localization.ts';
+import { BASE_KEYS } from '../src/shared/redaction.ts';
 import { LoggerConfigSchema, type LoggerSettingsRemote } from '../src/shared/remote.ts';
 
 let root: Root | undefined;
@@ -504,6 +505,19 @@ describe('approved LoggerManagementPanel integration', () => {
         click(button('Close'));
         expect(document.querySelector('aside')).toBeNull();
         expect(input('Maximum file size, MiB').value).toBe('23');
+    });
+    it.each(['en', 'ru'] as const)('shows read-only masking rules in global settings but not in plugin settings in %s', async locale => {
+        const text = loggerDictionaries[locale];
+        const panel = await renderPanel({ enabled: true }, { packageNames: ['pkg'], text: key => text[key] });
+        click(button(`pkg: ${text.configure}`));
+
+        const heading = [...scopeRoot('Global').querySelectorAll('h3')].find(item => item.textContent === text.sanitizerRequired);
+        const rules = heading?.parentElement;
+        expect(rules?.querySelector('code')?.textContent).toBe(BASE_KEYS.join(', '));
+        expect(rules?.textContent).toContain(text.sanitizerRequiredHelp);
+        expect(rules?.querySelector('input, textarea, button, [contenteditable]')).toBeNull();
+        expect(scopeRoot('pkg').textContent).not.toContain(text.sanitizerRequired);
+        expect(panel.config().sanitizer).toBeUndefined();
     });
     it.each(['en', 'ru'] as const)('shows override levels and distinct global/plugin protection help in %s', async locale => {
         const text = loggerDictionaries[locale];

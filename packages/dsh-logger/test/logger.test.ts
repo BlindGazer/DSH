@@ -43,7 +43,11 @@ describe('dsh logger contract', () => {
         expect(result).toEqual({
             deep: { one: { two: { three: { four: { five: { six: { seven: { eight: '[Truncated]' } } } } } } } },
             nested: {},
-            values: ['[BigInt]', { name: 'Error', message: 'boom' }, { name: 'ok', self: '[Circular]' }]
+            values: [
+                '[BigInt]',
+                { name: 'Error', message: 'boom', stack: expect.stringContaining('boom') },
+                { name: 'ok', self: '[Circular]' }
+            ]
         });
     });
 
@@ -57,6 +61,52 @@ describe('dsh logger contract', () => {
             expect(value.negativeZero).toBe(0);
         }
         expect(serializeJson({ value: 1n })).toBe('{"value":"[BigInt]"}');
+    });
+
+    it('applies live rules to raw diagnostics only after the level gate, without changing the caller error', ({ onTestFinished }) => {
+        const directory = mkdtempSync(join(testTempDir(), 'logger-diagnostic-'));
+        onTestFinished(() => rmSync(directory, { recursive: true, force: true }));
+        const service = new LoggerService({ profilePath: directory });
+        const logger = service.getLogger({ packageName: 'fixture' }, 'host');
+        const path = join(directory, 'logs');
+        const message = 'Rejected accountId=omit';
+        const error = new Error(message, { cause: new Error('token=omit') });
+        const stack = vi.fn(() => `Error: ${message}\n    at parse`);
+        Object.defineProperty(error, 'stack', { get: stack });
+        const record: DshLogRecord = { event: 'failed', level: 'warn', data: { httpStatus: 403 }, diagnostic: { message, error } };
+        logger.record(record);
+        service.load({ enabled: true, path, level: 'error' });
+        logger.record(record);
+        expect(stack).not.toHaveBeenCalled();
+        service.load({ enabled: true, path });
+        logger.record(record);
+        service.load({ enabled: true, path, sanitizer: { paths: ['error.stack', 'error.cause'] } });
+        logger.record(record);
+        service.unload();
+        logger.record(record);
+        expect(stack).toHaveBeenCalledOnce();
+        expect(error.message).toBe(message);
+        const lines = readFileSync(join(path, 'fixture.jsonl'), 'utf8');
+        expect(lines).not.toContain('omit');
+        const masked = 'Rejected accountId=[Redacted]';
+        expect(
+            lines
+                .trim()
+                .split('\n')
+                .map(line => JSON.parse(line).data)
+        ).toEqual([
+            {
+                httpStatus: 403,
+                message: masked,
+                error: {
+                    name: 'Error',
+                    message: masked,
+                    stack: expect.stringContaining('at parse'),
+                    cause: expect.objectContaining({ message: 'token=[Redacted]' })
+                }
+            },
+            { httpStatus: 403, message: masked, error: { name: 'Error', message: masked } }
+        ]);
     });
 
     it('activates issued scoped logger after load and resets on unload', () => {

@@ -40,6 +40,15 @@ describe('internal source sharing boundaries', () => {
             }
         }
     });
+    it('uses only the public logger-core entry, including for type-only imports', () => {
+        for (const name of packages.filter(packageName => packageName !== 'dsh-logger-core')) {
+            for (const file of sources(join(root, 'packages', name, 'src'))) {
+                for (const [, specifier] of readFileSync(file, 'utf8').matchAll(imports)) {
+                    if (specifier.includes('dsh-logger-core')) expect(specifier, file).toBe('@kalex/dsh-logger-core');
+                }
+            }
+        }
+    });
     it('does not import the manager implementation from consumers', () => {
         for (const name of packages.filter(packageName => packageName !== 'dsh-logger')) {
             for (const file of sources(join(root, 'packages', name, 'src'))) {

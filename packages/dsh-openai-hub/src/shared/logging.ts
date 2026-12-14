@@ -123,6 +123,11 @@ export const OpenAIHubNetworkErrorSchema = z.enum([
     'UND_ERR_CONNECT_TIMEOUT',
     'UND_ERR_HEADERS_TIMEOUT',
     'UND_ERR_BODY_TIMEOUT',
+    'UND_ERR_SOCKET',
+    'ENETUNREACH',
+    'EHOSTUNREACH',
+    'EPIPE',
+    'PROXY_AUTH_REQUIRED',
     'ENOTFOUND',
     'EAI_AGAIN',
     'ECONNREFUSED',
@@ -131,6 +136,31 @@ export const OpenAIHubNetworkErrorSchema = z.enum([
     'CERT_HAS_EXPIRED',
     'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
     'DEPTH_ZERO_SELF_SIGNED_CERT',
+    'other'
+]);
+export const ProviderFailureCodeSchema = z.enum([
+    'ABORTED',
+    'AUTH',
+    'MISSING_CREDENTIAL',
+    'QUOTA_EXCEEDED',
+    'RATE_LIMIT',
+    'TIMEOUT',
+    'TRANSPORT',
+    'SERVER',
+    'INVALID_REQUEST',
+    'CONTEXT_WINDOW_EXCEEDED',
+    'EMPTY_RESPONSE',
+    'STREAM_CLOSED',
+    'INVALID_TOOL_ARGUMENTS',
+    'MALFORMED_RESPONSE',
+    'REQUEST_HEADERS',
+    'IMAGE_OFFLOAD_REQUIRED',
+    'IMAGE_REQUEST_TOO_LARGE',
+    'UNSUPPORTED_CONTENT',
+    'UNSUPPORTED_OPTION',
+    'UNSUPPORTED_REASONING_EFFORT',
+    'MODEL_UNSUPPORTED',
+    'PI_AI_ERROR',
     'other'
 ]);
 const OpenAIHubLogFieldsSchema = z
@@ -145,6 +175,21 @@ const OpenAIHubLogFieldsSchema = z
         count: z.number().int().nonnegative().max(100_000).optional(),
         endpoint: z.enum(['codex_models', 'oauth_token', 'oauth_device_code', 'oauth_device_poll']).optional(),
         httpStatus: z.number().int().min(100).max(599).optional(),
+        requestId: z.string().uuid().optional(),
+        requestStage: z.enum(['before_fetch', 'fetch', 'http_response', 'stream']).optional(),
+        failureSource: z.enum(['finish', 'exception']).optional(),
+        failureCode: ProviderFailureCodeSchema.optional(),
+        failureReason: z
+            .enum([
+                'proxy_auth_required',
+                'missing_account_id',
+                'no_response_body',
+                'invalid_json',
+                'stream_interrupted',
+                'pending',
+                'deferred'
+            ])
+            .optional(),
         responseShape: z.enum(['models', 'data', 'invalid']).optional(),
         requestJson: OpenAIHubLogRequestJsonSchema.optional(),
         responseJson: OpenAIHubLogResponseJsonSchema.optional(),
@@ -193,11 +238,17 @@ const OpenAIHubLogFieldsSchema = z
     })
     .strict();
 export const OpenAIHubClientLogEventSchema = OpenAIHubLogFieldsSchema;
-export const OpenAIHubLogRecordSchema = OpenAIHubLogFieldsSchema.extend({
+// Событие внутри Host может содержать исключение. Клиенту доступны только поля строгой схемы выше.
+const HostLogFieldsSchema = OpenAIHubLogFieldsSchema.extend({
+    message: z.string().optional(),
+    error: z.instanceof(Error).optional()
+});
+export const OpenAIHubLogRecordSchema = HostLogFieldsSchema.extend({
+    error: z.json().optional(),
     timestamp: z.string().datetime(),
     source: z.enum(['client', 'host'])
 }).strict();
-export type OpenAIHubLogEvent = z.infer<typeof OpenAIHubLogFieldsSchema>;
+export type OpenAIHubLogEvent = z.infer<typeof HostLogFieldsSchema>;
 export type OpenAIHubClientLogEvent = z.infer<typeof OpenAIHubClientLogEventSchema>;
 export type OpenAIHubLogRecord = z.infer<typeof OpenAIHubLogRecordSchema>;
 export type OpenAIHubLogSettings = z.infer<typeof OpenAIHubLogSettingsSchema>;

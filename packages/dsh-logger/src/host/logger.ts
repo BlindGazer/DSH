@@ -2,6 +2,7 @@ import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, re
 import { dirname, join } from 'node:path';
 import { type DshLogger, type DshLogRecord, type JsonValue, type LogSource, NOOP_LOGGER } from '@kalex/dsh-logger-core';
 import { DEFAULT_LEVEL, DEFAULT_MAX_FILE_BYTES, type LoggerConfig, type LoggerPolicy } from '../shared/index.ts';
+import { sanitizeText } from '../shared/redaction.ts';
 import { sanitizeValue } from '../shared/sanitize.ts';
 
 const LOCK_TIMEOUT_MS = 5_000;
@@ -31,23 +32,32 @@ export function createLogger(options: LoggerRuntimeOptions): DshLogger {
     return {
         record(record: DshLogRecord): void {
             try {
-                if (!record.event || !isLevelAllowed(record.level ?? DEFAULT_LEVEL, level)) return;
+                if (!isLevelAllowed(record.level ?? DEFAULT_LEVEL, level) || !record.event) return;
+                const diagnostic = options.source === 'host' ? record.diagnostic : undefined;
+                const data = record.data;
+                const payload = diagnostic
+                    ? {
+                          ...(data === undefined
+                              ? {}
+                              : data !== null && typeof data === 'object' && !Array.isArray(data)
+                                ? data
+                                : { value: data }),
+                          message: diagnostic.message,
+                          ...(diagnostic.error ? { error: diagnostic.error } : {})
+                      }
+                    : data;
                 const envelope = {
-                    event: record.event,
+                    event: sanitizeText(record.event),
                     level: record.level ?? DEFAULT_LEVEL,
                     packageName: options.packageName,
                     source: options.source,
-                    ...(record.phase ? { phase: record.phase } : {}),
-                    ...(record.operation ? { operation: record.operation } : {}),
-                    ...(record.data !== undefined ? { data: sanitizeValue(record.data, mergeRules(config, policy)) } : {})
+                    ...(record.phase ? { phase: sanitizeText(record.phase) } : {}),
+                    ...(record.operation ? { operation: sanitizeText(record.operation) } : {}),
+                    ...(payload !== undefined ? { data: sanitizeValue(payload, mergeRules(config, policy)) } : {})
                 };
                 const line = `${JSON.stringify(envelope)}\n`;
-                if (Buffer.byteLength(line) > maxBytes) {
-                    const truncated = truncateEnvelope(envelope, maxBytes);
-                    if (truncated !== undefined) appendLine(file, `${JSON.stringify(truncated)}\n`, maxBytes);
-                    return;
-                }
-                appendLine(file, line, maxBytes);
+                const output = Buffer.byteLength(line) <= maxBytes ? line : truncateEnvelope(envelope, maxBytes);
+                if (output !== undefined) appendLine(file, output, maxBytes);
             } catch {
                 return;
             }
@@ -55,32 +65,84 @@ export function createLogger(options: LoggerRuntimeOptions): DshLogger {
     };
 }
 
-type LoggerEnvelope = { readonly [key: string]: JsonValue };
+const marker = '[Truncated]';
 
-function truncateEnvelope(envelope: LoggerEnvelope, maxBytes: number): LoggerEnvelope | undefined {
-    const marker = '[Truncated]';
+function truncateEnvelope(envelope: Readonly<Record<string, JsonValue>>, maxBytes: number): string | undefined {
     const data = envelope.data;
-    if (typeof data === 'string') {
-        for (let length = data.length; length >= 0; length -= 1) {
-            const candidate = { ...envelope, data: `${data.slice(0, length)}${marker}` };
-            if (Buffer.byteLength(JSON.stringify(candidate)) + 1 <= maxBytes) return candidate;
+    if (data === undefined) return undefined;
+    const lineFor = (value: JsonValue) => `${JSON.stringify({ ...envelope, data: value })}\n`;
+    const fallback = lineFor(marker);
+    if (Buffer.byteLength(fallback) > maxBytes) return undefined;
+    const marked = (value: JsonValue) => {
+        if (Array.isArray(value)) return lineFor([...value, marker]);
+        if (value !== null && typeof value === 'object') return lineFor({ ...value, _truncated: marker });
+        return fallback;
+    };
+
+    // Один проход на группу полей, включая вложенные ошибки внутри массивов.
+    const render = (limit: number, priority: number, keepCauses = false) => {
+        let remaining = limit;
+        function visit(value: JsonValue, key: string, topLevel = false): JsonValue | undefined {
+            if (key === 'stack' || (!keepCauses && key === 'cause')) return undefined;
+            if (Array.isArray(value) && value.length) {
+                const items = value.map(item => visit(item, '')).filter(item => item !== undefined);
+                return items.length ? items : undefined;
+            }
+            if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+                const entries = Object.entries(value);
+                if (entries.length) {
+                    const fields: Record<string, JsonValue> = {};
+                    for (const [name, child] of entries) {
+                        const kept = visit(child, name, value === data);
+                        if (kept !== undefined) fields[name] = kept;
+                    }
+                    return Object.keys(fields).length ? fields : undefined;
+                }
+            }
+            const rank = /^(?:code|errorCode|failureCode|providerCode)$/i.test(key)
+                ? 3
+                : /^(?:message|errorMessage|failureMessage|providerMessage)$/i.test(key)
+                  ? topLevel
+                      ? 2
+                      : 1
+                  : 0;
+            if (rank !== priority) return rank > priority ? value : undefined;
+            if (remaining <= 0) return undefined;
+            if (typeof value !== 'string') {
+                remaining -= 1;
+                return value;
+            }
+            const chars = Array.from(value);
+            const count = remaining;
+            remaining -= chars.length + 1;
+            return chars.length <= count ? value : chars.slice(0, count).join('');
+        }
+        if (typeof data === 'string') return lineFor(Array.from(data).slice(0, limit).join('') + marker);
+        return marked(visit(data, '') ?? null);
+    };
+    if (typeof data === 'object' && data !== null) {
+        for (const keepCauses of [true, false]) {
+            const line = render(0, -1, keepCauses);
+            if (Buffer.byteLength(line) <= maxBytes) return line;
         }
     }
-    if (Array.isArray(data)) {
-        for (let length = data.length; length >= 0; length -= 1) {
-            const candidate = { ...envelope, data: [...data.slice(0, length), marker] };
-            if (Buffer.byteLength(JSON.stringify(candidate)) + 1 <= maxBytes) return candidate;
+    // Бинарный поиск вместо сериализации после каждого удаления.
+    for (const priority of [0, 1, 2, 3]) {
+        let best = render(0, priority);
+        if (Buffer.byteLength(best) > maxBytes) continue;
+        let low = 0;
+        let high = maxBytes;
+        while (low < high) {
+            const middle = Math.ceil((low + high) / 2);
+            const line = render(middle, priority);
+            if (Buffer.byteLength(line) <= maxBytes) {
+                best = line;
+                low = middle;
+            } else high = middle - 1;
         }
+        return best;
     }
-    if (typeof data === 'object' && data !== undefined && data !== null && !Array.isArray(data)) {
-        const entries = Object.entries(data);
-        for (let length = entries.length; length >= 0; length -= 1) {
-            const candidate = { ...envelope, data: { ...Object.fromEntries(entries.slice(0, length)), _truncated: marker } };
-            if (Buffer.byteLength(JSON.stringify(candidate)) + 1 <= maxBytes) return candidate;
-        }
-    }
-    const fallback = { ...envelope, data: marker };
-    return Buffer.byteLength(JSON.stringify(fallback)) <= maxBytes ? fallback : undefined;
+    return fallback;
 }
 
 function appendLine(file: string, line: string, maxBytes: number): void {

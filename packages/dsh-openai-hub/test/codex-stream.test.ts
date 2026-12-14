@@ -8,7 +8,9 @@ import { testTempDir } from '../../test-temp.ts';
 import { AccountsRuntime } from '../src/host/accounts-runtime.ts';
 import { localCatalog } from '../src/host/catalog.ts';
 import { HubAdapter } from '../src/host/hub-adapter.ts';
+import { createHubLogger } from '../src/host/logging.ts';
 import { credentialRefForAccount, ProviderRoute } from '../src/shared/constants/runtime.ts';
+import { OpenAIHubLogRecordSchema } from '../src/shared/logging.ts';
 
 const accountId = 'synthetic-account';
 const call = { type: 'function_call', id: 'fc_lookup', call_id: 'call_lookup', name: 'lookup' };
@@ -194,16 +196,153 @@ describe('OpenAI Hub with the Codex SSE transport', () => {
         expect(cancel).toHaveBeenCalledOnce();
     });
 
-    it('rejects malformed JSON without publishing a tool call or exposing provider details in the failure', async () => {
+    it('closes the diagnostic when the consumer stops reading early', async () => {
+        const { adapter, options, logging } = setup(sse(textEvents));
+        for await (const chunk of adapter.stream(options)) if (chunk.type === 'text-delta') break;
+        expect(logging.mock.calls.at(-1)?.[0]).toMatchObject({ phase: 'stopped', requestId: logging.mock.calls[0]?.[0].requestId });
+    });
+
+    it('distinguishes a truncated Codex response from a local failure', async () => {
+        const { adapter, options, logging } = setup(sse(textEvents.slice(0, 2)));
+        await collect(adapter.stream(options));
+        expect(logging.mock.calls.at(-1)?.[0]).toMatchObject({
+            phase: 'failed',
+            requestStage: 'stream',
+            failureReason: 'stream_interrupted'
+        });
+    });
+
+    it('returns the same provider failure without a logger and with a working or broken receiver', async () => {
+        const original = 'Rejected accountId=omit';
+        const { adapter, options, logging } = setup(
+            ...Array.from({ length: 3 }, () => Response.json({ error: { message: original } }, { status: 400 }))
+        );
+        const record = vi.fn();
+        for (const receiver of [
+            undefined,
+            { record },
+            {
+                record: () => {
+                    throw new Error('receiver failed');
+                }
+            }
+        ]) {
+            logging.mockImplementation(createHubLogger(receiver));
+            const chunks = await collect(adapter.stream(options));
+            expect(chunks.at(-1)).toMatchObject({ reason: { kind: 'error', failure: { message: `OpenAI Hub: ${original}` } } });
+        }
+        expect(record).toHaveBeenCalledTimes(2);
+        const failure = record.mock.calls.at(-1)?.[0];
+        expect(failure.diagnostic.message).toBe(original);
+        expect(JSON.stringify(failure.data)).not.toContain('omit');
+    });
+
+    it('records a socket reset after HTTP 200 without reading the stream twice', async () => {
+        const body = new ReadableStream<Uint8Array>({
+            pull(controller) {
+                controller.error(new TypeError('terminated', { cause: Object.assign(new Error('private-host'), { code: 'ECONNRESET' }) }));
+            }
+        });
+        const { adapter, options, logging } = setup(new Response(body, { headers: { 'content-type': 'text/event-stream' } }));
+        await collect(adapter.stream(options));
+        expect(logging.mock.calls.at(-1)?.[0]).toMatchObject({
+            phase: 'failed',
+            httpStatus: 200,
+            requestStage: 'stream',
+            networkError: 'ECONNRESET'
+        });
+        expect(logging.mock.calls.at(-1)?.[0].error).toMatchObject({
+            stack: expect.stringContaining('terminated'),
+            cause: { code: 'ECONNRESET', message: 'private-host' }
+        });
+    });
+
+    it('keeps the actual HTTP status when Codex replaces the upstream error text', async () => {
+        const { adapter, options, logging } = setup(Response.json({ error: { message: 'private-detail' } }, { status: 407 }));
+        const chunks = await collect(adapter.stream(options));
+        expect(chunks.at(-1)).toMatchObject({
+            reason: { failure: { message: 'OpenAI Hub: private-detail' } }
+        });
+        const started = logging.mock.calls[0]?.[0];
+        expect(started?.requestId).toBeTruthy();
+        expect(logging.mock.calls.at(-1)?.[0]).toMatchObject({
+            phase: 'failed',
+            requestId: started?.requestId,
+            httpStatus: 407,
+            requestStage: 'http_response',
+            failureReason: 'proxy_auth_required'
+        });
+        const failed = logging.mock.calls.at(-1)?.[0];
+        if (!failed) throw new Error('Missing failure');
+        const record = vi.fn();
+        await createHubLogger({ record })(failed);
+        expect(record).toHaveBeenCalledWith(expect.objectContaining({ level: 'error', event: 'provider_request' }));
+        const data = record.mock.calls[0]?.[0].data;
+        expect(OpenAIHubLogRecordSchema.parse({ ...data, source: 'host' })).toMatchObject({
+            httpStatus: 407,
+            requestId: started?.requestId
+        });
+        expect(data).not.toHaveProperty('message');
+        expect(record.mock.calls[0]?.[0].diagnostic.message).toBe('private-detail');
+    });
+
+    it('keeps nested transport errors separate for concurrent streams of the same prepared call', async () => {
+        const { adapter, options, logging } = setup();
+        const prepared = await adapter.prepareCall(options.provider, options.model);
+        const error = new TypeError('private-fetch', { cause: Object.assign(new Error('private-host'), { code: 'ECONNREFUSED' }) });
+        vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockRejectedValueOnce(error).mockResolvedValueOnce(sse(textEvents)));
+        await Promise.all([collect(prepared.stream(options)), collect(prepared.stream(options))]);
+        const events = logging.mock.calls.map(([event]) => event);
+        const failed = events.find(event => event.phase === 'failed');
+        const success = events.find(event => event.phase === 'completed');
+        expect(failed).toMatchObject({
+            requestStage: 'fetch',
+            networkError: 'ECONNREFUSED',
+            errorCauses: [
+                { name: 'TypeError', code: 'other' },
+                { name: 'Error', code: 'ECONNREFUSED' }
+            ]
+        });
+        expect(success?.requestId).toBeTruthy();
+        expect(success?.requestId).not.toBe(failed?.requestId);
+        expect(success).not.toHaveProperty('networkError');
+        expect(failed?.error).toBe(error);
+        if (!failed) throw new Error('Missing failure');
+        const record = vi.fn();
+        await createHubLogger({ record })(failed);
+        const forwarded = record.mock.calls[0]?.[0];
+        expect(forwarded.diagnostic.error).toBe(error);
+        expect(forwarded.data).not.toHaveProperty('error');
+        expect(forwarded.data).not.toHaveProperty('message');
+        expect(success).not.toHaveProperty('error');
+    });
+
+    it('keeps the original parser message in chat without publishing a malformed tool call', async () => {
         const { adapter, options, requests, logging } = setup(sse(toolEvents('{"key":"private-detail"')));
         const chunks: StreamChunk[] = [];
         const consume = async () => {
             for await (const chunk of adapter.stream(options)) chunks.push(chunk);
         };
-        const failure = { code: 'INVALID_TOOL_ARGUMENTS', message: 'OpenAI Hub request failed: model returned invalid tool arguments' };
+        const failure = {
+            code: 'INVALID_TOOL_ARGUMENTS',
+            message: expect.stringMatching(
+                /^OpenAI Hub: Tool call "lookup": .*position \d+.*\n\nReceived arguments:\n\{"key":"private-detail"$/
+            )
+        };
         await expect(consume()).rejects.toMatchObject({ ...failure, failure });
-        expect(logging).toHaveBeenLastCalledWith(expect.objectContaining({ event: 'provider_request', phase: 'failed' }));
-        expect(JSON.stringify(logging.mock.calls)).not.toContain('private-detail');
+        expect(logging).toHaveBeenLastCalledWith(
+            expect.objectContaining({
+                event: 'provider_request',
+                phase: 'failed',
+                failureSource: 'exception',
+                failureCode: 'INVALID_TOOL_ARGUMENTS',
+                requestStage: 'stream',
+                httpStatus: 200
+            })
+        );
+        const failed = logging.mock.calls.at(-1)?.[0];
+        expect(failed?.message).toContain('private-detail');
+        expect(failed?.error).toBeInstanceOf(Error);
         expect(chunks.map(chunk => chunk.type)).toEqual(['block-start', 'tool-call-delta', 'usage']);
         expect(requests).toHaveLength(1);
     });

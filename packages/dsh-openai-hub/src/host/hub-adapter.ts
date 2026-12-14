@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { Context } from '@deepseek-ai/cordis';
 import type {
     GenerateOptions,
@@ -13,8 +14,11 @@ import { PiAiAdapter } from '@deepseek-ai/dsh-llm-pi-ai';
 import { accountName } from '../shared/accountIdentity.ts';
 import { type AccountConfig, duplicateModelIds, modelName, splitModelId } from '../shared/accounts.ts';
 import { ProviderRoute } from '../shared/constants/runtime.ts';
+import { type OpenAIHubLogEvent, ProviderFailureCodeSchema } from '../shared/logging.ts';
 import type { AccountsRuntime } from './accounts-runtime.ts';
 import type { HubLogger } from './logging.ts';
+import { observeRequest } from './network.ts';
+import { networkDiagnostic } from './oauth-network-error.ts';
 import { createCodexProvider } from './provider.ts';
 
 const failureDescriptions = new Map([
@@ -40,18 +44,37 @@ const failureDescriptions = new Map([
     ['UNSUPPORTED_REASONING_EFFORT', 'model does not support the selected reasoning effort']
 ]);
 
-function publicRequestFailure({ code, status, message, providerRetryAfterMs, offloadImages }: LlmFailure): LlmFailure {
-    // Ответ провайдера может содержать токены или данные запроса, поэтому наружу идут только готовые описания и HTTP-статус.
-    const httpStatus = status ?? Number(/^([45]\d{2})(?:\s|:|$)/.exec(message)?.[1]);
-    const statusLabel = Number.isInteger(httpStatus) && httpStatus >= 400 && httpStatus <= 599 ? `HTTP ${httpStatus}` : '';
-    const description =
-        failureDescriptions.get(code) ??
-        (/^Failed to extract accountId from token$/.test(message) ? 'cannot identify the account; sign in again' : undefined) ??
-        (/^No response body$/.test(message) ? 'server returned no response body' : undefined);
-    const detail = [statusLabel, description].filter(Boolean).join(' - ');
+function failureStatus({ status, message }: LlmFailure) {
+    const value = status ?? Number(/^([45]\d{2})(?:\s|:|$)/.exec(message)?.[1]);
+    return Number.isInteger(value) && value >= 400 && value <= 599 ? value : undefined;
+}
+
+function failureReason({ message }: LlmFailure, detail: Partial<OpenAIHubLogEvent>): OpenAIHubLogEvent['failureReason'] {
+    if (detail.httpStatus === 407 || detail.networkError === 'PROXY_AUTH_REQUIRED' || /^Proxy Authentication Required/i.test(message))
+        return 'proxy_auth_required';
+    if (message === 'Failed to extract accountId from token') return 'missing_account_id';
+    if (message === 'No response body') return 'no_response_body';
+    if (/^pi-ai stream for model .* ended pending$/.test(message)) return 'pending';
+    if (/^pi-ai deferred response for model .* is not supported$/.test(message)) return 'deferred';
+    if (/^(?:Unexpected end of JSON input|Unexpected token .*not valid JSON)/i.test(message)) return 'invalid_json';
+    if (/^(?:terminated|premature close|(?:OpenAI Responses |Codex )?stream ended (?:before|without)\b)/i.test(message))
+        return 'stream_interrupted';
+    return undefined;
+}
+
+function failureMessage(failure: LlmFailure, httpStatus: number | undefined, reason: OpenAIHubLogEvent['failureReason']) {
+    const message = failure.message.replace(/^OpenAI Hub:\s+/i, '');
+    if (message.trim()) return message;
+    const status = httpStatus && httpStatus >= 400 ? `HTTP ${httpStatus}` : '';
+    const description = reason === 'proxy_auth_required' ? 'proxy authentication required' : failureDescriptions.get(failure.code);
+    return [status, description].filter(Boolean).join(' - ') || 'Provider returned no error message';
+}
+
+function publicRequestFailure(failure: LlmFailure, message: string): LlmFailure {
+    const { code, status, providerRetryAfterMs, offloadImages } = failure;
     return {
         code,
-        message: `OpenAI Hub request failed: ${detail || 'provider did not return a recognized error reason'}`,
+        message: `OpenAI Hub: ${message}`,
         ...(status === undefined ? {} : { status }),
         ...(providerRetryAfterMs === undefined ? {} : { providerRetryAfterMs }),
         ...(offloadImages === undefined ? {} : { offloadImages })
@@ -145,7 +168,7 @@ export class HubAdapter extends LlmAdapter {
                 try {
                     return (await this.runtime.credentials.valid(account.config, () => this.runtime.current(account, accountLabel))).access;
                 } catch {
-                    throw new LlmError('OpenAI Hub account requires sign-in', 'MISSING_CREDENTIAL');
+                    throw new LlmError('account requires sign-in', 'MISSING_CREDENTIAL');
                 }
             },
             resolveAttachments: () => this.ctx.get('attachments')
@@ -195,59 +218,68 @@ export class HubAdapter extends LlmAdapter {
                         return message;
                     return { ...message, source: { ...message.source, model: resolved.upstreamModelId } };
                 });
-                return this.safeStream(
-                    prepared.stream({ ...options, messages, provider: ProviderRoute, model: resolved.upstreamModelId }),
-                    resolved.accountLabel
-                );
+                const call = { ...options, messages, provider: ProviderRoute, model: resolved.upstreamModelId };
+                return this.safeStream(() => prepared.stream(call), resolved.accountLabel);
             }
         };
     }
-    private async *safeStream(stream: AsyncIterable<StreamChunk>, accountLabel: string): AsyncIterable<StreamChunk> {
+    private async *safeStream(open: () => AsyncIterable<StreamChunk>, accountLabel: string): AsyncIterable<StreamChunk> {
         const startedAt = Date.now();
+        const request = { event: 'provider_request', requestId: randomUUID(), accountLabel } as const;
         let failed = false;
-        await this.logging({ event: 'provider_request', phase: 'started', accountLabel });
-        try {
-            for await (const chunk of stream) {
-                if (chunk.type === 'finish' && (chunk.reason.kind === 'error' || chunk.reason.kind === 'aborted')) {
-                    failed = true;
-                    const failure = chunk.reason.failure;
-                    await this.logging({
-                        event: 'provider_request',
-                        phase: 'failed',
-                        errorCode: 'request_failed',
-                        durationMs: Date.now() - startedAt,
-                        accountLabel
-                    });
-                    yield {
-                        ...chunk,
-                        reason: {
-                            ...chunk.reason,
-                            failure: publicRequestFailure(failure)
-                        }
-                    };
-                } else yield chunk;
-            }
-            if (!failed)
-                await this.logging({
-                    event: 'provider_request',
-                    phase: 'completed',
-                    durationMs: Date.now() - startedAt,
-                    accountLabel
-                });
-        } catch (error) {
+        let completed = false;
+        let detail: Partial<OpenAIHubLogEvent> = { requestStage: 'before_fetch' };
+        const reportFailure = async (failure: LlmFailure, failureSource: 'finish' | 'exception', exception?: Error) => {
+            failed = true;
+            // У WebStream обработчик finished получает причину обрыва через nextTick после ошибки чтения.
+            if (detail.requestStage === 'stream') await new Promise<void>(resolve => process.nextTick(resolve));
+            const failureCode = ProviderFailureCodeSchema.safeParse(failure.code);
+            const httpStatus = detail.httpStatus ?? failureStatus(failure);
+            const reason = failureReason(failure, { ...detail, httpStatus });
+            const message = failureMessage(failure, httpStatus, reason);
             await this.logging({
-                event: 'provider_request',
+                ...request,
+                ...detail,
+                message,
+                error: detail.error ?? exception,
                 phase: 'failed',
                 errorCode: 'request_failed',
-                durationMs: Date.now() - startedAt,
-                accountLabel
+                failureSource,
+                failureCode: failureCode.success ? failureCode.data : 'other',
+                failureReason: reason,
+                httpStatus,
+                durationMs: Date.now() - startedAt
             });
-            if (error instanceof LlmError) throw LlmError.fromFailure(publicRequestFailure(error.failure));
+            return publicRequestFailure(failure, message);
+        };
+        await this.logging({ ...request, phase: 'started' });
+        try {
+            const stream = observeRequest(open, snapshot => {
+                detail = snapshot;
+            });
+            for await (const chunk of stream) {
+                if (chunk.type === 'finish' && (chunk.reason.kind === 'error' || chunk.reason.kind === 'aborted')) {
+                    const failure = await reportFailure(chunk.reason.failure, 'finish');
+                    yield { ...chunk, reason: { ...chunk.reason, failure } };
+                } else {
+                    if (chunk.type === 'finish') completed = true;
+                    yield chunk;
+                }
+            }
+            completed = true;
+        } catch (error) {
+            if (error instanceof LlmError) throw LlmError.fromFailure(await reportFailure(error.failure, 'exception', error));
             const code =
                 this.ctx.get('attachments')?.isAttachmentError(error) && error.code === 'IMAGE_REQUEST_TOO_LARGE'
                     ? error.code
                     : 'PI_AI_ERROR';
-            throw LlmError.fromFailure(publicRequestFailure({ code, message: error instanceof Error ? error.message : '' }));
+            const exception = error instanceof Error ? error : undefined;
+            if (exception && !detail.errorCauses) detail = { ...detail, ...networkDiagnostic(exception) };
+            const message = exception?.message ?? (typeof error === 'string' ? error : '');
+            const failure = await reportFailure({ code, message }, 'exception', exception);
+            throw LlmError.fromFailure(failure);
+        } finally {
+            if (!failed) await this.logging({ ...request, phase: completed ? 'completed' : 'stopped', durationMs: Date.now() - startedAt });
         }
     }
     override async *stream(options: GenerateOptions): AsyncIterable<StreamChunk> {

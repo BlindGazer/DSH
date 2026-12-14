@@ -463,7 +463,11 @@ describe('OpenAI Hub host integration', () => {
             if (message?.role !== 'user' || !Array.isArray(message.content)) throw new Error('Missing user images');
             expect(message.content.reduce((sum, item) => (item.type === 'image' ? sum + item.data.length : sum), 0)).toBe(20 * 1024 * 1024);
             await expect(send(21)).rejects.toMatchObject({
-                failure: { code: 'IMAGE_OFFLOAD_REQUIRED', offloadImages: 1, message: expect.stringContaining('send fewer images') }
+                failure: {
+                    code: 'IMAGE_OFFLOAD_REQUIRED',
+                    offloadImages: 1,
+                    message: expect.stringContaining('OpenAI Hub: pi-ai request images exceed the route image budget')
+                }
             });
             await expect(send(51, { ...image, bytes: 7 })).rejects.toMatchObject({
                 failure: { code: 'IMAGE_OFFLOAD_REQUIRED', offloadImages: 10 }
@@ -471,15 +475,15 @@ describe('OpenAI Hub host integration', () => {
             expect(mocks.providerStream).toHaveBeenCalledOnce();
         });
 
-        it('keeps an impossible image size distinct without exposing the attachment error', async () => {
+        it('passes the original image size diagnostic to chat and the optional receiver', async () => {
             const { readImageRequest, send } = await setupImages(4);
-            readImageRequest.mockRejectedValueOnce(new AttachmentError('private image detail', 'IMAGE_REQUEST_TOO_LARGE'));
+            readImageRequest.mockRejectedValueOnce(new AttachmentError('Too large: apiKey=omit', 'IMAGE_REQUEST_TOO_LARGE'));
             await expect(send(1)).rejects.toMatchObject({
                 code: 'IMAGE_REQUEST_TOO_LARGE',
-                message: 'OpenAI Hub request failed: an image is still too large after resizing; use a smaller image'
+                message: 'OpenAI Hub: Too large: apiKey=omit'
             });
             expect(mocks.providerStream).not.toHaveBeenCalled();
-            expect(JSON.stringify(mocks.hostLog.mock.calls)).not.toContain('private image detail');
+            expect(mocks.hostLog.mock.calls.at(-1)?.[0]).toMatchObject({ message: 'Too large: apiKey=omit', error: expect.any(Error) });
         });
     });
 
@@ -526,10 +530,11 @@ describe('OpenAI Hub host integration', () => {
     });
 
     it.each([
-        ['503 private response data', 'SERVER', 'HTTP 503 - OpenAI or the gateway reported a server error'],
-        ['Failed to extract accountId from token', 'PI_AI_ERROR', 'cannot identify the account; sign in again'],
-        ['private response data', 'PI_AI_ERROR', 'provider did not return a recognized error reason']
-    ])('shows a safe reason for a provider failure (%s)', async (errorMessage, code, detail) => {
+        ['503 Upstream unavailable', 'SERVER'],
+        ['Failed to extract accountId from token', 'PI_AI_ERROR'],
+        ['Unsupported model for this plan', 'PI_AI_ERROR'],
+        ['Rejected accountId=omit; token=omit', 'PI_AI_ERROR']
+    ])('passes the original provider failure through (%s)', async (errorMessage, code) => {
         const work = config('work', 'account-work');
         const host = harness({ [work.credentialKey]: oauth('account-work') });
         const { OpenAICodexAuthService } = await import('../src/host/index.ts');
@@ -549,14 +554,23 @@ describe('OpenAI Hub host integration', () => {
 
         expect(chunks.at(-1)).toMatchObject({
             type: 'finish',
-            reason: { kind: 'error', failure: { code, message: `OpenAI Hub request failed: ${detail}` } }
+            reason: { kind: 'error', failure: { code, message: `OpenAI Hub: ${errorMessage}` } }
         });
+        const failure = mocks.hostLog.mock.calls.at(-1)?.[0];
+        expect(failure).toMatchObject({
+            event: 'provider_request',
+            phase: 'failed',
+            failureSource: 'finish',
+            failureCode: code,
+            message: errorMessage
+        });
+        if (code === 'SERVER') expect(failure?.httpStatus).toBe(503);
     });
 
     it.each([
-        ['INVALID_TOOL_ARGUMENTS', 'model returned invalid tool arguments', true],
-        ['MALFORMED_RESPONSE', 'model returned an invalid response', false]
-    ] as const)('preserves %s and the DSH retry decision without forwarding the provider diagnostic', async (code, description, retry) => {
+        ['INVALID_TOOL_ARGUMENTS', true],
+        ['MALFORMED_RESPONSE', false]
+    ] as const)('preserves %s, the DSH retry decision and the provider diagnostic', async (code, retry) => {
         const work = config('work', 'account-work');
         const host = harness({ [work.credentialKey]: oauth('account-work') });
         onTestFinished(host.dispose);
@@ -580,9 +594,9 @@ describe('OpenAI Hub host integration', () => {
         const chunks: StreamChunk[] = [];
         for await (const chunk of adapter.stream({ provider: ProviderRoute, model: 'work/gpt-alpha', messages: [] })) chunks.push(chunk);
         expect(chunks).toEqual([
-            { type: 'finish', reason: { kind: 'error', failure: { code, message: `OpenAI Hub request failed: ${description}` } } }
+            { type: 'finish', reason: { kind: 'error', failure: { code, message: 'OpenAI Hub: private provider diagnostic' } } }
         ]);
-        expect(JSON.stringify(mocks.hostLog.mock.calls)).not.toContain('private provider diagnostic');
+        expect(mocks.hostLog.mock.calls.at(-1)?.[0].message).toBe('private provider diagnostic');
         expect(spy).toHaveBeenCalledOnce();
     });
 
@@ -596,7 +610,7 @@ describe('OpenAI Hub host integration', () => {
 
         await expect(stream[Symbol.asyncIterator]().next()).rejects.toMatchObject({
             code: 'MISSING_CREDENTIAL',
-            message: 'OpenAI Hub request failed: account requires sign-in'
+            message: 'OpenAI Hub: account requires sign-in'
         });
     });
 

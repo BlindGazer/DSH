@@ -1,5 +1,5 @@
 import type { Context } from '@deepseek-ai/cordis';
-import { createHostLogger, createOptionalLogger } from '@kalex/dsh-logger-core';
+import { createOptionalLogger } from '@kalex/dsh-logger-core';
 import type { z } from 'zod';
 import { AccountLabelSchema, Config } from '../shared/accounts.ts';
 import { PackageId, ProviderRoute } from '../shared/constants/runtime.ts';
@@ -14,20 +14,9 @@ export class OpenAICodexAuthService {
     static Config = Config;
     static name = PackageId;
     constructor(ctx: Context, config: z.infer<typeof Config> = Config.parse({})) {
-        const scopedLogger = createOptionalLogger(ctx, PackageId);
-        const logger = createHostLogger(scopedLogger);
-        const logging = createHubLogger(scopedLogger);
+        const logging = createHubLogger(createOptionalLogger(ctx, PackageId));
         const runtime = new AccountsRuntime(ctx, config, logging);
         ctx.llm.registerAdapter([ProviderRoute], new HubAdapter(ctx, runtime, logging));
-        const guard = async <T>(operation: () => Promise<T>): Promise<T> => {
-            try {
-                return await operation();
-            } catch {
-                const message = 'OpenAI Hub operation failed; retry or check account settings';
-                logger.error(message, { event: 'operation', operation: 'guard' });
-                throw new Error(message);
-            }
-        };
         const track = async <T>(
             event: OpenAIHubLogEvent['event'],
             operation: NonNullable<OpenAIHubLogEvent['operation']>,
@@ -38,7 +27,7 @@ export class OpenAICodexAuthService {
             const startedAt = Date.now();
             if (operation !== 'snapshot') void logging({ event, phase: 'started', operation, ...details });
             try {
-                const result = await guard(action);
+                const result = await action();
                 if (operation !== 'snapshot')
                     void logging({
                         event,
@@ -89,7 +78,6 @@ export class OpenAICodexAuthService {
             saveModels: input => track('models_save', 'saveModels', () => runtime.saveModels(input), { accountLabel: input.accountLabel }),
             consumeReset: input => track('reset', 'consumeReset', () => runtime.consumeReset(input), { accountLabel: input.accountLabel }),
             async reportUiError() {
-                logger.error('Client UI render failed', { event: 'ui_render', operation: 'reportUiError' });
                 await logging({ event: 'ui_render', phase: 'failed', errorCode: 'unknown' });
                 return true;
             },

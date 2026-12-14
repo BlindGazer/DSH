@@ -61,7 +61,22 @@ for (const target of targets) {
                         assert.ok(!id.startsWith('@kalex/dsh-'), `${target.name}: unresolved internal external ${id}`);
                         assert.ok(!id.replaceAll('\\', '/').includes('/packages/'), `${target.name}: external sibling source ${id}`);
                     }
+                    if (target.name === 'dsh-logger' && target.side === 'host') {
+                        for (const file of ['sanitize', 'redaction']) {
+                            assert.ok(
+                                modules.some(id => id.endsWith(`/packages/dsh-logger/src/shared/${file}.ts`)),
+                                `Logger must own ${file}`
+                            );
+                        }
+                    }
                     for (const id of modules) {
+                        if (id.includes('/packages/dsh-logger-core/')) {
+                            assert.match(
+                                id,
+                                /\/dsh-logger-core\/src\/(?:index|factory|types)\.ts$/,
+                                `Unexpected logger-core implementation: ${id}`
+                            );
+                        }
                         assert.ok(!/\/packages\/dsh-[^/]+\/lib\//.test(id), `${target.name}: consumes generated internal code ${id}`);
                         if (consumers.includes(target.name)) {
                             assert.ok(!id.includes('/packages/dsh-logger/'), `${target.name}: bundles logger implementation ${id}`);

@@ -31,7 +31,7 @@ describe('logger-core contract boundary', () => {
 
     it('keeps the complete production source graph local and free of manager or platform imports', () => {
         const files = sourceFiles(join(packageRoot, 'src'));
-        expect(files.length).toBeGreaterThan(0);
+        expect(files.toSorted()).toEqual(['factory.ts', 'index.ts', 'types.ts'].map(name => join(packageRoot, 'src', name)));
         const localFiles = new Set(files);
         for (const file of files) {
             expect(file.endsWith('.ts'), file).toBe(true);

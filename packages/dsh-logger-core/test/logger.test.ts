@@ -64,7 +64,8 @@ describe('logger-core no-op and optional binding', () => {
         const second = vi.fn();
         logger.record({ event: 'before-service' });
         const disposeFirst = bind({ record: first });
-        const record = { event: 'first-service' };
+        const diagnostic = Object.freeze({ message: 'accountId=omit', error: new Error('test failure') });
+        const record = Object.freeze({ event: 'first-service', diagnostic });
         logger.record(record);
         expect(first).toHaveBeenCalledExactlyOnceWith(record);
         expect(first.mock.calls[0]?.[0]).toBe(record);
