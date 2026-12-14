@@ -111,7 +111,7 @@ export function RoutingSection({
             ) : (
                 <div className={proxyClasses('list')}>
                     {filteredProviders.map(prov => {
-                        const boundId = bindings[prov.id] || '';
+                        const boundId = bindings[prov.bindingId ?? prov.id] || '';
                         return (
                             <div key={prov.id} className={proxyClasses('row')}>
                                 <div>

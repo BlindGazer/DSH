@@ -11,7 +11,7 @@ import type {
 
 export interface ProxyClientSnapshot {
     readonly loading: boolean;
-    readonly modalOpen: boolean;
+    readonly modalOpen: false | 'models' | 'plugin';
     readonly config: SanitizedProxyConfig;
     readonly providers: readonly DiscoveredProvider[];
     readonly conflicts: readonly HostConflict[];
@@ -20,6 +20,7 @@ export interface ProxyClientSnapshot {
 }
 
 let refreshGeneration = 0;
+let lifetime = 0;
 let guiSessionToken: string | null = null;
 let tokenClaimPromise: Promise<string | null> | null = null;
 let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
@@ -124,8 +125,6 @@ export const proxyStore = {
     },
 
     publish(patch: Partial<ProxyClientSnapshot>): void {
-        // Ответ на чтение до сохранения не должен откатить новую привязку.
-        if (patch.config) proxyStore.cancelRefresh();
         proxyStore.snapshot = { ...proxyStore.snapshot, ...patch };
         for (const fn of proxyStore.listeners) {
             try {
@@ -137,6 +136,7 @@ export const proxyStore = {
     },
 
     cancelRefresh(): void {
+        lifetime++;
         refreshGeneration++;
     },
 
@@ -167,47 +167,11 @@ export const proxyStore = {
     },
 
     async saveConfig(nextConfig: object): Promise<void> {
-        const res = await apiFetch('/config', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(nextConfig)
-        });
-        const data = (await res.json()) as Partial<ProxyClientSnapshot> & {
-            ok?: boolean;
-            error?: string;
-        };
-        if (!res.ok || !data.ok) {
-            throw new Error(data?.error || 'Failed to save proxy configuration');
-        }
-        proxyStore.publish({
-            config: data.config || proxyStore.snapshot.config,
-            providers: data.providers || proxyStore.snapshot.providers,
-            conflicts: data.conflicts || [],
-            routes: data.routes || {},
-            error: null
-        });
+        return writeConfig('/config', nextConfig, 'Failed to save proxy configuration');
     },
 
     async bindProvider(providerId: string, profileId: string | null): Promise<void> {
-        const res = await apiFetch('/bind', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ providerId, profileId: profileId || null })
-        });
-        const data = (await res.json()) as Partial<ProxyClientSnapshot> & {
-            ok?: boolean;
-            error?: string;
-        };
-        if (!res.ok || !data.ok) {
-            throw new Error(data?.error || 'Failed to bind provider proxy');
-        }
-        proxyStore.publish({
-            config: data.config || proxyStore.snapshot.config,
-            providers: data.providers || proxyStore.snapshot.providers,
-            conflicts: data.conflicts || [],
-            routes: data.routes || {},
-            error: null
-        });
+        return writeConfig('/bind', { providerId, profileId: profileId || null }, 'Failed to bind provider proxy');
     },
 
     async testConnection(profile: ProxyProfile, testUrl?: string): Promise<TestConnectionResult> {
@@ -245,31 +209,41 @@ export const proxyStore = {
             readonly skipCredentials?: boolean;
         } = {}
     ): Promise<void> {
-        const res = await apiFetch('/import', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
+        return writeConfig(
+            '/import',
+            {
                 payload,
                 password: options?.password || '',
                 skipCredentials: Boolean(options?.skipCredentials)
-            })
-        });
-        const data = (await res.json()) as Partial<ProxyClientSnapshot> & {
-            ok?: boolean;
-            error?: string;
-        };
-        if (!res.ok || !data.ok) {
-            throw new Error(data?.error || 'Failed to import proxy configuration');
-        }
-        proxyStore.publish({
-            config: data.config || proxyStore.snapshot.config,
-            providers: data.providers || proxyStore.snapshot.providers,
-            conflicts: data.conflicts || [],
-            routes: data.routes || {},
-            error: null
-        });
+            },
+            'Failed to import proxy configuration'
+        );
     }
 };
+
+async function writeConfig(path: string, body: object, fallbackError: string): Promise<void> {
+    const owner = lifetime;
+    const generation = refreshGeneration;
+    const res = await apiFetch(path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+    });
+    const data = (await res.json()) as Partial<ProxyClientSnapshot> & { ok?: boolean };
+    if (!res.ok || !data?.ok) throw new Error(data?.error || fallbackError);
+    if (owner !== lifetime) return;
+    // При пересечении с событием каталога или другой записью порядок ответов не отражает порядок изменений.
+    if (generation !== refreshGeneration) return proxyStore.refresh();
+    refreshGeneration++;
+    proxyStore.publish({
+        loading: false,
+        config: data.config || proxyStore.snapshot.config,
+        providers: data.providers || proxyStore.snapshot.providers,
+        conflicts: data.conflicts || [],
+        routes: data.routes || {},
+        error: null
+    });
+}
 
 function getSnapshot(): ProxyClientSnapshot {
     return proxyStore.snapshot;

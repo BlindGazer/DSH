@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
 import { apply, ModelsFooterProxyEntry } from '../src/client/app/index.tsx';
 import { proxyStore } from '../src/client/app/proxyStore.ts';
+import { ProxyPluginSettingsAction } from '../src/client/features/locale-settings/components/ProxyPluginSettingsAction.tsx';
 import type { ProviderCardProxyEntryProps } from '../src/client/features/provider-card/components/ProviderCardProxyEntry.tsx';
 import { ProxyTestId } from '../src/shared/constants/testId.ts';
 
@@ -14,7 +15,7 @@ const t: DshTranslate = (key, params) => (key === 'hosts' ? String(params?.hosts
 const profiles = ['First', 'Second'].map(name => ({
     id: name,
     name,
-    protocol: 'http',
+    protocol: 'http' as const,
     host: 'proxy.test',
     port: 8080,
     ignoreSslErrors: false,
@@ -121,6 +122,7 @@ it('updates the open provider list and keeps exact route bindings through RC1 ca
                         ));
                     })}
                     <ModelsFooterProxyEntry active="en" t={t} />
+                    <ProxyPluginSettingsAction subject={{ pkg: { name: '@kalex/dsh-proxy-provider' } }} t={t} />
                 </>
             );
         });
@@ -174,6 +176,13 @@ it('updates the open provider list and keeps exact route bindings through RC1 ca
         });
         expect(card(pi.id).textContent).toContain('Direct (No proxy)');
         expect(card(official.id).textContent).toContain('Second');
+        await act(() =>
+            proxyStore.publish({
+                config: { ...config, providerBindings: { deepseek: 'First' } },
+                providers: [{ ...official, bindingId: pi.id }]
+            })
+        );
+        expect(card(official.id).textContent).toContain('First');
     } finally {
         await act(() => root.unmount());
         host.remove();
@@ -182,6 +191,42 @@ it('updates the open provider list and keeps exact route bindings through RC1 ca
     expect(plugin.events.size).toBe(0);
     expect(plugin.slots.size).toBe(0);
     expect(proxyStore.listeners.size).toBe(0);
+});
+
+it.each(['bind', 'config', 'import'])('keeps directory updates that overlap a delayed %s reply', async action => {
+    const started = Promise.withResolvers<void>();
+    const delayed = Promise.withResolvers<Response>();
+    vi.stubGlobal('fetch', (url: string) => {
+        if (url.endsWith('/session')) return Response.json({ ok: false });
+        if (url.endsWith('/state')) return Response.json({ ok: true, config, providers: [added], routes: { 'added.test': 'First' } });
+        started.resolve();
+        return delayed.promise;
+    });
+    const write =
+        action === 'bind'
+            ? proxyStore.bindProvider(pi.id, 'First')
+            : action === 'config'
+              ? proxyStore.saveConfig(config)
+              : proxyStore.importConfig(config);
+    await started.promise;
+    await proxyStore.refresh();
+    delayed.resolve(Response.json({ ok: true, config, providers: [pi] }));
+    await write;
+    expect(proxyStore.snapshot.providers).toEqual([added]);
+    expect(proxyStore.snapshot.routes).toEqual({ 'added.test': 'First' });
+});
+
+it('does not reload or publish a write response from a disposed plugin', async () => {
+    const delayed = Promise.withResolvers<Response>();
+    const request = vi.fn((url: string) => (url.endsWith('/session') ? Response.json({ ok: false }) : delayed.promise));
+    vi.stubGlobal('fetch', request);
+    const before = proxyStore.snapshot;
+    const write = proxyStore.bindProvider(official.id, 'First');
+    proxyStore.cancelRefresh();
+    delayed.resolve(Response.json({ ok: true, config, providers: [official] }));
+    await write;
+    expect(proxyStore.snapshot).toBe(before);
+    expect(request.mock.calls.some(([url]) => url.endsWith('/state'))).toBe(false);
 });
 
 it('ignores stale reads after a newer directory event and after unloading', async () => {

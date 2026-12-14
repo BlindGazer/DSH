@@ -30,7 +30,8 @@ export function ProviderCardProxyEntry({ provider, t }: ProviderCardProxyEntryPr
     }
 
     const profiles = snap.config?.profiles || [];
-    const boundProfileId = snap.config?.providerBindings?.[providerId] || '';
+    const bindingId = snap.providers.find(row => row.id === providerId)?.bindingId ?? providerId;
+    const boundProfileId = snap.config?.providerBindings?.[bindingId] || '';
     const activeProfile = profiles.find(p => p.id === boundProfileId);
     const conflict = (snap.conflicts || []).find(c => c.providers?.some(p => p.providerId === providerId));
 
@@ -84,7 +85,7 @@ export function ProviderCardProxyEntry({ provider, t }: ProviderCardProxyEntryPr
                         type="button"
                         aria-label={t('Proxy settings')}
                         className={proxyClasses('button', 'buttonIcon')}
-                        onClick={() => proxyStore.publish({ modalOpen: true })}>
+                        onClick={() => proxyStore.publish({ modalOpen: 'models' })}>
                         <SettingsIcon />
                     </button>
                 </Tooltip>

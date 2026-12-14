@@ -74,6 +74,7 @@ export interface SanitizedProxyConfig {
  */
 export interface DiscoveredProvider {
     readonly id: string;
+    readonly bindingId?: string;
     readonly name: string;
     readonly custom?: boolean;
     readonly baseUrl?: string;

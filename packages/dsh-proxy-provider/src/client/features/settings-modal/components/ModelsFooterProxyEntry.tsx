@@ -26,7 +26,7 @@ export function ModelsFooterProxyEntry({ t, active }: DshLocalizedSlotProps & { 
                         gap: '8px',
                         flexWrap: 'wrap'
                     }}>
-                    <button type="button" className={proxyClasses('button')} onClick={() => proxyStore.publish({ modalOpen: true })}>
+                    <button type="button" className={proxyClasses('button')} onClick={() => proxyStore.publish({ modalOpen: 'models' })}>
                         {t('Proxy settings')}
                     </button>
                     <span className={proxyClasses('hostSub')}>
@@ -39,7 +39,12 @@ export function ModelsFooterProxyEntry({ t, active }: DshLocalizedSlotProps & { 
                     ) : undefined}
                 </div>
             </div>
-            <ProxySettingsModal active={active} t={t} open={snap.modalOpen} onClose={() => proxyStore.publish({ modalOpen: false })} />
+            <ProxySettingsModal
+                active={active}
+                t={t}
+                open={snap.modalOpen === 'models'}
+                onClose={() => proxyStore.publish({ modalOpen: false })}
+            />
         </div>
     );
 }

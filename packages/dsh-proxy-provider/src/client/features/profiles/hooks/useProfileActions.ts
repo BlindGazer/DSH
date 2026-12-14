@@ -152,7 +152,7 @@ export function useProfileActions(snap: ProxyClientSnapshot): ProfileActionsStat
     const requestDeleteProfile = (profile: SanitizedProxyProfile): void => {
         const affectedProviders = Object.entries(bindings)
             .filter(([, profileId]) => profileId === profile.id)
-            .map(([providerId]) => providers.find(provider => provider.id === providerId)?.name || providerId);
+            .map(([providerId]) => providers.find(provider => (provider.bindingId ?? provider.id) === providerId)?.name || providerId);
         if (affectedProviders.length > 0) {
             setDeleteConfirmProfile({ profile, affectedProviders });
         } else {

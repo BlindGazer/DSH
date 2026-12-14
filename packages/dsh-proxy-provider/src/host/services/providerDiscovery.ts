@@ -2,6 +2,8 @@ import { BUILTIN_PROVIDER_ENDPOINTS } from '../../shared/constants/endpoints.ts'
 import type { DiscoveredProvider } from '../../shared/models/ProxyModels.ts';
 import { resolveProviderHosts } from '../../shared/utils/hostUtils.ts';
 
+export const DEFAULT_PROVIDER_IDS = ['deepseek-account', 'deepseek-official', 'google'] as const;
+
 export interface ProviderInfoCandidate {
     readonly name?: string;
     readonly baseUrl?: string;
@@ -80,7 +82,7 @@ export function discoverProviders(
             if (!byId.has(id)) add(id, { name, settingsNs: '' });
         }
     } else {
-        for (const id of ['deepseek-account', 'deepseek-official', 'google']) add(id, {});
+        for (const id of DEFAULT_PROVIDER_IDS) add(id, {});
     }
     for (const [id, info] of Object.entries(extraProviders)) add(id, info);
     return [...byId.values()];

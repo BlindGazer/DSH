@@ -23,7 +23,7 @@ import {
 import { dispatchWithUndiciFetch, type RequestLikeInput, testProxyConnection } from './connectionTest.ts';
 import { fileMasterKeyProvider } from './cryptoStore.ts';
 import { DispatcherManager } from './profileDispatcher.ts';
-import { discoverProviders, type HostDiscoveryContext, type ProviderInfoCandidate } from './providerDiscovery.ts';
+import { DEFAULT_PROVIDER_IDS, discoverProviders, type HostDiscoveryContext, type ProviderInfoCandidate } from './providerDiscovery.ts';
 import { currentNetworkProvider } from './providerNetwork.ts';
 import { compileRoutingTable } from './providerRouting.ts';
 import { fileProxyConfigStorage, resolveStoragePath } from './storage.ts';
@@ -85,6 +85,7 @@ export function createProviderProxyController(options: ControllerOptions = {}): 
     const masterKey = masterKeyProvider.getOrCreate(masterKeyPath);
     let currentConfig = configStorage.load(storagePath, initialConfig, masterKey);
     let cachedProviders: DiscoveredProvider[] = [];
+    const routeOrder = new Map<string, number>(DEFAULT_PROVIDER_IDS.map((id, index) => [id, index]));
     let compiled = compileRoutingTable([], currentConfig, !ctx);
     const initialFetch = fetchTarget.fetch;
     let underlyingFetch = initialFetch;
@@ -92,7 +93,17 @@ export function createProviderProxyController(options: ControllerOptions = {}): 
 
     async function refreshRouting(): Promise<ProxyStateSnapshot> {
         cachedProviders = discoverProviders(ctx, extraProviders);
-        compiled = compileRoutingTable(cachedProviders, currentConfig, !ctx);
+        // Порядок карточек следует за DSH, но приоритет на общем адресе задает первое обнаружение.
+        for (const { id } of cachedProviders) {
+            if (!routeOrder.has(id)) routeOrder.set(id, routeOrder.size);
+        }
+        const bindings = currentConfig.providerBindings;
+        // Показываем старую привязку, не меняя сохраняемый снимок при правке других профилей.
+        if (bindings.deepseek && !routeOrder.has('deepseek') && !Object.hasOwn(bindings, 'deepseek-official')) {
+            cachedProviders = cachedProviders.map(row => (row.id === 'deepseek-official' ? { ...row, bindingId: 'deepseek' } : row));
+        }
+        const ordered = cachedProviders.toSorted((a, b) => (routeOrder.get(a.id) ?? 0) - (routeOrder.get(b.id) ?? 0));
+        compiled = compileRoutingTable(ordered, currentConfig, !ctx);
         await dispatcherManager.syncProfiles(currentConfig.profiles);
         return getStateSnapshot();
     }
@@ -142,14 +153,17 @@ export function createProviderProxyController(options: ControllerOptions = {}): 
 
     async function bindProvider(providerId: string, profileId: string | null): Promise<ProxyStateSnapshot> {
         const providerBindings = { ...currentConfig.providerBindings };
+        if (providerId === 'deepseek-official' && cachedProviders.some(row => row.bindingId === 'deepseek'))
+            delete providerBindings.deepseek;
         if (profileId) {
             providerBindings[providerId] = profileId;
+            // Только явный выбор Pi должен отличать его от старого псевдонима после перезапуска.
+            if (providerId === 'deepseek' && routeOrder.has('deepseek')) providerBindings['deepseek-official'] ??= null;
+        } else if (providerId === 'deepseek-official' && providerBindings.deepseek) {
+            providerBindings[providerId] = null;
         } else {
             delete providerBindings[providerId];
-            if (!ctx && !cachedProviders.some(provider => provider.id === 'deepseek')) {
-                if (providerId === 'deepseek-official') delete providerBindings.deepseek;
-                if (providerId === 'deepseek') delete providerBindings['deepseek-official'];
-            }
+            if (!ctx && providerId === 'deepseek' && !routeOrder.has('deepseek')) delete providerBindings['deepseek-official'];
         }
         return updateConfig({ ...currentConfig, providerBindings });
     }
