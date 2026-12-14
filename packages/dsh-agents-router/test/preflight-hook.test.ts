@@ -8,7 +8,7 @@ import { WorkingDirectoryService } from '@deepseek-ai/dsh-working-directory';
 import { assert, expect, test, vi } from 'vitest';
 import { testTempDir } from '../../test-temp.ts';
 import { discoverProject, renderRules, selectRules } from '../src/host/services/discovery.ts';
-import { filterRootInstructionMessages } from '../src/host/services/instructionRedirection.ts';
+import { filterInstructionMessages, type InstructionMessage } from '../src/host/services/instructionRedirection.ts';
 import type { PreflightExec } from '../src/host/services/preflight.ts';
 import { createPreflightHook, type PreflightContext, PreflightTargets } from '../src/host/services/preflightHook.ts';
 import type { PendingFeedback, RouterAgent, RouterMessage, RouterState } from '../src/host/services/sessionController.ts';
@@ -17,7 +17,7 @@ import { RouterStore } from '../src/host/services/store.ts';
 import { RULE_CONTEXT } from '../src/shared/constants/index.ts';
 import { DEFAULT_PROJECT_SETTINGS } from '../src/shared/index.ts';
 
-type FilterInputMessage = Parameters<typeof filterRootInstructionMessages>[0][number];
+type FilterInputMessage = InstructionMessage;
 
 interface FilteredInstructionMessage extends FilterInputMessage {
     source: NonNullable<FilterInputMessage['source']> & {
@@ -524,6 +524,151 @@ test('merge excludes only selected root rules with a valid config, including can
     expect(renderRules(selectRules(await discoverProject(h.projectRoot, settings)))).toContain('private root content');
 });
 
+test('applies directory exclusions before merging rule aliases, without requiring replacements', async ({ onTestFinished }) => {
+    const h = await createHarness();
+    onTestFinished(h.dispose);
+    await writeFile(path.join(h.projectRoot, '.claude/CLAUDE.md'), 'private main');
+    await symlink(path.join(h.projectRoot, '.claude'), path.join(h.projectRoot, 'agents/rules/linked'), 'junction');
+    const settings = { ...DEFAULT_PROJECT_SETTINGS, redirectInstructionDirectories: true };
+    const merged = await discoverProject(h.projectRoot, settings);
+    expect(merged.rules.map(rule => rule.sourcePath)).toEqual(['AGENTS.md', 'agents/AGENTS.md', 'agents/rules/example.mdc']);
+    await writeFile(path.join(h.projectRoot, 'agents/dsh/agents-router.json'), '{');
+    expect((await discoverProject(h.projectRoot, settings)).rules.some(rule => rule.content === 'private main')).toBe(true);
+});
+
+test('fallback skips the excluded configured root but strict does not enable workspace sources', async ({ onTestFinished }) => {
+    const h = await createHarness();
+    onTestFinished(h.dispose);
+    await mkdir(path.join(h.projectRoot, '.claude/dsh'));
+    await writeFile(path.join(h.projectRoot, '.claude/dsh/agents-router.json'), '{"areas":{}}');
+    const settings = { ...DEFAULT_PROJECT_SETTINGS, instructionsRoot: '.claude', redirectInstructionDirectories: true };
+    const fallback = await discoverProject(h.projectRoot, { ...settings, discoveryMode: 'fallback' });
+    expect(fallback.rules.map(rule => rule.sourcePath)).toEqual(['AGENTS.md']);
+    expect((await discoverProject(h.projectRoot, { ...settings, discoveryMode: 'strict' })).rules).toEqual([]);
+});
+
+test('merge recognizes only the currently admitted native version, not identical text in another source', async ({ onTestFinished }) => {
+    const h = await createHarness();
+    onTestFinished(h.dispose);
+    await writeFile(path.join(h.projectRoot, 'CLAUDE.md'), 'private root content');
+    const events: RouterMessage[] = [];
+    const session = { ...h.state.agent.session, deriveMessages: () => events };
+    const state = { ...h.state, agent: { ...h.state.agent, session } };
+    const native = (action: string, value: string) =>
+        events.push({
+            role: 'user',
+            source: { kind: 'agent-instructions', form: 'instructions', changes: [{ path: 'AGENTS.md', scope: '.\0AGENTS.md', action }] },
+            content: [
+                {
+                    type: 'text',
+                    text: `<system-reminder>\n${action === 'replace' ? 'Updated instructions' : 'Instructions'} from: AGENTS.md\n\n${value}\n</system-reminder>`
+                }
+            ]
+        });
+    const refresh = async () => (await refreshState(h.ctx, h.store, state)).text;
+    native('set', 'private root content');
+    expect(await refresh()).not.toContain('Source: AGENTS.md');
+    expect(state.text).toContain('Source: CLAUDE.md');
+    native('remove', 'gone');
+    expect(await refresh()).toContain('Source: AGENTS.md');
+    native('replace', 'notice\n\nprivate root');
+    expect(await refresh()).toContain('Source: AGENTS.md');
+    native('replace', 'notice\n\nprivate root content');
+    expect(await refresh()).not.toContain('Source: AGENTS.md');
+    await writeFile(path.join(h.projectRoot, 'AGENTS.md'), 'new revision');
+    expect(await refresh()).toContain('new revision');
+    events.length = 0;
+    expect(await refresh()).toContain('Source: AGENTS.md');
+});
+
+test('merge compares the RC1 candidate spelling with the actual file name using host path semantics', async ({ onTestFinished }) => {
+    const h = await createHarness();
+    onTestFinished(h.dispose);
+    await writeFile(path.join(h.projectRoot, 'claude.md'), 'private root content');
+    const events: RouterMessage[] = [
+        {
+            role: 'user',
+            source: { kind: 'agent-instructions', form: 'instructions', changes: [{ action: 'set', path: 'CLAUDE.md' }] },
+            content: [{ type: 'text', text: 'Instructions from: CLAUDE.md\n\nprivate root content' }]
+        }
+    ];
+    const session = { ...h.state.agent.session, deriveMessages: () => events };
+    const state = { ...h.state, agent: { ...h.state.agent, session } };
+    const { text } = await refreshState(h.ctx, h.store, state);
+    expect(text.includes('Source: claude.md')).toBe(process.platform !== 'win32');
+    expect(text).toContain('Source: AGENTS.md');
+    await writeFile(path.join(h.projectRoot, 'claude.md'), 'updated body');
+    expect((await refreshState(h.ctx, h.store, state)).text).toContain('updated body');
+});
+
+test('honors the configured local host alias without treating a remote instruction as local', async ({ onTestFinished }) => {
+    const h = await createHarness();
+    onTestFinished(h.dispose);
+    const events: RouterMessage[] = [];
+    const session = { ...h.state.agent.session, deriveMessages: () => events };
+    const state = { ...h.state, agent: { ...h.state.agent, session } };
+    const ctx = { ...h.ctx, localAlias: 'desk' };
+    for (const host of ['remote', 'desk']) {
+        events.push({
+            role: 'user',
+            source: { kind: 'agent-instructions', form: 'instructions', changes: [{ action: 'set', path: 'AGENTS.md' }] },
+            content: [{ type: 'text', text: `Instructions from: AGENTS.md on host "${host}"\n\nprivate root content` }]
+        });
+        expect((await refreshState(ctx, h.store, state)).text.includes('Source: AGENTS.md')).toBe(host === 'remote');
+    }
+});
+
+test('does not even enumerate excluded rule directories or their aliases', async ({ onTestFinished }) => {
+    const h = await createHarness();
+    onTestFinished(h.dispose);
+    await symlink(path.join(h.projectRoot, '.cursor/rules'), path.join(h.projectRoot, 'agents/rules/linked'), 'junction');
+    await symlink(path.join(h.projectRoot, '.cursor/rules'), path.join(h.projectRoot, '.cursor/rules/cycle'), 'junction');
+    const snapshot = await discoverProject(h.projectRoot, { ...DEFAULT_PROJECT_SETTINGS, redirectInstructionDirectories: true });
+    expect(snapshot.diagnostics.filter(item => item.code === 'symlink-cycle')).toEqual([]);
+});
+
+test('a configured area pointing at an excluded directory does not enumerate its main file', async ({ onTestFinished }) => {
+    const h = await createHarness({ configText: '{"areas":{"front":{"path":["src/"]}}}' });
+    onTestFinished(h.dispose);
+    await symlink(path.join(h.projectRoot, '.claude'), path.join(h.projectRoot, 'agents/front'), 'junction');
+    const snapshot = await discoverProject(h.projectRoot, { ...DEFAULT_PROJECT_SETTINGS, redirectInstructionDirectories: true });
+    expect(snapshot.areasConfigValid).toBe(true);
+    expect(snapshot.areas.get('front')?.available).toBe(false);
+});
+
+test('the lexical fallback root remains excluded even when it points at another directory', async ({ onTestFinished }) => {
+    const h = await createHarness();
+    onTestFinished(h.dispose);
+    const root = path.join(h.projectRoot, 'child');
+    await mkdir(path.join(root, 'policy/dsh'), { recursive: true });
+    await writeFile(path.join(root, 'policy/dsh/agents-router.json'), '{"areas":{}}');
+    await writeFile(path.join(root, 'policy/AGENTS.md'), 'excluded');
+    await symlink(path.join(root, 'policy'), path.join(root, '.agents'), 'junction');
+    const snapshot = await discoverProject(root, {
+        ...DEFAULT_PROJECT_SETTINGS,
+        redirectInstructionDirectories: true,
+        instructionDirectoryNames: ['.agents']
+    });
+    expect(snapshot.areasConfigValid).toBe(true);
+    expect(snapshot.rules).toEqual([]);
+});
+
+test('does not infer a past alias target from the current filesystem', async ({ onTestFinished }) => {
+    const h = await createHarness();
+    onTestFinished(h.dispose);
+    const events: RouterMessage[] = [
+        {
+            role: 'user',
+            source: { kind: 'agent-instructions', form: 'instructions', changes: [{ action: 'set', path: 'linked/AGENTS.md' }] },
+            content: [{ type: 'text', text: 'Instructions from: linked/AGENTS.md\n\nprivate root content' }]
+        }
+    ];
+    await symlink(h.projectRoot, path.join(h.projectRoot, 'linked'), 'junction');
+    const session = { ...h.state.agent.session, deriveMessages: () => events };
+    const state = { ...h.state, agent: { ...h.state.agent, session } };
+    expect((await refreshState(h.ctx, h.store, state)).text).toContain('Source: AGENTS.md');
+});
+
 test('only the latest retained user snapshot admits the right source, revision and rule body', async ({ onTestFinished }) => {
     const h = await guardedHarness();
     onTestFinished(h.dispose);
@@ -556,7 +701,12 @@ test('only the latest retained user snapshot admits the right source, revision a
     expect(historyHasRule(session, rule)).toBe(true);
 });
 
-test('handles RC1 host headings, separate deltas and ambiguous instruction boundaries without leaking a tail', () => {
+test('handles RC1 host headings, separate deltas and ambiguous instruction boundaries without leaking a tail', async ({
+    onTestFinished
+}) => {
+    const h = await createHarness();
+    onTestFinished(h.dispose);
+    const settings = { ...DEFAULT_PROJECT_SETTINGS, redirectRootInstructionFiles: true };
     const root = { action: 'set', path: 'AGENTS.md' };
     const nested = { action: 'set', path: 'src/AGENTS.md' };
     const globalChange = { action: 'replace', path: '$DSH_HOME/AGENTS.md' };
@@ -565,38 +715,43 @@ test('handles RC1 host headings, separate deltas and ambiguous instruction bound
     const last =
         '<system-reminder>\nUpdated instructions from: $DSH_HOME/AGENTS.md\n\nglobal\n\nAdditional instructions from: AGENTS.md\n\nprivate delta\n</system-reminder>';
     const filter = (a: string, b: string) =>
-        filterRootInstructionMessages(
+        filterInstructionMessages(
             [
                 {
                     source: { kind: 'agent-instructions', changes: [root, nested, globalChange, root] },
                     content: [a, b].map(text => ({ type: 'text', text }))
                 }
             ],
-            ['AGENTS.md']
+            h.projectRoot,
+            settings
         );
-    const result = filter(first, last);
+    const result = await filter(first, last);
     expect(result[0]?.source?.changes).toEqual([nested, globalChange]);
     expect(result[0]?.content?.map(block => block.text)).toEqual([
         '<system-reminder>\nInstructions from: src/AGENTS.md on host "local"\n\nnested\n</system-reminder>',
         '<system-reminder>\nUpdated instructions from: $DSH_HOME/AGENTS.md\n\nglobal\n</system-reminder>'
     ]);
-    expect(filter(first.replace('private', 'private\nInstructions from: src/AGENTS.md\n\nprivate tail'), last)).toEqual([]);
-    expect(filter(first, 'private tail')).toEqual([]);
+    expect(await filter(first.replace('private', 'private\nInstructions from: src/AGENTS.md\n\nprivate tail'), last)).toEqual([]);
+    expect(await filter(first, 'private tail')).toEqual([]);
     const removal = { action: 'remove', path: 'old/AGENTS.md' };
-    const replaced = filterRootInstructionMessages(
+    const replaced = await filterInstructionMessages(
         [
             {
                 source: { kind: 'agent-instructions', baseline: true, changes: [removal, root, nested] },
                 content: [{ type: 'text', text: first }]
             }
         ],
-        ['AGENTS.md']
+        h.projectRoot,
+        settings
     );
     expect(replaced[0]?.source?.changes).toEqual([removal, nested]);
     expect(replaced[0]?.content?.[0]?.text).toBe(result[0]?.content?.[0]?.text);
 });
 
-test('filters only redirected root instruction sections and preserves message metadata', () => {
+test('filters only redirected root instruction sections and preserves message metadata', async ({ onTestFinished }) => {
+    const h = await createHarness();
+    onTestFinished(h.dispose);
+    const settings = { ...DEFAULT_PROJECT_SETTINGS, redirectRootInstructionFiles: true };
     const globalChange = { action: 'set', scope: 'user-global', path: '$DSH_HOME/AGENTS.md' };
     const rootChange = { action: 'set', scope: '.', path: 'AGENTS.md' };
     const nestedChange = { action: 'set', scope: 'src', path: 'src/AGENTS.md' };
@@ -632,7 +787,7 @@ test('filters only redirected root instruction sections and preserves message me
         content: [{ type: 'text', text: 'other context' }],
         source: { kind: 'other' }
     };
-    const filtered = filterRootInstructionMessages([autoMessage, unrelatedMessage], ['AGENTS.md']);
+    const filtered = await filterInstructionMessages([autoMessage, unrelatedMessage], h.projectRoot, settings);
 
     assert.equal(filtered.length, 2);
     const filteredAuto = filtered[0];
@@ -648,9 +803,10 @@ test('filters only redirected root instruction sections and preserves message me
     assert.equal(filteredAuto.source.custom, 'kept');
     assert.equal(filtered[1], unrelatedMessage);
     assert.deepEqual(
-        filterRootInstructionMessages(
+        await filterInstructionMessages(
             [{ ...autoMessage, content: [{ type: 'text', text: 'unrecognized format with root guidance' }] }],
-            ['AGENTS.md']
+            h.projectRoot,
+            settings
         ),
         []
     );

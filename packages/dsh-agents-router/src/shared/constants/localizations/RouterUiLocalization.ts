@@ -92,7 +92,7 @@ export const locales = Object.freeze({
         saveProject: 'Save project settings',
         instructionRedirection: 'Instruction file isolation',
         instructionRedirectionHint:
-            'With a valid area configuration, Router denies reads of listed files directly in the project root and files in selected root directories. It suggests a separate read under agents/ with relative paths preserved. Writes and edits are unchanged.',
+            'After changing isolation settings, start a new session. Existing sessions keep previously loaded instructions. With a valid area configuration, Router denies reads of listed files directly in the project root and files in selected root directories. It suggests a separate read under agents/ with relative paths preserved. Writes and edits are unchanged.',
         redirectRootInstructionFiles: 'Block reads of selected root instruction files',
         rootInstructionFileNames: 'Root-level filenames (one per line)',
         redirectInstructionDirectories: 'Block reads from selected root directories',
@@ -228,7 +228,7 @@ export const locales = Object.freeze({
         saveProject: 'Сохранить настройки проекта',
         instructionRedirection: 'Ограничение чтения файлов инструкций',
         instructionRedirectionHint:
-            'При корректных настройках зон Router отклоняет чтение указанных файлов непосредственно из корня проекта и файлов из выбранных каталогов. Замену нужно прочитать отдельно в agents/, где сохраняется относительный путь файла внутри каталога. Запись и правка не меняются.',
+            'После изменения настроек изоляции создайте новую сессию. В старой сессии могут остаться ранее загруженные инструкции. При корректных настройках зон Router отклоняет чтение указанных файлов непосредственно из корня проекта и файлов из выбранных каталогов. Замену нужно прочитать отдельно в agents/, где сохраняется относительный путь файла внутри каталога. Запись и правка не меняются.',
         redirectRootInstructionFiles: 'Запретить чтение выбранных корневых файлов инструкций',
         rootInstructionFileNames: 'Имена корневых файлов, по одному в строке',
         redirectInstructionDirectories: 'Запретить чтение файлов из выбранных корневых каталогов',

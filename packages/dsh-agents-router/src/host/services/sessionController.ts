@@ -21,7 +21,7 @@ export interface RouterMessage {
     id?: string;
     role?: string;
     content?: { type: string; text?: string }[];
-    source?: {
+    source?: InstructionMessage['source'] & {
         kind: string;
         name?: string;
         form?: string;
@@ -39,6 +39,7 @@ export interface RouterState {
     areaText: string;
     snapshot: ProjectDiscoverySnapshot | undefined;
     rules: ReturnType<typeof selectRules>;
+    nativeVersions?: ReadonlyMap<string, string>;
     text: string;
     readonly source: string;
     readonly blockedRoots: Map<string, string>;
@@ -53,9 +54,10 @@ export interface RouterState {
 }
 
 export interface RouterHostContext {
+    readonly localAlias?: string | undefined;
     readonly scopedLogger?: { warn(message: string): void; error(message: string): void };
     readonly agents: { list(): RouterAgent[] };
-    readonly workingDirectory: { get(session: RouterSession): string | undefined };
+    readonly workingDirectory: { get(session: RouterSession): string | undefined; host?(session: RouterSession): object | undefined };
     readonly skills: { list(options: { readonly cwd: string; readonly scope?: RouterAgent }): Promise<RouterSkill[]> };
 }
 
@@ -68,7 +70,7 @@ export interface RouterSkill {
 }
 
 import { discoverProject } from './discovery.ts';
-import { readGuidance } from './instructionRedirection.ts';
+import { type InstructionMessage, instructionKey, nativeRuleVersions, readGuidance } from './instructionRedirection.ts';
 import { computeContextMetrics } from './metrics.ts';
 import { renderAreas, renderRules, ruleRevision, selectRules } from './ruleSelector.ts';
 
@@ -102,14 +104,7 @@ export async function refreshState(ctx: RouterHostContext, store: RouterStore, s
         .filter(Boolean)
         .join('\n\n');
     state.rules = selectRules(state.snapshot, state.activePaths);
-    state.text = renderRules(state.rules);
-    if (!state.snapshot.rulesComplete)
-        state.text = [
-            state.text,
-            'Router warning: project rule discovery is incomplete; do not perform project file operations until access is restored.'
-        ]
-            .filter(Boolean)
-            .join('\n\n');
+    refreshRuleText(ctx, state);
     const warnings = [project.warning, session.warning, state.restoreWarning]
         .filter((message): message is string => typeof message === 'string')
         .map(message => ({
@@ -132,6 +127,36 @@ export async function refreshState(ctx: RouterHostContext, store: RouterStore, s
     }
     await reportDiagnostics(ctx, store, state, [...state.snapshot.diagnostics, ...warnings]);
     return state;
+}
+
+export function nativeHasRule(versions: ReadonlyMap<string, string> | undefined, rule: DiscoveredRule): boolean {
+    if (!rule.hash || !versions?.size) return false;
+    return (
+        versions.get(instructionKey(rule.filePath)) === rule.hash ||
+        Boolean(rule.canonicalPath && versions.get(instructionKey(rule.canonicalPath)) === rule.hash)
+    );
+}
+
+export function refreshRuleText(ctx: RouterHostContext, state: RouterState, pending: readonly InstructionMessage[] = []): void {
+    const versions =
+        state.settings.discoveryMode === 'merge' && !ctx.workingDirectory.host?.(state.agent.session)
+            ? nativeRuleVersions(
+                  state.projectRoot,
+                  [...state.agent.session.deriveMessages(), ...pending],
+                  currentDirectory(ctx, state, state.agent),
+                  ctx.localAlias
+              )
+            : new Map<string, string>();
+    if (!pending.length) state.nativeVersions = versions;
+    const missing = state.rules.filter(rule => !nativeHasRule(versions, rule));
+    state.text = renderRules(missing);
+    if (state.snapshot && !state.snapshot.rulesComplete)
+        state.text = [
+            state.text,
+            'Router warning: project rule discovery is incomplete; do not perform project file operations until access is restored.'
+        ]
+            .filter(Boolean)
+            .join('\n\n');
 }
 
 export function findLiveState(

@@ -70,7 +70,7 @@ test('drops all agent registrations on Router unload and restores each live agen
     const agents = ['first', 'second'].map(id => ({
         id,
         ctx: ctx.plugin(() => {}).ctx,
-        session: { id, header: { cwd: projectRoot, createdAt: 2 } }
+        session: { id, header: { cwd: projectRoot, createdAt: 2 }, deriveMessages: () => [] }
     }));
     const store = new RouterStore(home);
     await store.resetSession('first', projectRoot, 1);

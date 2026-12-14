@@ -73,7 +73,9 @@ Router tells the agent which path to use in advance. If the agent still requests
 
 The agent requests the replacement in a separate `read` call. The suggestion itself adds no path to the workset. For each request, Router tracks both the requested path and the link target, even if the link already points to the replacement. DSH checks permissions again and returns the requested lines. Writes and edits keep their original paths. This rule covers local `read`, not access through a terminal or another machine.
 
-DSH can store the original text in session events. Resuming an older session can send that text to the model again. In `merge` mode, allowed instructions may appear twice.
+Router excludes selected files and directories when collecting rules, even without a replacement. It also filters new workspace instruction sections from DSH. In `merge`, Router skips its copy when it can confirm that DSH already supplies the current file in full. Different files with identical text remain separate.
+
+**After changing isolation settings, save them and start a new session.** Previously loaded instructions may remain in the old session's history cards, model requests and compaction summaries. Restoring a session does not clear its history.
 
 ## Diagnostics
 

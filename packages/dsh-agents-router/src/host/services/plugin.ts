@@ -35,7 +35,7 @@ import {
 import { routerRoutes } from '../api/httpRoutes.ts';
 import { recordAudit } from './auditLogger.ts';
 import { inside } from './discoveryFs.ts';
-import { filterRootInstructionMessages } from './instructionRedirection.ts';
+import { filterInstructionMessages, type InstructionMessage, instructionBase } from './instructionRedirection.ts';
 import { createPathTool as makePathTool } from './pathTool.ts';
 import { createPreflightHook, type PreflightContext, PreflightTargets } from './preflightHook.ts';
 import {
@@ -47,7 +47,14 @@ import {
     saveRouterSettings,
     updateRouterWorkset
 } from './sessionActions.ts';
-import { claimPendingFeedback, currentDirectory, readRouterState, refreshState, reportDiagnostics } from './sessionController.ts';
+import {
+    claimPendingFeedback,
+    currentDirectory,
+    readRouterState,
+    refreshRuleText,
+    refreshState,
+    reportDiagnostics
+} from './sessionController.ts';
 import { registerSkillsProvider } from './skillsProvider.ts';
 import { RouterStore } from './store.ts';
 
@@ -68,7 +75,7 @@ interface PromptAssembly {
 
 interface PreStepDecision {
     readonly kind: string;
-    readonly messages: ReturnType<typeof filterRootInstructionMessages>;
+    readonly messages: readonly InstructionMessage[];
 }
 
 interface AgentEvents {
@@ -78,6 +85,10 @@ interface AgentEvents {
         next: () => Promise<PromptAssembly>
     ) => Promise<PromptAssembly>;
     readonly 'agent/pre-step': (_payload: object, next: () => Promise<PreStepDecision>) => Promise<PreStepDecision>;
+    readonly 'agent/request-error': (
+        _payload: object,
+        next: () => Promise<{ kind: string } | undefined>
+    ) => Promise<{ kind: string } | undefined>;
 }
 
 interface PluginAgentContext extends SkillProviderScope {
@@ -163,6 +174,7 @@ interface PluginContext extends RouterHostContext {
     get(name: 'fs'): PreflightContext['fs'];
     get(name: 'execHosts'): PreflightContext['execHosts'];
     get(name: 'desktopFiles'): DesktopFiles | undefined;
+    get(name: 'toolExecHosts'): { readonly localAlias: string } | undefined;
     readonly agents: { list(): PluginAgent[] };
     on<K extends keyof PluginEvents>(event: K, callback: PluginEvents[K], options?: { readonly prepend: boolean }): void;
     inject(keys: readonly string[], action: (scope: ConnectionScope) => void): void;
@@ -190,6 +202,9 @@ export async function apply(ctx: PluginContext): Promise<void> {
         },
         get agents() {
             return ctx.agents;
+        },
+        get localAlias() {
+            return ctx.get('toolExecHosts')?.localAlias;
         },
         get workingDirectory() {
             return ctx.workingDirectory;
@@ -347,15 +362,29 @@ export async function apply(ctx: PluginContext): Promise<void> {
                     async (_payload, next) => {
                         state.invalidateSkills();
                         const decision = await next();
-                        if (
-                            bindings.get(agent) !== binding ||
-                            decision.kind !== 'enter' ||
-                            !state.settings.redirectRootInstructionFiles ||
-                            !state.snapshot?.areasConfigValid
-                        )
-                            return decision;
-                        const messages = filterRootInstructionMessages(decision.messages, state.settings.rootInstructionFileNames);
+                        if (bindings.get(agent) !== binding || decision.kind !== 'enter') return decision;
+                        let messages = decision.messages;
+                        if (state.snapshot?.areasConfigValid && messages.some(m => m.source?.kind === 'agent-instructions')) {
+                            const base = instructionBase(
+                                [...agent.session.deriveMessages(), ...messages],
+                                currentDirectory(scopedContext, state, agent)
+                            );
+                            messages = await filterInstructionMessages(messages, projectRoot, state.settings, base);
+                        }
+                        // Перед запросом RC1 заново читает поставщика контекста, уже с учетом принятого шага.
+                        if (state.settings.discoveryMode === 'merge') refreshRuleText(scopedContext, state, messages);
                         return messages === decision.messages ? decision : { ...decision, messages };
+                    },
+                    { prepend: true }
+                );
+                // При переполнении RC1 сжимает историю и повторяет запрос без нового pre-step.
+                scope.on(
+                    'agent/request-error',
+                    async (_payload, next) => {
+                        const action = await next();
+                        if (action?.kind === 'retry' && bindings.get(agent) === binding && state.settings.discoveryMode === 'merge')
+                            refreshRuleText(scopedContext, state);
+                        return action;
                     },
                     { prepend: true }
                 );

@@ -22,7 +22,15 @@ import { readDenial } from './instructionRedirection.ts';
 import { fileBatch, fileToolName, isFileTool, type PreflightExec, relativeInside } from './preflight.ts';
 import { selectRules } from './ruleSelector.ts';
 import type { PendingFeedback, RouterAgent, RouterHostContext } from './sessionController.ts';
-import { denyCalls, feedbackKey, historyHasRule, preflightDenial, preflightEvent, refreshState } from './sessionController.ts';
+import {
+    denyCalls,
+    feedbackKey,
+    historyHasRule,
+    nativeHasRule,
+    preflightDenial,
+    preflightEvent,
+    refreshState
+} from './sessionController.ts';
 
 function targetId(target: FsTarget): string {
     return JSON.stringify([target.targetKey, target.displayPath]);
@@ -215,7 +223,7 @@ export function createPreflightHook<TResult>(
         }
 
         const applicable = selectRules(snapshot, [...paths]);
-        const missing = applicable.filter(rule => !historyHasRule(agent.session, rule));
+        const missing = applicable.filter(rule => !nativeHasRule(state.nativeVersions, rule) && !historyHasRule(agent.session, rule));
         // При обновлении правил отказ общий: подсказки для чтения нужны и при первом вызове другого инструмента.
         const denials = new Set<string>();
         if (snapshot.areasConfigValid) {

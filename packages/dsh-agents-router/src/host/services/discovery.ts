@@ -19,7 +19,7 @@ import {
     safeDirectory
 } from './discoveryFs.ts';
 import { parseInstruction } from './frontmatter.ts';
-import { isRootInstruction } from './instructionRedirection.ts';
+import { matchInstructionRedirect } from './instructionRedirection.ts';
 
 interface ProjectDiscoverySnapshot {
     projectRoot?: string;
@@ -78,15 +78,9 @@ export async function discoverProject(
         return snapshot;
     }
 
-    const ruleOptions: RuleDiscoveryOptions = {
-        seenFiles: new Set<string>(),
-        excludeRoot: relative =>
-            Boolean(
-                snapshot.areasConfigValid &&
-                    settings.redirectRootInstructionFiles &&
-                    isRootInstruction(relative, settings.rootInstructionFileNames)
-            )
-    };
+    const excluded = (relative: string) => snapshot.areasConfigValid && matchInstructionRedirect([relative], settings) !== undefined;
+    const ruleOptions: RuleDiscoveryOptions = { seenFiles: new Set<string>(), excluded };
+    let excludedRoot = false;
     const seenSkillFiles = new Set<string>();
     if (instructionsRoot) {
         snapshot.instructionsRoot = instructionsRoot;
@@ -118,9 +112,15 @@ export async function discoverProject(
                     message
                 )
             );
-        await discoverAreaFolders(instructionsRoot, parsed.areas, settings, projectRoot, diagnostics);
-        snapshot.areas = parsed.areas;
-
+        // Только проверенная конфигурация может исключить собственный каталог источников.
+        const selectedRoot = configuredInstructionsRoot ? settings.instructionsRoot : '.agents';
+        excludedRoot = excluded(`${selectedRoot}/`) || excluded(`${posixRelative(projectRoot, instructionsRoot)}/`);
+        if (!excludedRoot) {
+            await discoverAreaFolders(instructionsRoot, parsed.areas, settings, projectRoot, diagnostics, excluded);
+            snapshot.areas = parsed.areas;
+        }
+    }
+    if (instructionsRoot && !excludedRoot) {
         const agentRules = { sourceVendor: 'agents' as const, ...ruleOptions };
         await addRuleFile(
             path.join(instructionsRoot, settings.mainFile),
@@ -147,7 +147,7 @@ export async function discoverProject(
             diagnostics,
             seenSkillFiles
         );
-        for (const [name, area] of [...parsed.areas].toSorted(([a], [b]) => compare(a, b))) {
+        for (const [name, area] of [...snapshot.areas].toSorted(([a], [b]) => compare(a, b))) {
             if (!area.available || !area.enabled) continue;
             const directory = path.join(instructionsRoot, ...name.split('/'));
             await addRuleFile(path.join(directory, settings.mainFile), name, projectRoot, snapshot.rules, diagnostics, true, agentRules);
@@ -162,7 +162,7 @@ export async function discoverProject(
             );
         }
     }
-    if (mode === 'merge' || !configuredInstructionsRoot) {
+    if (mode === 'merge' || (mode === 'fallback' && (!configuredInstructionsRoot || excludedRoot))) {
         await discoverWorkspaceSources(projectRoot, snapshot, diagnostics, ruleOptions, seenSkillFiles);
     }
     snapshot.rules.sort((a, b) => compare(areaOrder(a.area), areaOrder(b.area)) || compare(a.sourcePath, b.sourcePath));
