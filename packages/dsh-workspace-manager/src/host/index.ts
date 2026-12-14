@@ -8,7 +8,7 @@
 import { type Context, Service } from '@deepseek-ai/cordis';
 import type { PreStepDecision } from '@deepseek-ai/dsh-agent';
 import { createOptionalLogger } from '@kalex/dsh-logger-core';
-import type { AddDirectoryOptions, AddirService } from '../shared/models/WorkspaceDirectories.ts';
+import type { AddDirectoryOptions, AddirService, LinkedDirectory } from '../shared/models/WorkspaceDirectories.ts';
 import { registerAddirRoutes } from './api/httpRoutes.ts';
 import { registerVscodeRoutes } from './api/vscodeRoutes.ts';
 import { registerWorktreeRoutes } from './api/worktreeRoutes.ts';
@@ -68,7 +68,16 @@ export class AddirProvider extends Service implements AddirService {
                 const cwd = agent.session.header.cwd;
                 if (cwd !== undefined) this.setPrimary(cwd, sessionId);
 
-                const dirs = this.list(sessionId);
+                let dirs: readonly LinkedDirectory[];
+                try {
+                    dirs = this.list(sessionId);
+                } catch {
+                    // Непроверенный список не подставляем в чат. Проверка записи по-прежнему обязательна.
+                    console.error('[workspace-manager] Cannot load workspace directories');
+                    logger.record({ event: 'workspace-api-failed', level: 'error', operation: 'context' });
+                    this.contextState.delete(sessionId);
+                    return { ...decision, messages: decision.messages.filter(m => !isWorkspaceDirectoriesMessage(m)) };
+                }
                 const contextMsg = createWorkspaceDirectoriesMessage(dirs);
                 if (!contextMsg) return decision;
 

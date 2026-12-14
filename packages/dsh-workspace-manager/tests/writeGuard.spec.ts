@@ -4,12 +4,12 @@ import { join } from 'node:path';
 import { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import { LocalFileSystem } from '@deepseek-ai/dsh-fs-local';
-import type { ToolCallId } from '@deepseek-ai/dsh-llm';
+import { createUserMessage, type ToolCallId, type UserMessage } from '@deepseek-ai/dsh-llm';
 import type { ToolDispatchExecution, ToolExecutionToken, ToolHostId } from '@deepseek-ai/dsh-tools';
 import { WorkingDirectoryService } from '@deepseek-ai/dsh-working-directory';
 import { expect, it, onTestFinished, vi } from 'vitest';
 import { WorkspaceDirectoriesProvider } from '../src/index.ts';
-import { AddirStorage } from '../src/host/services/AddirStorage.ts';
+import { AddirStorage, getDefaultStoragePath } from '../src/host/services/AddirStorage.ts';
 import { createAddTool, createListTool, createRemoveTool } from '../src/host/tools/workspaceDirectoryTools.ts';
 
 const patch = (body: string) => `*** Begin Patch\n${body}\n*** End Patch`;
@@ -44,7 +44,7 @@ async function setup(protectedLinks = true, enforceReadOnly = true) {
     const ensure = vi.spyOn(ctx.workingDirectory, 'ensure');
     await ctx.plugin(WorkspaceDirectoriesProvider, {
         defaultDirectories: protectedLinks ? [{ path: locked, readOnly: true }] : [],
-        enforceReadOnly, enableContextInjection: false, enableTools: false
+        enforceReadOnly, enableContextInjection: true, enableTools: false
     }).await();
     const session = {
         id: 'session', header: { cwd },
@@ -261,6 +261,98 @@ it('does not redirect an unlinked alias to another saved directory', async () =>
     expect(await service.remove('docs', 'other')).toBe(true);
     await service.add({ path: local, alias: 'docs' }, 'other');
     expect(service.get('docs-1', 'other')?.path).toBe(h.worktree);
+});
+
+it('allows a fresh profile and keeps the chat running without unverified context on first load failure', async () => {
+    const h = await setup(false);
+    await expect(h.dispatch(patch('*** Add File: first\n+new'))).resolves.toMatchObject({ value: 'accepted' });
+    const file = getDefaultStoragePath();
+    expect(existsSync(file)).toBe(false);
+    await h.ctx['dsh-workspace-manager'].add({ path: h.locked, readOnly: true }, h.agent.session.id);
+    const user = createUserMessage({ content: [{ type: 'text', text: 'Hello' }], source: { kind: 'user' } });
+    const step = (number: number, messages: UserMessage[]) => h.ctx.waterfall('agent/pre-step', {
+        agent: h.agent, messages, signal: h.signal, turn: 1, step: number, modelSelection: { provider: 'test', model: 'test' }
+    }, async () => ({ kind: 'enter', messages, startsRequestSeries: true }));
+    const initial = await step(1, [user]);
+    if (initial.kind !== 'enter') throw new Error('Expected workspace context');
+    expect(initial.messages[0]?.source.kind).toBe('workspace-directories');
+    new AddirStorage().save({ workspaces: {} });
+    writeFileSync(file, '{');
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await expect(step(2, initial.messages)).resolves.toEqual({ kind: 'enter', messages: [user], startsRequestSeries: true });
+    expect(log).toHaveBeenCalledOnce();
+    await expect(h.dispatch(patch('*** Delete File: source'))).rejects.toThrow('workspace storage');
+    expect(h.next).toHaveBeenCalledOnce();
+    writeFileSync(file, '{"workspaces":{}}');
+    await expect(step(3, [user])).resolves.toMatchObject({ messages: [{ source: { kind: 'workspace-directories' } }, user] });
+    await expect(h.dispatch(patch('*** Delete File: source'))).resolves.toMatchObject({ value: 'accepted' });
+});
+
+it.each(['missing', 'unreadable', 'broken JSON', 'null', 'array', 'invalid list', 'invalid entry', 'relative path', 'noncanonical key'] as const)(
+    'blocks writes and storage replacement on %s and recovers in the same session', async failure => {
+        const h = await setup(false);
+        const service = h.ctx['dsh-workspace-manager'];
+        const id = h.agent.session.id;
+        service.setPrimary(h.cwd, id);
+        await service.add({ path: h.worktree, alias: 'temporary', readOnly: true }, id);
+        const storage = new AddirStorage();
+        const file = getDefaultStoragePath();
+        const saved = { path: h.locked, alias: 'saved', readOnly: true, addedAt: 1 };
+        storage.addDirectory(h.cwd, saved);
+        const edit = () => h.dispatch('', { name: 'edit', arguments: { file_path: '../locked/source' } });
+        await expect(edit()).rejects.toThrow('read-only');
+        const valid = readFileSync(file, 'utf8');
+        const invalid = {
+            'broken JSON': '{', null: '{"workspaces":null}', array: '{"workspaces":[]}',
+            'noncanonical key': JSON.stringify({ workspaces: { [`${h.cwd}/`]: [saved] } }),
+            'invalid list': JSON.stringify({ workspaces: { [h.cwd]: null } }),
+            'invalid entry': JSON.stringify({ workspaces: { [h.cwd]: [{ ...saved, readOnly: null }] } }),
+            'relative path': JSON.stringify({ workspaces: { [h.cwd]: [{ ...saved, path: 'relative' }] } })
+        };
+        if (failure === 'missing' || failure === 'unreadable') {
+            rmSync(file);
+            if (failure === 'unreadable') {
+                mkdirSync(file);
+                writeFileSync(join(file, 'marker'), 'keep');
+            }
+        } else {
+            writeFileSync(file, invalid[failure]);
+        }
+        await expect(edit()).rejects.toThrow('workspace storage');
+        await expect(h.dispatch(patch('*** Add File: first\n+x\n*** Delete File: ../locked/source'))).rejects.toThrow('workspace storage');
+        expect(() => service.replaceWorkspaceDirectories(h.cwd, [])).toThrow('workspace storage');
+        h.unchanged();
+        if (failure === 'unreadable') {
+            expect(readdirSync(file)).toEqual(['marker']);
+            expect(readFileSync(join(file, 'marker'), 'utf8')).toBe('keep');
+            rmSync(file, { recursive: true });
+        } else if (failure === 'missing') expect(existsSync(file)).toBe(false);
+        else expect(readFileSync(file, 'utf8')).toBe(invalid[failure]);
+
+        writeFileSync(file, valid);
+        await expect(edit()).rejects.toThrow('read-only');
+        storage.removeDirectory(h.cwd, 'saved');
+        await expect(edit()).resolves.toMatchObject({ value: 'accepted' });
+        expect(service.get('temporary', id)?.readOnly).toBe(true);
+    }
+);
+
+it('does not drop protections for a differently cased key of the same workspace', async () => {
+    const h = await setup(false);
+    const storage = new AddirStorage();
+    const saved = { path: h.locked, alias: 'saved', readOnly: true, addedAt: 1 };
+    storage.addDirectory(h.cwd, saved);
+    const input = patch('*** Delete File: ../locked/source');
+    await expect(h.dispatch(input)).rejects.toThrow('read-only');
+    const alternate = join(h.root, 'MAIN');
+    storage.save({ workspaces: { [alternate]: [saved] } });
+    if (existsSync(alternate)) {
+        await expect(h.dispatch(input)).rejects.toThrow('workspace storage');
+        h.unchanged();
+    } else {
+        mkdirSync(alternate);
+        await expect(h.dispatch(input)).resolves.toMatchObject({ value: 'accepted' });
+    }
 });
 
 it('refreshes saved protections after a directory returns without dropping session links', async () => {

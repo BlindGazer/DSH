@@ -212,7 +212,7 @@ export class WorkspaceDirectoriesServiceImpl implements WorkspaceDirectoriesServ
                 addedAt: previous.find(entry => entry.path === path)?.addedAt ?? Date.now()
             };
         });
-        const data = this.storage.load();
+        const data = this.storage.load(workspace);
         data.workspaces[workspace] = entries;
         this.storage.save(data);
         return this.getDirectoriesForWorkspace(workspace);
