@@ -15,14 +15,12 @@ interface InstructionChange {
 }
 
 interface InstructionMessage {
-    source?: { kind?: string; changes?: InstructionChange[] };
+    source?: { kind?: string; baseline?: boolean; changes?: InstructionChange[] };
     content?: { type?: string; text?: string }[];
 }
 
-interface HeaderSection {
-    change: InstructionChange;
-    header: string | undefined;
-    start?: number;
+export function isRootInstruction(relative: string, names: readonly string[]): boolean {
+    return !relative.includes('/') && !relative.includes('\\') && names.some(name => typeof name === 'string' && sameName(name, relative));
 }
 
 export function matchInstructionRedirect(paths: readonly string[], settings: RedirectSettings): string | undefined {
@@ -48,58 +46,48 @@ export function filterRootInstructionMessages(
     rootInstructionFileNames: readonly string[]
 ): readonly InstructionMessage[] {
     if (!Array.isArray(messages) || !Array.isArray(rootInstructionFileNames) || !rootInstructionFileNames.length) return messages;
+    const isolated = (change: InstructionChange) =>
+        typeof change?.path === 'string' && isRootInstruction(change.path, rootInstructionFileNames);
     let changed = false;
     const filtered = messages.flatMap(message => {
         const source = message?.source;
         if (source?.kind !== 'agent-instructions' || !Array.isArray(source.changes)) return [message];
-        const removed = new Set(
-            source.changes.filter(
-                (change: InstructionChange) =>
-                    typeof change?.path === 'string' &&
-                    !change.path.includes('/') &&
-                    !change.path.includes('\\') &&
-                    rootInstructionFileNames.some(name => typeof name === 'string' && sameName(name, change.path ?? ''))
-            )
-        );
-        if (!removed.size) return [message];
+        if (!source.changes.some(isolated)) return [message];
         changed = true;
+        const changes = source.changes.filter((change: InstructionChange) => !isolated(change));
+        if (!changes.length || !Array.isArray(message.content)) return [];
 
-        const headers = source.changes.map((change: InstructionChange) => ({ change, header: instructionSectionHeader(change) }));
-        const textIndex =
-            message.content?.findIndex(
-                (block: { type?: string; text?: string }) => block?.type === 'text' && typeof block.text === 'string'
-            ) ?? -1;
-        // При неизвестном формате убираем сообщение целиком, чтобы не передать исходные инструкции.
-        if (headers.some(({ header }: HeaderSection) => !header) || textIndex < 0) return [];
-        const textBlock = message.content?.[textIndex];
-        if (!textBlock || typeof textBlock.text !== 'string') return [];
-        const text = textBlock.text;
-        const sections: (HeaderSection & { start: number })[] = [];
+        // RC1 может объединить основной снимок и обновления в одном сообщении. Не доверяем заголовкам внутри инструкций.
+        const content = [];
         let cursor = 0;
-        for (const entry of headers) {
-            const header = entry.header;
-            if (!header) return [];
-            const start = findInstructionHeader(text, header, cursor);
-            if (start < 0) return [];
-            sections.push({ ...entry, start });
-            cursor = start + header.length;
+        // При замене базового набора RC1 перечисляет снятые пути только в метаданных перед первой секцией.
+        if (source.baseline === true) {
+            while (source.changes[cursor]?.action === 'remove') cursor++;
         }
-        const firstSection = sections[0];
-        if (!firstSection) return [];
-        const content =
-            text.slice(0, firstSection.start) +
-            sections
-                .flatMap((section, index) => {
-                    if (removed.has(section.change)) return [];
-                    const end = sections[index + 1]?.start ?? text.length;
-                    return [text.slice(section.start, end)];
-                })
-                .join('');
-        const changes = source.changes.filter((change: InstructionChange) => !removed.has(change));
-        if (!changes.length) return [];
-        const nextContent = [...message.content];
-        nextContent[textIndex] = { ...nextContent[textIndex], text: content };
-        return [{ ...message, content: nextContent, source: { ...source, changes } }];
+        for (const block of message.content) {
+            if (block?.type !== 'text' || typeof block.text !== 'string') return [];
+            const text: string = block.text;
+            const headings = [
+                ...text.matchAll(
+                    /^(Instructions from|Additional instructions from|Updated instructions from|Instructions removed): (.+)\n\n/gm
+                )
+            ];
+            const first = headings[0];
+            if (!first) return [];
+            const closing = text.endsWith('\n</system-reminder>') ? '\n</system-reminder>' : '';
+            const kept: string[] = [];
+            for (const [index, heading] of headings.entries()) {
+                const change = source.changes[cursor++];
+                if (!change || !matchesHeading(change, heading[1], heading[2])) return [];
+                const next = headings[index + 1];
+                const end = next ? next.index - 2 : text.length - closing.length;
+                if (next && text.slice(end, next.index) !== '\n\n') return [];
+                if (!isolated(change)) kept.push(text.slice(heading.index, end));
+            }
+            if (kept.length) content.push({ ...block, text: text.slice(0, first.index) + kept.join('\n\n') + closing });
+        }
+        if (cursor !== source.changes.length) return [];
+        return [{ ...message, content, source: { ...source, changes } }];
     });
     return changed ? filtered : messages;
 }
@@ -124,25 +112,15 @@ export async function resolveInstructionDestination(projectRoot: string, relativ
     return canonicalTarget;
 }
 
-function instructionSectionHeader(change: InstructionChange): string | undefined {
-    const prefix =
-        change?.action === 'set'
-            ? 'Instructions from: '
-            : change?.action === 'replace'
-              ? 'Updated instructions from: '
-              : change?.action === 'remove'
-                ? 'Instructions removed: '
-                : undefined;
-    return prefix && typeof change.path === 'string' ? `${prefix}${change.path}\n\n` : undefined;
-}
-
-function findInstructionHeader(text: string, header: string, from: number): number {
-    let index = text.indexOf(header, from);
-    while (index >= 0) {
-        if (index === 0 || text[index - 1] === '\n') return index;
-        index = text.indexOf(header, index + 1);
+function matchesHeading(change: InstructionChange, prefix?: string, label?: string): boolean {
+    if (!label || !change.path) return false;
+    if (label !== change.path) {
+        if (!label.startsWith(`${change.path} on host `) || !/^ on host "(?:[^"\\]|\\.)*"$/.test(label.slice(change.path.length)))
+            return false;
     }
-    return -1;
+    if (change.action === 'set') return prefix === 'Instructions from' || prefix === 'Additional instructions from';
+    if (change.action === 'replace') return prefix === 'Updated instructions from';
+    return change.action === 'remove' && prefix === 'Instructions removed';
 }
 
 function sameName(left: string, right: string): boolean {

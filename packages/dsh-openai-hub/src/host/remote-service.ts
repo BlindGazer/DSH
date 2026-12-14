@@ -12,7 +12,8 @@ import type {
     SubmitCallbackUrlRequest,
     UiComponentId,
     UiRenderError,
-    UpdateAccountRequest
+    UpdateAccountRequest,
+    UsageRequest
 } from '../shared/remote.ts';
 export interface OpenAICodexRemoteHandlers extends OpenAIHubRemote {}
 export class OpenAICodexRemoteService extends TypertRemoteService {
@@ -46,7 +47,7 @@ export class OpenAICodexRemoteService extends TypertRemoteService {
     @Remote refreshCatalog(input: CatalogRequest): Promise<OpenAICodexSnapshot> {
         return this.handlers.refreshCatalog(input);
     }
-    @Remote refreshUsage(input: AccountRequest, signal?: AbortSignal): Promise<OpenAICodexSnapshot> {
+    @Remote refreshUsage(input: UsageRequest, signal?: AbortSignal): Promise<OpenAICodexSnapshot> {
         return this.handlers.refreshUsage(input, signal);
     }
     @Remote saveModels(input: SaveModelsRequest): Promise<OpenAICodexSnapshot> {

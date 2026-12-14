@@ -1,8 +1,8 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { defaultDshHome, resolveDshHome } from '@deepseek-ai/dsh-home-paths';
 import { afterEach, expect, it, vi } from 'vitest';
+import { testTempDir } from '../../test-temp.ts';
 import { UsageCache } from '../src/host/usage-cache.ts';
 import type { AccountSnapshot } from '../src/shared/remote.ts';
 
@@ -54,7 +54,7 @@ it('resolves the default .dsh home without touching the filesystem', () => {
 });
 
 it('isolates profiles in the configured DSH home and never creates ~/dsh', () => {
-    const home = mkdtempSync(join(tmpdir(), 'openai-hub-quota-'));
+    const home = mkdtempSync(join(testTempDir(), 'openai-hub-quota-'));
     homedir.mockReturnValue(home);
     const root = join(home, 'custom data');
     vi.stubEnv('DSH_HOME', root);
@@ -95,7 +95,7 @@ it('isolates profiles in the configured DSH home and never creates ~/dsh', () =>
 });
 
 it('refuses a cache directory redirected outside the DSH home after a successful write', () => {
-    const home = mkdtempSync(join(tmpdir(), 'openai-hub-link-'));
+    const home = mkdtempSync(join(testTempDir(), 'openai-hub-link-'));
     homedir.mockReturnValue(home);
     const root = join(home, '.dsh');
     vi.stubEnv('DSH_HOME', root);

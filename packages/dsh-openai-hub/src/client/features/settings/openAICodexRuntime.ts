@@ -260,22 +260,30 @@ export class OpenAICodexController {
     dismissCatalogNotice = (): void => this.publish({ ...this.state, catalogNotices: this.state.catalogNotices?.slice(1) ?? [] });
     async pollUsage(accountLabel: string, signal: AbortSignal): Promise<void> {
         // Фоновый ответ одной записи не должен отменять действия пользователя и обновления других записей.
+        const initial = this.state.snapshot?.accounts.find(item => item.accountLabel === accountLabel);
         try {
-            const result = await this.remote.refreshUsage({ accountLabel }, signal);
+            const result = await this.remote.refreshUsage({ accountLabel, automatic: true }, signal);
             const snapshot = this.state.snapshot;
-            if (signal.aborted || !snapshot) return;
+            if (signal.aborted || !snapshot || !initial) return;
+            const current = snapshot.accounts.find(item => item.accountLabel === accountLabel);
+            if (!current?.autoRefreshLimits || !current.loggedIn || current.authMethod !== initial.authMethod) return;
             const updated = result.accounts.find(item => item.accountLabel === accountLabel);
-            if (!updated) return;
-            const accounts = snapshot.accounts.map(item => {
-                if (
-                    item.accountLabel !== accountLabel ||
-                    !item.autoRefreshLimits ||
-                    !item.loggedIn ||
-                    item.usageUpdatedAt > updated.usageUpdatedAt
-                )
-                    return item;
-                return {
+            // Новый снимок мог уже вернуть запись с прежней меткой или продленным сроком авторизации.
+            if (current !== initial && (!updated?.loggedIn || !updated.autoRefreshLimits)) return;
+            if (current.expiresAt !== initial.expiresAt && current.expiresAt !== updated?.expiresAt) return;
+            if (current.usageUpdatedAt !== initial.usageUpdatedAt || current.usageResetCredits !== initial.usageResetCredits) return;
+            const accounts = snapshot.accounts.flatMap(item => {
+                if (item !== current) return item;
+                if (!updated) return [];
+                const account = {
                     ...item,
+                    loggedIn: updated.loggedIn,
+                    expiresAt: updated.expiresAt,
+                    autoRefreshLimits: updated.autoRefreshLimits
+                };
+                if (item.usageUpdatedAt > updated.usageUpdatedAt) return account;
+                return {
+                    ...account,
                     usageStatus: updated.usageStatus,
                     usageError: updated.usageError,
                     usageUpdatedAt: updated.usageUpdatedAt,

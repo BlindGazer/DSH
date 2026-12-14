@@ -1,10 +1,10 @@
 import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { zstdDecompressSync } from 'node:zlib';
 import { Context } from '@deepseek-ai/cordis';
 import { createAssistantMessage, createToolResultMessage, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { testTempDir } from '../../test-temp.ts';
 import { AccountsRuntime } from '../src/host/accounts-runtime.ts';
 import { localCatalog } from '../src/host/catalog.ts';
 import { HubAdapter } from '../src/host/hub-adapter.ts';
@@ -113,7 +113,7 @@ async function payload(request: Request): Promise<object> {
 }
 
 beforeEach(() => {
-    const home = mkdtempSync(join(tmpdir(), 'dsh-hub-sse-'));
+    const home = mkdtempSync(join(testTempDir(), 'dsh-hub-sse-'));
     vi.stubEnv('DSH_HOME', home);
     vi.stubEnv('DSH_PROFILE_DIR', '');
     vi.stubEnv('DSH_PROFILE_PATH', '');

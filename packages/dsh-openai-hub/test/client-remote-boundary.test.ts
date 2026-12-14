@@ -34,8 +34,9 @@ describe('Typert Client boundary', () => {
         const source = wire();
         const invoke = vi.spyOn(source, 'refreshUsage');
         const signal = new AbortController().signal;
-        await createOpenAIHubRemote(source).refreshUsage({ accountLabel: 'work' }, signal);
-        expect(invoke).toHaveBeenCalledExactlyOnceWith({ accountLabel: 'work' }, signal);
+        const input = { accountLabel: 'work', automatic: true } as const;
+        await createOpenAIHubRemote(source).refreshUsage(input, signal);
+        expect(invoke).toHaveBeenCalledExactlyOnceWith(input, signal);
         const descriptor = TYPERT_REMOTE.descriptors.find(item => item.method === 'refreshUsage');
         expect(descriptor?.cancellation).toEqual({ parameter: 'signal' });
         expect(descriptor?.parameters.map(item => item.wire)).toEqual(['input']);

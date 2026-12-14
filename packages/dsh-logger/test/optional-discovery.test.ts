@@ -1,9 +1,9 @@
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Context } from '@deepseek-ai/cordis';
 import { createOptionalLogger, type DshLogger } from '@kalex/dsh-logger-core';
 import { describe, expect, it, vi } from 'vitest';
+import { testTempDir } from '../../test-temp.ts';
 import { DshLoggerService } from '../src/host/index.ts';
 import { LoggerSettings } from '../src/host/settings.ts';
 
@@ -16,7 +16,7 @@ function fileName(name: string): string {
 describe('real Cordis logger discovery', () => {
     it('writes only sanitized records from enabled bindings without restarting consumers', async ({ onTestFinished }) => {
         const root = new Context();
-        const path = mkdtempSync(join(tmpdir(), 'logger-consumers-'));
+        const path = mkdtempSync(join(testTempDir(), 'logger-consumers-'));
         onTestFinished(() => rmSync(path, { recursive: true, force: true }));
         vi.stubEnv('DSH_PROFILE_PATH', path);
         onTestFinished(() => {

@@ -23,6 +23,7 @@ export class WorkspaceDirectoriesServiceImpl implements WorkspaceDirectoriesServ
      * Session-scoped directory entries: sessionId -> (canonicalPath -> LinkedDirectory)
      */
     private readonly sessionEntries = new Map<string, Map<string, LinkedDirectory>>();
+    private readonly unlinked = new Map<string, Map<string, number>>();
 
     /**
      * Session primary cwd: sessionId -> canonicalPath
@@ -55,7 +56,7 @@ export class WorkspaceDirectoriesServiceImpl implements WorkspaceDirectoriesServ
     }
 
     // Сохраненные подключения могут измениться в другом Host. Не смешиваем их с временными записями сессии.
-    private currentEntries(sessionId?: string): Map<string, LinkedDirectory> {
+    private currentEntries(sessionId?: string, includeUnlinked = false): Map<string, LinkedDirectory> {
         const entries = new Map(this.getSessionMap(sessionId));
         const primary = this.getPrimaryPath(sessionId);
         if (!entries.has(primary) && isHarnessProfilePath(primary)) return entries;
@@ -69,6 +70,12 @@ export class WorkspaceDirectoriesServiceImpl implements WorkspaceDirectoriesServ
             }
             if (!item.readOnly && !statSync(path, { throwIfNoEntry: false })?.isDirectory()) continue;
             entries.set(path, { ...item, path, alias: this.ensureUniqueAlias(item.alias, entries), source: 'dynamic' });
+        }
+        // Сначала распределяем псевдонимы, чтобы отключенное имя не перешло к соседнему каталогу.
+        if (sessionId && !includeUnlinked) {
+            for (const [path, addedAt] of this.unlinked.get(sessionId) ?? []) {
+                if (entries.get(path)?.addedAt === addedAt) entries.delete(path);
+            }
         }
         return entries;
     }
@@ -150,6 +157,7 @@ export class WorkspaceDirectoriesServiceImpl implements WorkspaceDirectoriesServ
         };
         if (sessionId) {
             if (this.sessionPrimaries.get(sessionId) === canonical) return entry;
+            if (this.getPrimaryPath(sessionId) !== canonical) this.unlinked.delete(sessionId);
             this.sessionPrimaries.set(sessionId, canonical);
             const map = this.getSessionMap(sessionId);
             // Рабочий каталог процесса не должен давать исключение из защиты вместо корня сессии.
@@ -283,6 +291,11 @@ export class WorkspaceDirectoriesServiceImpl implements WorkspaceDirectoriesServ
         return Array.from(this.currentEntries(sessionId).values());
     }
 
+    // Отключение псевдонима в сессии не отменяет сохраненный владельцем запрет записи.
+    listForWrite(sessionId?: string): readonly LinkedDirectory[] {
+        return Array.from(this.currentEntries(sessionId, true).values());
+    }
+
     get(pathOrAlias: string, sessionId?: string): LinkedDirectory | undefined {
         const map = this.currentEntries(sessionId);
         const canonical = canonicalizePath(pathOrAlias);
@@ -315,7 +328,8 @@ export class WorkspaceDirectoriesServiceImpl implements WorkspaceDirectoriesServ
         }
 
         const canonical = canonicalizePath(absPath);
-        const map = this.currentEntries(sessionId);
+        if (sessionId) this.unlinked.get(sessionId)?.delete(canonical);
+        const map = this.currentEntries(sessionId, true);
 
         const existing = map.get(canonical);
         if (existing) {
@@ -364,7 +378,15 @@ export class WorkspaceDirectoriesServiceImpl implements WorkspaceDirectoriesServ
         }
 
         if (!sessionId && entry.source === 'dynamic') return this.storage.removeDirectory(this.defaultPrimaryPath, entry.path);
-        return map.delete(entry.path);
+        const removed = map.delete(entry.path);
+        if (!sessionId) return removed;
+        const saved = removed ? this.currentEntries(sessionId, true).get(entry.path) : entry;
+        if (saved) {
+            const paths = this.unlinked.get(sessionId) ?? new Map<string, number>();
+            paths.set(entry.path, saved.addedAt);
+            this.unlinked.set(sessionId, paths);
+        }
+        return true;
     }
 
     resolvePath(target: string, sessionId?: string): string {
@@ -406,7 +428,7 @@ export class WorkspaceDirectoriesServiceImpl implements WorkspaceDirectoriesServ
     }
 
     isReadOnly(targetPath: string, sessionId?: string): boolean {
-        const list = this.list(sessionId);
+        const list = this.listForWrite(sessionId);
         const primary = list.find(dir => dir.source === 'primary');
         for (const dir of list) {
             const readOnlyParentOfPrimary =

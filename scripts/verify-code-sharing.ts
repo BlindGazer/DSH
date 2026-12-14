@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { build, loadConfigFromFile } from 'vite';
+import { configureScriptEnvironment } from './temporary.ts';
+
+configureScriptEnvironment();
+const { build, loadConfigFromFile } = await import('vite');
 
 interface ClientRegistration {
     meta(): { stylesheets: Record<string, { text(context: { asset(reference: string): string }): string }> };
@@ -23,7 +26,14 @@ targets.push(
 
 for (const target of targets) {
     const configPath = resolve(root, 'configs/packages', target.name, target.config);
-    const loaded = await loadConfigFromFile({ command: 'build', mode: 'production' }, configPath);
+    const loaded = await loadConfigFromFile(
+        { command: 'build', mode: 'production' },
+        configPath,
+        undefined,
+        undefined,
+        undefined,
+        'native'
+    );
     assert.ok(loaded, configPath);
     let checked = false;
     const result = await build({
@@ -130,7 +140,7 @@ for (const target of targets) {
 // Build a real public helper with the production client configuration: unrelated core
 // helpers must disappear, and the resulting no-op must execute without DSH or React.
 const configPath = resolve(root, 'configs/packages/dsh-agents-router/vite.config.ts');
-const loaded = await loadConfigFromFile({ command: 'build', mode: 'production' }, configPath);
+const loaded = await loadConfigFromFile({ command: 'build', mode: 'production' }, configPath, undefined, undefined, undefined, 'native');
 assert.ok(loaded);
 const entry = resolve(root, 'packages/dsh-agents-router/.logger-minimal-consumer.js');
 const virtualEntry = '\0logger-minimal-consumer';

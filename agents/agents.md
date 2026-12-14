@@ -18,6 +18,8 @@ The agent's base role is defined by the active profile and system instructions; 
 
 - Before searching and reading files, account for exclusions in `.agentignore`, if present, and [`.gitignore`](/.gitignore).
 - Do not add secrets, keys, tokens, or real connection strings to the repository.
+- Tests and project scripts must never create or write files or directories outside the repository, including through child processes, tools, or links. Redirect writable profiles, caches, and logs accordingly.
+- Use `.temp/` at the repository root for all temporary files and `.temp/tests/` for all test data created on disk. Resolve these paths independently of the working directory. Isolate parallel runs and clean up only their own temporary data, even on failure.
 - Perform commit, amend, push, and PR operations only at a person's explicit request (exception: when closing a completed item in OpenSpec `tasks.md`, the agent commits the stage through the [commit](/agents/skills/commit/SKILL.md) skill). Do not bypass hooks or force-push to `main` or `master`.
 - Run `pnpm fix` and `pnpm check` for code validation and automatic fixes instead of manual formatting.
 

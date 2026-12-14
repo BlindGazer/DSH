@@ -20,6 +20,7 @@ export interface RuleDiscoveryOptions {
     readonly forceAlwaysApply?: boolean;
     readonly defaultAlwaysApply?: boolean;
     readonly seenFiles?: Set<string>;
+    readonly excludeRoot?: (relativePath: string) => boolean;
 }
 
 export async function discoverAreaFolders(
@@ -158,10 +159,11 @@ async function parseRuleFile(
     try {
         const canonical = await realpath(filePath);
         if (!inside(projectRoot, canonical)) throw new Error('symbolic link points outside the project');
+        const sourcePath = posixRelative(projectRoot, filePath);
+        if (options.excludeRoot?.(sourcePath) || options.excludeRoot?.(posixRelative(projectRoot, canonical))) return;
         if (options.seenFiles?.has(canonical)) return;
         options.seenFiles?.add(canonical);
         const text = await readFile(canonical, 'utf8');
-        const sourcePath = posixRelative(projectRoot, filePath);
         const context: RuleParseContext = {
             sourcePath,
             sourceVendor: options.sourceVendor ?? 'agents',

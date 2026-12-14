@@ -22,6 +22,8 @@ This repository contains five plugins and two libraries for DeepSeek Harness (DS
 
 ### Upgrade and rollback
 
+When setting `DSH_HOME` for the first time, use an absolute path. Keep its exact value during upgrades. If it is `~` or starts with `~/` or `~\`, also start DSH from the same working directory: Workspace Manager, Proxy Provider and Agents Router may look for data relative to it. Back up both locations before changing the path. Verify read-only links before allowing writes.
+
 If your proxy requires authentication, [export the credentials with a password](../packages/dsh-proxy-provider/docs/Examples_EN.md) before stopping DSH. The encryption key is stored [outside the profile](../packages/dsh-proxy-provider/docs/Security_EN.md). Without it, a copy of the settings alone cannot restore the username and password.
 
 1. Stop DSH. Back up the profile and plugin data, and record your DSH and package versions. The CLI requires Node.js `^24.22.3 || >=26.13.1`. Desktop includes its own runtime.
@@ -71,7 +73,7 @@ https://github.com/BlindGazer/DSH/releases/download/1.0.1/dsh-agents-router.tgz
 https://github.com/BlindGazer/DSH/releases/download/versions-support-v1.0.1/dsh-agents-router.tgz
 ```
 
-Paste the full URL into **Package name or address**. The last two URLs illustrate the format: copy the actual archive URL from the published release or the PR check summary. `latest` does not select PR builds or enable automatic updates.
+Paste the full URL into **Package name or address**. The last two URLs illustrate the format: copy the actual archive URL from the published release or the `preview` job log for the PR. `latest` does not select PR builds or enable automatic updates.
 
 Both libraries are also available under **Assets** in the stable release. Add them to a project, not to DSH.
 

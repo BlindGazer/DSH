@@ -1,7 +1,8 @@
 import { execSync } from 'node:child_process';
-import { mkdirSync, readdirSync, readFileSync, renameSync } from 'node:fs';
+import { readdirSync, readFileSync, renameSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { checkArchive } from './release-content-policy.ts';
+import { configureScriptEnvironment, localDirectory, repository } from './temporary.ts';
 
 interface PackResult {
     readonly filename: string;
@@ -10,16 +11,15 @@ interface PackResult {
     readonly files: readonly { readonly path: string }[];
 }
 
-const output = resolve('artifacts/release');
-mkdirSync(output, { recursive: true });
-for (const entry of readdirSync('packages', { withFileTypes: true })) {
+const staging = configureScriptEnvironment();
+const output = localDirectory('artifacts', 'release');
+for (const entry of readdirSync(resolve(repository, 'packages'), { withFileTypes: true })) {
     if (!entry.isDirectory() || !/^dsh-[a-z0-9-]+$/.test(entry.name)) continue;
-    const cwd = resolve('packages', entry.name);
+    const cwd = resolve(repository, 'packages', entry.name);
     const results: PackResult[] = JSON.parse(
         execSync('npm pack --ignore-scripts --json', {
             cwd,
-            encoding: 'utf8',
-            env: { ...process.env, npm_config_pack_destination: output }
+            encoding: 'utf8'
         })
     );
     const packed = results[0];
@@ -37,5 +37,5 @@ for (const entry of readdirSync('packages', { withFileTypes: true })) {
     ) {
         throw new Error(`Unexpected archive for ${entry.name}`);
     }
-    renameSync(resolve(output, packed.filename), resolve(output, `${entry.name}.tgz`));
+    renameSync(resolve(staging, packed.filename), resolve(output, `${entry.name}.tgz`));
 }

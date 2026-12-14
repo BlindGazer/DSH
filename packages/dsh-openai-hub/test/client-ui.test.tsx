@@ -86,7 +86,7 @@ describe('OpenAI Hub account settings', () => {
                 await vi.advanceTimersByTimeAsync(300_000);
             });
             expect(controller.getSnapshot().snapshot?.accounts[0]?.usageError).toBe(reason);
-            expect(api.refreshUsage).toHaveBeenCalledExactlyOnceWith({ accountLabel: 'work' }, expect.any(AbortSignal));
+            expect(api.refreshUsage).toHaveBeenCalledExactlyOnceWith({ accountLabel: 'work', automatic: true }, expect.any(AbortSignal));
             expect(document.querySelector('aside')).toBeNull();
             fireEvent.keyDown(screen.getByTestId('dsh-modal-card'), { key: 'Escape' });
             fireEvent.click(button);

@@ -132,7 +132,7 @@ describe('selected OpenAI Hub account', () => {
         fireEvent.keyDown(screen.getByTestId('dsh-modal-card'), { key: 'Escape' });
         expect(screen.queryByTestId('openai-hub-account-work')).toBeNull();
         expect(signal?.aborted).toBe(false);
-        expect(h.remote.refreshUsage).toHaveBeenCalledExactlyOnceWith({ accountLabel: 'work' }, signal);
+        expect(h.remote.refreshUsage).toHaveBeenCalledExactlyOnceWith({ accountLabel: 'work', automatic: true }, signal);
         chat.unmount();
         expect(signal?.aborted).toBe(true);
         expect(h.listeners.size).toBe(0);
@@ -169,7 +169,7 @@ describe('selected OpenAI Hub account', () => {
         await act(async () => {
             await vi.advanceTimersByTimeAsync(60_000);
         });
-        expect(h.remote.refreshUsage).toHaveBeenCalledExactlyOnceWith({ accountLabel: 'work' }, expect.any(AbortSignal));
+        expect(h.remote.refreshUsage).toHaveBeenCalledExactlyOnceWith({ accountLabel: 'work', automatic: true }, expect.any(AbortSignal));
         await act(async () => {
             chat.rerender(dock('two'));
         });
@@ -179,7 +179,7 @@ describe('selected OpenAI Hub account', () => {
             await vi.advanceTimersByTimeAsync(300_000);
         });
         expect(h.remote.refreshUsage).toHaveBeenCalledTimes(2);
-        expect(h.remote.refreshUsage).toHaveBeenLastCalledWith({ accountLabel: 'personal' }, expect.any(AbortSignal));
+        expect(h.remote.refreshUsage).toHaveBeenLastCalledWith({ accountLabel: 'personal', automatic: true }, expect.any(AbortSignal));
         for (const state of [
             { current: chosen, routable: null },
             { current: chosen, routable: false },
@@ -197,6 +197,111 @@ describe('selected OpenAI Hub account', () => {
         chat.unmount();
         expect(other.listeners.size).toBe(0);
         expect(vi.getTimerCount()).toBe(0);
+    });
+    it('keeps the same quota request when switching models of one account at the same interval', async () => {
+        vi.useFakeTimers();
+        const work = { ...account('work'), autoRefreshLimits: true, usageLimits: [] };
+        work.models.push({ id: 'other', name: 'Other', enabled: true });
+        const h = harness([work]);
+        const pending = Promise.withResolvers<typeof h.snapshot>();
+        h.remote.refreshUsage.mockReturnValueOnce(pending.promise);
+        await act(async () => {
+            render(<CodexQuotaDock controller={h.controller} directories={h.directories} sessionId="one" locale="en" text={text} />);
+        });
+        act(() => h.select({ current: { provider: 'openai-hub', model: 'work/other' }, routable: true }));
+        expect(h.remote.refreshUsage.mock.calls[0]?.[1]?.aborted).toBe(false);
+        expect(h.remote.refreshUsage).toHaveBeenCalledOnce();
+        await act(async () => pending.resolve(h.snapshot));
+    });
+    it('keeps a pending account request when a different model changes the polling interval', async () => {
+        vi.useFakeTimers();
+        const work = { ...account('work'), autoRefreshLimits: true };
+        work.models.push({ id: 'other', name: 'Other', enabled: true });
+        const hourly = { windowSeconds: 3600, resetAt: Date.now() + 3_600_000 };
+        work.usageLimits = [
+            { ...hourly, name: 'gpt-6.2-sol', usedPercent: 90 },
+            { ...hourly, name: 'other', usedPercent: 10 }
+        ];
+        const h = harness([work]);
+        await h.controller.load();
+        const pending = Promise.withResolvers<typeof h.snapshot>();
+        h.remote.refreshUsage.mockReturnValueOnce(pending.promise);
+        render(<CodexQuotaDock controller={h.controller} directories={h.directories} sessionId="one" locale="en" text={text} />);
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(60_000);
+        });
+        const signal = h.remote.refreshUsage.mock.calls[0]?.[1];
+        act(() => h.select({ current: { provider: 'openai-hub', model: 'work/other' }, routable: true }));
+        expect(signal?.aborted).toBe(false);
+        await act(async () => pending.resolve({ ...h.snapshot, accounts: [{ ...work, usageCredits: 'fresh' }] }));
+        expect(h.controller.getSnapshot().snapshot?.accounts[0]?.usageCredits).toBe('fresh');
+        await vi.advanceTimersByTimeAsync(299_999);
+        expect(h.remote.refreshUsage).toHaveBeenCalledOnce();
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(1);
+        });
+        expect(h.remote.refreshUsage).toHaveBeenCalledTimes(2);
+    });
+    it.each(['logout', 'disabled', 'removed'])('stops chat polling when the host reports %s', async reason => {
+        vi.useFakeTimers();
+        const work = { ...account('work'), autoRefreshLimits: true };
+        const personal = account('personal');
+        const h = harness([work, personal]);
+        await h.controller.load();
+        const updated = { ...work, loggedIn: reason !== 'logout', autoRefreshLimits: reason !== 'disabled', expiresAt: 0 };
+        const accounts = reason === 'removed' ? [personal] : [updated, personal];
+        h.remote.refreshUsage.mockResolvedValueOnce({ ...h.snapshot, accounts });
+        render(<CodexQuotaDock controller={h.controller} directories={h.directories} sessionId="one" locale="en" text={text} />);
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(60_000);
+        });
+        expect(h.controller.getSnapshot().snapshot?.accounts).toEqual(accounts);
+        await vi.advanceTimersByTimeAsync(600_000);
+        expect(h.remote.refreshUsage).toHaveBeenCalledOnce();
+        expect(vi.getTimerCount()).toBe(0);
+    });
+    it.each(['reauthentication', 'reset'])('ignores an older poll after %s of the same account', async change => {
+        const work = { ...account('work'), autoRefreshLimits: true };
+        const h = harness([work]);
+        await h.controller.load();
+        const pending = Promise.withResolvers<typeof h.snapshot>();
+        h.remote.refreshUsage.mockReturnValueOnce(pending.promise);
+        const poll = h.controller.pollUsage('work', new AbortController().signal);
+        const renewed = change === 'reset' ? { ...work, usageResetCredits: 1 } : { ...work, expiresAt: work.expiresAt + 3600000 };
+        h.remote.snapshot.mockResolvedValueOnce({ ...h.snapshot, accounts: [renewed] });
+        await h.controller.load(true);
+        pending.resolve({ ...h.snapshot, accounts: [{ ...work, usageCredits: 'old' }] });
+        await poll;
+        expect(h.controller.getSnapshot().snapshot?.accounts).toEqual([renewed]);
+    });
+    it('accepts current quota data when the rotated expiry was already published', async () => {
+        const work = { ...account('work'), autoRefreshLimits: true };
+        const h = harness([work]);
+        await h.controller.load();
+        const pending = Promise.withResolvers<typeof h.snapshot>();
+        h.remote.refreshUsage.mockReturnValueOnce(pending.promise);
+        const poll = h.controller.pollUsage('work', new AbortController().signal);
+        const renewed = { ...work, expiresAt: work.expiresAt + 3600000 };
+        h.remote.snapshot.mockResolvedValueOnce({ ...h.snapshot, accounts: [renewed] });
+        await h.controller.load(true);
+        pending.resolve({ ...h.snapshot, accounts: [{ ...renewed, usageCredits: '42' }] });
+        await poll;
+        expect(h.controller.getSnapshot().snapshot?.accounts[0]?.usageCredits).toBe('42');
+    });
+    it('keeps a newly added account when a missing result for the old label arrives late', async () => {
+        const work = { ...account('work'), autoRefreshLimits: true };
+        const h = harness([work]);
+        await h.controller.load();
+        const pending = Promise.withResolvers<typeof h.snapshot>();
+        h.remote.refreshUsage.mockReturnValueOnce(pending.promise);
+        const poll = h.controller.pollUsage('work', new AbortController().signal);
+        const empty = { ...h.snapshot, accounts: [] };
+        h.remote.snapshot.mockResolvedValueOnce(empty).mockResolvedValueOnce({ ...h.snapshot, accounts: [{ ...work }] });
+        await h.controller.load(true);
+        await h.controller.load(true);
+        pending.resolve(empty);
+        await poll;
+        expect(h.controller.getSnapshot().snapshot?.accounts).toEqual([work]);
     });
     it('merges concurrent quota results without undoing a newer edit on a different account', async () => {
         vi.useFakeTimers();
@@ -264,7 +369,7 @@ describe('selected OpenAI Hub account', () => {
         await act(async () => {
             await h.controller.updateAccount('work', 'work', true);
         });
-        expect(h.remote.refreshUsage).toHaveBeenCalledExactlyOnceWith({ accountLabel: 'work' }, expect.any(AbortSignal));
+        expect(h.remote.refreshUsage).toHaveBeenCalledExactlyOnceWith({ accountLabel: 'work', automatic: true }, expect.any(AbortSignal));
         expect(h.controller.getSnapshot().snapshot?.accounts[0]?.autoRefreshLimits).toBe(true);
         await act(async () => {
             await h.controller.updateAccount('work', 'work', false);
@@ -353,7 +458,7 @@ describe('selected OpenAI Hub account', () => {
         await act(async () => {
             render(<CodexQuotaDock controller={h.controller} directories={h.directories} sessionId="one" locale="en" text={text} />);
         });
-        expect(h.remote.refreshUsage).toHaveBeenCalledExactlyOnceWith({ accountLabel: 'work' }, expect.any(AbortSignal));
+        expect(h.remote.refreshUsage).toHaveBeenCalledExactlyOnceWith({ accountLabel: 'work', automatic: true }, expect.any(AbortSignal));
         Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
         document.dispatchEvent(new Event('visibilitychange'));
         expect(h.remote.refreshUsage.mock.calls[0]?.[1]?.aborted).toBe(true);
@@ -366,7 +471,7 @@ describe('selected OpenAI Hub account', () => {
             document.dispatchEvent(new Event('visibilitychange'));
         });
         expect(h.remote.refreshUsage).toHaveBeenCalledTimes(2);
-        expect(h.remote.refreshUsage).toHaveBeenLastCalledWith({ accountLabel: 'personal' }, expect.any(AbortSignal));
+        expect(h.remote.refreshUsage).toHaveBeenLastCalledWith({ accountLabel: 'personal', automatic: true }, expect.any(AbortSignal));
     });
     it('accelerates only a selected model and honors hourly before five-hour and daily windows', () => {
         const value = account('work');
@@ -392,7 +497,7 @@ describe('selected OpenAI Hub account', () => {
         document.dispatchEvent(new Event('visibilitychange'));
         await Promise.resolve();
         expect(h.remote.refreshUsage).toHaveBeenCalledTimes(2);
-        expect(h.remote.refreshUsage).toHaveBeenLastCalledWith({ accountLabel: 'work' }, expect.any(AbortSignal));
+        expect(h.remote.refreshUsage).toHaveBeenLastCalledWith({ accountLabel: 'work', automatic: true }, expect.any(AbortSignal));
         releaseCard();
         releaseDock();
     });

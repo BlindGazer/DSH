@@ -1,5 +1,5 @@
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { testTempDir } from '../../test-temp.ts';
 import { join } from 'node:path';
 import { Context } from '@deepseek-ai/cordis';
 import { ConnectionAuthentication, HostConnectionService, type PeerScope } from '@deepseek-ai/dsh-client-connection';
@@ -30,7 +30,7 @@ function request(route: string, body?: object, contentType = 'application/json')
 }
 
 async function setup() {
-    const root = mkdtempSync(join(tmpdir(), 'dsh-api-test-'));
+    const root = mkdtempSync(join(testTempDir(), 'dsh-api-test-'));
     const mainDir = join(root, 'main');
     const extDir = join(root, 'external');
     const ctx = new Context();

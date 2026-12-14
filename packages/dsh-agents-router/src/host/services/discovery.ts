@@ -15,9 +15,11 @@ import {
     findCaseInsensitiveEntry,
     inside,
     posixRelative,
+    type RuleDiscoveryOptions,
     safeDirectory
 } from './discoveryFs.ts';
 import { parseInstruction } from './frontmatter.ts';
+import { isRootInstruction } from './instructionRedirection.ts';
 
 interface ProjectDiscoverySnapshot {
     projectRoot?: string;
@@ -76,7 +78,15 @@ export async function discoverProject(
         return snapshot;
     }
 
-    const seenRuleFiles = new Set<string>();
+    const ruleOptions: RuleDiscoveryOptions = {
+        seenFiles: new Set<string>(),
+        excludeRoot: relative =>
+            Boolean(
+                snapshot.areasConfigValid &&
+                    settings.redirectRootInstructionFiles &&
+                    isRootInstruction(relative, settings.rootInstructionFileNames)
+            )
+    };
     const seenSkillFiles = new Set<string>();
     if (instructionsRoot) {
         snapshot.instructionsRoot = instructionsRoot;
@@ -111,7 +121,7 @@ export async function discoverProject(
         await discoverAreaFolders(instructionsRoot, parsed.areas, settings, projectRoot, diagnostics);
         snapshot.areas = parsed.areas;
 
-        const agentRules = { sourceVendor: 'agents' as const, seenFiles: seenRuleFiles };
+        const agentRules = { sourceVendor: 'agents' as const, ...ruleOptions };
         await addRuleFile(
             path.join(instructionsRoot, settings.mainFile),
             'global',
@@ -153,7 +163,7 @@ export async function discoverProject(
         }
     }
     if (mode === 'merge' || !configuredInstructionsRoot) {
-        await discoverWorkspaceSources(projectRoot, snapshot, diagnostics, seenRuleFiles, seenSkillFiles);
+        await discoverWorkspaceSources(projectRoot, snapshot, diagnostics, ruleOptions, seenSkillFiles);
     }
     snapshot.rules.sort((a, b) => compare(areaOrder(a.area), areaOrder(b.area)) || compare(a.sourcePath, b.sourcePath));
     snapshot.skills.sort((a, b) => compare(a.name, b.name) || compare(a.sourcePath, b.sourcePath));
@@ -171,21 +181,21 @@ async function discoverWorkspaceSources(
     projectRoot: string,
     snapshot: ProjectDiscoverySnapshot,
     diagnostics: RouterDiagnostic[],
-    seenRuleFiles: Set<string>,
+    ruleOptions: RuleDiscoveryOptions,
     seenSkillFiles: Set<string>
 ): Promise<void> {
     for (const name of ['AGENTS.md', 'AGENT.md', 'CLAUDE.md', '.cursorrules']) {
         await addRuleFile(path.join(projectRoot, name), 'global', projectRoot, snapshot.rules, diagnostics, true, {
             sourceVendor: 'root-file',
             forceAlwaysApply: true,
-            seenFiles: seenRuleFiles
+            ...ruleOptions
         });
     }
 
     const cursor = path.join(projectRoot, '.cursor');
     await collectRules(path.join(cursor, 'rules'), 'global', projectRoot, snapshot.rules, diagnostics, {
         sourceVendor: 'cursor',
-        seenFiles: seenRuleFiles
+        ...ruleOptions
     });
     await collectSkills(path.join(cursor, 'skills'), 'global', projectRoot, snapshot.skills, diagnostics, seenSkillFiles);
 
@@ -193,17 +203,17 @@ async function discoverWorkspaceSources(
     await addRuleFile(path.join(claude, 'CLAUDE.md'), 'global', projectRoot, snapshot.rules, diagnostics, true, {
         sourceVendor: 'claude',
         forceAlwaysApply: true,
-        seenFiles: seenRuleFiles
+        ...ruleOptions
     });
     await collectRules(path.join(claude, 'rules'), 'global', projectRoot, snapshot.rules, diagnostics, {
         sourceVendor: 'claude',
-        seenFiles: seenRuleFiles
+        ...ruleOptions
     });
     await collectSkills(path.join(claude, 'skills'), 'global', projectRoot, snapshot.skills, diagnostics, seenSkillFiles);
     await collectCommandSkills(path.join(claude, 'commands'), projectRoot, snapshot.skills, diagnostics, seenSkillFiles);
 
     const codex = path.join(projectRoot, '.codex');
-    const codexRules = { sourceVendor: 'codex' as const, defaultAlwaysApply: true, seenFiles: seenRuleFiles };
+    const codexRules = { sourceVendor: 'codex' as const, defaultAlwaysApply: true, ...ruleOptions };
     await collectRules(path.join(codex, 'rules'), 'global', projectRoot, snapshot.rules, diagnostics, codexRules);
     await collectTopLevelRules(codex, 'global', projectRoot, snapshot.rules, diagnostics, codexRules);
     await collectSkills(path.join(codex, 'skills'), 'global', projectRoot, snapshot.skills, diagnostics, seenSkillFiles);

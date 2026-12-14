@@ -11,7 +11,8 @@ interface Manifest {
 
 function readManifest(root: string, path: string): Manifest {
     const file = join(root, path);
-    if (!lstatSync(file).isFile()) throw new Error(`${path}: expected a regular file`);
+    const info = lstatSync(file);
+    if (!info.isFile() || info.nlink !== 1) throw new Error(`${path}: expected a regular file`);
     const source = readFileSync(file, 'utf8');
     let data: { readonly version?: string } | null;
     try {

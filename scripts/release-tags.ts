@@ -1,6 +1,8 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { appendFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { readdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { releaseNotes } from './release-notes.ts';
+import { configureScriptEnvironment, createTemporary } from './temporary.ts';
 
 const stableVersion = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 const version =
@@ -152,9 +154,9 @@ function ownsPreview(release: Release, owner: string): boolean {
     return release.prerelease && (release.body === owner || release.body?.split(/\r?\n/, 1)[0] === `<!-- ${owner} -->`);
 }
 
-function writeReleaseNotes(body: string): string {
-    const path = 'artifacts/release-notes.md';
-    writeFileSync(path, body);
+function writeReleaseNotes(directory: string, body: string): string {
+    const path = join(directory, 'release-notes.md');
+    writeFileSync(path, body, { flag: 'wx' });
     return path;
 }
 
@@ -200,7 +202,8 @@ export function reconcilePreview(mode: PreviewMode, number: string, repository: 
         if (release && !ownsPreview(release, owner)) throw new Error(`Release ${desired} is not owned by this PR`);
         const ref = tagPath(desired);
         const assets = assetPaths();
-        const notesPath = writeReleaseNotes(`<!-- ${owner} -->\n\n${releaseNotes(verified)}`);
+        using notes = createTemporary(process.env.VITEST ? 'tests' : 'scripts');
+        const notesPath = writeReleaseNotes(notes.path, `<!-- ${owner} -->\n\n${releaseNotes(verified)}`);
         if (release) ghRelease('upload', desired, ...assets, '--clobber');
         // Аннотация позволяет чистить только теги этого PR, не затрагивая стабильные и ручные теги.
         const object = github(
@@ -254,11 +257,7 @@ export function reconcilePreview(mode: PreviewMode, number: string, repository: 
             if (!asset) throw new Error(`Missing published asset ${name}`);
             return `- [${name}](${asset.browser_download_url})`;
         });
-        if (process.env.GITHUB_STEP_SUMMARY)
-            appendFileSync(
-                process.env.GITHUB_STEP_SUMMARY,
-                `## Install the verified PR build\n\nVerified commit: \`${head}\`\n\n${links.join('\n')}\n`
-            );
+        console.log(`Install the verified PR build\nVerified commit: ${head}\n${links.join('\n')}`);
         console.log(`Published preview ${desired} at ${head}`);
     }
     for (const name of obsolete) {
@@ -313,7 +312,8 @@ export function publishStable(before: string, after: string): void {
             throw new Error(`Release ${tag} must be newer than ${latest.tag_name}`);
         }
         const assets = assetPaths();
-        const notesPath = writeReleaseNotes(`${releaseNotes(after)}\n<!-- DSH source: ${after} -->\n`);
+        using notes = createTemporary(process.env.VITEST ? 'tests' : 'scripts');
+        const notesPath = writeReleaseNotes(notes.path, `${releaseNotes(after)}\n<!-- DSH source: ${after} -->\n`);
         if (!target) createTag(`tags/${tag}`, after);
         if (!release) ghRelease('create', tag, ...assets, '--verify-tag', '--draft', '--title', tag, '--notes-file', notesPath);
         else syncAssets(release, tag, assets);
@@ -322,6 +322,7 @@ export function publishStable(before: string, after: string): void {
 }
 
 if (import.meta.main) {
+    configureScriptEnvironment();
     const [mode, first = '', second = '', third = ''] = process.argv.slice(2);
     if (mode === 'preview-versioned') reconcilePreview('publish', first, second, third);
     else if (mode === 'cleanup-preview') reconcilePreview('cleanup', first, second);

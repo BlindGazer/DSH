@@ -5,7 +5,11 @@ import { ExecHostFiles } from '@deepseek-ai/dsh-fs-exec-host';
 import { parsePatch } from '@deepseek-ai/dsh-fs-patch';
 import type { ToolDispatchExecution } from '@deepseek-ai/dsh-tools';
 import type { WorkingDirectoryService } from '@deepseek-ai/dsh-working-directory';
-import type { WorkspaceDirectoriesService } from '../../shared/models/WorkspaceDirectories.ts';
+import type { LinkedDirectory, WorkspaceDirectoriesService } from '../../shared/models/WorkspaceDirectories.ts';
+
+interface WriteDirectories extends Pick<WorkspaceDirectoriesService, 'setPrimary'> {
+    listForWrite(sessionId?: string): readonly LinkedDirectory[];
+}
 
 function writePaths(exec: ToolDispatchExecution): string[] {
     const args = exec.arguments;
@@ -51,17 +55,13 @@ async function checkRemote(ctx: Context, exec: ToolDispatchExecution, paths: rea
 
 type TargetCheck = (target: FsTarget) => void;
 
-async function checkWriteTargets(
-    ctx: Context,
-    exec: ToolDispatchExecution,
-    service: WorkspaceDirectoriesService
-): Promise<TargetCheck | undefined> {
+async function checkWriteTargets(ctx: Context, exec: ToolDispatchExecution, service: WriteDirectories): Promise<TargetCheck | undefined> {
     const paths = writePaths(exec);
     if (!paths.length) return;
     const { agent, signal } = exec;
     const session = agent?.session;
     if (session?.header.cwd !== undefined) service.setPrimary(session.header.cwd, session.id);
-    const entries = service.list(session?.id);
+    const entries = service.listForWrite(session?.id);
     const protectedDirs = entries.filter(dir => dir.readOnly);
     if (exec.host) {
         await checkRemote(ctx, exec, paths, protectedDirs.length > 0);
@@ -97,7 +97,7 @@ async function checkWriteTargets(
     return roots.length ? check : undefined;
 }
 
-export function registerWriteGuard(ctx: Context, service: WorkspaceDirectoriesService): void {
+export function registerWriteGuard(ctx: Context, service: WriteDirectories): void {
     // После подтверждения RC1 заново определяет cwd, передавая тот же объект вызова в события файловой службы.
     const checks = new WeakMap<object, TargetCheck>();
     ctx.on('tools/execute', async (execution, next) => {

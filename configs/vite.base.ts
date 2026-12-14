@@ -1,7 +1,8 @@
-import { resolve } from 'node:path';
+import { basename, resolve } from 'node:path';
 import react from '@vitejs/plugin-react';
 import { defineConfig, type Plugin, type UserConfig } from 'vite';
 import { buildThemeRules } from '../packages/dsh-core/src/theme/palettes.ts';
+import { buildDirectory } from '../scripts/temporary.ts';
 import { getInternalSourceAliases } from './source-aliases.ts';
 import { getDshClientExternals } from './vite.externals.ts';
 
@@ -53,7 +54,7 @@ export function createDshClientViteConfig(options: {
             alias: getInternalSourceAliases(monorepoRoot)
         },
         build: {
-            outDir: resolve(options.packageRoot, 'lib'),
+            outDir: buildDirectory('packages', basename(options.packageRoot), 'lib'),
             emptyOutDir: false,
             sourcemap: false,
             minify: 'oxc',
@@ -87,7 +88,7 @@ export function createDshHostViteConfig(options: {
             alias: getInternalSourceAliases(monorepoRoot)
         },
         build: {
-            outDir: resolve(options.packageRoot, 'lib'),
+            outDir: buildDirectory('packages', basename(options.packageRoot), 'lib'),
             emptyOutDir: false,
             sourcemap: false,
             minify: false,

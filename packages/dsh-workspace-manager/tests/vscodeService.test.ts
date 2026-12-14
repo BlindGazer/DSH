@@ -1,5 +1,5 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { testTempDir } from '../../test-temp.ts';
 import { join } from 'node:path';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import * as fs from 'node:fs/promises';
@@ -9,8 +9,10 @@ import { discoverVscodeWorkspaces, launchVscode } from '../src/host/services/Vsc
 vi.mock('node:fs/promises', { spy: true });
 
 function fixture() {
-    const temp = realpathSync(mkdtempSync(join(tmpdir(), 'dsh-vscode-test-')));
+    const temp = realpathSync(mkdtempSync(join(testTempDir(), 'dsh-vscode-test-')));
     onTestFinished(() => rmSync(temp, { recursive: true }));
+    // Не наследуем исключение /.temp/ из рабочего репозитория.
+    mkdirSync(join(temp, '.git'));
     const root = join(temp, 'root');
     const nested = join(root, 'nested');
     mkdirSync(nested, { recursive: true });
@@ -79,7 +81,6 @@ test('skips worktree containers and does not read directories below level three'
 
 test('applies ancestor rules within the enclosing Git worktree', async () => {
     const { temp, root } = fixture();
-    mkdirSync(join(temp, '.git'));
     writeFileSync(join(temp, '.gitignore'), '/root/*.workspace\n');
     writeFileSync(join(root, 'ignored.workspace'), '{}');
     const kept = join(root, 'keep.code-workspace');

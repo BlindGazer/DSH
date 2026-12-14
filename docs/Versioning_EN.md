@@ -14,7 +14,7 @@ Preview releases from internal branches use repository write access, so allow on
 
 1. Push a `feature/` or `bugfix/` branch to this repository and open a PR into `main`. Do not bump the version just for a preview. PRs from forks and branches in other categories do not get a preview release.
 2. Wait for the [PR check](https://github.com/BlindGazer/DSH/actions/workflows/release-tags.yml) to pass. The preview tag is `<name>-v<version>`. CI removes `feature/` or `bugfix/`, then a leading `dsh-<number>-` task ID, case-insensitively. For example, `feature/dsh-8-improve-usability` with root version `1.0.3` yields `improve-usability-v1.0.3`. Include a name after the task ID. Names without a task ID stay unchanged. The archive is named `<slug>.tgz`, where `slug` is the package directory name.
-3. Copy the archive URL from the check summary. After a new commit passes checks, CI updates the archives and notes from that SHA, keeping the same URLs as long as the version in the tag stays the same. The run summary shows the SHA. Failed checks leave the previous build and notes available, and a late run for an outdated commit cannot overwrite the new preview. Replacing an archive does not update an installed plugin. CI removes the preview release and tag when the PR closes or is retargeted away from `main`. Do not use preview URLs for long-term installs.
+3. Copy the archive URL from the `Publish packages for the verified PR commit` step log in the `preview` job. After a new commit passes checks, CI updates the archives and notes from that SHA, keeping the same URLs as long as the version in the tag stays the same. The same log shows the SHA. Failed checks leave the previous build and notes available, and a late run for an outdated commit cannot overwrite the new preview. Replacing an archive does not update an installed plugin. CI removes the preview release and tag when the PR closes or is retargeted away from `main`. Do not use preview URLs for long-term installs.
 
 Migrating a preview whose tag includes a task ID changes the URL once. CI removes the old release and tag for that PR only after verifying the new publication or during PR cleanup. If another PR or a manual tag already uses the name, publication stops without overwriting it. Use a distinct branch name after the task ID.
 
@@ -54,7 +54,7 @@ Use the `.tgz` from the release's **Assets**. GitHub's **Source code** archives 
 | Specific stable release or rollback | `https://github.com/BlindGazer/DSH/releases/download/1.0.1/dsh-agents-router.tgz` |
 | Latest published build from the `feature/versions-support` PR for `1.0.1` | `https://github.com/BlindGazer/DSH/releases/download/versions-support-v1.0.1/dsh-agents-router.tgz` |
 
-`latest` selects the latest stable release at install time but does not enable automatic updates. For a specific version or a preview, copy the actual URL from the release or the PR check summary.
+`latest` selects the latest stable release at install time but does not enable automatic updates. For a specific version or a preview, copy the actual URL from the release or the `preview` job log for the PR.
 
 In DSH Desktop, open **Plugins** > **Add plugin**, paste the full URL without quotes, select **Install**, and then select **Enable now**. Restart if DSH prompts you. Example for the separate `web` CLI profile:
 

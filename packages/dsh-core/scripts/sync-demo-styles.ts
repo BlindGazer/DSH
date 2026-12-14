@@ -1,5 +1,8 @@
-import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { configureScriptEnvironment, localDirectory } from '../../../scripts/temporary.ts';
+
+const temporaryDir = configureScriptEnvironment();
 
 const cacheDir = new URL('../node_modules/dsh-github-styles/', import.meta.url);
 const apiUrl = 'https://api.github.com/repos/deepseek-ai/deepseek-harness/contents/packages/client/ui-theme/src/styles?ref=master';
@@ -53,19 +56,14 @@ if (unchanged) {
 }
 
 // Core и Router могут запускаться одновременно. Не удаляем общий кэш и публикуем манифест последним.
-await mkdir(cacheDir, { recursive: true });
-const temporaryDir = await mkdtemp(new URL('.sync-', cacheDir));
-try {
-    for (const name of styleNames) {
-        const content = await fetchText(`${rawBase}${name}`);
-        await writeFile(join(temporaryDir, name), content, 'utf8');
-    }
-    const manifest = { source: 'https://github.com/deepseek-ai/deepseek-harness', ref: 'master', files: remoteSha };
-    await writeFile(join(temporaryDir, manifestName), `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
-    for (const name of [...styleNames, manifestName]) {
-        await rename(join(temporaryDir, name), new URL(name, cacheDir));
-    }
-} finally {
-    await rm(temporaryDir, { recursive: true, force: true });
+localDirectory('packages', 'dsh-core', 'node_modules', 'dsh-github-styles');
+for (const name of styleNames) {
+    const content = await fetchText(`${rawBase}${name}`);
+    await writeFile(join(temporaryDir, name), content, 'utf8');
+}
+const manifest = { source: 'https://github.com/deepseek-ai/deepseek-harness', ref: 'master', files: remoteSha };
+await writeFile(join(temporaryDir, manifestName), `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
+for (const name of [...styleNames, manifestName]) {
+    await rename(join(temporaryDir, name), new URL(name, cacheDir));
 }
 console.log(`[dsh-core demo] Updated ${styleNames.length} DSH style files from master`);

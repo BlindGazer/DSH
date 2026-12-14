@@ -1,14 +1,13 @@
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { tmpdir } from 'node:os'
+import { testTempDir } from '../../test-temp.ts'
 import { canonicalizePath, WorkspaceDirectoriesServiceImpl } from '../src/host/services/WorkspaceDirectoriesService.ts'
 import { AddirStorage } from '../src/host/services/AddirStorage.ts'
 import { resolveConfig } from '../src/host/config.ts'
 
 describe('WorkspaceDirectoriesService', () => {
-  const testRoot = canonicalizePath(join(tmpdir(), `dsh-test-wd-${Date.now()}`))
-  mkdirSync(testRoot, { recursive: true })
+  const testRoot = testTempDir()
 
   const dirA = canonicalizePath(join(testRoot, 'project-a'))
   const dirB = canonicalizePath(join(testRoot, 'project-b'))
@@ -23,7 +22,7 @@ describe('WorkspaceDirectoriesService', () => {
         { path: dirA, alias: 'proj-a', description: 'Project A' },
       ],
     })
-    const service = new WorkspaceDirectoriesServiceImpl(config, dirB)
+    const service = new WorkspaceDirectoriesServiceImpl(config, dirB, new AddirStorage(':memory:'))
 
     const list = service.list()
     expect(list).toHaveLength(2)
@@ -55,7 +54,7 @@ describe('WorkspaceDirectoriesService', () => {
   })
 
   it('adds and removes directories dynamically', async () => {
-    const service = new WorkspaceDirectoriesServiceImpl(resolveConfig(), dirA)
+    const service = new WorkspaceDirectoriesServiceImpl(resolveConfig(), dirA, new AddirStorage(':memory:'))
 
     const added = await service.add({
       path: dirReadOnly,
@@ -78,7 +77,7 @@ describe('WorkspaceDirectoriesService', () => {
   })
 
   it('rejects nonexistent directories or file paths', async () => {
-    const service = new WorkspaceDirectoriesServiceImpl(resolveConfig(), dirA)
+    const service = new WorkspaceDirectoriesServiceImpl(resolveConfig(), dirA, new AddirStorage(':memory:'))
 
     await expect(service.add({ path: join(testRoot, 'nonexistent') })).rejects.toThrow('Directory does not exist')
 
@@ -88,7 +87,7 @@ describe('WorkspaceDirectoriesService', () => {
   })
 
   it('resolves bracket and colon alias paths', async () => {
-    const service = new WorkspaceDirectoriesServiceImpl(resolveConfig(), dirA)
+    const service = new WorkspaceDirectoriesServiceImpl(resolveConfig(), dirA, new AddirStorage(':memory:'))
     await service.add({ path: dirB, alias: 'backend' })
 
     const resolvedBracket = service.resolvePath('[backend]/src/index.ts')
@@ -99,7 +98,7 @@ describe('WorkspaceDirectoriesService', () => {
   })
 
   it('resolves relative paths against the active primary workspace', () => {
-    const service = new WorkspaceDirectoriesServiceImpl(resolveConfig(), dirA)
+    const service = new WorkspaceDirectoriesServiceImpl(resolveConfig(), dirA, new AddirStorage(':memory:'))
     const sessionId = 'session-primary'
 
     service.setPrimary(dirB, sessionId)
@@ -109,7 +108,7 @@ describe('WorkspaceDirectoriesService', () => {
   })
 
   it('checks workspace containment and read-only status', async () => {
-    const service = new WorkspaceDirectoriesServiceImpl(resolveConfig(), dirA)
+    const service = new WorkspaceDirectoriesServiceImpl(resolveConfig(), dirA, new AddirStorage(':memory:'))
     await service.add({ path: dirReadOnly, alias: 'docs', readOnly: true })
 
     const fileUnderA = join(dirA, 'src/file.ts')
@@ -125,7 +124,7 @@ describe('WorkspaceDirectoriesService', () => {
   })
 
   it('keeps the primary workspace writable when a read-only link contains it', async () => {
-    const service = new WorkspaceDirectoriesServiceImpl(resolveConfig(), dirA)
+    const service = new WorkspaceDirectoriesServiceImpl(resolveConfig(), dirA, new AddirStorage(':memory:'))
     await service.add({ path: testRoot, alias: 'readonly-parent', readOnly: true })
 
     expect(service.isReadOnly(join(dirA, 'src/file.ts'))).toBe(false)
@@ -176,7 +175,7 @@ describe('WorkspaceDirectoriesService', () => {
   })
 
   it('saves a complete editor draft and refreshes only sessions in that workspace', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'addir-save-'))
+    const root = mkdtempSync(join(testTempDir(), 'addir-save-'))
     onTestFinished(() => rmSync(root, { recursive: true, force: true }))
     const storage = new AddirStorage(join(root, 'addir.json'))
     const service = new WorkspaceDirectoriesServiceImpl(resolveConfig(), dirA, storage)

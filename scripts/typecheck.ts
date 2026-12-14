@@ -2,6 +2,9 @@ import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { configureScriptEnvironment } from './temporary.ts';
+
+configureScriptEnvironment();
 const rootDir = fileURLToPath(new URL('..', import.meta.url));
 const packages = [
     'dsh-core',
@@ -12,9 +15,11 @@ const packages = [
     'dsh-openai-hub',
     'dsh-workspace-manager'
 ];
+const target = process.argv[2];
+if (target && !packages.includes(target)) throw new Error('Expected a known package name');
 let failed = false;
-for (const packageName of packages) {
-    for (const kind of ['source', 'tests']) {
+for (const packageName of target ? [target] : packages) {
+    for (const kind of target ? ['source'] : ['source', 'tests']) {
         const config = kind === 'source' ? 'tsconfig.json' : 'tsconfig.test.json';
         const label = `${packageName} ${kind}`;
         console.log(`[typecheck] Checking ${label}...`);

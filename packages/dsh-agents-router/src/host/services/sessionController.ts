@@ -69,7 +69,7 @@ export interface RouterSkill {
 
 import { discoverProject } from './discovery.ts';
 import { computeContextMetrics } from './metrics.ts';
-import { renderAreas, renderRules, selectRules } from './ruleSelector.ts';
+import { renderAreas, renderRules, ruleRevision, selectRules } from './ruleSelector.ts';
 
 export async function reportDiagnostics(
     _ctx: RouterHostContext,
@@ -156,15 +156,16 @@ export function isTrulyIdle(agent: RouterAgent): boolean {
 }
 
 export function historyHasRule(session: RouterSession, rule: DiscoveredRule): boolean {
-    const messages = session.deriveMessages();
-    let latestSections: readonly { readonly name: string; readonly text?: string }[] = [];
-    for (const message of messages) {
-        const source = message.source;
-        if (source?.kind !== 'runtime-context') continue;
-        latestSections = source.form === 'snapshot' && Array.isArray(source.sections) ? source.sections : [];
-    }
-    const contribution = latestSections.find(section => section.name === RULE_CONTEXT);
-    return typeof contribution?.text === 'string' && contribution.text.includes(`Revision: ${rule.hash}`);
+    const snapshot = session.deriveMessages().findLast(message => message.role === 'user' && message.source?.kind === 'runtime-context');
+    const source = snapshot?.source;
+    if (source?.form !== 'snapshot' || !Array.isArray(source.sections) || !rule.hash || typeof rule.content !== 'string') return false;
+    const text = source.sections.find(section => section?.name === RULE_CONTEXT)?.text;
+    if (typeof text !== 'string') return false;
+    const revision = `\n${ruleRevision(rule)}Applies to: `;
+    const start = text.indexOf(revision);
+    if (start < 0) return false;
+    const body = text.indexOf('\n\n', start + revision.length);
+    return body >= 0 && text.startsWith(rule.content.trim(), body + 2);
 }
 
 interface PreflightCall {

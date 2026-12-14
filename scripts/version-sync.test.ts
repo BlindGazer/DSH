@@ -1,8 +1,8 @@
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { testTempDir } from '../packages/test-temp.ts';
 
 const plugin = 'packages/example-plugin/package.json';
 const library = 'packages/example-library/package.json';
@@ -27,7 +27,7 @@ function run(...args: string[]) {
 }
 
 beforeEach(() => {
-    root = mkdtempSync(join(tmpdir(), 'dsh-version-sync-'));
+    root = mkdtempSync(join(testTempDir(), 'dsh-version-sync-'));
     script = join(root, 'scripts', 'version-sync.ts');
     mkdirSync(dirname(script));
     copyFileSync(new URL('./version-sync.ts', import.meta.url), script);

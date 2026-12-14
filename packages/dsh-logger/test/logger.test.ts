@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
+import { testTempDir } from '../../test-temp.ts';
 import { createLogger } from '../src/host/logger.ts';
 import {
     cleanupLoggerDirectory,
@@ -60,7 +60,7 @@ describe('dsh logger contract', () => {
     });
 
     it('activates issued scoped logger after load and resets on unload', () => {
-        const directory = mkdtempSync(join(tmpdir(), 'dsh-logger-'));
+        const directory = mkdtempSync(join(testTempDir(), 'dsh-logger-'));
         try {
             const service = new LoggerService({ profilePath: directory });
             const logger = service.getLogger({ packageName: '@scope/plugin' }, 'host');
@@ -79,7 +79,7 @@ describe('dsh logger contract', () => {
     });
 
     it('deduplicates scoped registrations and rebinds a single logger through load/unload', () => {
-        const directory = mkdtempSync(join(tmpdir(), 'dsh-logger-scoped-'));
+        const directory = mkdtempSync(join(testTempDir(), 'dsh-logger-scoped-'));
         try {
             const service = new LoggerService({ profilePath: directory });
             const first = service.getLogger({ packageName: '@scope/scoped' }, 'host');
@@ -112,7 +112,7 @@ describe('dsh logger contract', () => {
     });
 
     it('applies package policy and level filtering to issued scoped loggers', () => {
-        const directory = mkdtempSync(join(tmpdir(), 'dsh-logger-policy-'));
+        const directory = mkdtempSync(join(testTempDir(), 'dsh-logger-policy-'));
         try {
             const service = new LoggerService({ profilePath: directory });
             const logger = service.getLogger({ packageName: '@scope/policy' }, 'host');
@@ -143,7 +143,7 @@ describe('dsh logger contract', () => {
     });
 
     it('rebinds the same scoped logger when policy changes across lifecycle', () => {
-        const directory = mkdtempSync(join(tmpdir(), 'dsh-logger-rebind-'));
+        const directory = mkdtempSync(join(testTempDir(), 'dsh-logger-rebind-'));
         try {
             const service = new LoggerService({ profilePath: directory });
             const logger = service.getLogger({ packageName: 'rebind-plugin' }, 'host');
@@ -166,7 +166,7 @@ describe('dsh logger contract', () => {
     });
 
     it('uses the RC1 home for default logging unless the profile path is explicit', () => {
-        const home = mkdtempSync(join(tmpdir(), 'logger-home-'));
+        const home = mkdtempSync(join(testTempDir(), 'logger-home-'));
         try {
             vi.stubEnv('HOME', join(home, 'user'));
             vi.stubEnv('USERPROFILE', join(home, 'user'));
@@ -190,7 +190,7 @@ describe('dsh logger contract', () => {
     });
 
     it('accepts a linked RC1 home but not a linked log directory', () => {
-        const root = mkdtempSync(join(tmpdir(), 'logger-link-'));
+        const root = mkdtempSync(join(testTempDir(), 'logger-link-'));
         try {
             const home = join(root, 'home');
             const alias = join(root, 'alias');
@@ -214,7 +214,7 @@ describe('dsh logger contract', () => {
     });
 
     it('protects the current log directory when its parent is reached through an alias', () => {
-        const root = mkdtempSync(join(tmpdir(), 'logger-alias-'));
+        const root = mkdtempSync(join(testTempDir(), 'logger-alias-'));
         try {
             const home = join(root, 'home');
             const alias = join(root, 'alias');
@@ -236,9 +236,9 @@ describe('dsh logger contract', () => {
     });
 
     it('enforces profile-contained paths and controlled cleanup', () => {
-        const profile = mkdtempSync(join(tmpdir(), 'dsh-logger-path-'));
+        const profile = mkdtempSync(join(testTempDir(), 'dsh-logger-path-'));
         const logs = join(profile, 'logs');
-        const outside = mkdtempSync(join(tmpdir(), 'dsh-logger-out-'));
+        const outside = mkdtempSync(join(testTempDir(), 'dsh-logger-out-'));
         try {
             expect(resolveLoggerPath({ enabled: false }, profile)).toBe(join(profile, 'dsh-logger'));
             expect(validateLoggerPath(logs, profile)).toBe(logs);
@@ -260,7 +260,7 @@ describe('dsh logger contract', () => {
     });
 
     it('serializes concurrent host and client appends in one ordered file and rotates whole file', async () => {
-        const directory = mkdtempSync(join(tmpdir(), 'dsh-logger-rotation-'));
+        const directory = mkdtempSync(join(testTempDir(), 'dsh-logger-rotation-'));
         try {
             const config: LoggerConfig = { enabled: true, path: directory, maxFileBytes: 1024 };
             const host = createLogger({ packageName: 'shared/plugin', source: 'host', config });
@@ -285,7 +285,7 @@ describe('dsh logger contract', () => {
     });
 
     it('recovers stale locks and valid temporary files while discarding invalid temporary files', () => {
-        const directory = mkdtempSync(join(tmpdir(), 'dsh-logger-recovery-'));
+        const directory = mkdtempSync(join(testTempDir(), 'dsh-logger-recovery-'));
         try {
             const file = join(directory, 'recovery-plugin.jsonl');
             const lock = join(directory, '.dsh-logger.lock');
@@ -315,8 +315,8 @@ describe('dsh logger contract', () => {
     });
 
     it('requires explicit confirmation for custom paths outside the profile', () => {
-        const profile = mkdtempSync(join(tmpdir(), 'dsh-logger-profile-'));
-        const outside = mkdtempSync(join(tmpdir(), 'dsh-logger-custom-'));
+        const profile = mkdtempSync(join(testTempDir(), 'dsh-logger-profile-'));
+        const outside = mkdtempSync(join(testTempDir(), 'dsh-logger-custom-'));
         try {
             const service = new LoggerService({ profilePath: profile });
             const customPath = join(outside, 'logs');

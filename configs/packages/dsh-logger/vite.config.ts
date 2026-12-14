@@ -1,6 +1,7 @@
 import { resolve } from 'node:path';
 import { transform } from 'esbuild';
 import { defineConfig } from 'vite';
+import { buildDirectory } from '../../../scripts/temporary.ts';
 import { getInternalSourceAliases } from '../../source-aliases.ts';
 
 export default defineConfig({
@@ -24,7 +25,7 @@ export default defineConfig({
     ],
     build: {
         target: 'es2022',
-        outDir: 'lib',
+        outDir: buildDirectory('packages', 'dsh-logger', 'lib'),
         emptyOutDir: true,
         lib: {
             entry: {

@@ -3,8 +3,12 @@ import { readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
-import { build, loadConfigFromFile, mergeConfig, type Plugin } from 'vite';
+import type { Plugin } from 'vite';
 import { getDshClientExternals } from '../configs/vite.externals.ts';
+import { configureScriptEnvironment } from './temporary.ts';
+
+configureScriptEnvironment();
+const { build, loadConfigFromFile, mergeConfig } = await import('vite');
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const routerRoot = resolve(root, 'packages/dsh-agents-router');
@@ -39,7 +43,14 @@ const fixturePlugin: Plugin = {
 };
 
 const configFile = resolve(root, 'configs/packages/dsh-agents-router/vite.config.ts');
-const loadedConfig = await loadConfigFromFile({ command: 'build', mode: 'production' }, configFile);
+const loadedConfig = await loadConfigFromFile(
+    { command: 'build', mode: 'production' },
+    configFile,
+    undefined,
+    undefined,
+    undefined,
+    'native'
+);
 assert.ok(loadedConfig, 'router Vite config must load');
 
 let checkedControl = false;
@@ -61,6 +72,7 @@ const config = mergeConfig(loadedConfig.config, {
             }
         } satisfies Plugin
     ],
+    configFile: false,
     build: { write: false, lib: { entry: entryId } }
 });
 await build(config);

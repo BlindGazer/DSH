@@ -13,6 +13,7 @@ interface ProxyDispatchOptions {
 }
 
 interface ProxyAgentHandlerLike {
+    onResponseStart?: (controller: { abort(error: Error): void }, statusCode: number, ...details: (object | string | undefined)[]) => void;
     onHeaders?: (statusCode: number, headers: Buffer[], resume: () => void, statusText: string) => boolean;
     onError?: (error: Error) => void;
 }
@@ -97,6 +98,15 @@ function isolateLegacyProxyAgent(mod: UndiciModuleLike): UndiciModuleLike {
             };
             const proxiedHandler = new Proxy(handler as ProxyAgentHandlerLike, {
                 get(target, property, receiver) {
+                    // Undici 8 перехватывает 407 в fetch и теряет статус, если не передать причину отмены.
+                    if (property === 'onResponseStart' && target.onResponseStart) {
+                        const onResponseStart = target.onResponseStart;
+                        const handleStart: typeof onResponseStart = (controller, statusCode, ...details) => {
+                            if (statusCode === 407) return controller.abort(new Error('Proxy Authentication Required (407)'));
+                            return onResponseStart.call(target, controller, statusCode, ...details);
+                        };
+                        return handleStart;
+                    }
                     if (property === 'onHeaders') {
                         return (statusCode: number, responseHeaders: Buffer[], resume: () => void, statusText: string) => {
                             if (statusCode === 407 && typeof target.onError === 'function') {

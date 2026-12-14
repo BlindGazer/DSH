@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { testTempDir } from '../../test-temp.ts';
 import { join } from 'node:path';
 import { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
@@ -17,7 +17,7 @@ const move = (from: string, to: string) => `*** Update File: ${from}\n*** Move t
 const remote = { id: 'test-host' as ToolHostId, cwd: '/remote/project' };
 
 async function setup(protectedLinks = true, enforceReadOnly = true) {
-    const root = mkdtempSync(join(tmpdir(), 'workspace-guard-'));
+    const root = mkdtempSync(join(testTempDir(), 'workspace-guard-'));
     const ctx = new Context();
     onTestFinished(async () => {
         await ctx.fiber.dispose();
@@ -218,6 +218,49 @@ it('passes the original observation policy through for allowed writes and unrela
     });
     expect(policy).toHaveBeenCalledTimes(2);
     expect(h.next).toHaveBeenCalledOnce();
+});
+
+it('unlinks a saved directory only in the requesting session without lifting workspace protection', async () => {
+    const h = await setup(false);
+    const service = h.ctx['dsh-workspace-manager'];
+    const id = h.agent.session.id;
+    const saved = service.replaceWorkspaceDirectories(h.cwd, [{ path: h.locked, alias: 'saved', readOnly: true }]);
+    service.setPrimary(h.cwd, id);
+    service.setPrimary(h.cwd, 'other');
+    expect(await service.remove('saved', id)).toBe(true);
+    service.setPrimary(h.cwd, id);
+    expect(service.list(id)).toHaveLength(1);
+    expect(service.get('saved', id)).toBeUndefined();
+    expect(await service.remove(h.locked, id)).toBe(false);
+    expect(service.get('saved', 'other')).toEqual(saved[0]);
+    expect(service.getDirectoriesForWorkspace(h.cwd)).toEqual(saved);
+    expect(service.isReadOnly(join(h.locked, 'source'), id)).toBe(true);
+    await expect(h.dispatch(patch('*** Delete File: ../locked/source'))).rejects.toThrow('read-only');
+    h.unchanged();
+    expect(await service.add({ path: h.locked }, id)).toEqual(saved[0]);
+    expect(await service.remove(h.locked, id)).toBe(true);
+    service.setPrimary(h.worktree, id);
+    service.setPrimary(h.cwd, id);
+    expect(service.get('saved', id)).toEqual(saved[0]);
+});
+
+it('does not redirect an unlinked alias to another saved directory', async () => {
+    const h = await setup(false);
+    const service = h.ctx['dsh-workspace-manager'];
+    const id = h.agent.session.id;
+    service.setPrimary(h.cwd, id);
+    const local = join(h.cwd, 'local');
+    mkdirSync(local);
+    await service.add({ path: local, alias: 'docs' }, id);
+    service.replaceWorkspaceDirectories(h.cwd, [{ path: h.locked, alias: 'docs' }, { path: h.worktree, alias: 'docs-1' }]);
+    expect(service.get('docs-1', id)?.path).toBe(h.locked);
+    expect(await service.remove('docs-1', id)).toBe(true);
+    expect(service.get('docs-1', id)).toBeUndefined();
+    expect(service.get('docs-1-1', id)?.path).toBe(h.worktree);
+    service.setPrimary(h.cwd, 'other');
+    expect(await service.remove('docs', 'other')).toBe(true);
+    await service.add({ path: local, alias: 'docs' }, 'other');
+    expect(service.get('docs-1', 'other')?.path).toBe(h.worktree);
 });
 
 it('refreshes saved protections after a directory returns without dropping session links', async () => {

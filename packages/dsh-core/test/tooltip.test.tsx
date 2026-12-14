@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { resolve } from 'node:path';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { compile } from 'sass';
@@ -39,7 +40,7 @@ afterEach(() => {
 
 it('keeps v2 B padding inside the cap and permits unbroken labels to wrap', () => {
     const sheet = new CSSStyleSheet();
-    sheet.replaceSync(compile('packages/dsh-core/src/theme/coreStyles.module.scss').css.replaceAll(':global ', ''));
+    sheet.replaceSync(compile(resolve(import.meta.dirname, '../src/theme/coreStyles.module.scss')).css.replaceAll(':global ', ''));
     const rule = Array.from(sheet.cssRules).find(
         (row): row is CSSStyleRule => row instanceof CSSStyleRule && row.selectorText === '.dsh-tooltip-content'
     );

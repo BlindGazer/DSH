@@ -26,7 +26,8 @@ import type {
     ResetRequest,
     SaveModelsRequest,
     SubmitCallbackUrlRequest,
-    UpdateAccountRequest
+    UpdateAccountRequest,
+    UsageRequest
 } from '../shared/remote.ts';
 import {
     AccountRequestSchema,
@@ -36,7 +37,8 @@ import {
     SaveModelsRequestSchema,
     SnapshotSchema,
     SubmitCallbackUrlRequestSchema,
-    UpdateAccountRequestSchema
+    UpdateAccountRequestSchema,
+    UsageRequestSchema
 } from '../shared/remote.ts';
 import { loginBrowser } from './browser-login.ts';
 import { BrowserLoginError } from './browser-login-error.ts';
@@ -69,14 +71,18 @@ interface LoginAttempt {
 }
 // При смене конфигурации Loader создает новый экземпляр внутри транзакции HMR.
 interface ConfigEdit {
-    remounted?: AccountsRuntime;
+    current: AccountsRuntime;
+    readonly finished: Promise<void>;
+    readonly settled: Promise<void>;
 }
 const configEdit = new AsyncLocalStorage<ConfigEdit>();
 const loginAttempts = new WeakMap<Context, LoginAttempt>();
 const loginStatuses = new WeakMap<Context, LoginStatus>();
 interface UsageFlight {
+    owner: AccountsRuntime;
+    account: AccountRuntime;
     readonly controller: AbortController;
-    readonly consumers: Set<() => void>;
+    readonly consumers: Map<() => void, boolean>;
 }
 
 export interface AccountRuntime {
@@ -93,7 +99,7 @@ function cancelUsage(account: AccountRuntime): void {
     if (!flight) return;
     account.usageFlight = undefined;
     flight.controller.abort();
-    for (const release of flight.consumers) release();
+    for (const release of flight.consumers.keys()) release();
 }
 
 function initialUsage(cache: UsageCache, key: string) {
@@ -150,6 +156,9 @@ export class AccountsRuntime {
     readonly credentials: AccountCredentials;
     accounts: AccountRuntime[];
     private disposed = false;
+    private replacement?: AccountsRuntime;
+    private remounting: Promise<void> | undefined;
+    private pendingMutation?: Promise<void>;
     private mutation = Promise.resolve();
     private loginGeneration = 0;
     private loginController?: AbortController;
@@ -176,7 +185,12 @@ export class AccountsRuntime {
         ctx.effect(
             () => () => {
                 this.disposed = true;
-                for (const account of this.accounts) cancelUsage(account);
+                // При собственной записи настройки новый экземпляр заберет незавершенные запросы до выхода из persist.
+                const edit = configEdit.getStore();
+                if (edit?.current === this) this.remounting = edit.finished;
+                if (!this.remounting) {
+                    for (const account of this.accounts) cancelUsage(account);
+                }
                 this.loginGeneration++;
                 this.loginController?.abort();
                 this.retryOAuthTokenExchange = undefined;
@@ -200,9 +214,12 @@ export class AccountsRuntime {
     current(account: AccountRuntime, label = account.config.accountLabel): boolean {
         return !this.disposed && account.active && this.accounts.includes(account) && account.config.accountLabel === label;
     }
+    private activeAccount(label: string): AccountRuntime | undefined {
+        return this.disposed ? undefined : this.accounts.find(item => item.config.accountLabel === label && item.active);
+    }
     find(label: string): AccountRuntime {
-        const account = this.accounts.find(item => item.config.accountLabel === label && item.active);
-        if (!account || this.disposed) throw new Error('Stale OpenAI Hub account; select a current model');
+        const account = this.activeAccount(label);
+        if (!account) throw new Error('Stale OpenAI Hub account; select a current model');
         return account;
     }
     private serialized<T>(operation: () => Promise<T>): Promise<T> {
@@ -213,20 +230,50 @@ export class AccountsRuntime {
         );
         return result;
     }
-    private async persist(accounts: readonly AccountConfig[]): Promise<void> {
+    private async persist(accounts: readonly AccountConfig[]): Promise<AccountsRuntime> {
         const config = Config.parse({ accounts });
         const editor: ConfigEditor | undefined = this.ctx.get('configEditor');
         const entry = editor?.entries().find(row => row.options.name === PackageId);
         if (!editor || !entry) throw new Error('OpenAI Hub configuration cannot be saved');
-        const edit: ConfigEdit = {};
-        await configEdit.run(edit, () => editor.edit(entry, () => config));
+        const finished = Promise.withResolvers<void>();
+        const edit: ConfigEdit = { current: this, finished: finished.promise, settled: this.mutation };
+        try {
+            await configEdit.run(edit, () => editor.edit(entry, () => config));
+        } finally {
+            edit.current.finishHandoff();
+            finished.resolve();
+        }
         // Только продолжение исходного вызова находится вне HMR, включая его асинхронный контекст.
-        edit.remounted?.refreshMissingCatalogs();
+        if (edit.current !== this) edit.current.refreshMissingCatalogs();
+        return edit.current;
+    }
+    private finishHandoff(): void {
+        this.remounting = undefined;
+        if (this.disposed) {
+            for (const account of this.accounts) cancelUsage(account);
+        }
     }
     initializeCatalogs(): void {
         const edit = configEdit.getStore();
-        if (edit) edit.remounted = this;
-        else this.refreshMissingCatalogs();
+        if (!edit) {
+            this.refreshMissingCatalogs();
+            return;
+        }
+        const source = edit.current;
+        this.pendingMutation = edit.settled;
+        source.replacement = this;
+        edit.current = this;
+        for (const previous of source.accounts) {
+            const flight = previous.usageFlight;
+            if (!flight || !previous.active) continue;
+            const account = this.activeAccount(previous.config.accountLabel);
+            if (!account || account.config.credentialKey !== previous.config.credentialKey) continue;
+            previous.usageFlight = undefined;
+            account.usageFlight = flight;
+            flight.owner = this;
+            flight.account = account;
+        }
+        source.finishHandoff();
     }
     private refreshMissingCatalogs(): void {
         if (this.disposed) return;
@@ -274,13 +321,14 @@ export class AccountsRuntime {
     }
     async snapshot(): Promise<OpenAICodexSnapshot> {
         for (const account of this.accounts) {
+            if (this.replacement) break;
             const credential = await this.credentials.read(account.config);
             if (account.active) {
                 account.view.loggedIn = Boolean(credential);
                 account.view.expiresAt = credential?.expires ?? 0;
             }
         }
-        return this.currentSnapshot();
+        return this.replacement ? this.replacement.snapshot() : this.currentSnapshot();
     }
     private currentSnapshot(): OpenAICodexSnapshot {
         return SnapshotSchema.parse({
@@ -350,7 +398,7 @@ export class AccountsRuntime {
         const invokeLogin =
             request.authMethod === 'browser-oauth'
                 ? (interaction: ProviderAuthInteraction) =>
-                      loginBrowser(interaction, fetch, report, (error, signal) => this.waitForOAuthRetry(error, signal))
+                      loginBrowser(interaction, hubFetch, report, (error, signal) => this.waitForOAuthRetry(error, signal))
                 : oauth.login;
         const login = (interaction: ProviderAuthInteraction) =>
             withOAuthNetworkDiagnostics(() => withHubNetwork(() => invokeLogin(interaction)), report);
@@ -491,6 +539,8 @@ export class AccountsRuntime {
                         current,
                         Boolean(existingAccount && previousConfig?.credentialKey === config.credentialKey)
                     );
+                    // Новая авторизация может сохранить прежний ключ, но ответ старого запроса уже неактуален.
+                    if (existingAccount) cancelUsage(existingAccount);
                     const previousAccounts = this.accounts.map(account => account.config);
                     attempt.committing = true;
                     accountStage = 'account_config';
@@ -519,7 +569,7 @@ export class AccountsRuntime {
                         let configRestored = true;
                         let credentialRestored = true;
                         try {
-                            await this.persist(previousAccounts);
+                            await (this.replacement ?? this).persist(previousAccounts);
                         } catch {
                             configRestored = false;
                             this.diagnostic('Unable to restore account configuration after cancelled sign-in');
@@ -734,9 +784,15 @@ export class AccountsRuntime {
                 request.accountLabel
             );
             if (issues) return issues;
-            await this.persist(this.accounts.map(other => (other === account ? next : other.config)));
-            if (request.newLabel !== request.accountLabel) cancelUsage(account);
+            const owner = await this.persist(this.accounts.map(other => (other === account ? next : other.config)));
             account.config = next;
+            const flight = owner.activeAccount(request.accountLabel)?.usageFlight;
+            if (request.newLabel !== request.accountLabel) cancelUsage(account);
+            else if (!next.autoRefreshLimits && flight) {
+                for (const [release, automatic] of flight.consumers) {
+                    if (automatic) release();
+                }
+            }
             return undefined;
         });
         const snapshot = await this.snapshot();
@@ -863,25 +919,35 @@ export class AccountsRuntime {
         await account.catalogFlight;
         return this.snapshot();
     }
-    async refreshUsage(input: AccountRequest, signal?: AbortSignal): Promise<OpenAICodexSnapshot> {
+    async refreshUsage(input: UsageRequest, signal?: AbortSignal): Promise<OpenAICodexSnapshot> {
         if (signal?.aborted) return this.currentSnapshot();
-        const { accountLabel } = AccountRequestSchema.parse(input);
-        const account = this.find(accountLabel);
-        if (!account.usageFlight) {
+        const { accountLabel, automatic } = UsageRequestSchema.parse(input);
+        // Gateway передает сигнал отмены и для ручного запроса. Настройка ограничивает только фоновый опрос.
+        const initial = automatic ? this.activeAccount(accountLabel) : this.find(accountLabel);
+        if (!initial || (automatic && !initial.config.autoRefreshLimits)) {
+            // При откате удаленной записи исходный экземпляр возвращает авторизацию уже после выхода из редактора.
+            await this.pendingMutation;
+            return this.serialized(() => this.snapshot());
+        }
+        if (!initial.usageFlight) {
             void this.logging({ event: 'usage_refresh', phase: 'started', accountLabel });
-            const key = account.config.credentialKey;
-            const flight: UsageFlight = { controller: new AbortController(), consumers: new Set() };
-            account.usageFlight = flight;
+            const key = initial.config.credentialKey;
+            const flight: UsageFlight = { owner: this, account: initial, controller: new AbortController(), consumers: new Map() };
+            initial.usageFlight = flight;
             const fetchUsage: typeof fetch = (url, init) =>
                 hubFetch(url, {
                     ...init,
                     signal: init?.signal ? AbortSignal.any([flight.controller.signal, init.signal]) : flight.controller.signal
                 });
+            // Уже начатая ротация должна сохранить токен даже в промежутке между экземплярами.
+            const sameAccount = () =>
+                (flight.owner.remounting || flight.owner.current(flight.account, accountLabel)) &&
+                flight.account.config.credentialKey === key;
+            const current = () => sameAccount() && flight.account.usageFlight === flight;
             void Promise.resolve().then(async () => {
-                const sameAccount = () => this.current(account, accountLabel) && account.config.credentialKey === key;
-                const current = () => sameAccount() && account.usageFlight === flight;
                 try {
-                    const credential = await this.credentials.valid(account.config, sameAccount, flight.controller.signal);
+                    const credential = await flight.owner.credentials.valid(flight.account.config, sameAccount, flight.controller.signal);
+                    if (flight.owner.remounting) await flight.owner.remounting;
                     if (!current()) return;
                     const [usage, cards] = await Promise.allSettled([
                         requestCodexUsage(credential, fetchUsage, Date.now(), diagnostic => {
@@ -897,7 +963,10 @@ export class AccountsRuntime {
                         }),
                         requestResetCredits(credential, fetchUsage)
                     ]);
+                    // Ответ мог прийти между выгрузкой старого экземпляра и регистрацией нового.
+                    if (flight.owner.remounting) await flight.owner.remounting;
                     if (!current()) return;
+                    const { account } = flight;
                     const summary = usage.status === 'fulfilled' ? usage.value : undefined;
                     const details = cards.status === 'fulfilled' ? cards.value : undefined;
                     const count = details?.availableCount ?? summary?.resetCredits;
@@ -931,29 +1000,31 @@ export class AccountsRuntime {
                     await this.logging({ event: 'usage_refresh', phase: 'completed', accountLabel });
                 } catch (error) {
                     if (current()) {
-                        account.view.usageStatus = 'error';
-                        account.view.usageError = error instanceof UsageRequestError ? error.message : 'Usage authentication failed';
+                        flight.account.view.usageStatus = 'error';
+                        flight.account.view.usageError = error instanceof UsageRequestError ? error.message : 'Usage authentication failed';
                         await this.logging({ event: 'usage_refresh', phase: 'failed', errorCode: 'usage_failed', accountLabel });
                         this.diagnostic('Usage refresh failed');
                     }
                 } finally {
-                    if (account.usageFlight === flight) account.usageFlight = undefined;
-                    for (const release of flight.consumers) release();
+                    if (flight.account.usageFlight === flight) flight.account.usageFlight = undefined;
+                    for (const release of flight.consumers.keys()) release();
                 }
             });
         }
-        const flight = account.usageFlight;
+        const flight = initial.usageFlight;
         await new Promise<void>(resolve => {
             const release = () => {
                 signal?.removeEventListener('abort', release);
                 flight.consumers.delete(release);
-                if (!flight.consumers.size && account.usageFlight === flight) cancelUsage(account);
+                if (!flight.consumers.size && flight.account.usageFlight === flight) cancelUsage(flight.account);
                 resolve();
             };
-            flight.consumers.add(release);
+            flight.consumers.set(release, Boolean(automatic));
             signal?.addEventListener('abort', release, { once: true });
         });
-        return signal?.aborted || flight.controller.signal.aborted ? this.currentSnapshot() : this.snapshot();
+        // Откат удаления возвращает учетные данные. Не выдаем временное отсутствие за окончательное удаление.
+        if (automatic && !signal?.aborted) return flight.owner.serialized(() => flight.owner.snapshot());
+        return signal?.aborted || flight.controller.signal.aborted ? flight.owner.currentSnapshot() : flight.owner.snapshot();
     }
     async consumeReset(input: ResetRequest): Promise<OpenAICodexSnapshot> {
         const request = ResetRequestSchema.parse(input);

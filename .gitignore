@@ -6,6 +6,9 @@ coverage/
 .pnpm-store/
 Thumbs.db
 
+# Repository-local temporary files and test data
+/.temp/
+
 # logs
 *.log
 !openspec/**/*.log

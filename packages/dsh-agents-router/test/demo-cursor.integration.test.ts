@@ -1,8 +1,8 @@
 import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assert, test } from 'vitest';
+import { testTempDir } from '../../test-temp.ts';
 import { discoverProject } from '../src/host/services/discovery.ts';
 import { selectRules } from '../src/host/services/ruleSelector.ts';
 import { type RouterAgent, type RouterHostContext, type RouterState, readRouterState } from '../src/host/services/sessionController.ts';
@@ -28,7 +28,7 @@ test('discovers the Cursor demo and routes representative project paths', async 
 });
 
 test('exposes discovered and selected demo rules through host router state', async () => {
-    const dshHome = await mkdtemp(path.join(tmpdir(), 'dsh-router-state-'));
+    const dshHome = await mkdtemp(path.join(testTempDir(), 'dsh-router-state-'));
     const projectRoot = demoCursorRoot.replace(/[\\/]+$/, '');
     const sessionId = 'demo-cursor-state-session';
     const activePath = 'src/Test.Core/Example.cs';

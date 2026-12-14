@@ -5,6 +5,8 @@
 - При обновлении Agents Router в том же профиле сохраняются общие настройки и настройки правил проекта.
 - Если автообновление лимитов включено, OpenAI Hub опрашивает аккаунт только на видимой странице с открытым окном аккаунта или чатом с его моделью. Встроенный каталог в Desktop и Web по-прежнему включает GPT-6.3 Astra.
 - После обновления сохраняются подключения каталогов, маршруты прокси, привязки аккаунтов, имена доступных моделей и настройки журнала.
+- Тесты создают временные файлы в `.temp/tests` внутри репозитория и удаляют их после запуска. Ссылки на тестовые сборки PR теперь доступны в журнале задания `preview`.
+- При проверке соединения Proxy Provider теперь отличает отказ прокси в авторизации (HTTP 407) от других ошибок подключения, в том числе для HTTPS.
 
 ## English
 
@@ -13,3 +15,5 @@
 - Upgrading Agents Router in the same profile preserves global settings and project rule settings.
 - When automatic usage refresh is enabled, OpenAI Hub checks limits only on a visible page with the account dialog or a chat using one of its models open. The built-in catalog still includes GPT-6.3 Astra on both Desktop and Web.
 - The upgrade preserves linked directories, proxy routes, account references, custom names for available models and logging settings.
+- Tests now create temporary files in `.temp/tests` inside the repository and remove them after each run. Find PR build links in the `preview` job log.
+- Proxy Provider connection checks now distinguish proxy authentication failures (HTTP 407) from other connection errors, including for HTTPS.

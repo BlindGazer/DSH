@@ -1,8 +1,8 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Context } from '@deepseek-ai/cordis';
 import { describe, expect, it, vi } from 'vitest';
+import { testTempDir } from '../../test-temp.ts';
 import { LoggerService } from '../src/host/service.ts';
 import { LoggerSettings } from '../src/host/settings.ts';
 import { LoggerConfigSchema } from '../src/shared/remote.ts';
@@ -15,7 +15,7 @@ function loggerEntry(context: Context) {
 
 describe('logger settings persistence', () => {
     it.each([false, true])('cleans connected logs after confirmed save, preserving foreign files: %s', async foreign => {
-        const root = mkdtempSync(join(tmpdir(), 'logger-save-cleanup-'));
+        const root = mkdtempSync(join(testTempDir(), 'logger-save-cleanup-'));
         try {
             const oldPath = join(root, 'old');
             mkdirSync(oldPath);
@@ -71,7 +71,7 @@ describe('logger settings persistence', () => {
     });
 
     it('previews concrete connected deletion paths and preserves unconnected logs', async () => {
-        const root = mkdtempSync(join(tmpdir(), 'logger-preview-'));
+        const root = mkdtempSync(join(testTempDir(), 'logger-preview-'));
         try {
             const log = join(root, '@scope-connected.jsonl');
             const other = join(root, '@scope-other.jsonl');
@@ -99,7 +99,7 @@ describe('logger settings persistence', () => {
     });
 
     it('keeps an old directory when the new path is nested and not created yet', async () => {
-        const root = mkdtempSync(join(tmpdir(), 'logger-nested-'));
+        const root = mkdtempSync(join(testTempDir(), 'logger-nested-'));
         try {
             const context = new Context();
             const entry = loggerEntry(context);
@@ -133,7 +133,7 @@ describe('logger settings persistence', () => {
     });
 
     it('rejects changed previews and preserves new files created during persistence', async () => {
-        const root = mkdtempSync(join(tmpdir(), 'logger-confirmed-'));
+        const root = mkdtempSync(join(testTempDir(), 'logger-confirmed-'));
         try {
             const oldPath = join(root, 'old');
             mkdirSync(oldPath);
@@ -170,7 +170,7 @@ describe('logger settings persistence', () => {
     });
 
     it('returns the saved snapshot with a warning when postcommit cleanup fails', async () => {
-        const root = mkdtempSync(join(tmpdir(), 'logger-cleanup-warning-'));
+        const root = mkdtempSync(join(testTempDir(), 'logger-cleanup-warning-'));
         try {
             const oldPath = join(root, 'old');
             mkdirSync(oldPath);
@@ -218,7 +218,7 @@ describe('logger settings persistence', () => {
 
     it.each(['missing', 'inherited', 'replaced'])('rejects %s ownership even with a matching neighboring entry', async owner => {
         const context = new Context();
-        const config = LoggerConfigSchema.parse({ path: tmpdir() });
+        const config = LoggerConfigSchema.parse({ path: testTempDir() });
         const neighbor = { options: { name: '@kalex/dsh-logger' }, fiber: { uid: 1 } };
         if (owner === 'inherited') Object.defineProperty(context.fiber, 'entry', { value: neighbor });
         if (owner === 'replaced') loggerEntry(context);

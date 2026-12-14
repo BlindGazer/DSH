@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Context } from '@deepseek-ai/cordis';
 import { assert, expect, test, vi } from 'vitest';
+import { testTempDir } from '../../test-temp.ts';
 import * as router from '../src/host/services/plugin.ts';
 import { registerSkillsProvider } from '../src/host/services/skillsProvider.ts';
 import { RouterStore } from '../src/host/services/store.ts';
@@ -59,7 +59,7 @@ function scopedAgent(setProvider: (provider: SkillProvider) => void, signal = ne
 }
 
 test('drops all agent registrations on Router unload and restores each live agent only once', async ({ onTestFinished }) => {
-    const home = await mkdtemp(path.join(tmpdir(), 'dsh-router-lifecycle-'));
+    const home = await mkdtemp(path.join(testTempDir(), 'dsh-router-lifecycle-'));
     const ctx = new Context();
     onTestFinished(async () => {
         await ctx.fiber.dispose();
@@ -128,7 +128,7 @@ test('uses the native provider contract and defers bodies until get()', async ()
         providers.push(value);
     });
     const rootContext = { skills: { list: async (_options: { cwd: string; signal?: AbortSignal }) => [] as GlobalSkill[] } };
-    const store = new RouterStore(path.join(tmpdir(), `dsh-router-skills-${randomUUID()}`));
+    const store = new RouterStore(path.join(testTempDir(), `dsh-router-skills-${randomUUID()}`));
     registerSkillsProvider(agent, rootContext, projectRoot, store);
     const provider = providers[0];
     assert.ok(provider);
@@ -149,7 +149,7 @@ test('does not deliver a pending skill body after its provider was unloaded', as
     const providers: SkillProvider[] = [];
     const scope = scopedAgent(provider => providers.push(provider), owner.signal);
     const list = vi.fn(async (): Promise<GlobalSkill[]> => []);
-    const store = new RouterStore(path.join(tmpdir(), `dsh-router-skills-${randomUUID()}`));
+    const store = new RouterStore(path.join(testTempDir(), `dsh-router-skills-${randomUUID()}`));
     registerSkillsProvider(scope, { skills: { list } }, projectRoot, store);
     const provider = providers[0];
     assert.ok(provider);
@@ -171,7 +171,7 @@ test('does not shadow a name already visible in the global skill registry', asyn
     const rootContext = {
         skills: { list: async (_options: { cwd: string; signal?: AbortSignal }) => [{ name: 'review' }] as GlobalSkill[] }
     };
-    const store = new RouterStore(path.join(tmpdir(), `dsh-router-skills-${randomUUID()}`));
+    const store = new RouterStore(path.join(testTempDir(), `dsh-router-skills-${randomUUID()}`));
     registerSkillsProvider(agent, rootContext, projectRoot, store);
     const provider = providers[0];
     assert.ok(provider);

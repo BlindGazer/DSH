@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { resolve } from 'node:path';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { compile } from 'sass';
@@ -8,7 +9,7 @@ import { Tooltip } from '../src/components/Tooltip/Tooltip.tsx';
 
 it('gives the dialog its own interactive DSH menu surface rather than tooltip styles', () => {
     const sheet = new CSSStyleSheet();
-    sheet.replaceSync(compile('packages/dsh-core/src/theme/coreStyles.module.scss').css.replaceAll(':global ', ''));
+    sheet.replaceSync(compile(resolve(import.meta.dirname, '../src/theme/coreStyles.module.scss')).css.replaceAll(':global ', ''));
     const declarations = Array.from(sheet.cssRules)
         .filter(
             (rule): rule is CSSStyleRule =>

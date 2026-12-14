@@ -1,26 +1,33 @@
 import { spawnSync } from 'node:child_process';
-import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { lstatSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { configureScriptEnvironment } from './temporary.ts';
+
+configureScriptEnvironment();
 const rootDir = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const textExtensions = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.json', '.md', '.css', '.scss', '.yml', '.yaml']);
 const ignoredDirs = new Set(['.git', 'node_modules', 'lib', 'dist']);
 const ignoredFiles = new Set(['appsettings.Development.json']);
 const fixDirs = ['packages', 'scripts', 'configs'];
 
-console.log('fix started');
+const formatOnly = process.argv[2] === '--format-only';
+console.log(formatOnly ? 'format started' : 'fix started');
 
-function normalizeEncodingAndLineEndings(dirPath) {
+function normalizeEncodingAndLineEndings(dirPath: string): number {
+    if (!lstatSync(dirPath).isDirectory()) throw new Error(`Expected a directory: ${dirPath}`);
     let fixedCount = 0;
     for (const entry of readdirSync(dirPath)) {
         if (ignoredDirs.has(entry)) continue;
         const fullPath = join(dirPath, entry);
-        if (statSync(fullPath).isDirectory()) {
+        const info = lstatSync(fullPath);
+        if (info.isSymbolicLink() || (info.isFile() && info.nlink !== 1)) throw new Error(`Refusing to format linked path: ${fullPath}`);
+        if (info.isDirectory()) {
             fixedCount += normalizeEncodingAndLineEndings(fullPath);
             continue;
         }
-        if (ignoredFiles.has(entry) || !textExtensions.has(extname(entry))) continue;
+        if (formatOnly || ignoredFiles.has(entry) || !textExtensions.has(extname(entry))) continue;
 
         const raw = readFileSync(fullPath);
         const hasBom = raw.length >= 3 && raw[0] === 0xef && raw[1] === 0xbb && raw[2] === 0xbf;
@@ -34,7 +41,7 @@ function normalizeEncodingAndLineEndings(dirPath) {
     return fixedCount;
 }
 
-function runRequiredTool(name, args) {
+function runRequiredTool(name: string, args: string[]) {
     const command = process.platform === 'win32' ? (process.env.npm_execpath ?? 'pnpm.exe') : 'pnpm';
     const result = spawnSync(command, ['exec', name, ...args], {
         cwd: rootDir,
@@ -71,24 +78,23 @@ function runCheck() {
 
 let fixedCount = 0;
 for (const dir of fixDirs) fixedCount += normalizeEncodingAndLineEndings(resolve(rootDir, dir));
-console.log(`[fix] Normalized UTF-8 (no BOM) and LF in ${fixedCount} file(s).`);
+if (!formatOnly) console.log(`[fix] Normalized UTF-8 (no BOM) and LF in ${fixedCount} file(s).`);
 
-let failed = false;
-const tools = [
-    ['biome', ['check', '--write', '--config-path=configs/biome.json', 'packages', 'scripts', 'configs']],
-    [
-        'oxlint',
-        ['--fix', '--ignore-pattern', '**/lib/**', '--ignore-pattern', '**/dist/**', '-c', 'configs/oxlint.json', 'packages', 'scripts']
-    ]
-];
-for (const [name, args] of tools) {
-    if (!runRequiredTool(name, args)) failed = true;
-}
-if (!runCheck()) failed = true;
-
-if (failed) {
-    console.error('[fix] One or more required fix/check commands failed.');
-    process.exitCode = 1;
-} else {
-    console.log('[fix] Fixes and required checks passed.');
+const biome = runRequiredTool('biome', [formatOnly ? 'format' : 'check', '--write', '--config-path=configs/biome.json', ...fixDirs]);
+if (!biome) process.exitCode = 1;
+if (!formatOnly) {
+    const lint = runRequiredTool('oxlint', [
+        '--fix',
+        '--ignore-pattern',
+        '**/lib/**',
+        '--ignore-pattern',
+        '**/dist/**',
+        '-c',
+        'configs/oxlint.json',
+        'packages',
+        'scripts'
+    ]);
+    const checked = runCheck();
+    if (!lint || !checked) process.exitCode = 1;
+    if (!process.exitCode) console.log('[fix] Fixes and required checks passed.');
 }

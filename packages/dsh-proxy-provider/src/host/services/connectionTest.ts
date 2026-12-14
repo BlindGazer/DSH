@@ -186,17 +186,22 @@ export async function testProxyConnection(
             await (dispatcher as { close?: () => Promise<void> })?.close?.();
         } catch {}
         const errorObj = err as (NodeJS.ErrnoException & { cause?: NodeJS.ErrnoException }) | undefined;
-        const errors = [errorObj, errorObj?.cause];
+        // При отказе CONNECT Undici оборачивает ответ прокси в ошибку отмены запроса.
+        const nested = errorObj?.cause?.cause;
+        const errors: (NodeJS.ErrnoException | undefined)[] = [errorObj, errorObj?.cause, nested instanceof Error ? nested : undefined];
         const timedOut = errors.some(
             error => error?.name === 'TimeoutError' || /^(ETIMEDOUT|UND_ERR_(CONNECT|HEADERS|BODY)_TIMEOUT)$/.test(error?.code ?? '')
         );
         const socksRefused = errors.some(error => error?.code === 'SOCKS_CONNECT_REJECTED');
-        const rawMsg = [errorObj?.message, errorObj?.cause?.message, errorObj?.cause?.code].filter(Boolean).join(' - ');
+        const rawMsg = errors.flatMap(error => [error?.message, error?.code]).join(' - ');
 
         const failed = { ok: false, tcpOk: true, httpOk: false, latencyMs, tcpLatencyMs: tcp.latencyMs };
         if (timedOut) return { ...failed, failureReason: 'testHttpTimeout' };
         if (socksRefused) return { ...failed, failureReason: 'testSocksRefused' };
-        if (/407|Proxy Authentication Required/i.test(rawMsg)) return { ...failed, status: 407, failureReason: 'testProxyAuthRequired' };
+        const authRequired = /Proxy Authentication Required|Proxy response \(407\)|\bHTTP 407\b|^407\b/i;
+        if (errors.some(error => error?.code === '407' || authRequired.test(error?.message ?? ''))) {
+            return { ...failed, status: 407, failureReason: 'testProxyAuthRequired' };
+        }
         if (/CERT_|certificate|UNABLE_TO_VERIFY|SELF_SIGNED|TLS/i.test(rawMsg)) return { ...failed, failureReason: 'testTlsError' };
         return { ...failed, failureReason: 'testHttpRequestFailed' };
     } finally {

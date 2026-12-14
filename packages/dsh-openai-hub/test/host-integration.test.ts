@@ -1,6 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Context } from '@deepseek-ai/cordis';
 import {
@@ -20,6 +19,7 @@ import { createAssistantMessageEventStream } from '@earendil-works/pi-ai';
 import { estimateTextAndImageContentTokens } from '@earendil-works/pi-ai/utils/estimate';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { currentNetworkProvider } from '../../dsh-proxy-provider/src/host/services/providerNetwork.ts';
+import { testTempDir } from '../../test-temp.ts';
 import { BrowserLoginError } from '../src/host/browser-login-error.ts';
 import type * as CatalogModule from '../src/host/catalog.ts';
 import type { OAuthCredential } from '../src/host/credentials.ts';
@@ -280,7 +280,7 @@ async function pendingUsageRequests(behavior: 'reject' | 'ignore' = 'reject') {
 }
 let testHome: string;
 beforeEach(() => {
-    testHome = mkdtempSync(join(tmpdir(), 'dsh-hub-host-'));
+    testHome = mkdtempSync(join(testTempDir(), 'dsh-hub-host-'));
     vi.stubEnv('DSH_HOME', join(testHome, 'data'));
     vi.stubEnv('DSH_PROFILE_DIR', '');
     vi.stubEnv('DSH_PROFILE_PATH', '');
@@ -870,11 +870,16 @@ describe('OpenAI Hub host integration', () => {
         const oldCredential = oauth('old-account');
         const targetKey = credentialRefForAccount('device-code', 'new-account');
         const targetCredential = oauth('new-account');
-        const host = harness({ [account.credentialKey]: oldCredential, [targetKey]: targetCredential });
+        const other = config('other', 'other-id');
+        const host = harness({
+            [account.credentialKey]: oldCredential,
+            [targetKey]: targetCredential,
+            [other.credentialKey]: oauth('other-id')
+        });
         const persistGate = deferred<void>();
         let editCount = 0;
         const { OpenAICodexAuthService } = await import('../src/host/index.ts');
-        void new OpenAICodexAuthService(host.ctx, { accounts: [account] });
+        void new OpenAICodexAuthService(host.ctx, { accounts: [account, other] });
         host.remountAfterConfigEdit(async nextConfig => {
             host.dispose();
             void new OpenAICodexAuthService(host.ctx, nextConfig);
@@ -888,6 +893,9 @@ describe('OpenAI Hub host integration', () => {
             accountId: 'new-account'
         });
 
+        const pending = await pendingUsageRequests();
+        const refresh = remote().refreshUsage({ accountLabel: 'other' });
+        await tick();
         const signIn = remote().startLogin({ accountLabel: 'work', authMethod: 'device-code', reauthenticate: true });
         await vi.waitFor(() => expect(host.updates).toHaveLength(1));
         await remote().cancelLogin();
@@ -899,6 +907,8 @@ describe('OpenAI Hub host integration', () => {
         expect(host.updates[1]?.accounts[0]).toMatchObject({ accountLabel: 'work', credentialKey: account.credentialKey });
         expect(host.values.get(account.credentialKey)).toBe(oldCredential);
         expect(host.values.get(targetKey)).toBe(targetCredential);
+        pending.complete();
+        expect((await refresh).accounts[1]?.usageCredits).toBe('42');
     });
 
     it('preserves the committed credential when cancellation config rollback fails', async () => {
@@ -1299,6 +1309,33 @@ describe('OpenAI Hub host integration', () => {
         if (cancel) expect((await remote().snapshot()).accounts).toEqual([]);
     });
 
+    it('uses the current Hub transport after a proxy reload during browser login', async () => {
+        const host = harness();
+        const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+        void new OpenAICodexAuthService(host.ctx);
+        const previous = vi.fn(async () => new Response());
+        const routes: (string | undefined)[] = [];
+        vi.stubGlobal('fetch', previous);
+        onTestFinished(() => {
+            vi.unstubAllGlobals();
+        });
+        mocks.oauthLogin.mockImplementationOnce(async (interaction: AuthInteraction, request: typeof fetch) => {
+            interaction.notify({ type: 'auth_url', url: 'https://auth.openai.com/oauth/authorize' });
+            await interaction.prompt({ type: 'manual_code', message: 'Complete browser sign-in' });
+            await request('https://example.invalid/');
+            throw new BrowserLoginError('Synthetic exchange failure');
+        });
+        await remote().startLogin({ accountLabel: 'work', authMethod: 'browser-oauth' });
+        vi.stubGlobal('fetch', async () => {
+            routes.push(currentNetworkProvider());
+            return new Response();
+        });
+        await remote().submitCallbackUrl({ url: 'http://localhost:1455/auth/callback?code=test&state=test' });
+        await vi.waitFor(async () => expect((await remote().snapshot()).status).toBe('error'));
+        expect(previous).not.toHaveBeenCalled();
+        expect(routes).toEqual([ProviderRoute]);
+    });
+
     it('keeps the browser login alive after a token timeout and retries without another callback prompt', async () => {
         const host = harness();
         const retryWaiting = deferred<void>();
@@ -1565,6 +1602,208 @@ describe('OpenAI Hub host integration', () => {
             void new OpenAICodexAuthService(host.ctx, { accounts: [work] });
             return host;
         }
+
+        it('returns current accounts without starting a stale poll after disabling or removing an account', async () => {
+            await mount();
+            const signal = new AbortController().signal;
+            const poll = { ...request, automatic: true } as const;
+            const disabled = await remote().refreshUsage(poll, signal);
+            expect(disabled.accounts[0]).toMatchObject({ loggedIn: true, autoRefreshLimits: false });
+            expect(mocks.usage).not.toHaveBeenCalled();
+            expect(mocks.resetCards).not.toHaveBeenCalled();
+            await remote().updateAccount({ ...request, newLabel: 'work', autoRefreshLimits: true });
+            await remote().refreshUsage(poll, signal);
+            expect(mocks.usage).toHaveBeenCalledOnce();
+            await remote().deleteAccount(request);
+            expect((await remote().refreshUsage(poll, signal)).accounts).toEqual([]);
+            expect(mocks.usage).toHaveBeenCalledOnce();
+            expect(mocks.resetCards).toHaveBeenCalledOnce();
+            await expect(remote().refreshUsage(request, signal)).rejects.toThrow('OpenAI Hub operation failed');
+        });
+
+        it.each([
+            { manual: true, remount: true },
+            { manual: false, remount: true },
+            { manual: true, remount: false },
+            { manual: false, remount: false }
+        ])('detaches automatic callers after disabling refresh ($manual, remount: $remount)', async ({ manual, remount }) => {
+            const host = await mount();
+            const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+            if (remount) {
+                host.remountAfterConfigEdit(next => {
+                    host.dispose();
+                    void new OpenAICodexAuthService(host.ctx, next);
+                });
+            }
+            const update = { ...request, newLabel: 'work' };
+            await remote().updateAccount({ ...update, autoRefreshLimits: true });
+            const pending = await pendingUsageRequests();
+            const automatic = remote().refreshUsage({ ...request, automatic: true });
+            const shared = manual ? remote().refreshUsage(request, new AbortController().signal) : undefined;
+            await tick();
+            await remote().updateAccount({ ...update, autoRefreshLimits: false });
+            expect(pending.signals.map(signal => signal.aborted)).toEqual([!manual, !manual]);
+            expect((await automatic).accounts[0]).toMatchObject({ autoRefreshLimits: false, loggedIn: true });
+            pending.complete();
+            if (shared) {
+                expect((await shared).accounts[0]).toMatchObject({ usageCredits: '42', autoRefreshLimits: false });
+                expect((await remote().snapshot()).accounts[0]).toMatchObject({ usageCredits: '42', usageStatus: 'ready' });
+            }
+        });
+
+        it('shares a pending poll with the new host after another account is edited', async () => {
+            const other = config('other', 'other-id');
+            const host = harness({ [work.credentialKey]: oauth('work-id'), [other.credentialKey]: oauth('other-id') }, testHome);
+            onTestFinished(host.dispose);
+            const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+            void new OpenAICodexAuthService(host.ctx, { accounts: [{ ...work, autoRefreshLimits: true }, other] });
+            const mounted = deferred<void>();
+            const commit = deferred<void>();
+            host.remountAfterConfigEdit(async next => {
+                host.dispose();
+                void new OpenAICodexAuthService(host.ctx, next);
+                mounted.resolve();
+                await commit.promise;
+            });
+            const pending = await pendingUsageRequests();
+            const poll = remote().refreshUsage({ ...request, automatic: true });
+            await tick();
+            const read = deferred<void>();
+            const resolve = host.ctx.credentials.resolve.bind(host.ctx.credentials);
+            vi.spyOn(host.ctx.credentials, 'resolve').mockImplementationOnce(async ref => {
+                await read.promise;
+                return resolve(ref);
+            });
+            const startedBeforeEdit = remote().snapshot();
+            const update = remote().updateAccount({ accountLabel: 'other', newLabel: 'renamed', autoRefreshLimits: false });
+            await mounted.promise;
+            const joined = remote().refreshUsage(request);
+            await tick();
+            expect(pending.signals.map(signal => signal.aborted)).toEqual([false, false]);
+            pending.complete();
+            const replies = await Promise.all([poll, joined]);
+            commit.resolve();
+            read.resolve();
+            for (const result of [...replies, await update, await startedBeforeEdit, await remote().snapshot()]) {
+                expect(result.accounts).toMatchObject([{ usageCredits: '42' }, { accountLabel: 'renamed', usageCredits: '' }]);
+            }
+            expect(mocks.usage).toHaveBeenCalledOnce();
+            expect(mocks.resetCards).toHaveBeenCalledOnce();
+        });
+
+        it('keeps a manual result that arrives between disposal and the replacement host', async () => {
+            const host = await mount();
+            const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+            const pending = await pendingUsageRequests();
+            host.remountAfterConfigEdit(async next => {
+                host.dispose();
+                pending.complete();
+                await tick();
+                void new OpenAICodexAuthService(host.ctx, next);
+            });
+            const refresh = remote().refreshUsage(request);
+            await tick();
+            await remote().updateAccount({ ...request, newLabel: 'work', autoRefreshLimits: true });
+            expect((await refresh).accounts[0]).toMatchObject({ usageCredits: '42', autoRefreshLimits: true });
+            expect((await remote().snapshot()).accounts[0]).toMatchObject({ usageCredits: '42', usageStatus: 'ready' });
+        });
+
+        it('preserves a token rotated during a configuration remount and completes the manual refresh', async () => {
+            const host = await mount();
+            const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+            const expired: OAuthCredential = { type: 'oauth', access: 'old', refresh: 'old', expires: 0, accountId: 'work-id' };
+            const fresh = { ...expired, access: 'new', refresh: 'new', expires: Date.now() + 3600000 };
+            host.values.set(work.credentialKey, JSON.stringify(expired));
+            const rotation = deferred<OAuthCredential>();
+            mocks.oauthRefresh.mockReturnValueOnce(rotation.promise);
+            host.remountAfterConfigEdit(async next => {
+                host.dispose();
+                rotation.resolve(fresh);
+                await tick();
+                void new OpenAICodexAuthService(host.ctx, next);
+            });
+            const refresh = remote().refreshUsage(request);
+            await tick();
+            expect(mocks.oauthRefresh).toHaveBeenCalledOnce();
+            await remote().updateAccount({ ...request, newLabel: 'work', autoRefreshLimits: true });
+            expect(host.values.get(work.credentialKey)).toBe(JSON.stringify(fresh));
+            expect((await refresh).accounts[0]).toMatchObject({ usageStatus: 'ready', expiresAt: fresh.expires });
+            expect(mocks.usage).toHaveBeenCalledOnce();
+        });
+
+        it('does not transfer requests across a new sign-in with the same credential key', async () => {
+            const host = await mount();
+            const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+            host.remountAfterConfigEdit(next => {
+                host.dispose();
+                void new OpenAICodexAuthService(host.ctx, next);
+            });
+            const pending = await pendingUsageRequests('ignore');
+            const refresh = remote().refreshUsage(request);
+            await tick();
+            mocks.oauthLogin.mockResolvedValueOnce(JSON.parse(oauth('work-id', 'replacement')));
+            await remote().startLogin({ ...request, authMethod: 'device-code', reauthenticate: true });
+            pending.complete();
+            await refresh;
+            expect(pending.signals.map(signal => signal.aborted)).toEqual([true, true]);
+            expect((await remote().snapshot()).accounts[0]?.usageCredits).toBe('');
+        });
+
+        it('keeps a pending request through a failed edit that remounts the original configuration', async () => {
+            const host = await mount();
+            const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+            host.remountAfterConfigEdit(next => {
+                host.dispose();
+                void new OpenAICodexAuthService(host.ctx, next);
+                host.dispose();
+                void new OpenAICodexAuthService(host.ctx, { accounts: [work] });
+                throw new Error('Synthetic configuration write failure');
+            });
+            const pending = await pendingUsageRequests();
+            const refresh = remote().refreshUsage(request);
+            await tick();
+            await expect(remote().updateAccount({ ...request, newLabel: 'work', autoRefreshLimits: true })).rejects.toThrow(
+                'OpenAI Hub operation failed'
+            );
+            pending.complete();
+            expect((await refresh).accounts[0]).toMatchObject({ usageCredits: '42', autoRefreshLimits: false });
+            expect((await remote().snapshot()).accounts[0]?.usageCredits).toBe('42');
+        });
+
+        it.each([true, false])('does not report a pending deletion as final (remount: %s)', async remount => {
+            const host = await mount();
+            const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+            await remote().updateAccount({ ...request, newLabel: 'work', autoRefreshLimits: true });
+            const gate = deferred<void>();
+            const editing = deferred<void>();
+            host.remountAfterConfigEdit(async next => {
+                if (remount) {
+                    host.dispose();
+                    void new OpenAICodexAuthService(host.ctx, next);
+                }
+                editing.resolve();
+                await gate.promise;
+                if (remount) {
+                    host.dispose();
+                    void new OpenAICodexAuthService(host.ctx, { accounts: [{ ...work, autoRefreshLimits: true }] });
+                }
+                throw new Error('Synthetic configuration write failure');
+            });
+            const pending = await pendingUsageRequests();
+            const poll = { ...request, automatic: true } as const;
+            const before = remote().refreshUsage(poll);
+            await tick();
+            const deletion = expect(remote().deleteAccount(request)).rejects.toThrow('OpenAI Hub operation failed');
+            await editing.promise;
+            const during = remote().refreshUsage(poll);
+            await tick();
+            gate.resolve();
+            await deletion;
+            expect(pending.signals.map(signal => signal.aborted)).toEqual([true, true]);
+            for (const result of await Promise.all([before, during])) {
+                expect(result.accounts[0]).toMatchObject({ accountLabel: 'work', loggedIn: true });
+            }
+        });
 
         it('aborts both GETs only when the last caller leaves and preserves previous data', async () => {
             await mount();

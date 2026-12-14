@@ -1,10 +1,11 @@
 import { resolve } from 'node:path';
 import { defineConfig } from 'vite';
+import { buildDirectory } from '../../../scripts/temporary.ts';
 
 export default defineConfig({
     root: resolve(import.meta.dirname, '../../../packages/dsh-logger-core'),
     build: {
-        outDir: 'lib',
+        outDir: buildDirectory('packages', 'dsh-logger-core', 'lib'),
         emptyOutDir: true,
         lib: {
             entry: resolve(import.meta.dirname, '../../../packages/dsh-logger-core/src/index.ts'),

@@ -64,8 +64,9 @@ The plugin estimates instruction size and reports when it exceeds `tokenBudget` 
 
 ## Instruction isolation
 
-- Redirects root instruction files (`AGENTS.md` and others) into the `agents/` structure.
-- Redirects instruction directories (`.cursor`, `.claude`) into `agents/`.
+On DSH `0.3.0-rc.1`, do not rely on redirection to protect file contents. You can configure replacements under `agents/` for root files (`AGENTS.md` and others) and directories (`.cursor`, `.claude`), but the read fails if the arguments property is read-only.
+
+DSH can store the original text in session events. Resuming an older session can send that text to the model again. In `merge` mode, allowed instructions may appear twice.
 
 ## Diagnostics
 

@@ -60,12 +60,12 @@
     "dsh": ">=0.3.0-rc.1"
   },
   "scripts": {
-    "demo": "node ../dsh-core/scripts/sync-demo-styles.ts && vite --config ../../configs/packages/dsh-agents-router/vite.demo.config.ts",
+    "demo": "node ../dsh-core/scripts/sync-demo-styles.ts && node ../../scripts/run-vite.ts --config ../../configs/packages/dsh-agents-router/vite.demo.config.ts",
     "build": "node scripts/build.ts",
-    "build:client": "vite build --config ../../configs/packages/dsh-agents-router/vite.config.ts",
-    "build:host": "vite build --config ../../configs/packages/dsh-agents-router/vite.config.host.ts",
-    "test": "vitest run --config ../../configs/packages/dsh-agents-router/vitest.config.ts",
-    "test:watch": "vitest --config ../../configs/packages/dsh-agents-router/vitest.config.ts",
+    "build:client": "node ../../scripts/run-vite.ts build --config ../../configs/packages/dsh-agents-router/vite.config.ts",
+    "build:host": "node ../../scripts/run-vite.ts build --config ../../configs/packages/dsh-agents-router/vite.config.host.ts",
+    "test": "node ../../scripts/run-vitest.ts run --config ../../configs/packages/dsh-agents-router/vitest.config.ts",
+    "test:watch": "node ../../scripts/run-vitest.ts --config ../../configs/packages/dsh-agents-router/vitest.config.ts",
     "verify": "node scripts/verify-release.ts",
     "check": "pnpm run build && pnpm run test && pnpm run verify"
   },

@@ -2,11 +2,13 @@ import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { checkArchive, getReleaseViolation, isReleaseText } from './release-content-policy.ts';
+import { configureScriptEnvironment } from './temporary.ts';
 
 interface PackResult {
     readonly files: readonly { readonly path: string }[];
 }
 
+configureScriptEnvironment();
 const packagesDir = resolve(import.meta.dirname, '../packages');
 const violations: string[] = [];
 

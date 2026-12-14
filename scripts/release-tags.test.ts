@@ -1,10 +1,10 @@
 import type * as ChildProcess from 'node:child_process';
 import { type ExecFileSyncOptions, execFileSync, type SpawnSyncOptions, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test, vi } from 'vitest';
+import { testTempDir } from '../packages/test-temp.ts';
 import { releaseNotes } from './release-notes.ts';
 import {
     obsoletePreviewTags,
@@ -59,11 +59,11 @@ interface GitFixture {
 
 function withGit(run: (fixture: GitFixture) => void): void {
     const previous = process.cwd();
-    const cwd = mkdtempSync(join(tmpdir(), 'dsh-release-tags-'));
+    const cwd = mkdtempSync(join(testTempDir(), 'dsh-release-tags-'));
     const git = (...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
     const originalGithub = command.github;
     vi.stubEnv('GITHUB_OUTPUT', join(cwd, 'github-output'));
-    vi.stubEnv('GITHUB_STEP_SUMMARY', undefined);
+    vi.stubEnv('GITHUB_STEP_SUMMARY', join(cwd, 'unused-summary'));
     try {
         git('init', '--quiet', '--template=');
         git('config', 'core.autocrlf', 'false');
@@ -391,7 +391,12 @@ describe('publication', () => {
             const first = commit('2.0.10', firstNotes);
             github.pr.head = first;
             writeFileSync(join(cwd, notesPath), note('Локально', 'Working tree'));
+            using log = vi.spyOn(console, 'log').mockImplementation(() => {});
             reconcilePreview('publish', '1', repository, first);
+            expect(log).toHaveBeenCalledWith(
+                `Install the verified PR build\nVerified commit: ${first}\n- [dsh-test.tgz](https://example.invalid/dsh-test.tgz)`
+            );
+            expect(existsSync(join(cwd, 'unused-summary'))).toBe(false);
             expect(github.target(tag)).toBe(first);
             const initial = github.releases.get(tag);
             expect(initial).toMatchObject({

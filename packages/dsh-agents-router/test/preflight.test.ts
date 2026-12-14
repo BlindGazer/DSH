@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assert, expect, test } from 'vitest';
+import { testTempDir } from '../../test-temp.ts';
 import { matchInstructionRedirect, resolveInstructionDestination } from '../src/host/services/instructionRedirection.ts';
 import { extractFileOperation, fileBatch, projectPaths } from '../src/host/services/preflight.ts';
 import type { RouterAgent, RouterMessage } from '../src/host/services/sessionController.ts';
@@ -115,7 +115,7 @@ test('matches only enabled root names and selected root directories', () => {
 });
 
 test('resolves only files inside the project agents directory', async () => {
-    const project = await mkdtemp(path.join(tmpdir(), `dsh-router-redirect-${randomUUID()}-`));
+    const project = await mkdtemp(path.join(testTempDir(), `dsh-router-redirect-${randomUUID()}-`));
     const agents = path.join(project, 'agents');
     try {
         await mkdir(path.join(agents, 'rules'), { recursive: true });
@@ -133,7 +133,7 @@ test('resolves only files inside the project agents directory', async () => {
 });
 
 test('rejects a destination symlink that escapes agents', async context => {
-    const temporary = await mkdtemp(path.join(tmpdir(), `dsh-router-redirect-link-${randomUUID()}-`));
+    const temporary = await mkdtemp(path.join(testTempDir(), `dsh-router-redirect-link-${randomUUID()}-`));
     const project = path.join(temporary, 'project');
     const agents = path.join(project, 'agents');
     const outside = path.join(temporary, 'outside');

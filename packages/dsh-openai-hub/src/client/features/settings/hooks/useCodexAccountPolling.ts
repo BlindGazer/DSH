@@ -25,11 +25,22 @@ export function useCodexAccountPolling(
     const delay = account ? usageRefreshInterval(account, selectedModel) : 300000;
     const label = account?.accountLabel;
     const enabled = account?.autoRefreshLimits && account.loggedIn;
+    const inChat = Boolean(selectedModel);
     const disabledLabel = useRef<string | undefined>(undefined);
+    const release = useRef<(() => void) | undefined>(undefined);
     useEffect(() => {
         const justEnabled = disabledLabel.current === label;
         disabledLabel.current = enabled ? undefined : label;
-        if (!enabled || !label) return undefined;
-        return retainQuotaPolling(controller, label, delay, justEnabled || Boolean(selectedModel));
-    }, [controller, delay, enabled, label, selectedModel]);
+        // При смене интервала не оставляем текущий запрос аккаунта без подписчиков.
+        const previous = release.current;
+        release.current = enabled && label ? retainQuotaPolling(controller, label, delay, justEnabled || inChat) : undefined;
+        previous?.();
+    }, [controller, delay, enabled, label, inChat]);
+    useEffect(
+        () => () => {
+            release.current?.();
+            release.current = undefined;
+        },
+        []
+    );
 }
