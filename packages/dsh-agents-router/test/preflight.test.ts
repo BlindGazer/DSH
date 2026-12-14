@@ -9,6 +9,8 @@ import { extractFileOperation, fileBatch, projectPaths } from '../src/host/servi
 import type { RouterAgent, RouterMessage } from '../src/host/services/sessionController.ts';
 
 const root = fileURLToPath(new URL('../examples/demo-project', import.meta.url));
+const signal = new AbortController().signal;
+const toolStep = { declarations: [{ name: 'write' }, { name: 'read' }] };
 
 function testAgent(messages: RouterMessage[] = []): RouterAgent {
     return {
@@ -27,7 +29,7 @@ test('preflights every supported file call in the assistant batch', () => {
         { type: 'tool-call', id: 'grep-1', name: 'grep', arguments: JSON.stringify({ pattern: 'x' }) }
     ];
     const agent = testAgent([{ role: 'assistant', content: calls }]);
-    const batch = fileBatch(agent, { callId: 'read-1', name: 'read', arguments: { file_path: 'src/a.ts' } });
+    const batch = fileBatch(agent, { signal, toolStep, callId: 'read-1', name: 'read', arguments: { file_path: 'src/a.ts' } });
     assert.equal(batch.error, undefined);
     assert.deepEqual(
         batch.calls.map(({ callId }) => callId),
@@ -39,9 +41,51 @@ test('preflights every supported file call in the assistant batch', () => {
     );
 });
 
+test('uses RC1 patch syntax, not headers inside added text, and includes both sides of a move', () => {
+    const input = [
+        '*** Begin Patch',
+        '*** Add File: first',
+        '+*** Delete File: not-a-target',
+        '*** Update File: second',
+        '@@',
+        '-old',
+        '+new',
+        '*** Delete File: third',
+        '*** Update File: source',
+        '*** Move to: last',
+        '@@',
+        '-old',
+        '+new',
+        '*** End Patch'
+    ].join('\r\n');
+    assert.deepEqual(extractFileOperation('apply_patch', { input }), { paths: ['first', 'second', 'third', 'source', 'last'] });
+});
+
+test.each([
+    undefined,
+    '',
+    '*** Begin Patch\n*** End Patch',
+    '*** Begin Patch\n*** Delete File: a\0b\n*** End Patch',
+    '*** Begin Patch\n*** Update File: a\n*** Move to: b\n*** End Patch'
+])('rejects incomplete or invalid patch targets: %j', input => {
+    assert.match(extractFileOperation('apply_patch', { input }).error ?? '', /apply_patch/);
+});
+
+test.each(['enter_worktree', 'exit_worktree', 'change_host'])('rejects %s between file calls but not before them', name => {
+    const read = { type: 'tool-call', id: 'first', name: 'read', arguments: '{"file_path":"src/a"}' };
+    const last = { ...read, id: 'last', name: 'write' };
+    const transition = { type: 'tool-call', id: 'switch', name, arguments: '{}' };
+    const exec = { signal, toolStep, callId: 'first', name: 'read', arguments: { file_path: 'src/a' } };
+    const before = fileBatch(testAgent([{ role: 'assistant', content: [transition, read, last] }]), exec);
+    expect(before.error).toBeUndefined();
+    const between = fileBatch(testAgent([{ role: 'assistant', content: [read, transition, last] }]), exec);
+    expect(between.error).toContain(name);
+    expect(between.calls.map(call => call.callId)).toEqual(['first', 'last']);
+});
+
 test('rejects malformed known file tools and missing batches', () => {
     assert.match(extractFileOperation('write', {}).error ?? '', /file_path/);
-    assert.match(fileBatch(testAgent(), { callId: 'missing', name: 'read' }).error ?? '', /batch is unavailable/);
+    assert.match(fileBatch(testAgent(), { signal, callId: 'missing', name: 'read', arguments: {} }).error ?? '', /batch is unavailable/);
 });
 
 test('resolves relative and absolute paths within the bound project only', async () => {

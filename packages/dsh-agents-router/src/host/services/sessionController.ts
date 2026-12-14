@@ -176,7 +176,7 @@ interface PreflightCall {
 interface ToolExecution {
     readonly callId: string;
     readonly rootCallId?: string;
-    readonly parent?: string;
+    readonly parent?: object;
 }
 
 export interface FeedbackGroup {
@@ -225,7 +225,11 @@ export function denyCalls(
     const group: FeedbackGroup = { key: groupKey, callCount: callIds.length, claimed: false };
     for (const call of calls) pendingFeedback.set(feedbackKey(state.agent.id, call.callId), { reason, group });
     if (exec.parent !== undefined) state.blockedRoots.set(exec.rootCallId ?? exec.callId, reason);
-    return { kind: 'deny', reason, info: { name: 'AgentsRouterPreflightError', code: 'AGENTS_ROUTER_REPLAN_REQUIRED', reason } };
+    return preflightDenial(reason);
+}
+
+export function preflightDenial(reason: string) {
+    return { kind: 'deny' as const, reason, info: { name: 'AgentsRouterPreflightError', code: 'AGENTS_ROUTER_REPLAN_REQUIRED', reason } };
 }
 
 export function feedbackKey(agentId: string, callId: string): string {
@@ -359,6 +363,11 @@ export async function readRouterState(
             { tool: 'read_image', pathField: 'file_path', coverage: 'single path; all assistant file calls preflighted before execution' },
             { tool: 'write', pathField: 'file_path', coverage: 'single target path; new files supported' },
             { tool: 'edit', pathField: 'file_path', coverage: 'single target path' },
+            {
+                tool: 'apply_patch',
+                pathField: 'input',
+                coverage: 'add, update, delete and both move paths; whole assistant batch or one nested patch'
+            },
             { tool: 'str_replace_editor', pathField: 'path', coverage: 'single path; supported command required' },
             { tool: 'glob / grep', pathField: 'none', coverage: 'search only; results do not enter workset' },
             {

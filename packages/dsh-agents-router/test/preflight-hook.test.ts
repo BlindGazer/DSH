@@ -3,17 +3,15 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { assert, test } from 'vitest';
+import { Context } from '@deepseek-ai/cordis';
+import { LocalFileSystem } from '@deepseek-ai/dsh-fs-local';
+import { WorkingDirectoryService } from '@deepseek-ai/dsh-working-directory';
+import { assert, expect, test, vi } from 'vitest';
 import { discoverProject } from '../src/host/services/discovery.ts';
 import { filterRootInstructionMessages } from '../src/host/services/instructionRedirection.ts';
-import { createPreflightHook } from '../src/host/services/preflightHook.ts';
-import type {
-    PendingFeedback,
-    RouterAgent,
-    RouterHostContext,
-    RouterMessage,
-    RouterState
-} from '../src/host/services/sessionController.ts';
+import type { PreflightExec } from '../src/host/services/preflight.ts';
+import { createPreflightHook, type PreflightContext, PreflightTargets } from '../src/host/services/preflightHook.ts';
+import type { PendingFeedback, RouterAgent, RouterMessage, RouterState } from '../src/host/services/sessionController.ts';
 import { claimPendingFeedback, denyCalls } from '../src/host/services/sessionController.ts';
 import { RouterStore } from '../src/host/services/store.ts';
 import { RULE_CONTEXT } from '../src/shared/constants/index.ts';
@@ -48,11 +46,8 @@ function instructionText(message: FilterInputMessage | undefined): string | unde
     )?.text;
 }
 
-interface TestToolExecution {
-    callId: string;
-    name: string;
+interface TestToolExecution extends PreflightExec {
     arguments: { file_path: string };
-    agent: RouterAgent;
 }
 
 async function createHarness(options: { settings?: Record<string, boolean | string[]>; configText?: string | undefined } = {}) {
@@ -72,29 +67,41 @@ async function createHarness(options: { settings?: Record<string, boolean | stri
     await writeFile(path.join(projectRoot, '.other', 'rules', 'unmapped.mdc'), 'private unmapped content', 'utf8');
     await writeFile(path.join(projectRoot, 'agents', 'rules', 'example.mdc'), 'isolated directory content', 'utf8');
     const initialSnapshot = await discoverProject(projectRoot);
-    const initialRuleContext = initialSnapshot.rules
+    let initialRuleContext = initialSnapshot.rules
         .map(({ hash }) => (hash ? `Revision: ${hash}` : ''))
         .filter(Boolean)
         .join('\n');
 
     const projectSettings = { ...DEFAULT_PROJECT_SETTINGS, mainFile: 'router.md', ...settings };
-    let currentExec: TestToolExecution | undefined;
-    const toolCall = () => ({
-        type: 'tool-call',
-        id: currentExec?.callId ?? '',
-        name: currentExec?.name ?? '',
-        arguments: JSON.stringify(currentExec?.arguments ?? {})
+    const runtime = new Context();
+    let cwd = projectRoot;
+    runtime.provide('sessionProjections', {
+        register: ({ key }: { key: string }) => ({ stateOf: () => (key === 'workingDirectory' ? cwd : null) })
     });
-    const agent: RouterAgent = {
+    await runtime.plugin(LocalFileSystem, { cwd }).await();
+    await runtime.plugin(WorkingDirectoryService, { defaultDirectory: cwd }).await();
+    let calls: readonly PreflightExec[] = [];
+    const signal = new AbortController().signal;
+    const agent = {
+        ctx: runtime,
+        inject() {},
         id: 'agent-test',
         status: 'idle',
         session: {
             id: 'session-test',
             header: { cwd: projectRoot },
+            append(_type: string, event: { cwd: string }) {
+                cwd = event.cwd;
+            },
             deriveMessages: (): RouterMessage[] => [
                 {
                     role: 'assistant',
-                    content: [toolCall()]
+                    content: calls.map(call => ({
+                        type: 'tool-call',
+                        id: call.callId,
+                        name: call.name,
+                        arguments: JSON.stringify(call.arguments)
+                    }))
                 },
                 {
                     role: 'assistant',
@@ -109,12 +116,24 @@ async function createHarness(options: { settings?: Record<string, boolean | stri
         },
         inbox: { nextTurn: [], nextStep: [] },
         runMaintenance: async action => action({ throwIfAborted() {} })
-    };
+    } satisfies RouterAgent & { ctx: Context; inject(): void; session: { append(type: string, event: { cwd: string }): void } };
     const store = new RouterStore(path.join(projectRoot, '.dsh-test-home'));
     await store.saveProjectSettings(projectRoot, projectSettings);
-    const ctx: RouterHostContext = {
+    const ctx: PreflightContext = {
         agents: { list: () => [agent] },
-        workingDirectory: { get: () => projectRoot },
+        fs: runtime.fs,
+        get execHosts() {
+            return runtime.get('execHosts');
+        },
+        tools: { get: name => ({ name }) },
+        workingDirectory: {
+            get: () => cwd,
+            ensure: (_agent, control) => {
+                type Owner = Parameters<WorkingDirectoryService['ensure']>[0];
+                const owner: Pick<Owner, 'ctx' | 'inject'> = agent;
+                return runtime.workingDirectory.ensure(owner as Owner, control);
+            }
+        },
         scopedLogger: { warn() {}, error() {} },
         skills: { list: async () => [] }
     };
@@ -136,7 +155,9 @@ async function createHarness(options: { settings?: Record<string, boolean | stri
     };
     const states = new Map([[agent.id, state]]);
     const pendingFeedback = new Map<string, PendingFeedback>();
-    const hook = createPreflightHook<string>(ctx, store, states, pendingFeedback);
+    const feedbackByStep = new WeakMap([[signal as object, pendingFeedback]]);
+    const targets = new PreflightTargets();
+    const hook = createPreflightHook<string>(ctx, store, states, feedbackByStep, targets);
     const run = async (
         name: string,
         filePath: string,
@@ -149,13 +170,236 @@ async function createHarness(options: { settings?: Record<string, boolean | stri
             callId: randomUUID(),
             name,
             arguments: freezeArguments ? Object.freeze(toolArguments) : toolArguments,
-            agent
+            agent,
+            signal
         };
-        currentExec = execution;
+        calls = [execution];
         return activeHook(execution, next ? async () => next() : async () => readFile(execution.arguments.file_path, 'utf8'));
     };
-    return { projectRoot, state, ctx, store, hook, run, pendingFeedback, dispose: () => rm(projectRoot, { recursive: true, force: true }) };
+    function batch(input: string, overrides: Partial<PreflightExec> = {}) {
+        const read = { callId: 'first', name: 'read', arguments: { file_path: 'public.txt' }, agent, signal };
+        const patch = { callId: 'last', name: 'apply_patch', arguments: Object.freeze({ input }), agent, signal, ...overrides };
+        calls = [read, patch];
+        return { read, patch };
+    }
+    return {
+        projectRoot,
+        state,
+        ctx,
+        store,
+        hook,
+        run,
+        pendingFeedback,
+        feedbackByStep,
+        targets,
+        setCalls(value: readonly PreflightExec[]) {
+            calls = value;
+        },
+        runtime,
+        batch,
+        setDirectory(value: string) {
+            cwd = value;
+        },
+        acceptRules() {
+            initialRuleContext = state.text;
+        },
+        async dispose() {
+            await runtime.fiber.dispose();
+            await rm(projectRoot, { recursive: true, force: true });
+        }
+    };
 }
+
+const movePatch = `*** Begin Patch
+*** Add File: created
++added
+*** Update File: edited
+@@
+-old
++new
+*** Delete File: removed
+*** Update File: source
+*** Move to: guarded/last
+@@
+-old
++new
+*** End Patch`;
+
+async function guardedHarness() {
+    const h = await createHarness();
+    await writeFile(path.join(h.projectRoot, 'agents/rules/destination.md'), '---\npaths: ["guarded/**"]\n---\nReview move destination.');
+    return h;
+}
+
+test('restores the working directory and stops both calls for a rule on the final move until replanned', async ({ onTestFinished }) => {
+    const h = await guardedHarness();
+    onTestFinished(h.dispose);
+    h.setDirectory(path.join(h.projectRoot, 'missing-tree'));
+    const next = vi.fn(async () => 'executed');
+    const { read, patch } = h.batch(movePatch);
+    const first = await h.hook(read, next);
+    expect(first).toMatchObject({ kind: 'deny', reason: expect.stringMatching(/destination.md.*re-plan/) });
+    expect(h.ctx.workingDirectory.get(h.state.agent.session)).toBe(h.projectRoot);
+    expect(h.state.activePaths).toEqual(['public.txt', 'created', 'edited', 'removed', 'source', 'guarded/last']);
+    expect(h.state.text).toContain('Review move destination.');
+    expect(claimPendingFeedback(h.pendingFeedback, h.state.agent.id, read.callId)?.shouldDeliver).toBe(true);
+    expect(await h.hook(Object.freeze(patch), next)).toEqual(first);
+    expect(claimPendingFeedback(h.pendingFeedback, h.state.agent.id, patch.callId)?.shouldDeliver).toBe(false);
+    expect(next).not.toHaveBeenCalled();
+    h.acceptRules();
+    expect(await h.hook(read, next)).toBe('executed');
+    expect(await h.hook(patch, next)).toBe('executed');
+    expect(next).toHaveBeenCalledTimes(2);
+});
+
+test.for(['read', 'read_image'])(
+    'rechecks %s after approval before reading from a restored directory',
+    async (name, { onTestFinished }) => {
+        const h = await guardedHarness();
+        onTestFinished(h.dispose);
+        const cwd = path.join(h.projectRoot, 'temporary');
+        await mkdir(cwd);
+        h.setDirectory(cwd);
+        const { read } = h.batch(movePatch);
+        const exec = { ...read, name, arguments: { file_path: 'guarded/item.png' } };
+        h.setCalls([exec]);
+        const next = vi.fn(async () => 'ran');
+        expect(await h.hook(exec, async () => 'ask')).toBe('ask');
+        expect(await h.targets.dispatch(exec, next)).toBe('ran');
+        h.setDirectory(path.join(cwd, 'gone'));
+        await expect(h.targets.dispatch(exec, next)).rejects.toThrow(/changed.*re-plan/);
+        expect(next).toHaveBeenCalledTimes(1);
+    }
+);
+
+test('rejects a recovered write target at the actual RC1 intent, without affecting other calls', async ({ onTestFinished }) => {
+    const h = await guardedHarness();
+    onTestFinished(h.dispose);
+    const cwd = path.join(h.projectRoot, 'temporary');
+    await mkdir(cwd);
+    h.setDirectory(cwd);
+    const { patch, read } = h.batch(movePatch);
+    const next = vi.fn(async () => 'allowed');
+    expect(await h.hook(patch, async () => 'ask')).toBe('ask');
+    const guard = h.targets.intent;
+    const original = await h.runtime.fs.resolve('guarded/last', { cwd, signal: patch.signal });
+    expect(await guard(original, patch, next)).toBe('allowed');
+    h.setDirectory(path.join(cwd, 'missing'));
+    const restored = await h.ctx.workingDirectory.ensure(h.state.agent, patch.signal);
+    const target = await h.runtime.fs.resolve('guarded/last', { cwd: restored, signal: patch.signal });
+    await expect(guard(target, patch, next)).rejects.toThrow(/changed.*re-plan/);
+    expect(await guard(target, read, next)).toBe('allowed');
+    expect(next).toHaveBeenCalledTimes(2);
+});
+
+test('a skipped sibling cannot deliver stale feedback on a later step', async ({ onTestFinished }) => {
+    const h = await guardedHarness();
+    onTestFinished(h.dispose);
+    const { read, patch } = h.batch(movePatch);
+    const next = vi.fn(async () => 'executed');
+    vi.spyOn(h.ctx.tools, 'get').mockImplementationOnce(() => {
+        throw new Error('ambiguous');
+    });
+    expect(await h.hook(read, next)).toMatchObject({ kind: 'deny', reason: expect.stringContaining('cannot identify tool') });
+    expect(h.pendingFeedback.size).toBe(2);
+    const toolStep = { declarations: [{ name: 'read' }, { name: 'apply_patch' }] };
+    h.setCalls([patch]);
+    expect(await h.hook({ ...patch, toolStep }, next)).toMatchObject({ kind: 'deny', reason: expect.stringContaining('destination.md') });
+    expect(await h.hook({ ...patch, signal: AbortSignal.abort() }, next)).toEqual({ kind: 'cancel' });
+    expect(next).not.toHaveBeenCalled();
+});
+
+test('uses RC1 home expansion and resolves aliases of missing destinations before the first read', async ({ onTestFinished }) => {
+    const h = await guardedHarness();
+    onTestFinished(h.dispose);
+    vi.stubEnv(process.platform === 'win32' ? 'USERPROFILE' : 'HOME', h.projectRoot);
+    onTestFinished(() => {
+        vi.unstubAllEnvs();
+    });
+    await mkdir(path.join(h.projectRoot, 'guarded'));
+    await symlink(path.join(h.projectRoot, 'guarded'), path.join(h.projectRoot, 'alias'), 'junction');
+    const { read } = h.batch(movePatch.replace('guarded/last', '~/alias/new/last'));
+    const next = vi.fn(async () => 'executed');
+    expect(await h.hook(read, next)).toMatchObject({ kind: 'deny', reason: expect.stringContaining('destination.md') });
+    expect(h.state.activePaths).toEqual(expect.arrayContaining(['alias/new/last', 'guarded/new/last']));
+    expect(next).not.toHaveBeenCalled();
+});
+
+test.for(['syntax', 'target', 'host'] as const)(
+    'does not dispatch any sibling when the last patch has an invalid %s',
+    async (failure, { onTestFinished }) => {
+        const h = await createHarness();
+        onTestFinished(h.dispose);
+        const next = vi.fn(async () => 'executed');
+        const { read, patch } = h.batch(failure === 'syntax' ? movePatch.slice(0, -8) : movePatch);
+        if (failure === 'target') {
+            const resolve = h.runtime.fs.resolve.bind(h.runtime.fs);
+            vi.spyOn(h.runtime.fs, 'resolve').mockImplementation((raw, options) => {
+                if (raw === 'guarded/last') throw new Error('unresolved final destination');
+                return resolve(raw, options);
+            });
+        }
+        if (failure === 'host')
+            vi.spyOn(h.ctx.tools, 'get').mockReturnValue({ name: 'apply_patch', resolveHost: () => ({ id: 'missing-host' }) });
+        const result = await h.hook(read, next);
+        expect(result).toMatchObject({
+            kind: 'deny',
+            reason: expect.stringContaining(
+                { syntax: 'invalid apply_patch', target: 'unresolved final destination', host: 'execution host unavailable' }[failure]
+            )
+        });
+        expect(await h.hook(patch, next)).toEqual(result);
+        expect(next).not.toHaveBeenCalled();
+    }
+);
+
+test('preflights one complete PTC patch, blocks later children only for that root and does not promise rollback', async ({
+    onTestFinished
+}) => {
+    const h = await guardedHarness();
+    onTestFinished(h.dispose);
+    const next = vi.fn(async () => 'executed');
+    const parent = { token: Symbol(), host: undefined };
+    const { patch, read } = h.batch(movePatch, { parent, rootCallId: 'program' });
+    expect(await h.hook(patch, next)).toMatchObject({ kind: 'deny', reason: expect.stringMatching(/destination.md.*not rolled back/) });
+    expect(h.state.activePaths).toEqual(['created', 'edited', 'removed', 'source', 'guarded/last']);
+    expect(claimPendingFeedback(h.pendingFeedback, h.state.agent.id, patch.callId)?.shouldDeliver).toBe(true);
+    expect(await h.hook({ ...read, parent, rootCallId: 'program' }, next)).toMatchObject({ kind: 'deny' });
+    expect(h.pendingFeedback.size).toBe(0);
+    expect(next).not.toHaveBeenCalled();
+    h.acceptRules();
+    expect(await h.hook({ ...patch, callId: 'retry', parent: { ...parent, token: Symbol() }, rootCallId: 'new-program' }, next)).toBe(
+        'executed'
+    );
+});
+
+test('uses the selected machine for prefixed siblings and bound nested patches, without local aliasing', async ({ onTestFinished }) => {
+    const h = await guardedHarness();
+    onTestFinished(h.dispose);
+    const host = { id: 'remote', cwd: '/work' };
+    const run = vi.fn(async (id: string, request: { op: string; path: string; cwd: string }, options: { signal: AbortSignal }) => {
+        expect(id).toBe(host.id);
+        expect(request.cwd).toBe(host.cwd);
+        expect(request.op).toBe('resolve');
+        expect(options.signal).toBe(read.signal);
+        const real = path.join(h.projectRoot, request.path);
+        return { display: real, real };
+    });
+    h.runtime.provide('execHosts', { handle: (id: string) => id, define: () => run, limits: { maxMessageBytes: 1048576 } });
+    const definition = { name: 'remote_apply_patch', origin: { name: 'apply_patch' }, host: 'bound' as const, resolveHost: () => host };
+    const toolStep = { declarations: [definition, { name: 'read' }] };
+    const { read, patch } = h.batch(movePatch.replace('source', '~/source'), { name: definition.name, definition, host, toolStep });
+    const next = vi.fn(async () => 'executed');
+    expect(await h.hook({ ...read, toolStep }, next)).toBe('executed');
+    expect(h.state.activePaths).toEqual(['public.txt']);
+    const local = vi.spyOn(h.runtime.fs, 'resolve');
+    expect(await h.hook({ ...patch, name: 'apply_patch', parent: { token: Symbol(), host }, rootCallId: 'program' }, next)).toBe(
+        'executed'
+    );
+    expect(local).not.toHaveBeenCalled();
+    const paths = ['created', 'edited', 'removed', '~/source', 'guarded/last'];
+    expect(run.mock.calls.map(([, request]) => request.path)).toEqual([...paths, ...paths]);
+});
 
 test('claims one replan notice for concurrent calls in the same file batch', async () => {
     const harness = await createHarness();
@@ -338,7 +582,8 @@ test('does not redirect disabled, unmatched, or already isolated reads', async (
             harness.ctx,
             harness.store,
             new Map<string, RouterState>(),
-            harness.pendingFeedback
+            harness.feedbackByStep,
+            harness.targets
         );
         assert.equal(await harness.run('read', path.join(harness.projectRoot, 'AGENTS.md'), inactiveHook), 'private root content');
     } finally {
@@ -357,7 +602,7 @@ test('denies a matching read when its destination is missing without reading the
         await rm(path.join(harness.projectRoot, 'agents', 'AGENTS.md'));
         const result = await harness.run('read', path.join(harness.projectRoot, 'AGENTS.md'));
         assert.ok(typeof result !== 'string');
-        assert.equal(result.kind, 'deny');
+        if (result.kind !== 'deny') throw new Error('Expected a preflight denial');
         assert.match(result.reason, /could not safely redirect/);
         assert.equal(result.reason.includes('private root content'), false);
     } finally {
@@ -399,7 +644,7 @@ test('denies a matching read when its destination symlink escapes agents', async
             return 'private source content';
         });
         assert.ok(typeof result !== 'string');
-        assert.equal(result.kind, 'deny');
+        if (result.kind !== 'deny') throw new Error('Expected a preflight denial');
         assert.equal(nextCalls, 0);
         assert.equal(result.reason.includes('private source content'), false);
     } finally {

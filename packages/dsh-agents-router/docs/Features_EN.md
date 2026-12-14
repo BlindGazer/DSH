@@ -12,6 +12,12 @@ The DeepSeek Harness plugin loads project instructions according to configured r
 4. It passes area hints (`areas`) and selected rules (`rules`) to the agent as separate contexts.
 5. It makes project skills available to invoke through DSH. Mentioning a keyword does not invoke a skill.
 
+## File operation checks
+
+Before the first file call, Router checks paths across the batch, including additions, updates, deletions and both sides of each move in `apply_patch`. If new rules apply, the agent receives them and must reconsider the batch. File calls do not run if parsing or target resolution fails.
+
+Router accounts for restored working directories and links. After approval, Router rechecks read targets before dispatch and write targets when the filesystem requests permission to modify them. If the path has changed, the agent must reconsider the operation. Do not place `change_host`, `enter_worktree` or `exit_worktree` between file calls in one batch: Router stops the file calls because it cannot predict the final directory. Paths on another machine are resolved there and do not enter the local workset. Inside `run_code`, Router checks each individual patch in full. It does not undo earlier commands.
+
 ## Responsibility areas
 
 Areas are defined in `agents/dsh/agents-router.json`. Each area has paths and optional keywords:

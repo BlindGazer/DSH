@@ -36,7 +36,7 @@ import { createRouterHandler } from '../api/httpRoutes.ts';
 import { recordAudit } from './auditLogger.ts';
 import { filterRootInstructionMessages } from './instructionRedirection.ts';
 import { createPathTool as makePathTool } from './pathTool.ts';
-import { createPreflightHook } from './preflightHook.ts';
+import { createPreflightHook, type PreflightContext, PreflightTargets } from './preflightHook.ts';
 import {
     deleteAuditLog,
     diagnoseRouterPath,
@@ -107,8 +107,10 @@ interface AgentCreatedEvent {
 
 interface ToolExecution {
     readonly agent?: { readonly id: string };
+    readonly toolStep?: object;
+    readonly signal: AbortSignal;
     readonly callId: string;
-    readonly parent?: string;
+    readonly parent?: object;
 }
 
 interface ToolExecutionResult {
@@ -134,7 +136,11 @@ interface WebServerScope {
 interface PluginEvents {
     readonly 'agent/created': (payload: AgentCreatedEvent) => Promise<void>;
     readonly 'agent/disposed': (payload: { readonly agent: RouterAgent }) => void;
+    readonly 'fs/write-intent': PreflightTargets['intent'];
+    readonly 'fs/edit-intent': PreflightTargets['intent'];
+    readonly 'fs/delete-intent': PreflightTargets['intent'];
     readonly 'tools/pre-execute': ReturnType<typeof createPreflightHook>;
+    readonly 'tools/execute': PreflightTargets['dispatch'];
     readonly 'tools/post-execute': (
         exec: ToolExecution,
         result: object,
@@ -144,9 +150,13 @@ interface PluginEvents {
 }
 
 interface PluginContext extends RouterHostContext {
+    readonly workingDirectory: PreflightContext['workingDirectory'];
+    readonly tools: PreflightContext['tools'];
+    get(name: 'fs'): PreflightContext['fs'];
+    get(name: 'execHosts'): PreflightContext['execHosts'];
     readonly sessionController: WorkspacePathController;
     readonly agents: { list(): PluginAgent[] };
-    on<K extends keyof PluginEvents>(event: K, callback: PluginEvents[K]): void;
+    on<K extends keyof PluginEvents>(event: K, callback: PluginEvents[K], options?: { readonly prepend: boolean }): void;
     inject(keys: readonly string[], action: (scope: WebServerScope) => void): void;
 }
 
@@ -156,11 +166,20 @@ export const inject = ['agents', 'tools', 'skills', 'systemPrompt', 'workingDire
 export function apply(ctx: PluginContext): void {
     const store = new RouterStore();
     const states = new Map<string, RouterState>();
-    const pendingFeedback = new Map<string, PendingFeedback>();
+    const feedbackByStep = new WeakMap<object, Map<string, PendingFeedback>>();
     const logger = createHostLogger(createOptionalLogger(ctx, '@kalex/dsh-agents-router'));
     // Cordis-сервисы читаются из исходного контекста, а локальный логгер не является сервисом Cordis.
-    const scopedContext: RouterHostContext = {
+    const scopedContext: PreflightContext = {
         scopedLogger: logger,
+        get fs() {
+            return ctx.get('fs');
+        },
+        get execHosts() {
+            return ctx.get('execHosts');
+        },
+        get tools() {
+            return ctx.tools;
+        },
         get agents() {
             return ctx.agents;
         },
@@ -322,12 +341,18 @@ export function apply(ctx: PluginContext): void {
 
     ctx.on('agent/disposed', ({ agent }) => states.delete(agent.id));
 
-    ctx.on('tools/pre-execute', createPreflightHook(scopedContext, store, states, pendingFeedback));
+    const targets = new PreflightTargets();
+    ctx.on('tools/pre-execute', createPreflightHook(scopedContext, store, states, feedbackByStep, targets));
+    ctx.on('tools/execute', targets.dispatch);
+    ctx.on('fs/write-intent', targets.intent, { prepend: true });
+    ctx.on('fs/edit-intent', targets.intent, { prepend: true });
+    ctx.on('fs/delete-intent', targets.intent, { prepend: true });
 
     ctx.on('tools/post-execute', async (exec, _result, next) => {
         const agentId = exec.agent?.id;
         const state = agentId === undefined ? undefined : states.get(agentId);
-        const claim = state ? claimPendingFeedback(pendingFeedback, state.agent.id, exec.callId) : undefined;
+        const pending = feedbackByStep.get(exec.toolStep ?? exec.signal);
+        const claim = state && pending ? claimPendingFeedback(pending, state.agent.id, exec.callId) : undefined;
         if (!state || !claim) return next();
         if (!claim.shouldDeliver) return next();
         const decision = await next();
