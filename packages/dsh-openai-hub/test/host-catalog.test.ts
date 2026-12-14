@@ -74,6 +74,10 @@ describe('authenticated Codex catalog', () => {
         fetchImpl.mockResolvedValueOnce(new Response('{"models":[]}'));
         const empty = await requestCatalog({ access: 'synthetic-access', accountId: 'synthetic-account-id' }, withRegistry(fetchImpl));
         expect(empty.map(model => model.id)).toEqual(localCatalog().map(model => model.id));
+        expect(empty.find(model => model.id === 'gpt-6.3-astra')).toMatchObject({
+            name: 'GPT-6.3 Astra',
+            compat: { supportsAdditionalTools: true, supportsMidConvoSystemMessages: true }
+        });
     });
     it('does not copy failed response bodies into diagnostics', async () => {
         const fetchImpl = vi.fn<typeof fetch>(async () => new Response('private-upstream-response', { status: 503 }));

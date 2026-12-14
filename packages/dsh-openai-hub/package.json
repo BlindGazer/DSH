@@ -92,7 +92,6 @@
     "access": "public"
   },
   "dependencies": {
-    "@earendil-works/pi-ai": "1.10.0",
     "zod": "^4.6.7"
   },
   "peerDependencies": {
@@ -104,7 +103,8 @@
     "@deepseek-ai/dsh-llm": "^0.3.0-rc.1",
     "@deepseek-ai/dsh-llm-pi-ai": "^0.3.0-rc.1",
     "@deepseek-ai/dsh-typert-protocol": "^0.3.0-rc.1",
-    "@deepseek-ai/schemastery": "~3.20.0"
+    "@deepseek-ai/schemastery": "~3.20.0",
+    "@earendil-works/pi-ai": "^1.9.0"
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "~4.2.0",
@@ -116,6 +116,7 @@
     "@deepseek-ai/dsh-llm-pi-ai": "0.3.0-rc.1",
     "@deepseek-ai/dsh-typert-protocol": "0.3.0-rc.1",
     "@deepseek-ai/schemastery": "~3.20.0",
+    "@earendil-works/pi-ai": "1.10.0",
     "@testing-library/react": "16.3.3",
     "jsdom": "31.2.0",
     "qrcode.react": "4.2.0"

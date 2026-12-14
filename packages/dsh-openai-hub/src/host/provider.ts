@@ -1,5 +1,6 @@
 import type { Model, Provider } from '@earendil-works/pi-ai';
 import { openaiCodexProvider } from '@earendil-works/pi-ai/providers/openai-codex';
+import { OPENAI_CODEX_MODELS } from '@earendil-works/pi-ai/providers/openai-codex.models';
 import type { ModelChoice } from '../shared/accounts.ts';
 import { ProviderRoute } from '../shared/constants/runtime.ts';
 
@@ -9,7 +10,8 @@ export type CodexModel = Model<'openai-codex-responses'>;
 export const DEFAULT_CODEX_REASONING_LEVEL = 'medium';
 export function createCodexProvider(models?: readonly CodexModel[], settings?: readonly ModelChoice[]): Provider<'openai-codex-responses'> {
     const provider = openaiCodexProvider();
-    const catalog = models ?? provider.getModels();
+    // Каталог фиксируем при сборке Hub: в Desktop RC1 он старше, чем в Web.
+    const catalog = models ?? Object.values(OPENAI_CODEX_MODELS);
     return {
         ...provider,
         id: ProviderRoute,

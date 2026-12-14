@@ -54,12 +54,17 @@ const model = (id: string, name = id, provider = 'openai-codex'): CodexModel => 
     contextWindow: 128000,
     maxTokens: 8192
 });
+vi.mock('@earendil-works/pi-ai/providers/openai-codex.models', () => ({
+    get OPENAI_CODEX_MODELS() {
+        return { 'gpt-alpha': model('gpt-alpha'), 'gpt-beta': model('gpt-beta') };
+    }
+}));
 vi.mock('@earendil-works/pi-ai/providers/openai-codex', () => ({
     openaiCodexProvider: () => ({
         id: 'openai-codex',
         name: 'OpenAI Codex',
         auth: { oauth: { login: mocks.oauthLogin, refresh: mocks.oauthRefresh } },
-        getModels: () => [model('gpt-alpha'), model('gpt-beta')],
+        getModels: () => [model('gpt-alpha')],
         stream: mocks.providerStream,
         streamSimple: mocks.providerStream
     })
@@ -992,7 +997,7 @@ describe('OpenAI Hub host integration', () => {
         void new OpenAICodexAuthService(host.ctx, { accounts: [account] });
         const initial = await remote().snapshot();
         expect(initial.accounts[0]?.catalogStatus).toBe('fallback');
-        expect(initial.accounts[0]?.models.length).toBeGreaterThan(0);
+        expect(initial.accounts[0]?.models).toEqual([choice('gpt-alpha', 'Friendly', false), choice('gpt-beta')]);
         const failed = await remote().refreshCatalog({ accountLabel: 'work' });
         expect(failed.accounts[0]).toMatchObject({
             catalogStatus: 'error',

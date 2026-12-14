@@ -13,7 +13,7 @@ export default defineConfig({
             '@deepseek-ai/dsh-llm',
             '@deepseek-ai/dsh-llm-pi-ai',
             '@deepseek-ai/dsh-typert-protocol',
-            /^@earendil-works\/pi-ai(?:\/|$)/
+            '@earendil-works/pi-ai/providers/openai-codex'
         ]
     }),
     plugins: [
