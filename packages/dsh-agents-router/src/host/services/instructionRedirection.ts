@@ -23,22 +23,80 @@ export function isRootInstruction(relative: string, names: readonly string[]): b
     return !relative.includes('/') && !relative.includes('\\') && names.some(name => typeof name === 'string' && sameName(name, relative));
 }
 
-export function matchInstructionRedirect(paths: readonly string[], settings: RedirectSettings): string | undefined {
-    const segments = paths.map(value => value.split('/'));
-    if (segments.some(([first]) => sameName(first ?? '', 'agents'))) return undefined;
+export function readGuidance(settings: RedirectSettings): string {
+    const files = settings.redirectRootInstructionFiles ? settings.rootInstructionFileNames : [];
+    const directories = settings.redirectInstructionDirectories
+        ? settings.instructionDirectoryNames.filter(name => !sameName(name, 'agents'))
+        : [];
+    if (!files.length && !directories.length) return '';
+    return [
+        'Local project reads: do not read these originals. Use a separate read from the project root instead.',
+        files.length && `Root files ${JSON.stringify(files)}: use agents/<filename>.`,
+        directories.length &&
+            `Root directories ${JSON.stringify(directories)}: replace the directory name with agents/ and keep the path below it.`,
+        'Do not retry the original if the replacement is unavailable. Leave write and edit paths unchanged.'
+    ]
+        .filter(Boolean)
+        .join(' ');
+}
 
-    if (settings.redirectRootInstructionFiles) {
-        for (const parts of segments) {
-            if (parts.length === 1 && settings.rootInstructionFileNames.some(name => sameName(name, parts[0] ?? ''))) return parts[0];
-        }
-    }
-    if (settings.redirectInstructionDirectories) {
-        for (const parts of segments) {
-            if (parts.length > 1 && settings.instructionDirectoryNames.some(name => sameName(name, parts[0] ?? '')))
-                return parts.slice(1).join('/');
-        }
+export function matchInstructionRedirect(paths: readonly string[], settings: RedirectSettings): string | undefined {
+    // Сначала проверяем запрошенное имя, затем цель ссылки, если само имя не выбрано.
+    for (const relative of paths) {
+        const [first, ...rest] = relative.split('/');
+        if (!first || sameName(first, 'agents')) continue;
+        if (settings.redirectRootInstructionFiles && isRootInstruction(relative, settings.rootInstructionFileNames)) return relative;
+        if (
+            settings.redirectInstructionDirectories &&
+            rest.length &&
+            settings.instructionDirectoryNames.some(name => sameName(name, first))
+        )
+            return rest.join('/');
     }
     return undefined;
+}
+
+// Указанный и фактический пути проверяем вместе: ссылка не должна ни скрыть оригинал, ни вывести замену из agents/.
+export async function readDenial(projectRoot: string, paths: readonly string[], settings: RedirectSettings): Promise<string | undefined> {
+    const requested = paths[0];
+    if (!requested || (!settings.redirectRootInstructionFiles && !settings.redirectInstructionDirectories)) return undefined;
+    const [first, ...rest] = requested.split('/');
+    const destination = sameName(first ?? '', 'agents');
+    const original = matchInstructionRedirect(paths, settings);
+    const target = destination ? rest.join('/') : original;
+    if (!target) return undefined;
+    try {
+        if (
+            destination &&
+            !original &&
+            !(settings.redirectRootInstructionFiles && isRootInstruction(target, settings.rootInstructionFileNames))
+        ) {
+            // Ссылка из agents/ может быть обычным файлом, а не заменой из выбранного каталога.
+            if (!settings.redirectInstructionDirectories || paths[1] === requested) return undefined;
+            let mapped = false;
+            for (const directory of settings.instructionDirectoryNames) {
+                if (sameName(directory, 'agents')) continue;
+                const source = path.join(projectRoot, directory, target);
+                if (!inside(projectRoot, source)) continue;
+                try {
+                    if (!(await stat(source, { throwIfNoEntry: false }))?.isFile()) continue;
+                    mapped = true;
+                    break;
+                } catch (error) {
+                    if (!(error instanceof Error && 'code' in error && error.code === 'ENOTDIR')) throw error;
+                }
+            }
+            if (!mapped) return undefined;
+        }
+        const resolved = await resolveInstructionDestination(projectRoot, target);
+        const canonical = path.relative(projectRoot, resolved).split(path.sep).join('/');
+        if (matchInstructionRedirect([canonical], settings)) return 'agents-router: unsafe replacement resolves to an isolated original.';
+    } catch (error) {
+        const reason = error instanceof Error && 'code' in error && error.code === 'ENOENT' ? 'missing' : 'unsafe or unavailable';
+        return `agents-router: replacement is ${reason}. Do not read the original.`;
+    }
+    if (destination) return undefined;
+    return `agents-router: original read denied. Use a separate read of ${JSON.stringify(`agents/${target}`)} from the project root.`;
 }
 
 export function filterRootInstructionMessages(
@@ -103,7 +161,8 @@ export async function resolveInstructionDestination(projectRoot: string, relativ
     const canonicalProject = await realpath(projectRoot);
     const lexicalAgents = path.resolve(canonicalProject, 'agents');
     const canonicalAgents = await realpath(lexicalAgents);
-    if (!inside(canonicalProject, canonicalAgents)) throw new Error('agents directory resolves outside the project');
+    if (!inside(canonicalProject, canonicalAgents) || !path.relative(canonicalProject, canonicalAgents))
+        throw new Error('unsafe agents directory');
     const lexicalTarget = path.resolve(lexicalAgents, ...segments);
     if (!inside(lexicalAgents, lexicalTarget) || lexicalTarget === lexicalAgents) throw new Error('redirect destination escapes agents');
     const canonicalTarget = await realpath(lexicalTarget);

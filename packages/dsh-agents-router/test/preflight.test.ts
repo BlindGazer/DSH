@@ -106,7 +106,8 @@ test('matches only enabled root names and selected root directories', () => {
     assert.equal(matchInstructionRedirect(['.cursor/rules/example.mdc'], settings), 'rules/example.mdc');
     assert.equal(matchInstructionRedirect(['.unused/rules/example.mdc'], settings), undefined);
     assert.equal(matchInstructionRedirect(['agents/AGENTS.md'], settings), undefined);
-    assert.equal(matchInstructionRedirect(['.cursor/rules/example.mdc', 'agents/rules/example.mdc'], settings), undefined);
+    assert.equal(matchInstructionRedirect(['.cursor/rules/example.mdc', 'agents/rules/example.mdc'], settings), 'rules/example.mdc');
+    assert.equal(matchInstructionRedirect(['.cursor/rules/example.mdc', 'AGENTS.md'], settings), 'rules/example.mdc');
     assert.equal(matchInstructionRedirect(['AGENTS.md'], { ...settings, redirectRootInstructionFiles: false }), undefined);
     assert.equal(
         matchInstructionRedirect(['.cursor/rules/example.mdc'], { ...settings, redirectInstructionDirectories: false }),
@@ -130,6 +131,14 @@ test('resolves only files inside the project agents directory', async () => {
     } finally {
         await rm(project, { recursive: true, force: true });
     }
+});
+
+test('does not offer the original through an agents junction pointing back to the project', async ({ onTestFinished }) => {
+    const project = await mkdtemp(path.join(testTempDir(), 'dsh-router-self-'));
+    onTestFinished(() => rm(project, { recursive: true, force: true }));
+    await writeFile(path.join(project, 'AGENTS.md'), 'original');
+    await symlink(project, path.join(project, 'agents'), 'junction');
+    await expect(resolveInstructionDestination(project, 'AGENTS.md')).rejects.toThrow();
 });
 
 test('rejects a destination symlink that escapes agents', async context => {

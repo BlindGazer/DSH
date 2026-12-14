@@ -68,6 +68,7 @@ export interface RouterSkill {
 }
 
 import { discoverProject } from './discovery.ts';
+import { readGuidance } from './instructionRedirection.ts';
 import { computeContextMetrics } from './metrics.ts';
 import { renderAreas, renderRules, ruleRevision, selectRules } from './ruleSelector.ts';
 
@@ -97,7 +98,9 @@ export async function refreshState(ctx: RouterHostContext, store: RouterStore, s
     state.activePaths = state.forceEmptyWorkset ? [] : session.state.activePaths;
     state.snapshot = await discoverProject(state.projectRoot, project.settings);
     state.runtimeDiagnostics = new Map(state.snapshot.diagnostics.map(item => [diagnosticKey(item), item]));
-    state.areaText = renderAreas(state.snapshot);
+    state.areaText = [renderAreas(state.snapshot), state.snapshot.areasConfigValid && readGuidance(project.settings)]
+        .filter(Boolean)
+        .join('\n\n');
     state.rules = selectRules(state.snapshot, state.activePaths);
     state.text = renderRules(state.rules);
     if (!state.snapshot.rulesComplete)

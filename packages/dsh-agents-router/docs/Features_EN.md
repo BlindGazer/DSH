@@ -64,7 +64,14 @@ The plugin estimates instruction size and reports when it exceeds `tokenBudget` 
 
 ## Instruction isolation
 
-On DSH `0.3.0-rc.1`, do not rely on redirection to protect file contents. You can configure replacements under `agents/` for root files (`AGENTS.md` and others) and directories (`.cursor`, `.claude`), but the read fails if the arguments property is read-only.
+Both rules are off by default. In project settings, enter one name per line and enable either or both rules. They require a valid `dsh/agents-router.json` in the discovery directory. If it is missing or invalid, Router shows a warning and these rules do not restrict reads.
+
+- For files in the project root, enter names such as `AGENTS.md`. Its replacement is `agents/AGENTS.md`. Nested files such as `src/AGENTS.md` are unaffected.
+- For root directories, enter names such as `.cursor` and `.claude`. Both `.cursor/rules/example.mdc` and `.claude/rules/example.mdc` map to `agents/rules/example.mdc`.
+
+Router tells the agent which path to use in advance. If the agent still requests the original via `read`, including inside `run_code`, Router denies the call before reading and suggests a checked path relative to the project root. Replacements always live under `agents/`, even if discovery uses another directory. If a replacement is missing or a link escapes the allowed directory, Router explains the denial without falling back to the original.
+
+The agent requests the replacement in a separate `read` call. The suggestion itself adds no path to the workset. For each request, Router tracks both the requested path and the link target, even if the link already points to the replacement. DSH checks permissions again and returns the requested lines. Writes and edits keep their original paths. This rule covers local `read`, not access through a terminal or another machine.
 
 DSH can store the original text in session events. Resuming an older session can send that text to the model again. In `merge` mode, allowed instructions may appear twice.
 
@@ -94,8 +101,8 @@ In the session, open **Router** > **Log and Project** > **Current project settin
 - `mainFile` - main instruction file (`agents.md`).
 - `tokenBudget` - soft token budget.
 - `projectLogging` - project logging.
-- `redirectRootInstructionFiles` - redirect root instruction files.
-- `redirectInstructionDirectories` - redirect instruction directories.
+- `redirectRootInstructionFiles` - deny reads of selected root instruction files.
+- `redirectInstructionDirectories` - deny reads from selected root directories.
 - `logCategories` - log categories (events, workset, rules diff, preflight).
 
 ## Global settings

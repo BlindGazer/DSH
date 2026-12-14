@@ -41,7 +41,7 @@ export interface PreflightExec {
     readonly callId: string;
     readonly rootCallId?: string;
     readonly name: string;
-    arguments: Record<string, string | undefined>;
+    readonly arguments: Readonly<Record<string, string | undefined>>;
 }
 
 interface FileOperation {

@@ -12,7 +12,7 @@ import { filterRootInstructionMessages } from '../src/host/services/instructionR
 import type { PreflightExec } from '../src/host/services/preflight.ts';
 import { createPreflightHook, type PreflightContext, PreflightTargets } from '../src/host/services/preflightHook.ts';
 import type { PendingFeedback, RouterAgent, RouterMessage, RouterState } from '../src/host/services/sessionController.ts';
-import { claimPendingFeedback, denyCalls, historyHasRule } from '../src/host/services/sessionController.ts';
+import { claimPendingFeedback, denyCalls, historyHasRule, refreshState } from '../src/host/services/sessionController.ts';
 import { RouterStore } from '../src/host/services/store.ts';
 import { RULE_CONTEXT } from '../src/shared/constants/index.ts';
 import { DEFAULT_PROJECT_SETTINGS } from '../src/shared/index.ts';
@@ -421,48 +421,89 @@ test('claims one replan notice for concurrent calls in the same file batch', asy
     }
 });
 
-test('redirects matching root and nested directory reads before invoking the tool', async () => {
-    const harness = await createHarness({
-        settings: {
-            redirectRootInstructionFiles: true,
-            rootInstructionFileNames: ['AGENTS.md'],
-            redirectInstructionDirectories: true,
-            instructionDirectoryNames: ['.cursor', '.claude']
-        }
-    });
-    try {
-        assert.equal(await harness.run('read', path.join(harness.projectRoot, 'AGENTS.md')), 'isolated root content');
-        assert.equal(
-            await harness.run('read', path.join(harness.projectRoot, '.cursor', 'rules', 'example.mdc')),
-            'isolated directory content'
-        );
-        assert.equal(
-            await harness.run('read', path.join(harness.projectRoot, '.claude', 'rules', 'example.mdc')),
-            'isolated directory content'
-        );
-        assert.ok(harness.state.activePaths.includes('agents/AGENTS.md'));
-        assert.ok(harness.state.activePaths.includes('agents/rules/example.mdc'));
-    } finally {
-        await harness.dispose();
+test.for([
+    [false, false],
+    [true, false],
+    [false, true],
+    [true, true]
+] as const)('announces only active read mappings before any calls: %j', async ([files, directories], { onTestFinished }) => {
+    const h = await createHarness({ settings: { redirectRootInstructionFiles: files, redirectInstructionDirectories: directories } });
+    onTestFinished(h.dispose);
+    await refreshState(h.ctx, h.store, h.state);
+    expect(h.state.areaText.includes('AGENTS.md')).toBe(files);
+    expect(h.state.areaText.includes('.cursor')).toBe(directories);
+    expect(h.state.areaText.includes('agents/')).toBe(files || directories);
+    const next = vi.fn(() => 'allowed');
+    for (const [file, enabled] of [
+        ['AGENTS.md', files],
+        ['.cursor/rules/example.mdc', directories]
+    ] as const) {
+        const result = await h.run('read', file, h.hook, next);
+        if (enabled) expect(result).toMatchObject({ kind: 'deny' });
+        else expect(result).toBe('allowed');
     }
+    await h.store.saveProjectSettings(h.projectRoot, {
+        ...h.state.settings,
+        redirectRootInstructionFiles: false,
+        redirectInstructionDirectories: false
+    });
+    await refreshState(h.ctx, h.store, h.state);
+    expect(h.state.areaText).not.toContain('agents/');
 });
 
-test('replaces frozen tool arguments when applying a redirect', async () => {
-    const harness = await createHarness({
-        settings: {
-            redirectRootInstructionFiles: true,
-            rootInstructionFileNames: ['AGENTS.md']
-        }
-    });
-    try {
-        assert.equal(
-            await harness.run('read', path.join(harness.projectRoot, 'AGENTS.md'), harness.hook, undefined, true),
-            'isolated root content'
-        );
-        assert.equal(await harness.run('read', 'AGENTS.md', harness.hook, undefined, true), 'isolated root content');
-    } finally {
-        await harness.dispose();
+test.for(['AGENTS.md', 'absolute', 'alias', 'nested'])(
+    'denies %s without rewriting or pre-adding the suggested path',
+    async (variant, { onTestFinished }) => {
+        const h = await createHarness({ settings: { redirectRootInstructionFiles: true } });
+        onTestFinished(h.dispose);
+        const { read } = h.batch(movePatch);
+        const args = Object.freeze({ file_path: variant === 'absolute' ? path.join(h.projectRoot, 'AGENTS.md') : 'AGENTS.md' });
+        const exec = Object.freeze({
+            ...read,
+            arguments: args,
+            ...(variant === 'alias' && { name: 'local_read', definition: { name: 'local_read', origin: { name: 'read' } } }),
+            ...(variant === 'nested' && { parent: { token: Symbol(), host: undefined }, rootCallId: 'program' })
+        });
+        h.setCalls([exec]);
+        const next = vi.fn(async () => 'ran');
+        expect(await h.hook(exec, next)).toMatchObject({ kind: 'deny', reason: expect.stringMatching(/separate read.*agents\/AGENTS.md/) });
+        expect(next).not.toHaveBeenCalled();
+        expect(exec.arguments).toBe(args);
+        expect(h.state.activePaths).toEqual(['AGENTS.md']);
+        expect(h.pendingFeedback.size).toBe(0);
+        expect(await h.run('read', path.join(h.projectRoot, 'agents/AGENTS.md'))).toBe('isolated root content');
+        expect(h.state.activePaths).toEqual(['AGENTS.md', 'agents/AGENTS.md']);
     }
+);
+
+test('keeps the fixed replacement root when discovery and the working directory differ', async ({ onTestFinished }) => {
+    const h = await createHarness({ settings: { redirectRootInstructionFiles: true }, configText: undefined });
+    onTestFinished(h.dispose);
+    await mkdir(path.join(h.projectRoot, 'other/dsh'), { recursive: true });
+    await writeFile(path.join(h.projectRoot, 'other/dsh/agents-router.json'), '{"areas":{}}');
+    await h.store.saveProjectSettings(h.projectRoot, { ...h.state.settings, instructionsRoot: 'other' });
+    h.setDirectory(path.join(h.projectRoot, 'other'));
+    expect(await h.run('read', '../AGENTS.md', h.hook, () => 'ran')).toMatchObject({
+        kind: 'deny',
+        reason: expect.stringContaining('agents/AGENTS.md')
+    });
+    for (const name of ['write', 'edit']) expect(await h.run(name, '../AGENTS.md', h.hook, () => 'ran')).toBe('ran');
+    expect(await h.run('read', 'AGENTS.md', h.hook, () => 'ran')).toBe('ran');
+});
+
+test('checks a sibling move even when the read is isolated', async ({ onTestFinished }) => {
+    const h = await createHarness({ settings: { redirectRootInstructionFiles: true } });
+    onTestFinished(h.dispose);
+    await writeFile(path.join(h.projectRoot, 'agents/rules/destination.md'), '---\npaths: ["guarded/**"]\n---\nReview move destination.');
+    const { read, patch } = h.batch(movePatch);
+    const original = { ...read, arguments: { file_path: 'AGENTS.md' } };
+    h.setCalls([original, patch]);
+    const next = vi.fn(async () => 'ran');
+    const denial = await h.hook(patch, next);
+    expect(denial).toMatchObject({ kind: 'deny', reason: expect.stringContaining('destination.md') });
+    expect(await h.hook(original, next)).toMatchObject({ kind: 'deny', reason: expect.stringContaining('agents/AGENTS.md') });
+    expect(h.state.activePaths).toContain('guarded/last');
+    expect(next).not.toHaveBeenCalled();
 });
 
 test('merge excludes only selected root rules with a valid config, including canonical aliases', async ({ onTestFinished }) => {
@@ -615,7 +656,7 @@ test('filters only redirected root instruction sections and preserves message me
     );
 });
 
-test('redirects selected instruction directories with frozen arguments only once', async () => {
+test('maps selected directories and their aliases to the same separate read', async () => {
     const harness = await createHarness({
         settings: {
             redirectInstructionDirectories: true,
@@ -625,9 +666,16 @@ test('redirects selected instruction directories with frozen arguments only once
     try {
         const cursor = path.join(harness.projectRoot, '.cursor', 'rules', 'example.mdc');
         const claude = path.join(harness.projectRoot, '.claude', 'rules', 'example.mdc');
-        assert.equal(await harness.run('read', cursor, harness.hook, undefined, true), 'isolated directory content');
-        assert.equal(await harness.run('read', claude, harness.hook, undefined, true), 'isolated directory content');
-        assert.equal(harness.state.activePaths.filter(item => item === 'agents/rules/example.mdc').length, 1);
+        await symlink(path.dirname(cursor), path.join(harness.projectRoot, 'alias'), 'junction');
+        const next = vi.fn(() => 'ran');
+        for (const file of [cursor, claude, 'alias/example.mdc']) {
+            expect(await harness.run('read', file, harness.hook, next, true)).toMatchObject({
+                kind: 'deny',
+                reason: expect.stringContaining('agents/rules/example.mdc')
+            });
+        }
+        expect(next).not.toHaveBeenCalled();
+        expect(harness.state.activePaths).not.toContain('agents/rules/example.mdc');
         assert.equal(
             await harness.run('read', path.join(harness.projectRoot, '.other', 'rules', 'unmapped.mdc'), harness.hook, undefined, true),
             'private unmapped content'
@@ -639,6 +687,33 @@ test('redirects selected instruction directories with frozen arguments only once
     } finally {
         await harness.dispose();
     }
+});
+
+test('does not treat an unrelated link under agents as a replacement', async ({ onTestFinished }) => {
+    const h = await createHarness({ settings: { redirectInstructionDirectories: true } });
+    onTestFinished(h.dispose);
+    await symlink(path.join(h.projectRoot, '.other'), path.join(h.projectRoot, 'agents/assets'), 'junction');
+    const file = path.join(h.projectRoot, 'agents/assets/rules/unmapped.mdc');
+    expect(await h.run('read', file)).toBe('private unmapped content');
+    await writeFile(path.join(h.projectRoot, '.claude/assets'), 'not a directory');
+    await mkdir(path.join(h.projectRoot, '.cursor/assets/rules/unmapped.mdc'), { recursive: true });
+    expect(await h.run('read', file)).toBe('private unmapped content');
+});
+
+test('keeps both real workset paths for a selected link, without adding a third suggested path', async ({ onTestFinished }) => {
+    const h = await createHarness({ settings: { redirectInstructionDirectories: true } });
+    onTestFinished(h.dispose);
+    await symlink(path.join(h.projectRoot, 'agents/rules'), path.join(h.projectRoot, '.cursor/alias'), 'junction');
+    const result = await h.run('read', '.cursor/alias/example.mdc', h.hook, () => 'ran');
+    expect(result).toMatchObject({ kind: 'deny', reason: expect.stringMatching(/missing/) });
+    expect(h.state.activePaths).toEqual(['.cursor/alias/example.mdc', 'agents/rules/example.mdc']);
+    await mkdir(path.join(h.projectRoot, 'agents/shared'));
+    await writeFile(path.join(h.projectRoot, 'agents/shared/example.mdc'), 'isolated content');
+    await symlink(path.join(h.projectRoot, 'agents/shared'), path.join(h.projectRoot, '.claude/shared'), 'junction');
+    const shared = await h.run('read', '.claude/shared/example.mdc', h.hook, () => 'ran');
+    expect(shared).toMatchObject({ kind: 'deny', reason: expect.stringContaining('agents/shared/example.mdc') });
+    expect(h.state.activePaths).toContain('agents/shared/example.mdc');
+    expect(await h.run('read', path.join(h.projectRoot, 'agents/shared/example.mdc'))).toBe('isolated content');
 });
 
 test('does not redirect disabled, unmatched, or already isolated reads', async () => {
@@ -689,7 +764,8 @@ test('denies a matching read when its destination is missing without reading the
         const result = await harness.run('read', path.join(harness.projectRoot, 'AGENTS.md'));
         assert.ok(typeof result !== 'string');
         if (result.kind !== 'deny') throw new Error('Expected a preflight denial');
-        assert.match(result.reason, /could not safely redirect/);
+        assert.match(result.reason, /missing/i);
+        expect(result.reason).not.toContain('separate read');
         assert.equal(result.reason.includes('private root content'), false);
     } finally {
         await harness.dispose();
@@ -733,6 +809,9 @@ test('denies a matching read when its destination symlink escapes agents', async
         if (result.kind !== 'deny') throw new Error('Expected a preflight denial');
         assert.equal(nextCalls, 0);
         assert.equal(result.reason.includes('private source content'), false);
+        expect(await harness.run('read', path.join(link, 'secret.mdc'), harness.hook, () => 'escaped')).toMatchObject({ kind: 'deny' });
+        assert.match(result.reason, /unsafe/i);
+        expect(result.reason).not.toContain('separate read');
     } finally {
         await rm(link, { recursive: true, force: true });
         await harness.dispose();
@@ -748,6 +827,7 @@ test('keeps the original read when the area configuration is missing or invalid 
         try {
             assert.equal(await harness.run('read', path.join(harness.projectRoot, 'AGENTS.md')), 'private root content');
             assert.ok([...harness.state.runtimeDiagnostics.values()].some(({ code }) => code === 'instruction-redirection-config'));
+            expect(harness.state.areaText).not.toContain('agents/');
         } finally {
             await harness.dispose();
         }

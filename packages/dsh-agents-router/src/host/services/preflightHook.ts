@@ -18,9 +18,9 @@ import type { ExecHostRegistry } from '@deepseek-ai/dsh-exec-host';
 import type { FileSystem, FsTarget } from '@deepseek-ai/dsh-fs';
 import { ExecHostFiles } from '@deepseek-ai/dsh-fs-exec-host';
 import { recordAudit, shouldSkipBatchAudit } from './auditLogger.ts';
-import { matchInstructionRedirect, resolveInstructionDestination } from './instructionRedirection.ts';
+import { readDenial } from './instructionRedirection.ts';
 import { fileBatch, fileToolName, isFileTool, type PreflightExec, relativeInside } from './preflight.ts';
-import { renderRules, selectRules } from './ruleSelector.ts';
+import { selectRules } from './ruleSelector.ts';
 import type { PendingFeedback, RouterAgent, RouterHostContext } from './sessionController.ts';
 import { denyCalls, feedbackKey, historyHasRule, preflightDenial, preflightEvent, refreshState } from './sessionController.ts';
 
@@ -89,7 +89,7 @@ export function createPreflightHook<TResult>(
             .toSorted()
             .join('|');
         const paths = new Set<string>();
-        const currentPaths: string[] = [];
+        const reads = new Map<string, string[]>();
         const stopped = exec.parent
             ? 'This nested file call was not run. Earlier program calls were not rolled back.'
             : 'No file call in the batch was run.';
@@ -137,13 +137,15 @@ export function createPreflightHook<TResult>(
                                 call.name === 'str_replace_editor' ? {} : { cwd: await ctx.workingDirectory.ensure(agent, exec.signal) };
                             return current.resolve(raw, { ...directory, signal: exec.signal });
                         });
+                    const readPaths: string[] = [];
                     for (const absolute of [target.displayPath, fs.processPath(target)]) {
                         if (!path.isAbsolute(absolute)) throw new Error('unresolved project path');
                         const relative = relativeInside(root, absolute);
                         if (relative === undefined) continue;
                         paths.add(relative);
-                        if (call.callId === exec.callId) currentPaths.push(relative);
+                        if (call.name === 'read') readPaths.push(relative);
                     }
+                    if (readPaths.length) reads.set(call.callId, readPaths);
                 }
             }
         } catch (error) {
@@ -189,7 +191,7 @@ export function createPreflightHook<TResult>(
             return denyCalls(calls, exec, pendingFeedback, state, reason);
         }
         const snapshot = state.snapshot;
-        let worksetChange = `+added: [${addedPaths.join(', ')}] | total: ${state.activePaths.length}`;
+        const worksetChange = `+added: [${addedPaths.join(', ')}] | total: ${state.activePaths.length}`;
 
         if (!snapshot) {
             const reason = 'agents-router could not inspect project rules; file operation denied.';
@@ -212,75 +214,24 @@ export function createPreflightHook<TResult>(
             return denyCalls(calls, exec, pendingFeedback, state, reason);
         }
 
-        let redirectPath: string | undefined;
-        const redirectEnabled = state.settings.redirectRootInstructionFiles || state.settings.redirectInstructionDirectories;
-        if (exec.name === 'read' && redirectEnabled && snapshot.areasConfigValid) {
-            const relativeTarget = matchInstructionRedirect(currentPaths, state.settings);
-            if (relativeTarget) {
-                paths.add(`agents/${relativeTarget}`);
-                try {
-                    redirectPath = await resolveInstructionDestination(state.projectRoot, relativeTarget);
-                } catch (error) {
-                    const reason = `agents-router could not safely redirect this read to agents/${relativeTarget}; file operation denied: ${error instanceof Error ? error.message : String(error)}`;
-                    await recordAudit(state, store, {
-                        event: preflightEvent('preflight_intercept', exec.name, paths, calls),
-                        workset: worksetChange,
-                        preflight: `denied: ${FILE_ERROR} (instruction destination unavailable or unsafe)`
-                    });
-                    return denyCalls(calls, exec, pendingFeedback, state, reason);
-                }
-                const destinationRelative = path.relative(state.projectRoot, redirectPath).split(path.sep).join('/');
-                paths.add(destinationRelative);
-                if (!state.activePaths.some(value => value.toLowerCase() === destinationRelative.toLowerCase())) {
-                    try {
-                        persisted = await store.updateSession(state.sessionId, state.projectRoot, session => ({
-                            ...session,
-                            activePaths: [
-                                ...new Map(
-                                    [...session.activePaths, destinationRelative].map(value => [value.toLowerCase(), value])
-                                ).values()
-                            ]
-                        }));
-                    } catch (error) {
-                        const reason = `agents-router could not persist the redirected project path; file operation denied: ${error instanceof Error ? error.message : String(error)}`;
-                        await recordAudit(state, store, {
-                            event: preflightEvent('preflight_intercept', exec.name, paths, calls),
-                            workset: worksetChange,
-                            preflight: `denied: ${FILE_ERROR} (redirected workset persistence failed)`
-                        });
-                        return denyCalls(calls, exec, pendingFeedback, state, reason);
-                    }
-                    state.activePaths = persisted.state.activePaths;
-                    state.rules = selectRules(snapshot, state.activePaths);
-                    state.text = renderRules(state.rules);
-                    addedPaths = state.activePaths.filter(item => !previousPaths.includes(item));
-                    worksetChange = `+added: [${addedPaths.join(', ')}] | total: ${state.activePaths.length}`;
-                }
-            }
-        }
-
-        const continueWithRedirect = async () => {
-            if (!redirectPath) return next();
-            try {
-                exec.arguments = { ...exec.arguments, file_path: redirectPath };
-                if (exec.arguments.file_path !== redirectPath) throw new Error('the tool arguments are immutable');
-            } catch (error) {
-                const reason = `agents-router could not safely apply the redirected file path; file operation denied: ${error instanceof Error ? error.message : String(error)}`;
-                await recordAudit(state, store, {
-                    event: preflightEvent('preflight_intercept', exec.name, paths, calls),
-                    workset: worksetChange,
-                    preflight: `denied: ${FILE_ERROR} (argument rewrite failed)`
-                });
-                return denyCalls(calls, exec, pendingFeedback, state, reason);
-            }
-            return next();
-        };
-
         const applicable = selectRules(snapshot, [...paths]);
         const missing = applicable.filter(rule => !historyHasRule(agent.session, rule));
+        // При обновлении правил отказ общий: подсказки для чтения нужны и при первом вызове другого инструмента.
+        const denials = new Set<string>();
+        if (snapshot.areasConfigValid) {
+            for (const [id, readPaths] of reads) {
+                if (!missing.length && id !== exec.callId) continue;
+                const denial = await readDenial(state.projectRoot, readPaths, state.settings);
+                if (denial) denials.add(denial);
+            }
+        }
+        if (exec.signal.aborted) return { kind: 'cancel' };
         if (missing.length) {
             const sources = missing.map(rule => `${rule.sourcePath} (${rule.hash?.slice(0, 12) ?? ''})`).join(', ');
-            const reason = `agents-router loaded new or changed instructions for this file-call batch: ${sources}. ${stopped} Review the current runtime context and re-plan before retrying.`;
+            const reason = [
+                `agents-router loaded new or changed instructions for this file-call batch: ${sources}. ${stopped} Review the current runtime context and re-plan before retrying.`,
+                ...denials
+            ].join(' ');
             await recordAudit(state, store, {
                 event: preflightEvent('preflight_intercept', exec.name, paths, calls),
                 workset: worksetChange,
@@ -288,7 +239,15 @@ export function createPreflightHook<TResult>(
             });
             return denyCalls(calls, exec, pendingFeedback, state, reason);
         }
-        if (shouldSkipBatchAudit(state, batchKey, addedPaths, missing.length > 0, Boolean(batch.error))) return continueWithRedirect();
+        if (denials.size) {
+            await recordAudit(state, store, {
+                event: preflightEvent('preflight_intercept', exec.name, paths, calls),
+                workset: worksetChange,
+                preflight: `denied: ${FILE_ERROR} (instruction read)`
+            });
+            return preflightDenial([...denials].join(' '));
+        }
+        if (shouldSkipBatchAudit(state, batchKey, addedPaths, missing.length > 0, Boolean(batch.error))) return next();
         await recordAudit(state, store, {
             event: preflightEvent('file_preflight', exec.name, addedPaths, calls),
             workset: worksetChange,
@@ -296,6 +255,6 @@ export function createPreflightHook<TResult>(
             diagnostics: [...state.runtimeDiagnostics.values()],
             batchKey
         });
-        return continueWithRedirect();
+        return next();
     };
 }
