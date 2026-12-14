@@ -1,12 +1,13 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createLogger } from '../src/host/logger.ts';
 import {
     cleanupLoggerDirectory,
     isValidPackageName,
     LoggerService,
+    previewLoggerCleanup,
     resolveLoggerPath,
     validateLoggerConfig,
     validateLoggerPath
@@ -161,6 +162,76 @@ describe('dsh logger contract', () => {
             expect(readFileSync(file, 'utf8')).not.toContain('after-policy-disable');
         } finally {
             rmSync(directory, { recursive: true, force: true });
+        }
+    });
+
+    it('uses the RC1 home for default logging unless the profile path is explicit', () => {
+        const home = mkdtempSync(join(tmpdir(), 'logger-home-'));
+        try {
+            vi.stubEnv('HOME', join(home, 'user'));
+            vi.stubEnv('USERPROFILE', join(home, 'user'));
+            vi.stubEnv('DSH_PROFILE_PATH', undefined);
+            vi.stubEnv('DSH_HOME', home);
+            const config = { enabled: true };
+            const logs = join(home, 'dsh-logger');
+            expect(resolveLoggerPath(config)).toBe(logs);
+            const service = new LoggerService({ config });
+            service.load();
+            service.getLogger({ packageName: 'fixture' }, 'host').record({ event: 'saved' });
+            service.unload();
+            expect(readFileSync(join(logs, 'fixture.jsonl'), 'utf8')).toContain('saved');
+            vi.stubEnv('DSH_PROFILE_PATH', join(home, 'legacy'));
+            expect(resolveLoggerPath(config)).toBe(join(home, 'legacy', 'dsh-logger'));
+            expect(resolveLoggerPath(config, home)).toBe(logs);
+        } finally {
+            vi.unstubAllEnvs();
+            rmSync(home, { recursive: true, force: true });
+        }
+    });
+
+    it('accepts a linked RC1 home but not a linked log directory', () => {
+        const root = mkdtempSync(join(tmpdir(), 'logger-link-'));
+        try {
+            const home = join(root, 'home');
+            const alias = join(root, 'alias');
+            const outside = join(root, 'outside');
+            mkdirSync(home);
+            mkdirSync(outside);
+            symlinkSync(home, alias, 'junction');
+            vi.stubEnv('DSH_PROFILE_PATH', undefined);
+            vi.stubEnv('DSH_HOME', alias);
+            const service = new LoggerService();
+            service.load({ enabled: true });
+            expect(resolveLoggerPath({ enabled: true })).toBe(join(home, 'dsh-logger'));
+            service.unload();
+            symlinkSync(outside, join(home, 'dsh-logger'), 'junction');
+            expect(() => service.load({ enabled: true })).toThrow('symbolic link');
+            expect(() => validateLoggerPath(join(alias, 'logs'), alias)).toThrow('profile cannot be symbolic link');
+        } finally {
+            vi.unstubAllEnvs();
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    it('protects the current log directory when its parent is reached through an alias', () => {
+        const root = mkdtempSync(join(tmpdir(), 'logger-alias-'));
+        try {
+            const home = join(root, 'home');
+            const alias = join(root, 'alias');
+            const logs = join(home, 'dsh-logger');
+            const target = join(alias, 'dsh-logger');
+            const file = join(logs, 'fixture.jsonl');
+            mkdirSync(logs, { recursive: true });
+            symlinkSync(home, alias, 'junction');
+            writeFileSync(file, '{"packageName":"fixture"}\n');
+            const preview = previewLoggerCleanup(logs, ['fixture'], target, home);
+            cleanupLoggerDirectory(logs, true, home, true, ['fixture'], target, [file, logs]);
+            expect(existsSync(file)).toBe(true);
+            expect(preview.deleted).toEqual([]);
+            expect(preview.preserved).toEqual([file]);
+            expect(previewLoggerCleanup(logs, ['fixture'], join(target, 'new'), home).deleted).toEqual([file]);
+        } finally {
+            rmSync(root, { recursive: true, force: true });
         }
     });
 

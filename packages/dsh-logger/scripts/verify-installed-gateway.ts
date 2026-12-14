@@ -26,7 +26,14 @@ const peer = {
 };
 let edits = 0;
 let raw = { enabled: false };
-const entry = { options: { name: '@kalex/dsh-logger' } };
+const entry = { options: { name: '@kalex/dsh-logger' }, fiber: undefined };
+// В тесте без Loader связываем запись с фактическим экземпляром при каждом запуске.
+async function mountManager() {
+    const manager = await ctx.plugin(host, { enabled: false });
+    entry.fiber = manager;
+    manager.entry = entry;
+    return manager;
+}
 try {
     const registry = new TypertRegistry(ctx);
     registry.register(TYPERT);
@@ -50,14 +57,14 @@ try {
             }
         });
     }
-    let manager = await ctx.plugin(host, { enabled: false });
+    const manager = await mountManager();
     await ctx.plugin({ name: 'flush-logger-bindings', apply() {} });
     const gateway = new TypertGatewayService(ctx, {});
     const invoke = (method, args) => gateway.invoke({ namespace: 'loggerSettings', method, args, peer });
     const before = await invoke('read', {});
     assert.deepEqual(before.packageNames, packageNames);
     await manager.dispose();
-    manager = await ctx.plugin(host, { enabled: false });
+    await mountManager();
     await ctx.plugin({ name: 'flush-logger-rebinding', apply() {} });
     assert.deepEqual((await invoke('read', {})).packageNames, packageNames);
     assert.equal(starts, packageNames.length, 'manager reload must not restart consumers');

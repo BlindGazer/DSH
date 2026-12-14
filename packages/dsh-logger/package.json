@@ -63,11 +63,13 @@
     "react-dom": "^19.3.1",
     "@deepseek-ai/cordis": "~4.2.0",
     "@deepseek-ai/dsh-config-editor": "^0.3.0-rc.1",
+    "@deepseek-ai/dsh-home-paths": "^0.3.0-rc.1",
     "@deepseek-ai/dsh-typert-protocol": "^0.3.0-rc.1"
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "~4.2.0",
     "@deepseek-ai/dsh-config-editor": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-home-paths": "0.3.0-rc.1",
     "@deepseek-ai/dsh-typert-protocol": "0.3.0-rc.1"
   },
   "engines": {
