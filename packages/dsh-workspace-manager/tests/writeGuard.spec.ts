@@ -5,7 +5,7 @@ import { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import { LocalFileSystem } from '@deepseek-ai/dsh-fs-local';
 import { createUserMessage, type ToolCallId, type UserMessage } from '@deepseek-ai/dsh-llm';
-import type { ToolDispatchExecution, ToolExecutionToken, ToolHostId } from '@deepseek-ai/dsh-tools';
+import type { ToolDefinition, ToolDispatchExecution, ToolExecutionToken, ToolHostId } from '@deepseek-ai/dsh-tools';
 import { WorkingDirectoryService } from '@deepseek-ai/dsh-working-directory';
 import { expect, it, onTestFinished, vi } from 'vitest';
 import { WorkspaceDirectoriesProvider } from '../src/index.ts';
@@ -15,6 +15,16 @@ import { createAddTool, createListTool, createRemoveTool } from '../src/host/too
 const patch = (body: string) => `*** Begin Patch\n${body}\n*** End Patch`;
 const move = (from: string, to: string) => `*** Update File: ${from}\n*** Move to: ${to}\n@@\n-old\n+new`;
 const remote = { id: 'test-host' as ToolHostId, cwd: '/remote/project' };
+
+function prefixed(name: string) {
+    const original: ToolDefinition = {
+        name, description: name, parameters: {}, host: 'bound',
+        output: { schema: { type: 'string' }, render: () => [] },
+        async execute() { return 'accepted'; }
+    };
+    const alias = { ...original, name: `remote_${name}`, origin: original };
+    return { name: alias.name, definition: alias };
+}
 
 async function setup(protectedLinks = true, enforceReadOnly = true) {
     const root = mkdtempSync(join(testTempDir(), 'workspace-guard-'));
@@ -119,6 +129,34 @@ it.each([
     await expect(h.dispatch('', request)).resolves.toMatchObject({ value: 'accepted' });
     expect(h.next).toHaveBeenCalledOnce();
     expect(h.ensure).toHaveBeenCalledTimes(2);
+});
+
+it.each(['write', 'edit', 'write_file', 'edit_file'])('checks the original %s behind two host aliases', async name => {
+    const h = await setup();
+    const { definition } = prefixed(name);
+    const nested = Object.freeze({ ...definition, name: `local_${definition.name}`, origin: definition });
+    const call = (path: string) => h.dispatch('', { name: nested.name, definition: nested, arguments: Object.freeze({ file_path: path }) });
+    await expect(call('../locked/source')).rejects.toThrow('read-only');
+    h.unchanged();
+    await expect(call('first')).resolves.toMatchObject({ value: 'accepted' });
+    expect(h.ensure).toHaveBeenCalledTimes(2);
+});
+
+it.each([move('source', '../locked/new'), move('../locked/source', 'new')])('checks both ends of a prefixed move: %s', async operation => {
+    const h = await setup();
+    const input = patch(`*** Add File: first\n+x\n${operation}`);
+    await expect(h.dispatch(input, prefixed('apply_patch'))).rejects.toThrow('read-only');
+    h.unchanged();
+});
+
+it('does not infer a write from a similar name without a file tool origin', async () => {
+    const h = await setup();
+    const other = prefixed('preview_apply_patch');
+    await expect(h.dispatch('invalid', other)).resolves.toMatchObject({ value: 'accepted' });
+    const name = 'remote_apply_patch';
+    const definition = { ...other.definition.origin, name };
+    await expect(h.dispatch('invalid', { name, definition })).resolves.toMatchObject({ value: 'accepted' });
+    expect(h.ensure).not.toHaveBeenCalled();
 });
 
 it('binds addir tools to the original root without a prompt and keeps session aliases through directory changes', async () => {
@@ -411,7 +449,8 @@ it('keeps a project writable inside a protected parent but still protects a nest
     expect(existsSync(join(h.cwd,'first'))).toBe(true);
 });
 
-it.each([true, false])('uses only the selected RC1 host resolver for every remote path (protected: %s)', async protectedLinks => {
+it.each([[true, false], [false, false], [true, true], [false, true]] as const)(
+    'uses only the selected RC1 host resolver for every remote path (protected: %s, prefixed: %s)', async (protectedLinks, alias) => {
     const h = await setup(protectedLinks);
     const local = vi.spyOn(h.ctx.fs, 'resolve');
     const run = vi.fn(async (handle: string, request: {op:string;path:string;cwd:string}, options: {signal: AbortSignal}) => {
@@ -423,7 +462,9 @@ it.each([true, false])('uses only the selected RC1 host resolver for every remot
         return {display:real,real};
     });
     h.ctx.provide('execHosts', {handle: (id:string)=>id, define:()=>run, limits:{maxMessageBytes:1048576}});
-    const call = h.dispatch(patch(`*** Add File: first\n+x\n${move('~/source','new')}`),{host:remote});
+    const call = h.dispatch(patch(`*** Add File: first\n+x\n${move('~/source','new')}`), {
+        host: remote, ...(alias ? prefixed('apply_patch') : {})
+    });
     if (protectedLinks) {
         await expect(call).rejects.toThrow('cannot map');
         h.unchanged();
@@ -437,6 +478,22 @@ it('rejects the whole patch when the filesystem cannot map a protected root', as
     const h = await setup();
     vi.spyOn(h.ctx.fs, 'processPathFromHostPath').mockReturnValue(undefined);
     await expect(h.dispatch(patch('*** Add File: first\n+new'))).rejects.toThrow('cannot map');
+    h.unchanged();
+});
+
+it('does not retry a prefixed move locally when the remote destination is unresolved', async () => {
+    const h = await setup(false);
+    const local = vi.spyOn(h.ctx.fs, 'resolve');
+    const run = vi.fn(async (_id: string, request: { path: string }) => {
+        if (request.path === 'destination') throw new Error('unresolved destination');
+        return { display: '/remote/source', real: '/remote/source' };
+    });
+    h.ctx.provide('execHosts', { handle: (id: string) => id, define: () => run, limits: { maxMessageBytes: 1048576 } });
+    const call = h.dispatch(patch(move('source', 'destination')), { ...prefixed('apply_patch'), host: remote });
+    await expect(call).rejects.toThrow('unresolved destination');
+    expect(run.mock.calls.map(([, request]) => request.path)).toEqual(['source', 'destination']);
+    expect(local).not.toHaveBeenCalled();
+    expect(h.ensure).not.toHaveBeenCalled();
     h.unchanged();
 });
 

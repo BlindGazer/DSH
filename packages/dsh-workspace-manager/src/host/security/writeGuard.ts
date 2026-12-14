@@ -12,9 +12,13 @@ interface WriteDirectories extends Pick<WorkspaceDirectoriesService, 'setPrimary
 }
 
 function writePaths(exec: ToolDispatchExecution): string[] {
+    // Реестр RC1 меняет имя при привязке машины. Суффикс имени сам по себе не определяет инструмент.
+    let definition = exec.definition;
+    while (definition?.origin) definition = definition.origin;
+    const name = definition?.name ?? exec.name;
     const args = exec.arguments;
-    if (exec.name !== 'apply_patch') {
-        if (!['write', 'edit', 'write_file', 'edit_file'].includes(exec.name)) return [];
+    if (name !== 'apply_patch') {
+        if (!['write', 'edit', 'write_file', 'edit_file'].includes(name)) return [];
         if (args && typeof args === 'object') {
             const path = 'file_path' in args ? args.file_path : 'path' in args ? args.path : 'target' in args ? args.target : undefined;
             if (typeof path === 'string' && path.trim() && !path.includes('\0')) return [path];
