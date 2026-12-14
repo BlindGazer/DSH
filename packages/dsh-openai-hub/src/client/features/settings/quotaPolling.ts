@@ -6,7 +6,19 @@ interface PollingEntry {
     delay: number;
     pending: AbortController | undefined;
     readonly refresh: () => void;
-    readonly visibility: () => void;
+    readonly unsubscribe: () => void;
+}
+const visibilityListeners = new Set<() => void>();
+function onVisibility(): void {
+    for (const listener of visibilityListeners) listener();
+}
+export function watchVisibility(listener: () => void): () => void {
+    if (!visibilityListeners.size) document.addEventListener('visibilitychange', onVisibility);
+    visibilityListeners.add(listener);
+    return () => {
+        if (visibilityListeners.delete(listener) && !visibilityListeners.size)
+            document.removeEventListener('visibilitychange', onVisibility);
+    };
 }
 const controllers = new WeakMap<OpenAICodexController, Map<string, PollingEntry>>();
 const disposed = new WeakSet<OpenAICodexController>();
@@ -19,11 +31,11 @@ function schedule(entry: PollingEntry): void {
         return;
     }
     entry.delay = Math.min(...entry.owners.values());
-    entry.timer = setInterval(entry.refresh, entry.delay);
+    if (Number.isFinite(entry.delay)) entry.timer = setInterval(entry.refresh, entry.delay);
 }
 function stop(entry: PollingEntry): void {
     entry.owners.clear();
-    document.removeEventListener('visibilitychange', entry.visibility);
+    entry.unsubscribe();
     schedule(entry);
 }
 export function disposeQuotaPolling(controller: OpenAICodexController): void {
@@ -34,8 +46,8 @@ export function disposeQuotaPolling(controller: OpenAICodexController): void {
 export function retainQuotaPolling(
     controller: OpenAICodexController,
     accountLabel: string,
-    delay: number,
-    startImmediately = false
+    delay: number | undefined,
+    startImmediately: boolean | 'resumed' = false
 ): () => void {
     if (disposed.has(controller)) return () => undefined;
     let accounts = controllers.get(controller);
@@ -44,11 +56,13 @@ export function retainQuotaPolling(
         controllers.set(controller, accounts);
     }
     let entry = accounts.get(accountLabel);
+    // Пока чат сверяет запись, он может удержать текущий запрос, но не начинать следующий.
+    if (delay === undefined && !entry?.pending) return () => undefined;
     if (!entry) {
         const created: PollingEntry = {
             owners: new Map(),
             timer: undefined,
-            delay,
+            delay: Infinity,
             pending: undefined,
             refresh: () => {
                 if (document.visibilityState !== 'visible' || created.pending || !created.owners.size) return;
@@ -58,21 +72,21 @@ export function retainQuotaPolling(
                     if (created.pending === request) created.pending = undefined;
                 });
             },
-            visibility: () => {
+            unsubscribe: watchVisibility(() => {
                 schedule(created);
-                if (document.visibilityState === 'visible') created.refresh();
-            }
+                if (created.timer !== undefined) created.refresh();
+            })
         };
         entry = created;
         accounts.set(accountLabel, entry);
-        document.addEventListener('visibilitychange', entry.visibility);
     }
     const firstOwner = entry.owners.size === 0;
+    const resume = startImmediately === 'resumed' && entry.timer === undefined;
     const owner = Symbol();
-    entry.owners.set(owner, delay);
+    entry.owners.set(owner, delay ?? Infinity);
     if (entry.timer === undefined || entry.delay !== Math.min(...entry.owners.values())) schedule(entry);
     const account = controller.getSnapshot().snapshot?.accounts.find(candidate => candidate.accountLabel === accountLabel);
-    if (startImmediately && firstOwner && account?.usageLimits.length === 0) entry.refresh();
+    if (resume || (firstOwner && startImmediately && account?.usageLimits.length === 0)) entry.refresh();
     const retained = entry;
     return () => {
         if (!retained.owners.delete(owner)) return;

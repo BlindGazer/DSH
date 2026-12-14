@@ -71,6 +71,9 @@ function harness(accounts = [account('work'), account('personal', 10)]) {
         listeners,
         source,
         snapshot,
+        dock: (sessionId: string) => (
+            <CodexQuotaDock controller={controller} directories={directories} sessionId={sessionId} locale="en" text={text} />
+        ),
         select: (value: ModelSelectionState) => {
             current = value;
             for (const listener of listeners) listener();
@@ -198,6 +201,227 @@ describe('selected OpenAI Hub account', () => {
         expect(other.listeners.size).toBe(0);
         expect(vi.getTimerCount()).toBe(0);
     });
+    it.each(['added', 'enabled'])('recognizes a remotely %s account or model without opening settings', async change => {
+        vi.useFakeTimers();
+        const work = { ...account('work'), autoRefreshLimits: true };
+        const other = { ...account('personal'), autoRefreshLimits: true };
+        const h = harness([work, other]);
+        const disabled = { ...work, models: work.models.map(model => ({ ...model, enabled: false })) };
+        h.remote.snapshot.mockResolvedValueOnce({ ...h.snapshot, accounts: change === 'added' ? [other] : [disabled, other] });
+        await h.controller.load();
+        if (change === 'enabled') h.select({ current: { provider: 'other', model: 'some' }, routable: true });
+        const chat = render(h.dock('one'));
+        if (change === 'enabled') expect(h.remote.snapshot).toHaveBeenCalledOnce();
+        await act(async () => h.select({ current: { provider: 'openai-hub', model: 'work/gpt-6.2-sol' }, routable: true }));
+        expect(screen.getByRole('button', { name: '10%' })).toBeTruthy();
+        expect(h.remote.snapshot).toHaveBeenCalledTimes(2);
+        await act(() => vi.advanceTimersByTimeAsync(60_000));
+        expect(h.remote.refreshUsage).toHaveBeenCalledExactlyOnceWith({ accountLabel: 'work', automatic: true }, expect.any(AbortSignal));
+        chat.unmount();
+        expect(vi.getTimerCount()).toBe(0);
+    });
+    it.each([false, null])('reconciles once with routable=%s but waits for directory confirmation', async routable => {
+        vi.useFakeTimers();
+        const h = harness([{ ...account('work'), autoRefreshLimits: true, usageLimits: [] }]);
+        h.remote.snapshot.mockResolvedValueOnce({ ...h.snapshot, accounts: [] });
+        await h.controller.load();
+        const current = { provider: 'openai-hub', model: 'work/gpt-6.2-sol' };
+        h.select({ current, routable });
+        const load = vi.spyOn(h.source, 'load');
+        await act(async () => {
+            render(h.dock('one'));
+        });
+        expect(load).toHaveBeenCalledOnce();
+        expect(h.remote.snapshot).toHaveBeenCalledTimes(2);
+        await vi.advanceTimersByTimeAsync(600_000);
+        expect(h.remote.refreshUsage).not.toHaveBeenCalled();
+        expect(vi.getTimerCount()).toBe(0);
+        await act(async () => h.select({ current, routable: true }));
+        expect(h.remote.refreshUsage).toHaveBeenCalledOnce();
+        expect(h.remote.snapshot).toHaveBeenCalledTimes(2);
+    });
+    it.each(['disabled', 'deleted'])('stops the same route in another session after auto-refresh is %s', async change => {
+        vi.useFakeTimers();
+        const work = { ...account('work'), autoRefreshLimits: true };
+        const h = harness([work]);
+        const poll = Promise.withResolvers<typeof h.snapshot>();
+        h.remote.refreshUsage.mockReturnValueOnce(poll.promise);
+        const chat = await act(async () => render(h.dock('one')));
+        await act(() => vi.advanceTimersByTimeAsync(60_000));
+        const signal = h.remote.refreshUsage.mock.calls[0]?.[1];
+        expect(signal?.aborted).toBe(false);
+        const accounts = change === 'deleted' ? [] : [{ ...work, autoRefreshLimits: false }];
+        h.remote.snapshot.mockResolvedValueOnce({ ...h.snapshot, accounts });
+        await act(async () => chat.rerender(h.dock('two')));
+        expect(signal?.aborted).toBe(true);
+        await act(async () => poll.resolve(h.snapshot));
+        await vi.advanceTimersByTimeAsync(600_000);
+        expect(h.controller.getSnapshot().snapshot?.accounts).toEqual(accounts);
+        expect(h.remote.refreshUsage).toHaveBeenCalledOnce();
+        expect(vi.getTimerCount()).toBe(0);
+    });
+    it('does not start another poll for the same route during a delayed session check', async () => {
+        vi.useFakeTimers();
+        const h = harness([{ ...account('work'), autoRefreshLimits: true }]);
+        const chat = await act(async () => render(h.dock('one')));
+        const fresh = Promise.withResolvers<typeof h.snapshot>();
+        h.remote.snapshot.mockReturnValueOnce(fresh.promise);
+        await act(async () => chat.rerender(h.dock('two')));
+        await act(() => vi.advanceTimersByTimeAsync(60_000));
+        await act(async () => fresh.resolve({ ...h.snapshot, accounts: [] }));
+        expect(h.remote.refreshUsage).not.toHaveBeenCalled();
+        expect(vi.getTimerCount()).toBe(0);
+    });
+    it.each(['failed', 'superseded'])('does not confirm cached auto-refresh after a %s snapshot', async reason => {
+        vi.useFakeTimers();
+        const h = harness([{ ...account('work'), autoRefreshLimits: true, usageLimits: [] }]);
+        await h.controller.load();
+        const pending = Promise.withResolvers<typeof h.snapshot>();
+        h.remote.snapshot.mockReturnValueOnce(pending.promise);
+        const chat = await act(async () => render(h.dock('one')));
+        if (reason === 'failed') await act(async () => pending.reject(new Error('offline')));
+        else {
+            const change = Promise.withResolvers<typeof h.snapshot>();
+            h.remote.updateAccount.mockReturnValueOnce(change.promise);
+            const update = h.controller.updateAccount('work', 'work', false);
+            await act(async () => pending.resolve(h.snapshot));
+            expect(h.remote.refreshUsage).not.toHaveBeenCalled();
+            await act(async () => {
+                change.resolve({ ...h.snapshot, accounts: [account('work')] });
+                await update;
+            });
+        }
+        expect(h.remote.refreshUsage).not.toHaveBeenCalled();
+        await act(async () => chat.rerender(h.dock('two')));
+        expect(h.remote.refreshUsage).toHaveBeenCalledOnce();
+    });
+    it('does not confirm a snapshot taken during a previous save until reconciliation', async () => {
+        vi.useFakeTimers();
+        const work = { ...account('work'), autoRefreshLimits: true, usageLimits: [] };
+        const h = harness([work]);
+        await h.controller.load();
+        const change = Promise.withResolvers<typeof h.snapshot>();
+        const pending = Promise.withResolvers<typeof h.snapshot>();
+        const final = Promise.withResolvers<typeof h.snapshot>();
+        h.remote.updateAccount.mockReturnValueOnce(change.promise);
+        h.remote.snapshot.mockReturnValueOnce(pending.promise).mockReturnValueOnce(final.promise);
+        const update = h.controller.updateAccount('work', 'work', false);
+        await act(async () => render(h.dock('one')));
+        const disabled = { ...h.snapshot, accounts: [{ ...work, autoRefreshLimits: false }] };
+        await act(async () => {
+            change.resolve(disabled);
+            await update;
+            pending.resolve(h.snapshot);
+        });
+        expect(h.remote.refreshUsage).not.toHaveBeenCalled();
+        await act(async () => final.resolve(disabled));
+        expect(h.controller.getSnapshot().snapshot?.accounts).toEqual(disabled.accounts);
+        expect(vi.getTimerCount()).toBe(0);
+    });
+    it.each([true, false])('accepts a saved setting instead of a superseded check (save first: %s)', async saveFirst => {
+        vi.useFakeTimers();
+        const work = { ...account('work'), autoRefreshLimits: false, usageLimits: [] };
+        const h = harness([work]);
+        await h.controller.load();
+        const pending = Promise.withResolvers<typeof h.snapshot>();
+        h.remote.snapshot.mockReturnValueOnce(pending.promise);
+        await act(async () => render(h.dock('one')));
+        const change = Promise.withResolvers<typeof h.snapshot>();
+        h.remote.updateAccount.mockReturnValueOnce(change.promise);
+        const update = h.controller.updateAccount('work', 'work', true);
+        if (!saveFirst) await act(async () => pending.resolve(h.snapshot));
+        const enabled = { ...h.snapshot, accounts: [{ ...work, autoRefreshLimits: true }] };
+        h.remote.refreshUsage.mockResolvedValueOnce(enabled);
+        await act(async () => {
+            change.resolve(enabled);
+            await update;
+        });
+        if (saveFirst) await act(async () => pending.resolve(h.snapshot));
+        expect(h.remote.refreshUsage).toHaveBeenCalledOnce();
+        expect(vi.getTimerCount()).toBe(1);
+    });
+    it.each([true, false])('refreshes known limits when a chat check spans a hidden interval (pending poll: %s)', async polling => {
+        vi.useFakeTimers();
+        const h = harness([{ ...account('work'), autoRefreshLimits: true }]);
+        const chat = await act(async () => render(h.dock('one')));
+        if (polling) {
+            h.remote.refreshUsage.mockReturnValueOnce(Promise.withResolvers<typeof h.snapshot>().promise);
+            await act(() => vi.advanceTimersByTimeAsync(60_000));
+            expect(h.remote.refreshUsage).toHaveBeenCalledOnce();
+            h.remote.refreshUsage.mockClear();
+        }
+        const pending = Promise.withResolvers<typeof h.snapshot>();
+        h.remote.snapshot.mockReturnValueOnce(pending.promise);
+        await act(async () => chat.rerender(h.dock('two')));
+        for (const value of ['hidden', 'visible']) {
+            Object.defineProperty(document, 'visibilityState', { configurable: true, value });
+            await act(async () => document.dispatchEvent(new Event('visibilitychange')));
+        }
+        expect(h.remote.refreshUsage).not.toHaveBeenCalled();
+        await act(async () => pending.resolve(h.snapshot));
+        expect(h.remote.refreshUsage).toHaveBeenCalledOnce();
+        expect(h.remote.snapshot).toHaveBeenCalledTimes(2);
+    });
+    it('does not start an immediate quota request from a stale enabled snapshot', async () => {
+        vi.useFakeTimers();
+        const h = harness([{ ...account('work'), autoRefreshLimits: true, usageLimits: [] }]);
+        await h.controller.load();
+        const fresh = Promise.withResolvers<typeof h.snapshot>();
+        h.remote.snapshot.mockReturnValueOnce(fresh.promise);
+        render(h.dock('one'));
+        await act(async () => fresh.resolve({ ...h.snapshot, accounts: [] }));
+        expect(h.remote.refreshUsage).not.toHaveBeenCalled();
+        expect(vi.getTimerCount()).toBe(0);
+    });
+    it.each([true, false])('does not trust an older snapshot after switching chats (still open: %s)', async open => {
+        vi.useFakeTimers();
+        const h = harness([{ ...account('work'), autoRefreshLimits: true, usageLimits: [] }]);
+        const old = Promise.withResolvers<typeof h.snapshot>();
+        h.remote.snapshot.mockReturnValueOnce(old.promise).mockResolvedValueOnce({ ...h.snapshot, accounts: [] });
+        const chat = await act(async () => render(h.dock('one')));
+        expect(h.remote.snapshot).toHaveBeenCalledOnce();
+        await act(async () => chat.rerender(h.dock('two')));
+        if (!open) chat.unmount();
+        await act(async () => old.resolve(h.snapshot));
+        await vi.advanceTimersByTimeAsync(600_000);
+        expect(h.remote.snapshot).toHaveBeenCalledTimes(open ? 2 : 1);
+        expect(h.remote.refreshUsage).not.toHaveBeenCalled();
+        expect(vi.getTimerCount()).toBe(0);
+    });
+    it('waits for visibility if a previous snapshot finishes in the background', async () => {
+        vi.useFakeTimers();
+        const h = harness([{ ...account('work'), autoRefreshLimits: true, usageLimits: [] }]);
+        const old = Promise.withResolvers<typeof h.snapshot>();
+        h.remote.snapshot.mockReturnValueOnce(old.promise).mockResolvedValueOnce({ ...h.snapshot, accounts: [] });
+        const chat = await act(async () => render(h.dock('one')));
+        await act(async () => chat.rerender(h.dock('two')));
+        Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+        await act(async () => old.resolve(h.snapshot));
+        expect(h.remote.snapshot).toHaveBeenCalledOnce();
+        Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+        await act(async () => document.dispatchEvent(new Event('visibilitychange')));
+        expect(h.remote.snapshot).toHaveBeenCalledTimes(2);
+        expect(h.remote.refreshUsage).not.toHaveBeenCalled();
+    });
+    it('defers a hidden chat snapshot until visible and shares a simultaneous footer load', async () => {
+        vi.useFakeTimers();
+        const h = harness();
+        Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+        const chat = render(h.dock('one'));
+        expect(h.remote.snapshot).not.toHaveBeenCalled();
+        Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+        await act(async () => document.dispatchEvent(new Event('visibilitychange')));
+        expect(h.remote.snapshot).toHaveBeenCalledOnce();
+        await act(async () =>
+            chat.rerender(
+                <>
+                    <CodexModelsFooterEntry controller={h.controller} locale="en" text={text} />
+                    {h.dock('two')}
+                </>
+            )
+        );
+        expect(h.remote.snapshot).toHaveBeenCalledTimes(2);
+    });
     it('keeps the same quota request when switching models of one account at the same interval', async () => {
         vi.useFakeTimers();
         const work = { ...account('work'), autoRefreshLimits: true, usageLimits: [] };
@@ -213,6 +437,44 @@ describe('selected OpenAI Hub account', () => {
         expect(h.remote.refreshUsage).toHaveBeenCalledOnce();
         await act(async () => pending.resolve(h.snapshot));
     });
+    it.each(['disabled', 'deleted', 'restored'])('resolves conflicting poll and snapshot results when an account was %s', async change => {
+        vi.useFakeTimers();
+        const work = { ...account('work'), autoRefreshLimits: true, usageLimits: [] };
+        const h = harness([work]);
+        const poll = Promise.withResolvers<typeof h.snapshot>();
+        h.remote.refreshUsage.mockReturnValueOnce(poll.promise);
+        const chat = await act(async () => render(h.dock('one')));
+        const delayed = Promise.withResolvers<typeof h.snapshot>();
+        h.remote.snapshot.mockReturnValueOnce(delayed.promise);
+        await act(async () => chat.rerender(h.dock('two')));
+        const accounts = change === 'deleted' ? [] : [{ ...work, autoRefreshLimits: false }];
+        await act(async () => poll.resolve({ ...h.snapshot, accounts }));
+        expect(h.controller.getSnapshot().snapshot?.accounts).toEqual(accounts);
+        const actual = change === 'restored' ? h.snapshot : { ...h.snapshot, accounts };
+        h.remote.snapshot.mockResolvedValueOnce(actual);
+        await act(async () => delayed.resolve(h.snapshot));
+        expect(h.controller.getSnapshot().snapshot?.accounts).toEqual(actual.accounts);
+        expect(h.remote.snapshot).toHaveBeenCalledTimes(3);
+        await act(() => vi.advanceTimersByTimeAsync(60_000));
+        expect(h.remote.refreshUsage).toHaveBeenCalledTimes(change === 'restored' ? 2 : 1);
+    });
+    it('keeps newer quota data when a delayed chat snapshot disables polling', async () => {
+        vi.useFakeTimers();
+        const work = { ...account('work'), autoRefreshLimits: true, usageLimits: [] };
+        const h = harness([work]);
+        const poll = Promise.withResolvers<typeof h.snapshot>();
+        h.remote.refreshUsage.mockReturnValueOnce(poll.promise);
+        const chat = await act(async () => render(h.dock('one')));
+        const delayed = Promise.withResolvers<typeof h.snapshot>();
+        h.remote.snapshot.mockReturnValueOnce(delayed.promise);
+        await act(async () => chat.rerender(h.dock('two')));
+        const updated = { ...work, usageUpdatedAt: work.usageUpdatedAt + 1, usageLimits: account('work', 25).usageLimits };
+        await act(async () => poll.resolve({ ...h.snapshot, accounts: [updated] }));
+        expect(screen.getByRole('button', { name: '75%' })).toBeTruthy();
+        await act(async () => delayed.resolve({ ...h.snapshot, accounts: [{ ...work, autoRefreshLimits: false }] }));
+        expect(screen.getByRole('button', { name: '75%' })).toBeTruthy();
+        expect(vi.getTimerCount()).toBe(0);
+    });
     it('keeps a pending account request when a different model changes the polling interval', async () => {
         vi.useFakeTimers();
         const work = { ...account('work'), autoRefreshLimits: true };
@@ -226,7 +488,7 @@ describe('selected OpenAI Hub account', () => {
         await h.controller.load();
         const pending = Promise.withResolvers<typeof h.snapshot>();
         h.remote.refreshUsage.mockReturnValueOnce(pending.promise);
-        render(<CodexQuotaDock controller={h.controller} directories={h.directories} sessionId="one" locale="en" text={text} />);
+        await act(async () => render(h.dock('one')));
         await act(async () => {
             await vi.advanceTimersByTimeAsync(60_000);
         });
@@ -251,7 +513,7 @@ describe('selected OpenAI Hub account', () => {
         const updated = { ...work, loggedIn: reason !== 'logout', autoRefreshLimits: reason !== 'disabled', expiresAt: 0 };
         const accounts = reason === 'removed' ? [personal] : [updated, personal];
         h.remote.refreshUsage.mockResolvedValueOnce({ ...h.snapshot, accounts });
-        render(<CodexQuotaDock controller={h.controller} directories={h.directories} sessionId="one" locale="en" text={text} />);
+        await act(async () => render(h.dock('one')));
         await act(async () => {
             await vi.advanceTimersByTimeAsync(60_000);
         });
@@ -387,11 +649,11 @@ describe('selected OpenAI Hub account', () => {
         expect(within(status).getByRole('button', { name: '10%' })).toBeTruthy();
         expect(status.textContent).not.toContain('work');
         expect(status.textContent).not.toContain('personal');
-        act(() => h.select({ current: { provider: 'openai-hub', model: 'personal/gpt-6.2-sol' }, routable: true }));
+        await act(async () => h.select({ current: { provider: 'openai-hub', model: 'personal/gpt-6.2-sol' }, routable: true }));
         expect(within(status).getByRole('button', { name: '90%' })).toBeTruthy();
         act(() => h.select({ current: { provider: 'other', model: 'work/gpt-6.2-sol' }, routable: true }));
         expect(screen.queryByTestId('openai-hub-quota-dock')).toBeFalsy();
-        act(() => h.select({ current: { provider: 'openai-hub', model: 'deleted/gpt-6.2-sol' }, routable: false }));
+        await act(async () => h.select({ current: { provider: 'openai-hub', model: 'deleted/gpt-6.2-sol' }, routable: false }));
         expect(screen.queryByTestId('openai-hub-quota-dock')).toBeFalsy();
     });
     it('previews the primary quota on hover without a native title', async () => {
@@ -448,10 +710,10 @@ describe('selected OpenAI Hub account', () => {
         expect(screen.getByRole('button', { name: '10%' })).toBeTruthy();
         expect(h.remote.refreshUsage).not.toHaveBeenCalled();
     });
-    it('refreshes only accounts still selected after a hidden interval, without reviving cancelled requests', async () => {
+    it.each([true, false])('refreshes only the account selected on return (cached windows: %s)', async cached => {
         vi.useFakeTimers();
         const work = { ...account('work'), autoRefreshLimits: true, usageLimits: [] };
-        const personal = { ...account('personal'), autoRefreshLimits: true, usageLimits: [] };
+        const personal = { ...account('personal'), autoRefreshLimits: true, ...(cached ? {} : { usageLimits: [] }) };
         const h = harness([work, personal]);
         const pending = Promise.withResolvers<typeof h.snapshot>();
         h.remote.refreshUsage.mockReturnValueOnce(pending.promise);

@@ -20,7 +20,8 @@ export function usageRefreshInterval(account: AccountSnapshot, selectedModel?: s
 export function useCodexAccountPolling(
     account: AccountSnapshot | undefined,
     controller: OpenAICodexController,
-    selectedModel?: string
+    selectedModel?: string,
+    phase: 'waiting' | 'ready' | 'resumed' = 'ready'
 ): void {
     const delay = account ? usageRefreshInterval(account, selectedModel) : 300000;
     const label = account?.accountLabel;
@@ -33,9 +34,11 @@ export function useCodexAccountPolling(
         disabledLabel.current = enabled ? undefined : label;
         // При смене интервала не оставляем текущий запрос аккаунта без подписчиков.
         const previous = release.current;
-        release.current = enabled && label ? retainQuotaPolling(controller, label, delay, justEnabled || inChat) : undefined;
+        const immediate = phase === 'resumed' ? 'resumed' : justEnabled || inChat;
+        release.current =
+            enabled && label ? retainQuotaPolling(controller, label, phase === 'waiting' ? undefined : delay, immediate) : undefined;
         previous?.();
-    }, [controller, delay, enabled, label, inChat]);
+    }, [controller, delay, enabled, label, inChat, phase]);
     useEffect(
         () => () => {
             release.current?.();

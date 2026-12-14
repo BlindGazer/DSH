@@ -46,11 +46,52 @@ export interface CodexClientState {
     readonly catalogNotices?: readonly CatalogNotice[];
 }
 
+function withUsage(account: AccountSnapshot, updated: AccountSnapshot): AccountSnapshot {
+    return {
+        ...account,
+        usageStatus: updated.usageStatus,
+        usageError: updated.usageError,
+        usageUpdatedAt: updated.usageUpdatedAt,
+        usageLimits: updated.usageLimits,
+        usageLimited: updated.usageLimited,
+        usageCredits: updated.usageCredits,
+        usageCreditsUnlimited: updated.usageCreditsUnlimited,
+        usageResetCredits: updated.usageResetCredits,
+        resetCards: updated.resetCards,
+        resetCardsStatus: updated.resetCardsStatus
+    };
+}
+
+// Время лимитов не определяет свежесть настроек. При противоречии нужен новый снимок.
+function mergePolls(snapshot: OpenAICodexSnapshot, initial?: OpenAICodexSnapshot, current?: OpenAICodexSnapshot) {
+    if (!initial || !current || current === initial) return snapshot;
+    const accounts: AccountSnapshot[] = [];
+    for (const account of snapshot.accounts) {
+        const before = initial.accounts.find(item => item.accountLabel === account.accountLabel);
+        const latest = current.accounts.find(item => item.accountLabel === account.accountLabel);
+        if (
+            !before ||
+            before === latest ||
+            !account.loggedIn ||
+            before.authMethod !== account.authMethod ||
+            before.expiresAt !== account.expiresAt
+        ) {
+            accounts.push(account);
+            continue;
+        }
+        if (!latest?.loggedIn || (account.autoRefreshLimits && !latest.autoRefreshLimits)) return undefined;
+        accounts.push(latest.usageUpdatedAt < account.usageUpdatedAt ? account : withUsage(account, latest));
+    }
+    return { ...snapshot, accounts };
+}
+
 export class OpenAICodexController {
     private state: CodexClientState = { status: 'loading' };
     private readonly listeners = new Set<() => void>();
     private generation = 0;
+    private appliedGeneration = 0;
     private inFlight: Promise<void> | undefined;
+    private snapshotStarted = false;
     private reconcileAfterFlight = false;
     private pendingLogin: string | undefined;
     private readonly catalogFlights = new Map<string, CatalogFlight>();
@@ -78,16 +119,33 @@ export class OpenAICodexController {
             ...(input.errorCode ? { errorCode: input.errorCode } : {})
         });
     }
+    // Запрос, отправленный до перехода, не подтверждает настройки нового чата.
+    get pendingSnapshot(): Promise<void> | undefined {
+        return this.snapshotStarted ? this.inFlight : undefined;
+    }
+    // Успешная запись также возвращает полный снимок, а опрос лимитов его не заменяет.
+    get snapshotRevision(): number {
+        return this.appliedGeneration;
+    }
     async load(background = false): Promise<void> {
         if (this.inFlight) return this.inFlight;
         const generation = ++this.generation;
         if (!background && !this.state.snapshot) this.publish({ status: 'loading' });
         this.inFlight = (async () => {
             try {
-                const snapshot = await this.remote.snapshot();
-                if (generation === this.generation) {
+                // Окно и чаты, открытые вместе, присоединяются до отправки общего запроса.
+                await Promise.resolve();
+                this.snapshotStarted = true;
+                for (let attempt = 0; attempt < 2; attempt++) {
+                    const initial = this.state.snapshot;
+                    const result = await this.remote.snapshot();
+                    if (generation !== this.generation || this.reconcileAfterFlight) return;
+                    const snapshot = mergePolls(result, initial, this.state.snapshot);
+                    if (!snapshot) continue;
+                    this.appliedGeneration = generation;
                     this.publish({ status: 'ready', snapshot });
                     await this.afterLogin(snapshot);
+                    return;
                 }
             } catch {
                 this.log({ event: 'snapshot', phase: 'failed', operation: 'snapshot', errorCode: 'request_failed' });
@@ -98,6 +156,7 @@ export class OpenAICodexController {
                         ...(this.state.snapshot ? { snapshot: this.state.snapshot } : {})
                     });
             } finally {
+                this.snapshotStarted = false;
                 this.inFlight = undefined;
                 if (this.reconcileAfterFlight) {
                     this.reconcileAfterFlight = false;
@@ -123,6 +182,7 @@ export class OpenAICodexController {
             const snapshot = await action();
             beforePublish?.(snapshot);
             if (generation === this.generation) {
+                this.appliedGeneration = generation;
                 this.publish({ status: 'ready', snapshot });
                 if (details.event !== 'login') void this.afterLogin(snapshot);
             } else this.reconcile();
@@ -282,19 +342,7 @@ export class OpenAICodexController {
                     autoRefreshLimits: updated.autoRefreshLimits
                 };
                 if (item.usageUpdatedAt > updated.usageUpdatedAt) return account;
-                return {
-                    ...account,
-                    usageStatus: updated.usageStatus,
-                    usageError: updated.usageError,
-                    usageUpdatedAt: updated.usageUpdatedAt,
-                    usageLimits: updated.usageLimits,
-                    usageLimited: updated.usageLimited,
-                    usageCredits: updated.usageCredits,
-                    usageCreditsUnlimited: updated.usageCreditsUnlimited,
-                    usageResetCredits: updated.usageResetCredits,
-                    resetCards: updated.resetCards,
-                    resetCardsStatus: updated.resetCardsStatus
-                };
+                return withUsage(account, updated);
             });
             this.publish({ ...this.state, snapshot: { ...snapshot, accounts } });
         } catch {
