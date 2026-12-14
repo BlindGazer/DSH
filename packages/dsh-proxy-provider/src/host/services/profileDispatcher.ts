@@ -78,7 +78,26 @@ export class DispatcherManager implements ProfileDispatcherLifecycle {
     private readonly operations = new Map<string, Promise<void>>();
     private readonly inflight = new Map<string, { readonly signature: string; readonly promise: Promise<UndiciDispatcherLike> }>();
 
+    private readonly draining = new Set<UndiciDispatcherLike>();
+    private revision = 0;
+
     public constructor(private readonly createDispatcher = createProfileDispatcher) {}
+
+    private async retire(dispatcher: UndiciDispatcherLike): Promise<void> {
+        // Смена настроек не должна обрывать текущий ответ или задерживать сохранение до конца потока.
+        if (dispatcher.close) {
+            this.draining.add(dispatcher);
+            try {
+                await dispatcher.close();
+                return;
+            } catch {
+                if (!this.draining.has(dispatcher)) return;
+            } finally {
+                this.draining.delete(dispatcher);
+            }
+        }
+        await dispatcher.destroy?.();
+    }
 
     public signatureOf(profile: ProxyProfile): string {
         return JSON.stringify({
@@ -103,11 +122,7 @@ export class DispatcherManager implements ProfileDispatcherLifecycle {
             if (existing?.signature === sig) return existing.dispatcher;
             if (existing) {
                 this.entries.delete(profile.id);
-                try {
-                    await existing.dispatcher.destroy?.();
-                } catch {
-                    // Игнорируем ошибки закрытия старого диспетчера
-                }
+                void this.retire(existing.dispatcher).catch(() => {});
             }
             const dispatcher = await this.createDispatcher(profile);
             this.entries.set(profile.id, { signature: sig, dispatcher });
@@ -128,27 +143,27 @@ export class DispatcherManager implements ProfileDispatcherLifecycle {
     }
 
     public async syncProfiles(profiles: readonly ProxyProfile[] = []): Promise<void> {
+        const revision = ++this.revision;
         await Promise.all(this.operations.values());
-        const validIds = new Set(profiles.map(p => p.id));
-        for (const [id, entry] of this.entries.entries()) {
-            if (!validIds.has(id)) {
-                this.entries.delete(id);
-                try {
-                    await entry.dispatcher.destroy?.();
-                } catch {
-                    // Игнорируем ошибки закрытия
-                }
-            }
+        if (revision !== this.revision) return;
+        const signatures = new Map(profiles.map(profile => [profile.id, this.signatureOf(profile)]));
+        for (const [id, entry] of this.entries) {
+            if (signatures.get(id) === entry.signature) continue;
+            this.entries.delete(id);
+            void this.retire(entry.dispatcher).catch(() => {});
         }
     }
 
     public async closeAll(): Promise<void> {
+        this.revision++;
         await Promise.all(this.operations.values());
-        const list = Array.from(this.entries.values());
+        const list = new Set(this.draining);
+        for (const { dispatcher } of this.entries.values()) list.add(dispatcher);
+        this.draining.clear();
         this.entries.clear();
-        for (const entry of list) {
+        for (const dispatcher of list) {
             try {
-                await entry.dispatcher.destroy?.();
+                await dispatcher.destroy?.();
             } catch {
                 // Игнорируем ошибки закрытия
             }

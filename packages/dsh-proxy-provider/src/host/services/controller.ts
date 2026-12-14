@@ -195,6 +195,8 @@ export function createProviderProxyController(options: ControllerOptions = {}): 
     }
 
     async function wrappedFetch(input: RequestInfo | URL, init?: RequestInit & { readonly dispatcher?: object }): Promise<Response> {
+        // Другой плагин может хранить ссылку на обертку после ее снятия.
+        if (!interceptorInstalled) return initialFetch.call(fetchTarget, input, init);
         const provider = currentNetworkProvider();
         let profile: ProxyProfile | null | undefined;
         if (provider !== undefined) {

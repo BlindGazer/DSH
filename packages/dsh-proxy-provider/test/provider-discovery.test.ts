@@ -136,6 +136,13 @@ describe('RC1 provider discovery', () => {
             expect(reordered.providers[0]?.id).toBe('personal');
             expect(reordered.routes).toEqual(before.routes);
             expect(reordered.conflicts[0]?.appliedProfileId).toBe('one');
+            const restarted = routing(ctx, { ...reordered.config.providerBindings });
+            try {
+                expect((await restarted.controller.refreshRouting()).routes).toEqual({ 'personal.test': 'two' });
+                expect(restarted.saved).not.toHaveBeenCalled();
+            } finally {
+                await restarted.controller.dispose();
+            }
             work.baseURL = 'https://changed.test';
             expect((await controller.refreshRouting()).routes).toEqual({ 'personal.test': 'two', 'changed.test': 'one' });
         } finally {

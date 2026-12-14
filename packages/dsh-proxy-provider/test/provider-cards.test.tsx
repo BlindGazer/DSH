@@ -84,7 +84,6 @@ it('updates the open provider list and keeps exact route bindings through RC1 ca
     const stale = Promise.withResolvers<Response>();
     let delayRead = false;
     const request = vi.fn(async (url: string, _options: RequestInit) => {
-        if (url.endsWith('/session')) return Response.json({ ok: false });
         if (url.endsWith('/bind')) {
             return Response.json({
                 ok: true,
@@ -197,7 +196,6 @@ it.each(['bind', 'config', 'import'])('keeps directory updates that overlap a de
     const started = Promise.withResolvers<void>();
     const delayed = Promise.withResolvers<Response>();
     vi.stubGlobal('fetch', (url: string) => {
-        if (url.endsWith('/session')) return Response.json({ ok: false });
         if (url.endsWith('/state')) return Response.json({ ok: true, config, providers: [added], routes: { 'added.test': 'First' } });
         started.resolve();
         return delayed.promise;
@@ -218,7 +216,7 @@ it.each(['bind', 'config', 'import'])('keeps directory updates that overlap a de
 
 it('does not reload or publish a write response from a disposed plugin', async () => {
     const delayed = Promise.withResolvers<Response>();
-    const request = vi.fn((url: string) => (url.endsWith('/session') ? Response.json({ ok: false }) : delayed.promise));
+    const request = vi.fn((_url: string) => delayed.promise);
     vi.stubGlobal('fetch', request);
     const before = proxyStore.snapshot;
     const write = proxyStore.bindProvider(official.id, 'First');
@@ -227,6 +225,19 @@ it('does not reload or publish a write response from a disposed plugin', async (
     await write;
     expect(proxyStore.snapshot).toBe(before);
     expect(request.mock.calls.some(([url]) => url.endsWith('/state'))).toBe(false);
+});
+
+it('removes owner settings when the new connection refuses access', async () => {
+    proxyStore.publish({ modalOpen: 'models', config, providers: [pi], routes: { 'pi.test': 'First' } });
+    vi.stubGlobal('fetch', async () => new Response('private transport detail', { status: 403 }));
+    await proxyStore.refresh();
+    expect(proxyStore.snapshot).toMatchObject({
+        config: { profiles: [], providerBindings: {} },
+        providers: [],
+        routes: {},
+        modalOpen: 'models',
+        error: 'proxyOwnerRequired'
+    });
 });
 
 it('ignores stale reads after a newer directory event and after unloading', async () => {
@@ -238,7 +249,7 @@ it('ignores stale reads after a newer directory event and after unloading', asyn
         .mockReturnValueOnce(pending.promise)
         .mockResolvedValueOnce(Response.json({ ok: true, providers: [added] }))
         .mockReturnValueOnce(final.promise);
-    vi.stubGlobal('fetch', (url: string) => (url.endsWith('/session') ? Response.json({ ok: false }) : read()));
+    vi.stubGlobal('fetch', read);
     const plugin = mountPlugin();
     try {
         plugin.emit('llm/adapters-updated');

@@ -1,5 +1,8 @@
 import type { KalexProviderProxyConfig, ProxyProfile } from '../../shared/models/ProxyModels.ts';
 
+/** Только фиксированные сообщения проверки ввода можно передавать в интерфейс. */
+export class ProxyInputError extends Error {}
+
 export interface RawProfileCandidate {
     readonly id?: string;
     readonly name?: string;

@@ -6,6 +6,8 @@ In DSH settings, select a proxy profile for a detected model provider or leave i
 
 Different ports on the same host can use different routes. A conflict occurs when providers use the same address key (the same host and port or the same hostname without a port) but have different connection settings. The plugin reports the conflict and applies the first assigned proxy profile for that key, including when one provider selected **Direct (No proxy)**.
 
+Proxy checks `deepseek-account`, `deepseek-official`, and `google` first, then other providers in the order it first detected them. Reordering cards does not change the active route. Detection order may change after a restart or after you re-enable the plugin. If custom providers share an address, check the conflict notice for the active profile.
+
 ### OpenAI Hub
 
 OpenAI Hub does not require Proxy. If both plugins are enabled, Proxy selects a profile for Hub requests only from the separate `openai-hub` binding in the **OpenAI Hub** row, regardless of destination. That binding does not create a hostname route. If no binding exists, Proxy does not fall back to another provider's hostname route; if the assigned proxy is unavailable, it does not retry directly. The browser uses its own network settings.

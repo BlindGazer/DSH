@@ -21,100 +21,53 @@ export interface ProxyClientSnapshot {
 
 let refreshGeneration = 0;
 let lifetime = 0;
-let guiSessionToken: string | null = null;
-let tokenClaimPromise: Promise<string | null> | null = null;
-let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
 
-function startHeartbeat(): void {
-    if (heartbeatTimer || typeof window === 'undefined' || typeof setInterval !== 'function') return;
-    heartbeatTimer = setInterval(() => {
-        if (!guiSessionToken) return;
-        fetch(`${API_BASE}/session`, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'x-kpp-client': 'dsh-web-ui',
-                'x-kpp-token': guiSessionToken
-            },
-            body: JSON.stringify({ action: 'heartbeat' })
-        }).catch(() => {});
-    }, 4000);
-
-    if (typeof window.addEventListener === 'function') {
-        window.addEventListener('beforeunload', () => {
-            if (!guiSessionToken) return;
-            fetch(`${API_BASE}/session`, {
-                method: 'POST',
-                keepalive: true,
-                headers: {
-                    'Content-Type': 'application/json',
-                    'x-kpp-client': 'dsh-web-ui',
-                    'x-kpp-token': guiSessionToken
-                },
-                body: JSON.stringify({ action: 'release', token: guiSessionToken })
-            }).catch(() => {});
+async function apiFetch<T extends object>(path: string, body?: object): Promise<T | null> {
+    const headers = { 'x-kpp-client': 'dsh-web-ui' };
+    const generation = refreshGeneration;
+    try {
+        // Как и в Connection, относительный путь сохраняет префикс развертывания Web.
+        const response = await fetch(`${API_BASE.slice(1)}${path}`, {
+            mode: 'same-origin',
+            headers: body ? { ...headers, 'Content-Type': 'application/json' } : headers,
+            ...(body && { method: 'POST', body: JSON.stringify(body) })
         });
+        if (response.status === 401 || response.status === 403) {
+            if (generation === refreshGeneration) {
+                proxyStore.cancelRefresh();
+                proxyStore.publish({
+                    ...emptySnapshot,
+                    modalOpen: proxyStore.snapshot.modalOpen,
+                    loading: false,
+                    error: 'proxyOwnerRequired'
+                });
+            }
+            return null;
+        }
+        if (!response.ok && response.status !== 400 && path !== '/test') return null;
+        return (await response.json()) as T;
+    } catch {
+        // Не выводим текст ошибки транспорта и фрагменты поврежденного ответа.
+        return null;
     }
 }
 
-async function ensureGuiSessionToken(): Promise<string | null> {
-    if (guiSessionToken) return guiSessionToken;
-    if (tokenClaimPromise) return tokenClaimPromise;
-    tokenClaimPromise = (async () => {
-        try {
-            const res = await fetch(`${API_BASE}/session`, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'x-kpp-client': 'dsh-web-ui'
-                },
-                body: JSON.stringify({ action: 'claim' })
-            });
-            const data = (await res.json()) as { ok?: boolean; token?: string };
-            if (data?.ok && typeof data.token === 'string') {
-                guiSessionToken = data.token;
-                startHeartbeat();
-            }
-        } catch {
-            // Игнорируем ошибку в изолированной тестовой среде
-        } finally {
-            tokenClaimPromise = null;
-        }
-        return guiSessionToken;
-    })();
-    return tokenClaimPromise;
-}
+const emptySnapshot: ProxyClientSnapshot = {
+    loading: true,
+    modalOpen: false,
+    config: {
+        profiles: [],
+        providerBindings: {},
+        defaultTestUrl: DEFAULT_TEST_URL
+    },
+    providers: [],
+    conflicts: [],
+    routes: {},
+    error: null
+};
 
-async function apiFetch(path: string, options: RequestInit = {}): Promise<Response> {
-    const token = await ensureGuiSessionToken();
-    const headers: Record<string, string> = {
-        ...(options.headers as Record<string, string> | undefined),
-        'x-kpp-client': 'dsh-web-ui',
-        ...(token ? { 'x-kpp-token': token } : {})
-    };
-    return fetch(`${API_BASE}${path}`, {
-        ...options,
-        headers
-    });
-}
-
-/**
- * Реактивное клиентское хранилище состояния плагина @kalex/dsh-proxy-provider.
- */
 export const proxyStore = {
-    snapshot: {
-        loading: true,
-        modalOpen: false,
-        config: {
-            profiles: [],
-            providerBindings: {},
-            defaultTestUrl: DEFAULT_TEST_URL
-        },
-        providers: [],
-        conflicts: [],
-        routes: {},
-        error: null
-    } as ProxyClientSnapshot,
+    snapshot: emptySnapshot,
     listeners: new Set<(snap: ProxyClientSnapshot) => void>(),
 
     subscribe(fn: (snap: ProxyClientSnapshot) => void): () => void {
@@ -142,28 +95,17 @@ export const proxyStore = {
 
     async refresh(): Promise<void> {
         const generation = ++refreshGeneration;
-        try {
-            const res = await apiFetch('/state');
-            const data = (await res.json()) as Partial<ProxyClientSnapshot> & {
-                ok?: boolean;
-            };
-            if (generation !== refreshGeneration) return;
-            if (!res.ok || !data?.ok) throw new Error('Failed to load proxy settings');
-            proxyStore.publish({
-                loading: false,
-                config: data.config || proxyStore.snapshot.config,
-                providers: data.providers || [],
-                conflicts: data.conflicts || [],
-                routes: data.routes || {},
-                error: null
-            });
-        } catch (err) {
-            if (generation !== refreshGeneration) return;
-            proxyStore.publish({
-                loading: false,
-                error: err instanceof Error ? err.message : 'Failed to load proxy settings'
-            });
-        }
+        const data = await apiFetch<Partial<ProxyClientSnapshot> & { ok?: boolean }>('/state');
+        if (generation !== refreshGeneration) return;
+        if (!data?.ok) return proxyStore.publish({ loading: false, error: 'Failed to load proxy settings' });
+        proxyStore.publish({
+            loading: false,
+            config: data.config || proxyStore.snapshot.config,
+            providers: data.providers || [],
+            conflicts: data.conflicts || [],
+            routes: data.routes || {},
+            error: null
+        });
     },
 
     async saveConfig(nextConfig: object): Promise<void> {
@@ -175,28 +117,21 @@ export const proxyStore = {
     },
 
     async testConnection(profile: ProxyProfile, testUrl?: string): Promise<TestConnectionResult> {
-        const res = await apiFetch('/test', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ profile, testUrl })
-        });
-        return (await res.json()) as TestConnectionResult;
+        return (
+            (await apiFetch<TestConnectionResult>('/test', { profile, testUrl })) ?? {
+                ok: false,
+                tcpOk: false,
+                httpOk: false,
+                failureReason: 'testRequestFailed'
+            }
+        );
     },
 
     async exportConfig(
         options: { readonly includeCredentials?: boolean; readonly password?: string } = {}
     ): Promise<ExportedProxyConfigPayload> {
-        const res = await apiFetch('/export', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(options)
-        });
-        const data = (await res.json()) as {
-            ok?: boolean;
-            error?: string;
-            exportData?: ExportedProxyConfigPayload;
-        };
-        if (!res.ok || !data.ok || !data.exportData) {
+        const data = await apiFetch<{ ok?: boolean; error?: string; exportData?: ExportedProxyConfigPayload }>('/export', options);
+        if (!data?.ok || !data.exportData) {
             throw new Error(data?.error || 'Failed to export proxy configuration');
         }
         return data.exportData;
@@ -224,13 +159,8 @@ export const proxyStore = {
 async function writeConfig(path: string, body: object, fallbackError: string): Promise<void> {
     const owner = lifetime;
     const generation = refreshGeneration;
-    const res = await apiFetch(path, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body)
-    });
-    const data = (await res.json()) as Partial<ProxyClientSnapshot> & { ok?: boolean };
-    if (!res.ok || !data?.ok) throw new Error(data?.error || fallbackError);
+    const data = await apiFetch<Partial<ProxyClientSnapshot> & { ok?: boolean }>(path, body);
+    if (!data?.ok) throw new Error(data?.error || fallbackError);
     if (owner !== lifetime) return;
     // При пересечении с событием каталога или другой записью порядок ответов не отражает порядок изменений.
     if (generation !== refreshGeneration) return proxyStore.refresh();

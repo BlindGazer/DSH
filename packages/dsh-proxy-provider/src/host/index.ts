@@ -2,7 +2,7 @@ import { createHostLogger, createOptionalLogger } from '@kalex/dsh-logger-core';
 import { BUILTIN_PROVIDER_ENDPOINTS } from '../shared/constants/endpoints.ts';
 import type { KalexProviderProxyConfig } from '../shared/models/ProxyModels.ts';
 import { extractHost, resolveProviderHosts, sanitizeHostInput } from '../shared/utils/hostUtils.ts';
-import { registerHttpRoutes, type WebServerHostContext } from './api/httpRoutes.ts';
+import { type ConnectionHostContext, registerHttpRoutes } from './api/httpRoutes.ts';
 import { normalizeProfile, normalizeProxyConfig, sanitizeConfigForClient } from './services/configNormalizer.ts';
 import { checkTcpReachability, dispatchWithUndiciFetch, testProxyConnection } from './services/connectionTest.ts';
 import { type ControllerOptions, createProviderProxyController, type ProviderProxyController } from './services/controller.ts';
@@ -20,7 +20,7 @@ import { establishSocks5Tunnel } from './services/socks5.ts';
 
 export const name = 'dsh-proxy-provider';
 
-export interface CordisHostPluginContext extends HostDiscoveryContext, WebServerHostContext {
+export interface CordisHostPluginContext extends HostDiscoveryContext, ConnectionHostContext {
     on?(eventName: string, listener: () => void): void;
     effect?(fn: () => () => void): void;
 }
@@ -57,13 +57,13 @@ export function apply(ctx: CordisHostPluginContext, config: Partial<KalexProvide
     if (typeof ctx.effect === 'function') {
         ctx.effect(() => () => {
             disposed = true;
-            controller.dispose().catch(() => {});
+            return controller.dispose();
         });
     }
-    registerHttpRoutes(ctx, controller, () => {
-        const message = `[${name}] Connection test request failed`;
+    registerHttpRoutes(ctx, controller, action => {
+        const message = `[${name}] Proxy request failed: ${action}`;
         console.error(message);
-        logger.error(message, { event: 'connection_test_request_failed', operation: 'test_connection' });
+        logger.error(message, { event: 'proxy_request_failed', operation: action });
     });
 }
 

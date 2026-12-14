@@ -24,7 +24,7 @@ async function setup(providerBindings: Record<string, string> = { 'openai-hub': 
         dispatcherManager: { getDispatcher, syncProfiles: async () => {}, closeAll: async () => {} }
     });
     controller.installFetchInterceptor();
-    return { fetchTarget, direct, proxyFetch };
+    return { fetchTarget, direct, proxyFetch, controller, getDispatcher };
 }
 
 afterEach(() => {
@@ -63,6 +63,16 @@ describe('provider-scoped fetch', () => {
         await fetchTarget.fetch(url);
         expect(direct).toHaveBeenCalledExactlyOnceWith(url, undefined);
         expect(proxyFetch).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not recreate a disposed Hub dispatcher from a retained fetch reference', async () => {
+        const { controller, fetchTarget, direct, getDispatcher } = await setup();
+        const captured = fetchTarget.fetch;
+        await controller.dispose();
+        expect(fetchTarget.fetch).toBe(direct);
+        await runWithProviderNetwork('openai-hub', () => captured('https://other.test'));
+        expect(getDispatcher).not.toHaveBeenCalled();
+        expect(direct).toHaveBeenCalledOnce();
     });
 
     it('never retries directly on proxy transport errors', async () => {

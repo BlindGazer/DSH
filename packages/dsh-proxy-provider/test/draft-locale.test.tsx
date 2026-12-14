@@ -7,6 +7,35 @@ import { proxyStore } from '../src/client/app/proxyStore.ts';
 import { ModelsFooterProxyEntry } from '../src/client/features/settings-modal/components/ModelsFooterProxyEntry.tsx';
 import { proxyDictionaries } from '../src/shared/constants/localizations/ProxyLocalization.ts';
 
+it('does not display fragments of malformed import files', async () => {
+    const previous = proxyStore.snapshot;
+    const host = document.createElement('div');
+    const root = createRoot(host);
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    const refresh = vi.spyOn(proxyStore, 'refresh').mockResolvedValue(undefined);
+    try {
+        proxyStore.publish({ modalOpen: 'models' });
+        await act(async () => root.render(<ModelsFooterProxyEntry t={key => key} active="en" />));
+        const input = host.querySelector('input[type=file]');
+        if (!input) throw new Error('Missing import control');
+        Object.defineProperty(input, 'files', { value: [{ text: async () => 'private-fragment' }] });
+        await act(async () => {
+            input.dispatchEvent(new Event('change', { bubbles: true }));
+        });
+        expect(host.textContent).not.toContain('private-fragment');
+        expect(host.textContent).toContain('Invalid JSON file for proxy settings import');
+        await act(() => proxyStore.publish({ error: 'proxyOwnerRequired' }));
+        expect(host.querySelector('[role=alert]')?.textContent).toBe('proxyOwnerRequired');
+        expect(host.querySelector('input[type=file]')).toBeNull();
+        expect(host.textContent).not.toContain('Add Profile');
+    } finally {
+        await act(() => root.unmount());
+        proxyStore.publish(previous);
+        refresh.mockRestore();
+        vi.unstubAllGlobals();
+    }
+});
+
 async function enterValue(input: HTMLInputElement, next: string): Promise<void> {
     await act(async () => {
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, next);

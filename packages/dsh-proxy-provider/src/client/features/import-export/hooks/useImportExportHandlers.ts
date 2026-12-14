@@ -136,8 +136,15 @@ export function useImportExportHandlers(options: {
         if (!file) return;
         setIoNotice(null);
         setExportPasswordPromptOpen(false);
+        let parsed: ImportedPayloadCandidate;
         try {
-            const parsed = JSON.parse(await file.text()) as ImportedPayloadCandidate;
+            parsed = JSON.parse(await file.text()) as ImportedPayloadCandidate;
+        } catch {
+            // Сообщение JSON.parse может содержать фрагмент файла с учетными данными.
+            setIoNotice({ ok: false, text: 'Invalid JSON file for proxy settings import' });
+            return;
+        }
+        try {
             const candidateProfiles = parsed?.profiles || parsed?.config?.profiles || [];
             const hasEncryptedCreds =
                 Boolean(parsed?.encryptedCredentials) ||

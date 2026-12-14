@@ -105,41 +105,63 @@ describe('proxy regression coverage', () => {
         }
     });
 
-    it('returns a safe HTTP error when the connection test handler throws', async () => {
+    it('registers only exact owner routes and never echoes backend failures', async () => {
         const { controller } = createMemoryController(randomBytes(32));
-        const backendMessage = 'Fixture private diagnostic';
-        const onTestError = vi.fn();
-        const server = http.createServer();
+        const fail = vi.fn(async () => {
+            throw new Error('Fixture private diagnostic');
+        });
+        const onError = vi.fn();
+        const routes = new Map<string, (request: Request) => Promise<Response>>();
         registerHttpRoutes(
             {
-                inject: (_deps, callback) =>
+                inject(deps, callback) {
+                    expect(deps).toEqual(['connection']);
                     callback({
                         effect: setup => setup(),
-                        webServer: { register: route => server.on('request', route.handler) }
-                    })
-            },
-            {
-                ...controller,
-                testConnection: async () => {
-                    throw new Error(backendMessage);
+                        connection: {
+                            fetch: {
+                                register(route) {
+                                    expect(route.requestBody).toBe('streaming');
+                                    for (const method of route.methods) routes.set(`${method} ${route.path}`, route.fetch);
+                                    return async () => {};
+                                }
+                            }
+                        }
+                    });
                 }
             },
-            onTestError
+            { ...controller, testConnection: fail, updateConfig: fail },
+            onError
         );
-        const port = await listen(server);
+        const post = (action: string, body: object, site = 'same-origin') => {
+            const path = `/api/dsh-proxy-provider/${action}`;
+            const route = routes.get(`POST ${path}`);
+            if (!route) throw new Error('Missing exact route');
+            return route(
+                new Request(`http://shell.test${path}`, { method: 'POST', headers: { 'sec-fetch-site': site }, body: JSON.stringify(body) })
+            );
+        };
         try {
-            const response = await fetch(`http://127.0.0.1:${port}/api/dsh-proxy-provider/test`, {
-                method: 'POST',
-                headers: { 'sec-fetch-site': 'same-origin', 'Content-Type': 'application/json', 'user-agent': 'Mozilla/5.0' },
-                body: JSON.stringify({ profile: { host: 'proxy.test', port: 8080 } })
-            });
-            const result = await response.json();
-
+            expect([...routes.keys()].toSorted()).toEqual(
+                ['GET export', 'GET state', 'POST bind', 'POST config', 'POST export', 'POST import', 'POST test'].map(key =>
+                    key.replace(' ', ' /api/dsh-proxy-provider/')
+                )
+            );
+            expect((await post('config', { profiles: [] }, 'cross-site')).status).toBe(403);
+            expect((await post('config', {})).status).toBe(400);
+            expect(fail).not.toHaveBeenCalled();
+            const response = await post('test', { profile: { host: 'proxy.test', port: 8080 } });
             expect(response.status).toBe(500);
-            expect(result).toStrictEqual({ ok: false, tcpOk: false, httpOk: false, failureReason: 'testRequestFailed' });
-            expect(onTestError).toHaveBeenCalledExactlyOnceWith();
+            expect(await response.json()).toStrictEqual({ ok: false, tcpOk: false, httpOk: false, failureReason: 'testRequestFailed' });
+            const config = await post('config', { profiles: [] });
+            expect(config.status).toBe(500);
+            expect(config.headers.get('cache-control')).toBe('no-store');
+            expect(await config.json()).toStrictEqual({ ok: false });
+            const encrypted = await post('import', { profiles: [{ auth: { exportCipher: 'synthetic' } }] });
+            expect(encrypted.status).toBe(400);
+            expect(await encrypted.text()).toContain('PASSWORD_REQUIRED:');
+            expect(onError.mock.calls).toEqual([['test'], ['config']]);
         } finally {
-            await closeServer(server);
             await controller.dispose();
         }
     });

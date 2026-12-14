@@ -106,7 +106,9 @@ it('follows the shell instead of the former plugin setting without touching prof
         expect(proxyStore.snapshot.config.profiles).toEqual(profiles);
         expect(proxyStore.snapshot.config.providerBindings).toEqual(providerBindings);
         expect(proxyStore.snapshot.routes).toEqual(routes);
-        expect(fetchState.mock.calls.map(([url]) => url.split('/').at(-1))).toEqual(['session', 'state']);
+        expect(fetchState.mock.calls.map(([url]) => new URL(url, 'https://shell.test/nested/').pathname)).toEqual([
+            '/nested/api/dsh-proxy-provider/state'
+        ]);
         expect(getItem).not.toHaveBeenCalled();
         expect(setItem).not.toHaveBeenCalled();
         expect(removeItem).not.toHaveBeenCalled();

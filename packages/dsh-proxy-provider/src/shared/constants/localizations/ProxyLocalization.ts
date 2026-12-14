@@ -77,6 +77,7 @@ const ru: Readonly<Record<string, string>> = {
     'Failed to export encrypted settings': 'Не удалось экспортировать зашифрованные настройки',
     'Invalid JSON file for proxy settings import': 'Некорректный JSON-файл настроек прокси',
     'Failed to decrypt and import proxy settings': 'Не удалось расшифровать и импортировать настройки прокси',
+    proxyOwnerRequired: 'Настройки прокси доступны только владельцу DSH.',
     'Failed to load proxy settings': 'Не удалось загрузить настройки прокси',
     'Failed to update proxy binding': 'Не удалось обновить привязку прокси',
     '2. Provider Routing (': '2. Маршрутизация провайдеров (',
@@ -135,6 +136,7 @@ const ru: Readonly<Record<string, string>> = {
 
 const en = {
     ...Object.fromEntries(Object.keys(ru).map(key => [key, key])),
+    proxyOwnerRequired: 'Only the DSH owner can access proxy settings.',
     summary: '{profiles} profile(s); {providers} proxied provider(s)',
     conflictCount: '{count} host conflict(s)',
     cardConflict: 'Host conflict ({host}, active proxy: {profile})',
