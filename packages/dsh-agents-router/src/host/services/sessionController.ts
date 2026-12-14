@@ -5,7 +5,7 @@ import type { RouterStore } from './store.ts';
 
 export interface RouterSession {
     readonly id: string;
-    readonly header: { readonly cwd?: string };
+    readonly header: { readonly cwd?: string; readonly createdAt?: number };
     deriveMessages(): RouterMessage[];
 }
 

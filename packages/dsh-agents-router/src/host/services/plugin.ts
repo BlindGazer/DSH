@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { realpath, stat } from 'node:fs/promises';
 import { createHostLogger, createOptionalLogger, type DshLogger } from '@kalex/dsh-logger-core';
 import type { PendingFeedback, RouterAgent, RouterHostContext, RouterMessage, RouterState } from './sessionController.ts';
-import type { ScopedAgent } from './skillsProvider.ts';
+import type { SkillProviderScope } from './skillsProvider.ts';
 
 interface UserMessageInput {
     readonly content: { readonly type: 'text'; readonly text: string }[];
@@ -79,8 +79,7 @@ interface AgentEvents {
     readonly 'agent/pre-step': (_payload: object, next: () => Promise<PreStepDecision>) => Promise<PreStepDecision>;
 }
 
-interface PluginAgentContext {
-    readonly inject: ScopedAgent['ctx']['inject'];
+interface PluginAgentContext extends SkillProviderScope {
     readonly systemPrompt: {
         context(value: {
             readonly name: string;
@@ -96,7 +95,15 @@ interface PluginAgentContext {
 }
 
 interface PluginAgent extends RouterAgent {
-    readonly ctx: PluginAgentContext;
+    readonly ctx: {
+        inject(
+            keys: readonly string[],
+            action: (scope: PluginAgentContext) => void
+        ): {
+            dispose(): Promise<void>;
+            await(): Promise<object>;
+        };
+    };
 }
 
 interface AgentCreatedEvent {
@@ -149,7 +156,13 @@ interface PluginEvents {
     readonly 'tools/result': (exec: ToolExecution) => void;
 }
 
+interface AgentBinding {
+    ready: Promise<void>;
+    dispose?: () => Promise<void>;
+}
+
 interface PluginContext extends RouterHostContext {
+    effect(setup: () => () => Promise<void>, name: string): void;
     readonly workingDirectory: PreflightContext['workingDirectory'];
     readonly tools: PreflightContext['tools'];
     get(name: 'fs'): PreflightContext['fs'];
@@ -163,7 +176,7 @@ interface PluginContext extends RouterHostContext {
 export const name = PLUGIN_ID;
 export const inject = ['agents', 'tools', 'skills', 'systemPrompt', 'workingDirectory', 'sessionController'];
 
-export function apply(ctx: PluginContext): void {
+export async function apply(ctx: PluginContext): Promise<void> {
     const store = new RouterStore();
     const states = new Map<string, RouterState>();
     const feedbackByStep = new WeakMap<object, Map<string, PendingFeedback>>();
@@ -191,7 +204,25 @@ export function apply(ctx: PluginContext): void {
         }
     };
 
-    const initializeAgent = async ({ agent, source, signal }: AgentCreatedEvent): Promise<void> => {
+    const bindings = new Map<RouterAgent, AgentBinding>();
+    const failures = new WeakMap<RouterAgent, string>();
+    let stopped = false;
+    const detach = async (agent: RouterAgent): Promise<void> => {
+        const binding = bindings.get(agent);
+        bindings.delete(agent);
+        if (states.get(agent.id)?.agent === agent) states.delete(agent.id);
+        await binding?.dispose?.();
+    };
+    ctx.effect(
+        () => async () => {
+            stopped = true;
+            await Promise.all(Array.from(bindings.keys(), detach));
+        },
+        'agents-router: agents'
+    );
+
+    const bind = async ({ agent, source, signal }: AgentCreatedEvent, binding: AgentBinding): Promise<void> => {
+        const current = () => bindings.get(agent) === binding && !signal?.aborted;
         try {
             signal?.throwIfAborted();
             const headerCwd = agent.session.header.cwd;
@@ -206,6 +237,7 @@ export function apply(ctx: PluginContext): void {
                 return;
             }
 
+            if (!current()) return;
             const state: RouterState = {
                 agent,
                 sessionId: agent.session.id,
@@ -224,11 +256,16 @@ export function apply(ctx: PluginContext): void {
                 lastLoggedDiagKeys: new Set(),
                 invalidateSkills: () => {}
             };
-            states.set(agent.id, state);
-
-            if (source === 'startup' || source === 'clear') {
+            const { createdAt } = agent.session.header;
+            const loaded = source === 'startup' || source === 'clear' ? undefined : await store.loadSession(state.sessionId, projectRoot);
+            if (!current()) return;
+            // При включении во время agent/created список уже содержит нового агента, но событие могло пройти без Router.
+            if (source === 'resume' && loaded?.missing)
+                state.restoreWarning = 'session workset was missing; restored as an empty project workset';
+            const changedSession = loaded?.state.createdAt !== undefined && loaded.state.createdAt !== createdAt;
+            if (!loaded || (createdAt !== undefined && (loaded.missing || changedSession))) {
                 try {
-                    const reset = await store.resetSession(state.sessionId, projectRoot);
+                    const reset = await store.resetSession(state.sessionId, projectRoot, createdAt);
                     state.activePaths = reset.state.activePaths;
                 } catch (error) {
                     state.activePaths = [];
@@ -237,109 +274,127 @@ export function apply(ctx: PluginContext): void {
                     state.restoreWarning = `new-session workset reset could not be persisted: ${message}`;
                 }
             } else {
-                const loaded = await store.loadSession(state.sessionId, projectRoot);
                 if (loaded.warning) state.restoreWarning = loaded.warning;
-                if (source === 'resume' && loaded.missing)
-                    state.restoreWarning = 'session workset was missing; restored as an empty project workset';
                 state.activePaths = loaded.state.activePaths;
             }
 
+            if (!current()) return;
             await refreshState(scopedContext, store, state);
+            if (!current()) return;
             await recordAudit(state, store, {
                 event: source === 'clear' ? 'reset' : `session_init (source="${source}")`,
                 workset: state.activePaths.length ? `[${state.activePaths.join(', ')}]` : '[] (empty)',
                 diagnostics: [...state.runtimeDiagnostics.values()].map(item => ({ ...item, path: item.path ?? item.target ?? '' }))
             });
-            agent.ctx.systemPrompt.context({
-                name: AREA_CONTEXT,
-                order: AREA_CONTEXT_ORDER,
-                text: () => state.areaText,
-                required: true,
-                interpolate: false
-            });
-            agent.ctx.systemPrompt.context({
-                name: RULE_CONTEXT,
-                order: RULE_CONTEXT_ORDER,
-                text: () => state.text,
-                required: true,
-                interpolate: false
-            });
-            agent.ctx.systemPrompt.section({
-                name: USAGE_SECTION,
-                order: USAGE_SECTION_ORDER,
-                interpolate: false,
-                text: 'Project instructions are selected from the session project root and the current router workset. Use built-in file tools for project files; before a terminal or other opaque tool accesses project files, call agents_router_paths(action="add", paths=[...]) first. If a file operation is denied because instructions were refreshed, read the current runtime context and re-plan; do not repeat the same call unchanged.'
-            });
+            if (!current()) return;
+            // Дочерняя область агента снимается и при отключении Router, не затрагивая другие плагины агента.
+            const fiber = agent.ctx.inject(['systemPrompt', 'skills', 'tools'], scope => {
+                scope.systemPrompt.context({
+                    name: AREA_CONTEXT,
+                    order: AREA_CONTEXT_ORDER,
+                    text: () => state.areaText,
+                    required: true,
+                    interpolate: false
+                });
+                scope.systemPrompt.context({
+                    name: RULE_CONTEXT,
+                    order: RULE_CONTEXT_ORDER,
+                    text: () => state.text,
+                    required: true,
+                    interpolate: false
+                });
+                scope.systemPrompt.section({
+                    name: USAGE_SECTION,
+                    order: USAGE_SECTION_ORDER,
+                    interpolate: false,
+                    text: 'Project instructions are selected from the session project root and the current router workset. Use built-in file tools for project files; before a terminal or other opaque tool accesses project files, call agents_router_paths(action="add", paths=[...]) first. If a file operation is denied because instructions were refreshed, read the current runtime context and re-plan; do not repeat the same call unchanged.'
+                });
 
-            state.invalidateSkills = await registerSkillsProvider(agent, ctx, projectRoot, store, items =>
-                reportDiagnostics(scopedContext, store, state, items)
-            );
-            agent.ctx.tools.register(makePathTool(scopedContext, store, state, { refreshState, currentDirectory }));
+                state.invalidateSkills = registerSkillsProvider(scope, ctx, projectRoot, store, items =>
+                    reportDiagnostics(scopedContext, store, state, items)
+                );
+                scope.tools.register(makePathTool(scopedContext, store, state, { refreshState, currentDirectory }));
 
-            agent.ctx.on(
-                'system-prompt/assemble',
-                async (_assembly, _context, next) => {
-                    state.invalidateSkills();
-                    await refreshState(scopedContext, store, state);
-                    await recordAudit(state, store, {
-                        event: 'prompt_assemble',
-                        workset: `unchanged (${state.activePaths.length} paths)`,
-                        diagnostics: [...state.runtimeDiagnostics.values()].map(item => ({ ...item, path: item.path ?? item.target ?? '' }))
-                    });
-                    const result = await next();
-                    const texts = new Map([
-                        [AREA_CONTEXT, state.areaText],
-                        [RULE_CONTEXT, state.text]
-                    ]);
-                    const contexts = result.contexts.map(item => {
-                        const text = texts.get(item.name);
-                        return text === undefined ? item : { ...item, text, interpolate: false };
-                    });
-                    for (const [contextName, text] of texts) {
-                        if (text && !contexts.some(item => item.name === contextName))
-                            contexts.push({ name: contextName, text, interpolate: false });
-                    }
-                    return { ...result, contexts };
-                },
-                { prepend: true }
-            );
+                scope.on(
+                    'system-prompt/assemble',
+                    async (_assembly, _context, next) => {
+                        state.invalidateSkills();
+                        await refreshState(scopedContext, store, state);
+                        await recordAudit(state, store, {
+                            event: 'prompt_assemble',
+                            workset: `unchanged (${state.activePaths.length} paths)`,
+                            diagnostics: [...state.runtimeDiagnostics.values()].map(item => ({
+                                ...item,
+                                path: item.path ?? item.target ?? ''
+                            }))
+                        });
+                        const result = await next();
+                        if (bindings.get(agent) !== binding) return result;
+                        const texts = new Map([
+                            [AREA_CONTEXT, state.areaText],
+                            [RULE_CONTEXT, state.text]
+                        ]);
+                        const contexts = result.contexts.map(item => {
+                            const text = texts.get(item.name);
+                            return text === undefined ? item : { ...item, text, interpolate: false };
+                        });
+                        for (const [contextName, text] of texts) {
+                            if (text && !contexts.some(item => item.name === contextName))
+                                contexts.push({ name: contextName, text, interpolate: false });
+                        }
+                        return { ...result, contexts };
+                    },
+                    { prepend: true }
+                );
 
-            agent.ctx.on(
-                'agent/pre-step',
-                async (_payload, next) => {
-                    state.invalidateSkills();
-                    const decision = await next();
-                    if (decision.kind !== 'enter' || !state.settings.redirectRootInstructionFiles || !state.snapshot?.areasConfigValid)
-                        return decision;
-                    const messages = filterRootInstructionMessages(decision.messages, state.settings.rootInstructionFileNames);
-                    return messages === decision.messages ? decision : { ...decision, messages };
-                },
-                { prepend: true }
-            );
+                scope.on(
+                    'agent/pre-step',
+                    async (_payload, next) => {
+                        state.invalidateSkills();
+                        const decision = await next();
+                        if (
+                            bindings.get(agent) !== binding ||
+                            decision.kind !== 'enter' ||
+                            !state.settings.redirectRootInstructionFiles ||
+                            !state.snapshot?.areasConfigValid
+                        )
+                            return decision;
+                        const messages = filterRootInstructionMessages(decision.messages, state.settings.rootInstructionFileNames);
+                        return messages === decision.messages ? decision : { ...decision, messages };
+                    },
+                    { prepend: true }
+                );
+            });
+            binding.dispose = fiber.dispose;
+            await fiber.await();
+            if (current()) {
+                failures.delete(agent);
+                states.set(agent.id, state);
+            }
         } catch (error) {
-            if (signal?.aborted) return;
+            if (!current()) return;
+            await binding.dispose?.();
+            delete binding.dispose;
+            if (!current()) return;
             const detail = error instanceof Error ? error.message : String(error);
             const message = `plugin initialization failed: ${detail}`;
-            const state = states.get(agent?.id);
-            if (state) {
-                const item = {
-                    code: 'initialization',
-                    path: state.projectRoot,
-                    message,
-                    key: `initialization:${state.projectRoot}:${message}`
-                };
-                state.runtimeDiagnostics.set(item.key, item);
-                state.text = [state.text, `Router warning: ${message}`].filter(Boolean).join('\n\n');
-                try {
-                    await reportDiagnostics(scopedContext, store, state, [item]);
-                } catch {}
-            }
+            failures.set(agent, message);
             logger.error(`agents-router: ${message}`);
+        } finally {
+            if (bindings.get(agent) === binding && (!binding.dispose || signal?.aborted)) await detach(agent);
         }
     };
+    const initializeAgent = async (event: AgentCreatedEvent): Promise<void> => {
+        if (stopped) return;
+        const existing = bindings.get(event.agent);
+        if (existing) return existing.ready;
+        const binding: AgentBinding = { ready: Promise.resolve() };
+        bindings.set(event.agent, binding);
+        binding.ready = bind(event, binding);
+        await binding.ready;
+    };
     ctx.on('agent/created', initializeAgent);
-
-    ctx.on('agent/disposed', ({ agent }) => states.delete(agent.id));
+    ctx.on('agent/disposed', ({ agent }) => detach(agent));
 
     const targets = new PreflightTargets();
     ctx.on('tools/pre-execute', createPreflightHook(scopedContext, store, states, feedbackByStep, targets));
@@ -379,14 +434,20 @@ export function apply(ctx: PluginContext): void {
         if (state && exec.parent === undefined) state.blockedRoots.delete(exec.callId);
     });
 
+    await Promise.all(ctx.agents.list().map(agent => initializeAgent({ agent, source: 'resume' })));
+    const stateForSession = async (sessionId: string) => {
+        const agent = ctx.agents.list().find(item => item.session.id === sessionId);
+        const failure = agent && failures.get(agent);
+        return failure ? { ok: false, status: 503, error: failure } : readRouterState(scopedContext, store, states, sessionId);
+    };
     ctx.inject(['webServer'], scope => {
         const actions = {
-            state: (sessionId: string) => readRouterState(scopedContext, store, states, sessionId),
+            state: stateForSession,
             reinitialize: async (sessionId: string) => {
                 const agent = ctx.agents.list().find(item => item.session.id === sessionId);
                 if (!agent) return { ok: false, status: 404, error: 'session is not active in this DSH process' };
-                if (!states.has(agent.id)) await initializeAgent({ agent, source: 'resume' });
-                return readRouterState(scopedContext, store, states, sessionId);
+                await initializeAgent({ agent, source: 'resume' });
+                return stateForSession(sessionId);
             },
             saveSettings: (sessionId: string, settings: Record<string, unknown>) =>
                 saveRouterSettings(scopedContext, store, states, sessionId, settings),
