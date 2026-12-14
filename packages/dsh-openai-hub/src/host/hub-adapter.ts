@@ -34,8 +34,6 @@ const failureDescriptions = new Map([
     ['CONTEXT_WINDOW_EXCEEDED', 'request exceeds the model context window'],
     ['EMPTY_RESPONSE', 'model returned an empty response'],
     ['STREAM_CLOSED', 'response stream closed before completion'],
-    ['INVALID_TOOL_ARGUMENTS', 'model returned invalid tool arguments'],
-    ['MALFORMED_RESPONSE', 'model returned an invalid response'],
     ['REQUEST_HEADERS', 'could not prepare request headers'],
     ['IMAGE_OFFLOAD_REQUIRED', 'request exceeds the image size or count limit; send fewer images'],
     ['IMAGE_REQUEST_TOO_LARGE', 'an image is still too large after resizing; use a smaller image'],
@@ -62,8 +60,25 @@ function failureReason({ message }: LlmFailure, detail: Partial<OpenAIHubLogEven
     return undefined;
 }
 
+function toolFailureMessage(message: string) {
+    const match = /^Tool call "([\w.-]+)": ([^\r\n]*)/.exec(message);
+    if (!match) return 'model returned invalid tool arguments';
+    const [, name, reason] = match;
+    // V8 иногда цитирует вход прямо в первой строке, до блока Received arguments.
+    const positioned = /^[^"\r\n]+ in JSON at position \d+(?: \(line \d+ column \d+\))?$/;
+    const description =
+        reason &&
+        (positioned.test(reason) || reason === 'Tool arguments must be a JSON object' || reason === 'Unexpected end of JSON input')
+            ? reason
+            : 'Invalid JSON in tool arguments';
+    return `Tool call "${name}": ${description}`;
+}
+
 function failureMessage(failure: LlmFailure, httpStatus: number | undefined, reason: OpenAIHubLogEvent['failureReason']) {
     const message = failure.message.replace(/^OpenAI Hub:\s+/i, '');
+    if (failure.code === 'INVALID_TOOL_ARGUMENTS') return toolFailureMessage(message);
+    if (failure.code === 'MALFORMED_RESPONSE') return 'model returned an invalid response';
+    if (message.startsWith('Invalid Codex SSE JSON:')) return 'Invalid Codex SSE JSON';
     if (message.trim()) return message;
     const status = httpStatus && httpStatus >= 400 ? `HTTP ${httpStatus}` : '';
     const description = reason === 'proxy_auth_required' ? 'proxy authentication required' : failureDescriptions.get(failure.code);
@@ -71,10 +86,11 @@ function failureMessage(failure: LlmFailure, httpStatus: number | undefined, rea
 }
 
 function publicRequestFailure(failure: LlmFailure, message: string): LlmFailure {
-    const { code, status, providerRetryAfterMs, offloadImages } = failure;
+    const { code, status, requestId, providerRetryAfterMs, offloadImages } = failure;
     return {
         code,
         message: `OpenAI Hub: ${message}`,
+        ...(requestId === undefined ? {} : { requestId }),
         ...(status === undefined ? {} : { status }),
         ...(providerRetryAfterMs === undefined ? {} : { providerRetryAfterMs }),
         ...(offloadImages === undefined ? {} : { offloadImages })
@@ -236,12 +252,20 @@ export class HubAdapter extends LlmAdapter {
             const failureCode = ProviderFailureCodeSchema.safeParse(failure.code);
             const httpStatus = detail.httpStatus ?? failureStatus(failure);
             const reason = failureReason(failure, { ...detail, httpStatus });
-            const message = failureMessage(failure, httpStatus, reason);
+            const message = detail.message?.replace(/^OpenAI Hub:\s+(?=\S)/i, '') ?? failureMessage(failure, httpStatus, reason);
+            let error = detail.error ?? exception;
+            if (error && error === exception && message !== failure.message) {
+                // У LlmError исходные аргументы также находятся в failure и в заголовке стека.
+                const copy = LlmError.fromFailure({ code: failure.code, message }, { cause: error.cause });
+                copy.name = error.name;
+                if (error.stack?.includes(error.message)) copy.stack = error.stack.replace(error.message, () => message);
+                error = copy;
+            }
             await this.logging({
                 ...request,
                 ...detail,
                 message,
-                error: detail.error ?? exception,
+                error,
                 phase: 'failed',
                 errorCode: 'request_failed',
                 failureSource,
@@ -255,7 +279,7 @@ export class HubAdapter extends LlmAdapter {
         await this.logging({ ...request, phase: 'started' });
         try {
             const stream = observeRequest(open, snapshot => {
-                detail = snapshot;
+                detail = snapshot.requestStage ? snapshot : { ...detail, ...snapshot };
             });
             for await (const chunk of stream) {
                 if (chunk.type === 'finish' && (chunk.reason.kind === 'error' || chunk.reason.kind === 'aborted')) {

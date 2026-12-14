@@ -12,7 +12,7 @@ import {
 } from '@deepseek-ai/dsh-attachment';
 import type { CredentialRef } from '@deepseek-ai/dsh-credentials';
 import { credentialRef } from '@deepseek-ai/dsh-credentials';
-import type { LlmAdapter, StreamChunk } from '@deepseek-ai/dsh-llm';
+import { type LlmAdapter, LlmError, type StreamChunk } from '@deepseek-ai/dsh-llm';
 import { PiAiAdapter } from '@deepseek-ai/dsh-llm-pi-ai';
 import type { AssistantMessage, AuthInteraction, Provider } from '@earendil-works/pi-ai';
 import { createAssistantMessageEventStream } from '@earendil-works/pi-ai';
@@ -568,9 +568,9 @@ describe('OpenAI Hub host integration', () => {
     });
 
     it.each([
-        ['INVALID_TOOL_ARGUMENTS', true],
-        ['MALFORMED_RESPONSE', false]
-    ] as const)('preserves %s, the DSH retry decision and the provider diagnostic', async (code, retry) => {
+        ['INVALID_TOOL_ARGUMENTS', true, 'model returned invalid tool arguments'],
+        ['MALFORMED_RESPONSE', false, 'model returned an invalid response']
+    ] as const)('preserves %s and the DSH retry decision without raw data', async (code, retry, description) => {
         const work = config('work', 'account-work');
         const host = harness({ [work.credentialKey]: oauth('account-work') });
         onTestFinished(host.dispose);
@@ -593,11 +593,34 @@ describe('OpenAI Hub host integration', () => {
         onTestFinished(() => spy.mockRestore());
         const chunks: StreamChunk[] = [];
         for await (const chunk of adapter.stream({ provider: ProviderRoute, model: 'work/gpt-alpha', messages: [] })) chunks.push(chunk);
-        expect(chunks).toEqual([
-            { type: 'finish', reason: { kind: 'error', failure: { code, message: 'OpenAI Hub: private provider diagnostic' } } }
-        ]);
-        expect(mocks.hostLog.mock.calls.at(-1)?.[0].message).toBe('private provider diagnostic');
+        expect(chunks).toEqual([{ type: 'finish', reason: { kind: 'error', failure: { code, message: `OpenAI Hub: ${description}` } } }]);
+        expect(mocks.hostLog.mock.calls.at(-1)?.[0].message).toBe(description);
         expect(spy).toHaveBeenCalledOnce();
+    });
+
+    it('retains the transport cause and code when replacing a protocol exception', async () => {
+        const work = config('work', 'account-work');
+        const host = harness({ [work.credentialKey]: oauth('account-work') });
+        onTestFinished(host.dispose);
+        const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+        void new OpenAICodexAuthService(host.ctx, { accounts: [work] });
+        const cause = Object.assign(new Error('connection lost'), { code: 'ECONNRESET' });
+        const failure = new LlmError('body-only', 'MALFORMED_RESPONSE', { cause });
+        const spy = vi.spyOn(PiAiAdapter.prototype, 'prepareCall').mockResolvedValueOnce({
+            model: { provider: ProviderRoute, id: 'gpt-alpha', name: 'Alpha' },
+            stream: () => {
+                throw failure;
+            }
+        });
+        onTestFinished(() => spy.mockRestore());
+        const stream = registeredAdapter(host).stream({ provider: ProviderRoute, model: 'work/gpt-alpha', messages: [] });
+        await expect(stream[Symbol.asyncIterator]().next()).rejects.toMatchObject({
+            code: 'MALFORMED_RESPONSE',
+            message: 'OpenAI Hub: model returned an invalid response'
+        });
+        const error = mocks.hostLog.mock.calls.at(-1)?.[0].error;
+        expect(error).toMatchObject({ code: 'MALFORMED_RESPONSE', cause, message: 'model returned an invalid response' });
+        expect(error?.stack).not.toContain('body-only');
     });
 
     it('keeps the sign-in error when credential resolution fails before streaming', async () => {
