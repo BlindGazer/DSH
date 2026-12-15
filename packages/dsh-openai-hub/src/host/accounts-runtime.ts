@@ -168,7 +168,7 @@ export class AccountsRuntime {
     constructor(
         private readonly ctx: Context,
         config: z.infer<typeof Config>,
-        private readonly logging: HubLogger,
+        private readonly localLogger: HubLogger,
         private readonly usageCache = new UsageCache(profileDirectory(ctx))
     ) {
         this.credentials = new AccountCredentials(ctx);
@@ -211,6 +211,10 @@ export class AccountsRuntime {
             'openai-hub: cancel stale operations'
         );
     }
+    // При откате редактор может заменить Host повторно до завершения исходного вызова.
+    get logging(): HubLogger {
+        return this.replacement?.logging ?? this.localLogger;
+    }
     current(account: AccountRuntime, label = account.config.accountLabel): boolean {
         return !this.disposed && account.active && this.accounts.includes(account) && account.config.accountLabel === label;
     }
@@ -247,7 +251,8 @@ export class AccountsRuntime {
         if (edit.current !== this) edit.current.refreshMissingCatalogs();
         return edit.current;
     }
-    private finishHandoff(): void {
+    // Передача состояния при HMR обращается к экземпляру предыдущей версии класса.
+    finishHandoff(): void {
         this.remounting = undefined;
         if (this.disposed) {
             for (const account of this.accounts) cancelUsage(account);
@@ -865,7 +870,7 @@ export class AccountsRuntime {
                     const remoteCatalog = await requestCatalog(credential, hubFetch, diagnostic => {
                         void this.logging({
                             event: 'catalog_refresh',
-                            phase: 'completed',
+                            phase: 'response_received',
                             operation: 'refreshCatalog',
                             endpoint: diagnostic.endpoint,
                             httpStatus: diagnostic.httpStatus,

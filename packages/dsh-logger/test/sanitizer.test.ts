@@ -19,6 +19,9 @@ describe('mandatory logging rules', () => {
         'cookie=omit; sid=omit',
         'OAuth callback failed: {"code":"omit","state":"omit"}',
         'OAuth callback failed: {"code":"omit"}',
+        'oauth_callback_invalid: {"code":"omit"}',
+        'oauth2_callback_invalid: {"code":"omit"}',
+        'oauth_callback_invalid: {"code":"omit","state":"omit"}',
         'Bad JSON\n\nReceived arguments:\n{\n    at omit\n}',
         '{"access_token":["omit"]}',
         '{"credential":{"value":"omit"}}',
@@ -48,11 +51,24 @@ describe('mandatory logging rules', () => {
         expect(sanitizeText(text)).toBe(text.replaceAll('omit', '[Redacted]'));
     });
 
+    it('masks callback codes in a cause and its stack without losing network diagnostics', () => {
+        const message = 'oauth_callback_invalid: {"code":"omit","network":{"code":"UND_ERR_SOCKET"}}';
+        const cause = Object.assign(new Error(message), { code: 'ECONNRESET' });
+        cause.stack = `Error: ${message}\n    at login (example:12:8)`;
+        const masked = message.replace('omit', '[Redacted]');
+
+        expect(sanitizeValue(new Error('Login failed', { cause }))).toMatchObject({
+            cause: { code: 'ECONNRESET', message: masked, stack: `Error: ${masked}\n    at login (example:12:8)` }
+        });
+    });
+
     it('preserves actual diagnostics and code assignments', () => {
         const text = 'Failed to extract accountId from token; code=ECONNREFUSED state=failed';
         expect(sanitizeText(text)).toBe(text);
         const socket = 'Connection callback failed: {"code":"ECONNRESET"}';
         expect(sanitizeText(socket)).toBe(socket);
+        const network = 'oauth_network_error: {"code":"ECONNRESET"}';
+        expect(sanitizeText(network)).toBe(network);
         const nested = 'OAuth callback failed: {"network":{"code":"ECONNREFUSED"}}';
         expect(sanitizeText(nested)).toBe(nested);
         const mixed = 'OAuth callback failed: {"code":"omit","network":{"name":"Error","code":"UND_ERR_SOCKET"}}';

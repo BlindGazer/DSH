@@ -13,7 +13,7 @@ export function measurePanel() {
         const limits = bounds(styles.modelsUsageIndicators);
         const actions = bounds(styles.modelsUsageActions);
         const identity = bounds(styles.accountName);
-        const rings = row.querySelectorAll('.dsh-circular-progress');
+        const rings = row.querySelectorAll(`.${styles.quotaIndicator} > svg`);
         if (!bar || !metrics || !limits || !actions || !identity || !group || !width) return 'N/A';
         const narrow = width < 540;
         const centered = Math.abs(group.left - metrics.left - (metrics.right - limits.right)) < 1;

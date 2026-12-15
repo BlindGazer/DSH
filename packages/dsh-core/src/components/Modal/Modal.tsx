@@ -1,6 +1,7 @@
 import { createElement, Fragment, type ReactNode, useEffect, useRef } from 'react';
 
 import { TestId } from '../../constants/testId.ts';
+import styles from '../../theme/coreStyles.module.scss';
 import { cx } from '../../utils/classNames.ts';
 import CloseIcon from '../icons/CloseIcon.tsx';
 import { Tooltip } from '../Tooltip/Tooltip.tsx';
@@ -18,6 +19,9 @@ export interface ModalProps {
     readonly closeLabel?: string;
     readonly backdropClassName?: string;
     readonly cardClassName?: string;
+    readonly headerClassName?: string | undefined;
+    readonly bodyClassName?: string | undefined;
+    readonly footerClassName?: string | undefined;
     readonly children: ReactNode;
 }
 
@@ -34,6 +38,9 @@ export function Modal({
     closeLabel = 'Close',
     backdropClassName,
     cardClassName,
+    headerClassName,
+    bodyClassName,
+    footerClassName,
     children
 }: ModalProps) {
     const dialogRef = useRef<HTMLDivElement | undefined>(undefined);
@@ -85,25 +92,25 @@ export function Modal({
     if (!open) return createElement(Fragment);
 
     return (
-        <div data-testid={TestId.Common.ModalBackdrop} className={cx('dsh-modal-backdrop', 'ar-modal', backdropClassName)}>
-            <button type="button" className="dsh-modal-backdrop-control" tabIndex={-1} onClick={onClose} />
+        <div data-testid={TestId.Common.ModalBackdrop} className={cx(styles['dsh-modal-backdrop'], backdropClassName)}>
+            <button type="button" className={styles['dsh-modal-backdrop-control']} tabIndex={-1} onClick={onClose} />
             <div
                 ref={element => {
                     dialogRef.current = element ?? undefined;
                 }}
                 tabIndex={-1}
                 data-testid={TestId.Common.ModalCard}
-                className={cx('dsh-modal-card', 'ar-modal-card', cardClassName)}>
+                className={cx(styles['dsh-modal-card'], cardClassName)}>
                 {title !== undefined || headerExtra !== undefined ? (
-                    <div className="dsh-modal-header">
-                        <div className="dsh-modal-title">{title}</div>
-                        <div className="dsh-modal-actions ar-settings-header-right">
+                    <div className={cx(styles['dsh-modal-header'], headerClassName)}>
+                        <div className={styles['dsh-modal-title']}>{title}</div>
+                        <div className={styles['dsh-modal-actions']}>
                             {headerExtra}
                             <Tooltip content={closeLabel} triggerElement="span" side="bottom">
                                 <button
                                     type="button"
                                     data-testid={TestId.Common.ModalClose}
-                                    className="dsh-modal-close"
+                                    className={styles['dsh-modal-close']}
                                     aria-label={closeLabel}
                                     onClick={onClose}>
                                     <CloseIcon size={16} />
@@ -113,8 +120,8 @@ export function Modal({
                     </div>
                 ) : undefined}
                 {description}
-                <div className="dsh-modal-body">{children}</div>
-                {footer !== undefined ? <div className="dsh-modal-footer">{footer}</div> : undefined}
+                <div className={cx(styles['dsh-modal-body'], bodyClassName)}>{children}</div>
+                {footer !== undefined ? <div className={cx(styles['dsh-modal-footer'], footerClassName)}>{footer}</div> : undefined}
             </div>
         </div>
     );

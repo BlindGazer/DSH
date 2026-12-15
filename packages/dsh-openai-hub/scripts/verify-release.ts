@@ -32,7 +32,8 @@ for (const requiredFile of ['README.md', 'LICENSE', 'cordis.patch.yml', 'docs/Se
     await access(resolve(packageRoot, requiredFile));
 }
 
-const exportTargets = Object.values(packageJson.exports).flatMap(entry => (typeof entry === 'string' ? [entry] : Object.values(entry)));
+const exportsMap: Record<string, string | Record<string, string>> = packageJson.exports;
+const exportTargets = Object.values(exportsMap).flatMap(entry => (typeof entry === 'string' ? [entry] : Object.values(entry)));
 for (const target of exportTargets) {
     if (target.includes('*')) {
         const matches = await Array.fromAsync(glob(target, { cwd: packageRoot }));

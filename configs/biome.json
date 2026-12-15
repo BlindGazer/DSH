@@ -1,15 +1,15 @@
 {
     "root": false,
-    "$schema": "https://biomejs.dev/schemas/2.6.10/schema.json",
+    "$schema": "https://biomejs.dev/schemas/2.6.11/schema.json",
     "files": {
         "ignoreUnknown": true,
         "includes": [
-            "packages/**/src/**/*",
-            "packages/**/*.scss",
-            "packages/**/test/**/*",
-            "packages/**/scripts/**/*",
-            "scripts/**/*",
-            "configs/**/*"
+            "**/packages/**/src/**/*",
+            "**/packages/**/*.scss",
+            "**/packages/**/test/**/*",
+            "**/packages/**/scripts/**/*",
+            "**/scripts/**/*",
+            "**/configs/**/*"
         ]
     },
     "formatter": {

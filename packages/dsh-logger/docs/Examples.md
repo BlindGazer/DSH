@@ -18,10 +18,10 @@ const logger = createOptionalLogger(context, '@example/logger-demo');
 logger.record({ event: 'logger-check', level: 'info' });
 ```
 
-В каталоге, указанном как **Фактический путь**, откройте `@example-logger-demo.jsonl`. Если это первая запись в файле, его первая строка должна быть таким JSON-объектом:
+В каталоге, указанном как **Фактический путь**, откройте `@example-logger-demo.jsonl`. Первая запись выглядит так, но в `timestamp` будет ваше время записи в UTC:
 
 ```json
-{"event":"logger-check","level":"info","packageName":"@example/logger-demo","source":"host"}
+{"timestamp":"2026-03-04T05:06:07.008Z","event":"logger-check","level":"info","packageName":"@example/logger-demo","source":"host"}
 ```
 
 Если файл уже содержал записи, ищите `logger-check` среди новых строк. До первого подходящего события отсутствие файла ожидаемо.

@@ -2,7 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { checkArchive, getReleaseViolation } from './release-content-policy.ts';
 
 function inspect(files: Record<string, string>, name = 'dsh-workspace-manager') {
-    return checkArchive(name, Object.keys(files), path => files[path]);
+    return checkArchive(name, Object.keys(files), path => {
+        const content = files[path];
+        if (content === undefined) throw new Error(`Missing fixture: ${path}`);
+        return content;
+    });
 }
 
 function plugin(name = 'dsh-workspace-manager', entry = './lib/index.js') {
@@ -11,7 +15,7 @@ function plugin(name = 'dsh-workspace-manager', entry = './lib/index.js') {
         'package.json': JSON.stringify({
             name: `@kalex/${name}`,
             main,
-            engines: { dsh: '>=0.3.0-rc.1' },
+            engines: { dsh: '>=0.3.0-rc.2' },
             dsh: { bundle: { patch: './cordis.patch.yml' }, client: { platform: 'web' } },
             exports: { '.': main, './client': { default: './lib/client.js' }, './cordis.patch.yml': './cordis.patch.yml' }
         }),
@@ -30,9 +34,9 @@ describe('archive contract', () => {
         expect(inspect(plugin(name, entry), name).name).toBe(`@kalex/${name}`);
     });
 
-    it.each(['>=0.2.2-rc.5', '>=0.3.0', '*'])('rejects engine %s', range => {
+    it.each(['>=0.2.2-rc.5', '>=0.3.0-rc.1', '>=0.3.0', '*'])('rejects engine %s', range => {
         const files = plugin();
-        expect(() => inspect({ ...files, 'package.json': files['package.json'].replace('>=0.3.0-rc.1', range) })).toThrow(
+        expect(() => inspect({ ...files, 'package.json': files['package.json'].replace('>=0.3.0-rc.2', range) })).toThrow(
             'invalid plugin manifest'
         );
     });

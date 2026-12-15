@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import styles from '../../theme/coreStyles.module.scss';
 import { cx } from '../../utils/classNames.ts';
 import type { TooltipSide } from './tooltip-placement.ts';
 import { useTooltip } from './useTooltip.ts';
@@ -38,14 +39,14 @@ export function Tooltip({
         triggerElement === 'span' || triggerMode === 'click' ? (
             <span {...triggerProps}>{children}</span>
         ) : (
-            <button type="button" className={cx('dsh-tooltip-trigger', triggerClassName)} {...triggerProps}>
+            <button type="button" className={cx(styles['dsh-tooltip-trigger'], triggerClassName)} {...triggerProps}>
                 {children}
             </button>
         );
     const panel = portalTarget ? (
         <span
             ref={bubble}
-            className={cx('dsh-tooltip-content', portal === 'body' ? 'dsh-core-root' : undefined, contentClassName)}
+            className={cx(styles['dsh-tooltip-content'], portal === 'body' ? 'dsh-core-root' : undefined, contentClassName)}
             data-theme={portal === 'body' ? (portalTarget.getAttribute('data-theme') ?? undefined) : undefined}
             // Положение портала известно только после измерения перенесенного текста.
             style={positioned ? { left: positioned.left, top: positioned.top } : { left: 0, top: 0, visibility: 'hidden' }}>
@@ -53,7 +54,7 @@ export function Tooltip({
         </span>
     ) : undefined;
     return (
-        <span ref={anchor} className={cx('dsh-tooltip', className)} data-testid={testId}>
+        <span ref={anchor} className={cx(styles['dsh-tooltip'], className)} data-testid={testId}>
             {trigger}
             {portal && portalTarget ? createPortal(panel, portal === 'body' ? document.body : portalTarget) : panel}
         </span>

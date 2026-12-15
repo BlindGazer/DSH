@@ -1,4 +1,4 @@
-import { lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs';
+import { lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 
 export const repository = realpathSync(resolve(import.meta.dirname, '..'));
@@ -15,16 +15,6 @@ export function localDirectory(...parts: string[]): string {
         }
     }
     return directory;
-}
-
-// При частичной сборке Vite перезаписывает существующие файлы без очистки lib.
-export function buildDirectory(...parts: string[]): string {
-    const path = localDirectory(...parts);
-    for (const entry of readdirSync(path, { recursive: true, withFileTypes: true })) {
-        const file = join(entry.parentPath, entry.name);
-        if (entry.isSymbolicLink() || (entry.isFile() && lstatSync(file).nlink !== 1)) throw new Error(`Linked build output: ${file}`);
-    }
-    return path;
 }
 
 export function createTemporary(kind: 'tests' | 'scripts') {
@@ -77,7 +67,6 @@ function localEnvironment(path: string) {
         XDG_CACHE_HOME: cache,
         DSH_HOME: join(path, '.dsh'),
         DSH_PROFILE_PATH: join(path, '.dsh', 'profiles', 'test'),
-        pnpm_config_verify_deps_before_run: 'false',
         pnpm_config_update_notifier: 'false',
         pnpm_config_cache_dir: join(cache, 'pnpm'),
         pnpm_config_store_dir: join(path, 'store'),

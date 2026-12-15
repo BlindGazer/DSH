@@ -1,14 +1,17 @@
 import assert from 'node:assert/strict';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { configureScriptEnvironment } from './temporary.ts';
+import { build, loadConfigFromFile } from 'vite';
 
-configureScriptEnvironment();
-const { build, loadConfigFromFile } = await import('vite');
-
-interface ClientRegistration {
+interface ClientRegistration<T = object> {
     meta(): { stylesheets: Record<string, { text(context: { asset(reference: string): string }): string }> };
-    factory: (load: (specifier: string) => object) => object;
+    factory: (load: (specifier: string) => object) => T;
+}
+
+function buildOutput(result: Awaited<ReturnType<typeof build>>) {
+    if (Array.isArray(result)) return result.flatMap(item => item.output);
+    assert.ok('output' in result, 'Expected a single build, not a watcher');
+    return result.output;
 }
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -26,14 +29,7 @@ targets.push(
 
 for (const target of targets) {
     const configPath = resolve(root, 'configs/packages', target.name, target.config);
-    const loaded = await loadConfigFromFile(
-        { command: 'build', mode: 'production' },
-        configPath,
-        undefined,
-        undefined,
-        undefined,
-        'native'
-    );
+    const loaded = await loadConfigFromFile({ command: 'build', mode: 'production' }, configPath);
     assert.ok(loaded, configPath);
     let checked = false;
     const result = await build({
@@ -47,7 +43,10 @@ for (const target of targets) {
                 generateBundle(_options, bundle) {
                     const chunks = Object.values(bundle).filter(output => output.type === 'chunk');
                     const modules = chunks.flatMap(chunk => Object.keys(chunk.modules)).map(id => id.replaceAll('\\', '/'));
-                    const externalIds = [...this.getModuleIds()].filter(id => this.getModuleInfo(id)?.isExternal);
+                    // Rolldown не предоставляет isExternal. Внутренние чанки есть в этом же наборе файлов.
+                    const externalIds = chunks
+                        .flatMap(chunk => [...chunk.imports, ...chunk.dynamicImports])
+                        .filter(id => !Object.hasOwn(bundle, id));
                     if (target.name === 'dsh-openai-hub' && target.side === 'host') {
                         for (const peer of ['dsh-credentials', 'dsh-llm', 'dsh-llm-pi-ai', 'dsh-typert-protocol']) {
                             assert.ok(
@@ -129,7 +128,7 @@ for (const target of targets) {
     assert.ok(checked, `${target.name}: no output graph inspected`);
     if (target.side === 'client') {
         // Vite finalizes extracted CSS after ordinary generateBundle hooks.
-        const output = (Array.isArray(result) ? result : [result]).flatMap(item => item.output);
+        const output = buildOutput(result);
         const stylesheet = output.find(item => item.type === 'asset' && item.fileName.endsWith('.css'));
         assert.ok(stylesheet?.type === 'asset' && stylesheet.source.length > 0, `${target.name}: required stylesheet missing`);
         if (target.name !== 'dsh-core') {
@@ -141,13 +140,18 @@ for (const target of targets) {
             });
             assert.equal(registrations.length, 1);
             const [registration] = registrations;
+            assert.ok(registration);
             const sheets = registration.meta().stylesheets;
             const path = `lib/${stylesheet.fileName}`;
             assert.deepEqual(Object.keys(sheets), [path]);
-            const css = sheets[path].text({ asset: reference => reference });
+            const sheet = sheets[path];
+            assert.ok(sheet);
+            const css = sheet.text({ asset: reference => reference });
             assert.equal(css, stylesheet.source);
-            assert.ok(css.includes('--dsh-ui-text:') && css.includes('.dsh-btn{'), `${target.name}: incomplete Core styles`);
-            assert.ok(!registration.factory.toString().includes('.dsh-btn{'), `${target.name}: duplicate Core styles`);
+            const button = /\.[\w-]*dsh-btn[\w-]*\{/;
+            assert.ok(css.includes('--dsh-ui-text:') && button.test(css), `${target.name}: incomplete Core styles`);
+            assert.doesNotMatch(css, /\.dsh-btn\b/, `${target.name}: global Core button`);
+            assert.doesNotMatch(registration.factory.toString(), button, `${target.name}: duplicate Core styles`);
         }
     }
 }
@@ -155,7 +159,7 @@ for (const target of targets) {
 // Build a real public helper with the production client configuration: unrelated core
 // helpers must disappear, and the resulting no-op must execute without DSH or React.
 const configPath = resolve(root, 'configs/packages/dsh-agents-router/vite.config.ts');
-const loaded = await loadConfigFromFile({ command: 'build', mode: 'production' }, configPath, undefined, undefined, undefined, 'native');
+const loaded = await loadConfigFromFile({ command: 'build', mode: 'production' }, configPath);
 assert.ok(loaded);
 const entry = resolve(root, 'packages/dsh-agents-router/.logger-minimal-consumer.js');
 const virtualEntry = '\0logger-minimal-consumer';
@@ -168,27 +172,31 @@ const output = await build({
         {
             name: 'logger-minimal-consumer',
             resolveId(id) {
-                if (id === entry) return virtualEntry;
+                return id === entry ? virtualEntry : null;
             },
             load(id) {
-                if (id === virtualEntry) return "export { NOOP_LOGGER } from '@kalex/dsh-logger-core';";
+                return id === virtualEntry ? "export { NOOP_LOGGER } from '@kalex/dsh-logger-core';" : null;
             }
         }
     ],
     build: {
         ...loaded.config.build,
         write: false,
-        lib: { ...loaded.config.build.lib, entry }
+        lib: { ...loaded.config.build?.lib, entry }
     }
 });
-const chunks = (Array.isArray(output) ? output : [output]).flatMap(result => result.output).filter(item => item.type === 'chunk');
+const chunks = buildOutput(output).filter(item => item.type === 'chunk');
 assert.equal(chunks.length, 1);
 const minimal = chunks[0];
+assert.ok(minimal);
 assert.ok(!Object.keys(minimal.modules).some(id => /factory\.[jt]s$/.test(id)), 'unused facade/binding module must be tree-shaken');
-let api: { NOOP_LOGGER: { record: (record: { event: string }) => void } } | undefined;
+interface MinimalApi {
+    NOOP_LOGGER: { record: (record: { event: string }) => void };
+}
+let api: MinimalApi | undefined;
 const window = {
     __ModuleLoader__: {
-        load({ factory }) {
+        load({ factory }: ClientRegistration<MinimalApi>) {
             api = factory(id => {
                 throw new Error(`Unexpected dependency: ${id}`);
             });
@@ -196,6 +204,7 @@ const window = {
     }
 };
 new Function('window', minimal.code)(window);
+assert.ok(api);
 assert.equal(typeof api.NOOP_LOGGER.record, 'function');
 assert.equal(api.NOOP_LOGGER.record({ event: 'outside-dsh' }), undefined);
 console.log('[source-graph] minimal consumer: no-op works; unrelated binding/facade implementation excluded');

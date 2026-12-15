@@ -9,7 +9,7 @@ export function createHubLogger(logger?: DshLogger): HubLogger {
         try {
             // Старый получатель пишет только data и не должен получить необработанный текст.
             const { message, error, responseJson, ...fields } = event;
-            const data: Record<string, JsonValue> = { timestamp: new Date().toISOString() };
+            const data: Record<string, JsonValue> = {};
             for (const [key, value] of Object.entries(fields)) {
                 if (value !== undefined) data[key] = value;
             }

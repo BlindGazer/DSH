@@ -2,15 +2,14 @@ import { basename, join, resolve } from 'node:path';
 import { repository } from './temporary.ts';
 
 // Пути вывода и конфигурацию задаёт проект, а не дополнительные аргументы pnpm.
-export function checkToolArguments(args: readonly string[], tool: 'vite' | 'vitest') {
+export function checkToolArguments(args: readonly string[]) {
     const allowedConfigs = join(repository, 'configs', 'packages', basename(process.cwd()));
     let configured = false;
     for (const [index, arg] of args.entries()) {
         if (arg === '--config' && !configured) {
             const path = resolve(args[index + 1] ?? '');
             const name = basename(path);
-            const valid = tool === 'vitest' ? name === 'vitest.config.ts' : /^vite\.[a-z.]+\.ts$/.test(name);
-            if (valid && path === join(allowedConfigs, name)) {
+            if (name === 'vitest.config.ts' && path === join(allowedConfigs, name)) {
                 configured = true;
                 continue;
             }

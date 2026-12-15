@@ -4,21 +4,24 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import vm from 'node:vm';
 import type { DshThemeProps } from '@kalex/dsh-core';
+import {
+    assertDetailAction,
+    type ClientRegistration,
+    createReleaseChecks,
+    type SlotRegistration
+} from '../../../scripts/release-checks.ts';
+import type manifest from '../package.json';
+
+function assertFooterLabel(options: SlotRegistration['options']): asserts options is SlotRegistration['options'] & { label: () => string } {
+    assert.equal(typeof options.label, 'function');
+}
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const pkg = JSON.parse(await readFile(resolve(root, 'package.json'), 'utf8'));
+const pkg: typeof manifest = JSON.parse(await readFile(resolve(root, 'package.json'), 'utf8'));
 const patch = await readFile(resolve(root, 'cordis.patch.yml'), 'utf8');
-const failures = [];
-const check = async (label, fn) => {
-    try {
-        await fn();
-        console.log(`OK ${label}`);
-    } catch (error) {
-        failures.push(`${label}: ${error.message}`);
-    }
-};
+const { check, failures } = createReleaseChecks();
 
-const targets = new Set();
+const targets = new Set<string>();
 for (const entry of Object.values(pkg.exports || {})) {
     if (typeof entry === 'string') targets.add(entry);
     else if (entry && typeof entry === 'object') {
@@ -52,13 +55,11 @@ await check('Node entry imports and exports required symbols', async () => {
 const clientPath = resolve(root, 'lib/client.js');
 const clientCode = await readFile(clientPath, 'utf8');
 await check('client bundle parses', () => new vm.Script(clientCode, { filename: clientPath }));
-let registration:
-    | { id: string; factory: (resolveModule: (id: string) => object) => { inject: readonly string[]; apply: (context: object) => void } }
-    | undefined;
+let registration: ClientRegistration | undefined;
 const sandbox = {
     window: {
         __ModuleLoader__: {
-            load: entry => {
+            load: (entry: ClientRegistration) => {
                 registration = entry;
             }
         },
@@ -95,7 +96,7 @@ if (registration) {
     const dom = await import('react-dom');
     const { renderToStaticMarkup } = await import('react-dom/server');
     const client = registration.factory(id => (id === 'react' ? react : id === 'react/jsx-runtime' ? jsxRuntime : dom));
-    const registrations = [];
+    const registrations: SlotRegistration[] = [];
     const effects: Array<() => void> = [];
     const dictionaries = new Map<string, Map<string, Readonly<Record<string, string>>>>();
     let active = 'en';
@@ -114,7 +115,7 @@ if (registration) {
     };
     const slots = {
         inject: (_slot: string, callback: () => (() => void) | undefined) => effect(callback),
-        register: (options, component) => {
+        register: (options: SlotRegistration['options'], component: SlotRegistration['component']) => {
             const entry = { options, component };
             return effect(() => {
                 registrations.push(entry);
@@ -167,18 +168,19 @@ if (registration) {
         const action = registrations.find(
             ({ options }) => options.name === 'plugins.detail.actions' && options.id === 'dsh-proxy-provider-settings-action'
         )?.component;
-        assert.equal(typeof action, 'function');
+        assertDetailAction(action);
         const element = react.createElement(action, { useTheme, subject: { kind: 'row', pkg: { name: '@other/plugin' } } });
         assert.equal(renderToStaticMarkup(element), '');
     });
     await check('localized slots use the registered dictionaries and active shell locale', () => {
         const footer = registrations.find(({ options }) => options.name === 'settings.models.footer');
         assert.ok(footer);
-        const namespace = footer.options.locale;
+        const footerOptions = footer.options;
+        const namespace = footerOptions.locale;
         assert.equal(typeof namespace, 'string');
         assert.deepEqual([...(dictionaries.get(namespace)?.keys() ?? [])].toSorted(), ['en', 'ru']);
         assert.ok(registrations.every(({ options }) => options.locale === namespace));
-        assert.equal(typeof footer.options.label, 'function');
+        assertFooterLabel(footerOptions);
         const bound = locale.bind(namespace);
         const assertLocale = (language: string, label: string, summary: string) => {
             active = language;
@@ -192,7 +194,7 @@ if (registration) {
             assert.ok(rendered.includes('data-theme="light"'));
             assert.ok(rendered.includes(label));
             assert.ok(rendered.includes(injectedTranslate('summary', { profiles: 0, providers: 0 })));
-            assert.equal(footer.options.label(), label);
+            assert.equal(footerOptions.label(), label);
             assert.equal(injectedTranslate('summary', { profiles: 2, providers: 1 }), summary);
         };
         assertLocale('en', 'Proxy settings', '2 profile(s); 1 proxied provider(s)');

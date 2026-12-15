@@ -3,9 +3,6 @@ import { lstatSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { configureScriptEnvironment } from './temporary.ts';
-
-configureScriptEnvironment();
 const rootDir = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const textExtensions = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.json', '.md', '.css', '.scss', '.yml', '.yaml']);
 const ignoredDirs = new Set(['.git', 'node_modules', 'lib', 'dist']);

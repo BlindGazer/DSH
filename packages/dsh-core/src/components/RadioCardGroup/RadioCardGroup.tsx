@@ -1,3 +1,4 @@
+import styles from '../../theme/coreStyles.module.scss';
 import { cx } from '../../utils/classNames.ts';
 
 export interface RadioCardGroupProps<T extends string> {
@@ -24,11 +25,11 @@ export function RadioCardGroup<T extends string>({
     className
 }: RadioCardGroupProps<T>) {
     return (
-        <fieldset className={cx('dsh-radio-card-group', className)} disabled={disabled}>
-            <legend className="dsh-radio-card-legend">{label}</legend>
-            <div className="dsh-radio-card-options">
+        <fieldset className={cx(styles['dsh-radio-card-group'], className)} disabled={disabled}>
+            <legend className={styles['dsh-radio-card-legend']}>{label}</legend>
+            <div className={styles['dsh-radio-card-options']}>
                 {options.map(option => (
-                    <label key={option.value} className="dsh-radio-card">
+                    <label key={option.value} className={styles['dsh-radio-card']}>
                         <input
                             type="radio"
                             name={name}
@@ -36,9 +37,9 @@ export function RadioCardGroup<T extends string>({
                             checked={value === option.value}
                             onChange={() => onChange(option.value)}
                         />
-                        <span className="dsh-radio-card-content">
-                            <span className="dsh-radio-card-title">{option.label}</span>
-                            <span className="dsh-radio-card-description" id={`${name}-${option.value}-description`}>
+                        <span className={styles['dsh-radio-card-content']}>
+                            <span className={styles['dsh-radio-card-title']}>{option.label}</span>
+                            <span className={styles['dsh-radio-card-description']} id={`${name}-${option.value}-description`}>
                                 {option.description}
                             </span>
                         </span>

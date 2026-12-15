@@ -2,10 +2,6 @@ packages:
   - "packages/*"
 # Одинаковые имена каталогов зависимостей нужны для сравнения сборок Windows и Linux.
 virtualStoreDirMaxLength: 60
-# Запуск скрипта не должен неявно выполнять установку в системное хранилище.
-verifyDepsBeforeRun: false
-cacheDir: .temp/pnpm/cache
-updateNotifier: false
 allowBuilds:
   '@google/genai': true
   '@parcel/watcher': true
@@ -13,15 +9,3 @@ allowBuilds:
   # Для проверки путей через dsh-fs-local не нужна сборка нативных функций записи Windows.
   koffi: false
   protobufjs: true
-minimumReleaseAgeExclude:
-  - "@biomejs/biome@2.6.5"
-  - "@biomejs/cli-android-arm64@2.6.5"
-  - "@biomejs/cli-android-x64@2.6.5"
-  - "@biomejs/cli-darwin-arm64@2.6.5"
-  - "@biomejs/cli-darwin-x64@2.6.5"
-  - "@biomejs/cli-linux-arm64-musl@2.6.5"
-  - "@biomejs/cli-linux-arm64@2.6.5"
-  - "@biomejs/cli-linux-x64-musl@2.6.5"
-  - "@biomejs/cli-linux-x64@2.6.5"
-  - "@biomejs/cli-win32-arm64@2.6.5"
-  - "@biomejs/cli-win32-x64@2.6.5"

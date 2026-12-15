@@ -1,9 +1,11 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { DshLogRecord } from '@kalex/dsh-logger-core';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { testTempDir } from '../../test-temp.ts';
 import { createLogger } from '../src/host/logger.ts';
+
+const timestamp = '2026-03-04T05:06:07.008Z';
 
 function writeRecord(record: DshLogRecord, maxFileBytes = 1024): string {
     const directory = mkdtempSync(join(testTempDir(), 'logger-limits-'));
@@ -15,6 +17,7 @@ function writeRecord(record: DshLogRecord, maxFileBytes = 1024): string {
         const line = readFileSync(file, 'utf8');
         expect(Buffer.byteLength(line)).toBeLessThanOrEqual(maxFileBytes);
         expect(line.endsWith('\n')).toBe(true);
+        expect(JSON.parse(line)).toHaveProperty('timestamp', timestamp);
         return line;
     } finally {
         rmSync(directory, { recursive: true, force: true });
@@ -24,6 +27,20 @@ function writeRecord(record: DshLogRecord, maxFileBytes = 1024): string {
 describe('logger record size', () => {
     const stack = 'frame\n'.repeat(300);
     const failure = { code: 'EIO', message: 'read failed' };
+
+    beforeEach(() => {
+        vi.useFakeTimers({ toFake: ['Date'], now: new Date(timestamp) });
+    });
+    afterEach(() => {
+        vi.useRealTimers();
+    });
+
+    it('counts the timestamp and newline even when there is no data to shorten', () => {
+        const event = 'x'.repeat(1000);
+        const limit = Buffer.byteLength(`${JSON.stringify({ timestamp, event, level: 'info', packageName: 'fixture', source: 'host' })}\n`);
+        expect(Buffer.byteLength(writeRecord({ event }, limit))).toBe(limit);
+        expect(writeRecord({ event }, limit - 1)).toBe('');
+    });
 
     it('drops stacks throughout arrays and causes before sacrificing the cause or other fields', () => {
         const data = { errors: [{ ...failure, stack, cause: { message: 'reset', stack } }], stage: 'read', stack };

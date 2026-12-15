@@ -182,7 +182,8 @@ export async function discoverProject(
             ].includes(code) && /EACCES|EPERM|EIO|EMFILE|ENFILE/.test(message)
     );
     snapshot.rulesComplete = !diagnostics.some(
-        ({ code, message }) => ['rules-folder', 'file-discovery'].includes(code) && /EACCES|EPERM|EIO|EMFILE|ENFILE/.test(message)
+        ({ code, message }) =>
+            code === 'rule-read' || (['rules-folder', 'file-discovery'].includes(code) && /EACCES|EPERM|EIO|EMFILE|ENFILE/.test(message))
     );
     return snapshot;
 }

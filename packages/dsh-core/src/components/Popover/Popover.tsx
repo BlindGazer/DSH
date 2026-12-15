@@ -1,5 +1,6 @@
 import { type CSSProperties, createElement, type MouseEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import styles from '../../theme/coreStyles.module.scss';
 import { cx } from '../../utils/classNames.ts';
 
 export interface PopoverProps {
@@ -38,7 +39,12 @@ export function Popover({ children, content, triggerClassName, contentClassName,
     };
     const panel = portalTarget
         ? createPortal(
-              <div ref={panelRef} id={popoverId} role="dialog" className={cx('dsh-popover-content', contentClassName)} style={panelStyle}>
+              <div
+                  ref={panelRef}
+                  id={popoverId}
+                  role="dialog"
+                  className={cx(styles['dsh-popover-content'], contentClassName)}
+                  style={panelStyle}>
                   {content}
               </div>,
               portalTarget
@@ -54,7 +60,7 @@ export function Popover({ children, content, triggerClassName, contentClassName,
                   'button',
                   {
                       type: 'button',
-                      className: cx('dsh-popover-trigger', triggerClassName),
+                      className: cx(styles['dsh-popover-trigger'], triggerClassName),
                       ...triggerProps
                   },
                   children
@@ -62,13 +68,13 @@ export function Popover({ children, content, triggerClassName, contentClassName,
             : createElement(
                   triggerElement,
                   {
-                      className: cx('dsh-popover-trigger', triggerClassName),
+                      className: cx(styles['dsh-popover-trigger'], triggerClassName),
                       ...triggerProps
                   },
                   children
               );
     return (
-        <span ref={rootRef} className="dsh-popover" style={{ anchorName } as CSSProperties & { anchorName: string }}>
+        <span ref={rootRef} className={styles['dsh-popover']} style={{ anchorName } as CSSProperties & { anchorName: string }}>
             {trigger}
             {panel}
         </span>

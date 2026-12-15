@@ -312,6 +312,8 @@ describe('dsh logger contract', () => {
     it('serializes concurrent host and client appends in one ordered file and rotates whole file', async () => {
         const directory = mkdtempSync(join(testTempDir(), 'dsh-logger-rotation-'));
         try {
+            const timestamp = '2026-03-04T05:06:07.008Z';
+            vi.useFakeTimers({ toFake: ['Date'], now: new Date(timestamp) });
             const config: LoggerConfig = { enabled: true, path: directory, maxFileBytes: 1024 };
             const host = createLogger({ packageName: 'shared/plugin', source: 'host', config });
             const client = createLogger({ packageName: 'shared/plugin', source: 'client', config });
@@ -323,13 +325,25 @@ describe('dsh logger contract', () => {
             const content = readFileSync(file, 'utf8');
             expect(Buffer.byteLength(content)).toBeLessThanOrEqual(1024);
             const records = content
-                .trim()
+                .trimEnd()
                 .split('\n')
-                .map(line => JSON.parse(line) as { readonly event: string; readonly source: string });
-            expect(records.length).toBeGreaterThan(0);
-            expect(records.every(record => record.event.startsWith('event-'))).toBe(true);
-            expect(new Set(records.map(record => record.source))).toEqual(new Set(['host', 'client']));
+                .map(line => JSON.parse(line));
+            expect(records.length).toBeGreaterThanOrEqual(2);
+            expect(records.length).toBeLessThan(writes.length);
+            expect(records).toStrictEqual(
+                writes
+                    .map((_, index) => ({
+                        timestamp,
+                        source: index % 2 === 0 ? 'host' : 'client',
+                        packageName: 'shared/plugin',
+                        level: 'info',
+                        event: `event-${index}`,
+                        data: { index }
+                    }))
+                    .slice(-records.length)
+            );
         } finally {
+            vi.useRealTimers();
             rmSync(directory, { recursive: true, force: true });
         }
     });

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { AccountLabelSchema, AuthMethodSchema } from './accounts.ts';
 import { OAuthFailureMessages } from './constants/oauth-errors.ts';
+import { PackageId } from './constants/runtime.ts';
 
 export const OAuthFailureCodeSchema = z.enum([
     'oauth_connect_timeout',
@@ -240,14 +241,18 @@ const OpenAIHubLogFieldsSchema = z
 export const OpenAIHubClientLogEventSchema = OpenAIHubLogFieldsSchema;
 // Событие внутри Host может содержать исключение. Клиенту доступны только поля строгой схемы выше.
 const HostLogFieldsSchema = OpenAIHubLogFieldsSchema.extend({
+    phase: OpenAIHubLogPhaseSchema.or(z.literal('response_received')),
     message: z.string().optional(),
     error: z.instanceof(Error).optional()
 });
-export const OpenAIHubLogRecordSchema = HostLogFieldsSchema.extend({
-    error: z.json().optional(),
-    timestamp: z.string().datetime(),
-    source: z.enum(['client', 'host'])
-}).strict();
+export const OpenAIHubLogRecordSchema = z.strictObject({
+    timestamp: z.iso.datetime({ precision: 3 }),
+    event: OpenAIHubLogEventSchema,
+    level: z.enum(['debug', 'info', 'warn', 'error']),
+    packageName: z.literal(PackageId),
+    source: z.enum(['client', 'host']),
+    data: HostLogFieldsSchema.extend({ error: z.json().optional() })
+});
 export type OpenAIHubLogEvent = z.infer<typeof HostLogFieldsSchema>;
 export type OpenAIHubClientLogEvent = z.infer<typeof OpenAIHubClientLogEventSchema>;
 export type OpenAIHubLogRecord = z.infer<typeof OpenAIHubLogRecordSchema>;

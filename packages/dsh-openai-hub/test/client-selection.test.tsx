@@ -656,7 +656,7 @@ describe('selected OpenAI Hub account', () => {
         await act(async () => h.select({ current: { provider: 'openai-hub', model: 'deleted/gpt-6.2-sol' }, routable: false }));
         expect(screen.queryByTestId('openai-hub-quota-dock')).toBeFalsy();
     });
-    it('previews the primary quota on hover without a native title', async () => {
+    it('shows the themed quota preview outside the composer on hover without a native title', async () => {
         const h = harness();
         render(<CodexQuotaDock controller={h.controller} directories={h.directories} sessionId="session-test" locale="en" text={text} />);
         const status = await screen.findByTestId('openai-hub-quota-dock');
@@ -665,7 +665,8 @@ describe('selected OpenAI Hub account', () => {
         expect(status.querySelector('[title], title')).toBeNull();
         fireEvent.pointerOver(trigger);
         const tooltip = screen.getByText('Codex: 10%');
-        expect(tooltip.closest('[data-theme]')).toBe(status);
+        expect(tooltip.parentElement).toBe(document.body);
+        expect(tooltip.dataset.theme).toBe(status.dataset.theme);
         expect(screen.queryByRole('dialog')).toBeNull();
         fireEvent.pointerOut(trigger);
         expect(screen.queryByText('Codex: 10%')).toBeNull();
@@ -690,10 +691,9 @@ describe('selected OpenAI Hub account', () => {
         const popover = screen.getByRole('dialog');
         expect(within(popover).getByText('72%')).toBeTruthy();
         expect(within(popover).getByText('48%')).toBeTruthy();
-        expect([...popover.querySelectorAll('.dsh-linear-progress')].map(chart => chart.getAttribute('style'))).toEqual([
-            expect.stringContaining('--dsh-progress-value: 72%'),
-            expect.stringContaining('--dsh-progress-value: 48%')
-        ]);
+        expect(
+            [...popover.querySelectorAll('div[data-size][style*="--dsh-progress-value"]')].map(chart => chart.getAttribute('style'))
+        ).toEqual([expect.stringContaining('--dsh-progress-value: 72%'), expect.stringContaining('--dsh-progress-value: 48%')]);
         expect(within(popover).getAllByText(/Resets in/)).toHaveLength(2);
     });
     it.each([true, false])('keeps quota visible after ten minutes with automatic refresh set to %s', async autoRefreshLimits => {

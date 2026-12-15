@@ -1,23 +1,21 @@
 import { useSyncExternalStore } from 'react';
 import { API_BASE, DEFAULT_TEST_URL } from '../../shared/constants/endpoints.ts';
 import type {
-    DiscoveredProvider,
     ExportedProxyConfigPayload,
-    HostConflict,
     ProxyProfile,
     ProxyStateSnapshot,
-    SanitizedProxyConfig,
     TestConnectionResult
 } from '../../shared/models/ProxyModels.ts';
 
-export interface ProxyClientSnapshot {
+export interface ProxyClientSnapshot extends ProxyStateSnapshot {
     readonly loading: boolean;
     readonly modalOpen: false | 'models' | 'plugin';
-    readonly config: SanitizedProxyConfig;
-    readonly providers: readonly DiscoveredProvider[];
-    readonly conflicts: readonly HostConflict[];
-    readonly routes: Record<string, string>;
     readonly error: string | null;
+}
+
+interface StateReply extends Partial<ProxyStateSnapshot> {
+    readonly ok?: boolean;
+    readonly error?: string;
 }
 
 let refreshGeneration = 0;
@@ -25,21 +23,79 @@ let requestId = 0;
 let accessDecision = 0;
 let lifetime = 0;
 
-function hasState(data: Partial<ProxyStateSnapshot>): boolean {
-    const { config, routes } = data;
-    const bindings = config?.providerBindings;
+function hasText(value?: string | null): boolean {
+    return typeof value === 'string' && value.trim() !== '';
+}
+
+function optionalString(value?: string): boolean {
+    return value === undefined || typeof value === 'string';
+}
+
+function validList<T>(items: readonly T[] | undefined, valid: (item: T) => boolean): boolean {
+    return Array.isArray(items) && items.every(valid);
+}
+
+function validMap(map: Record<string, string | null> | undefined, allowDirect: boolean): boolean {
+    if (!map || typeof map !== 'object' || Array.isArray(map)) return false;
+    return Object.values(map).every(id => hasText(id) || (allowDirect && id === null));
+}
+
+// Частичный снимок не подтверждает доступ и не должен попадать в подписанные компоненты.
+function hasState(data: StateReply | null): data is ProxyStateSnapshot {
+    if (data?.ok !== true) return false;
+    const { config, providers, conflicts, routes } = data;
     return (
-        Array.isArray(config?.profiles) &&
-        typeof config?.defaultTestUrl === 'string' &&
-        Boolean(bindings) &&
-        typeof bindings === 'object' &&
-        !Array.isArray(bindings) &&
-        Array.isArray(data.providers) &&
-        Array.isArray(data.conflicts) &&
-        Boolean(routes) &&
-        typeof routes === 'object' &&
-        !Array.isArray(routes)
+        hasText(config?.defaultTestUrl) &&
+        validMap(config?.providerBindings, true) &&
+        validMap(routes, false) &&
+        validList(
+            config?.profiles,
+            p =>
+                hasText(p?.id) &&
+                hasText(p.name) &&
+                hasText(p.host) &&
+                (p.protocol === 'http' || p.protocol === 'https' || p.protocol === 'socks5') &&
+                Number.isInteger(p.port) &&
+                p.port > 0 &&
+                p.port <= 65535 &&
+                typeof p.ignoreSslErrors === 'boolean' &&
+                typeof p.auth?.enabled === 'boolean' &&
+                typeof p.auth.hasCredentials === 'boolean' &&
+                typeof p.auth.usernameMask === 'string' &&
+                optionalString(p.auth.exportCipher)
+        ) &&
+        validList(
+            providers,
+            p =>
+                hasText(p?.id) &&
+                hasText(p.name) &&
+                optionalString(p.bindingId) &&
+                optionalString(p.settingsNs) &&
+                optionalString(p.baseUrl) &&
+                (p.custom === undefined || typeof p.custom === 'boolean') &&
+                validList(p.hosts, hasText)
+        ) &&
+        validList(
+            conflicts,
+            c =>
+                hasText(c?.host) &&
+                hasText(c.appliedProfileId) &&
+                hasText(c.appliedProfileName) &&
+                validList(
+                    c.providers,
+                    p =>
+                        hasText(p?.providerId) &&
+                        hasText(p.providerName) &&
+                        (p.profileId === null || hasText(p.profileId)) &&
+                        hasText(p.profileName)
+                )
+        )
     );
+}
+
+function publishState({ config, providers, conflicts, routes }: ProxyStateSnapshot, id: number): void {
+    accessDecision = id;
+    proxyStore.publish({ loading: false, config, providers, conflicts, routes, error: null });
 }
 
 async function apiFetch<T extends object>(path: string, body?: object, id = ++requestId): Promise<T | null> {
@@ -123,19 +179,12 @@ export const proxyStore = {
     async refresh(): Promise<void> {
         const generation = ++refreshGeneration;
         const id = ++requestId;
-        const data = await apiFetch<Partial<ProxyClientSnapshot> & { ok?: boolean }>('/state', undefined, id);
+        const data = await apiFetch<StateReply>('/state', undefined, id);
         if (generation !== refreshGeneration || id <= accessDecision) return;
-        if (data?.ok === true && hasState(data)) accessDecision = id;
-        else if (proxyStore.snapshot.error === 'proxyOwnerRequired') return;
-        if (!data?.ok) return proxyStore.publish({ loading: false, error: 'Failed to load proxy settings' });
-        proxyStore.publish({
-            loading: false,
-            config: data.config || proxyStore.snapshot.config,
-            providers: data.providers || [],
-            conflicts: data.conflicts || [],
-            routes: data.routes || {},
-            error: null
-        });
+        if (hasState(data)) return publishState(data, id);
+        if (proxyStore.snapshot.error !== 'proxyOwnerRequired') {
+            proxyStore.publish({ loading: false, error: 'Failed to load proxy settings' });
+        }
     },
 
     async saveConfig(nextConfig: object): Promise<void> {
@@ -190,9 +239,9 @@ async function writeConfig(path: string, body: object, fallbackError: string): P
     const owner = lifetime;
     const generation = refreshGeneration;
     const id = ++requestId;
-    const data = await apiFetch<Partial<ProxyClientSnapshot> & { ok?: boolean }>(path, body, id);
-    if (!data?.ok) {
-        const error = data?.error || fallbackError;
+    const data = await apiFetch<StateReply>(path, body, id);
+    if (!hasState(data)) {
+        const error = data?.ok === false && typeof data.error === 'string' && data.error ? data.error : fallbackError;
         if (
             path === '/bind' &&
             owner === lifetime &&
@@ -206,16 +255,8 @@ async function writeConfig(path: string, body: object, fallbackError: string): P
     if (owner !== lifetime) return;
     // При пересечении с событием каталога или другой записью порядок ответов не отражает порядок изменений.
     if (generation !== refreshGeneration) return proxyStore.refresh();
-    if (data.ok === true && hasState(data)) accessDecision = id;
     refreshGeneration++;
-    proxyStore.publish({
-        loading: false,
-        config: data.config || proxyStore.snapshot.config,
-        providers: data.providers || proxyStore.snapshot.providers,
-        conflicts: data.conflicts || [],
-        routes: data.routes || {},
-        error: null
-    });
+    publishState(data, id);
 }
 
 function getSnapshot(): ProxyClientSnapshot {

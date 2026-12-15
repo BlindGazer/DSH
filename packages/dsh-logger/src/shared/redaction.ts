@@ -74,7 +74,7 @@ export function sanitizeText(input: string): string {
     if (value.includes('Received arguments:')) value = value.replace(/(\r?\n\r?\nReceived arguments:\r?\n)[\s\S]*/, `$1${mask}`);
     if (/(?:code|state)=/i.test(value)) value = value.replace(/\S+/g, maskOAuthParameters);
     const oauthJson =
-        /\boauth2?\b/i.test(value) ||
+        /\boauth2?(?:_callback(?:_\w+)?)?\b/i.test(value) ||
         (/\b(?:callback|code[_-]?verifier|grant_type|redirect_uri)\b/i.test(value) &&
             /["'](?:state|code[_-]?verifier|grant_type|redirect_uri)["']\s*:/i.test(value));
     const network = oauthJson && value.includes('"network"') ? networkCodes(value) : undefined;

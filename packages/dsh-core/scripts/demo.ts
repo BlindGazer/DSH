@@ -1,20 +1,31 @@
-import { spawnSync } from 'node:child_process';
-import { resolve } from 'node:path';
+import { spawn, spawnSync } from 'node:child_process';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const packageRoot = resolve(import.meta.dirname, '..');
-const syncResult = spawnSync(process.execPath, ['scripts/sync-demo-styles.ts'], { cwd: packageRoot, stdio: 'inherit' });
-if (syncResult.error) throw syncResult.error;
+const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const syncResult = spawnSync(process.execPath, ['scripts/sync-demo-styles.ts'], {
+    cwd: packageRoot,
+    stdio: 'inherit'
+});
+
 if (syncResult.status !== 0) {
     process.exitCode = syncResult.status ?? 1;
 } else {
-    // Vite сам завершает сервер по Ctrl+C, без отдельного родительского процесса.
-    process.chdir(packageRoot);
-    process.argv = [
+    const viteEntry = resolve(packageRoot, '../../node_modules/vite/bin/vite.js');
+    const viteProcess = spawn(
         process.execPath,
-        'vite',
-        '--config',
-        '../../configs/packages/dsh-core/vite.demo.config.ts',
-        ...process.argv.slice(2).filter(argument => argument !== '--')
-    ];
-    await import('../../../scripts/run-vite.ts');
+        [
+            viteEntry,
+            '--config',
+            '../../configs/packages/dsh-core/vite.demo.config.ts',
+            ...process.argv.slice(2).filter(argument => argument !== '--')
+        ],
+        {
+            cwd: packageRoot,
+            stdio: 'inherit'
+        }
+    );
+    viteProcess.on('exit', (code, signal) => {
+        process.exitCode = code ?? (signal === undefined ? 1 : 0);
+    });
 }

@@ -19,9 +19,14 @@ export interface WorkspaceSnapshot {
     readonly items: readonly WorkspaceView[];
 }
 
+export interface WorkspaceItemsSource {
+    getSnapshot(): readonly WorkspaceView[];
+    subscribe(listener: () => void): () => void;
+}
+
 export interface WorkspaceManagerClientContext extends DshLocalizedClientContext {
     readonly workspaces: {
-        readonly list: { getSnapshot(): WorkspaceSnapshot };
+        readonly list: { getSnapshot(): WorkspaceSnapshot; subscribe(listener: () => void): () => void };
         create(input: { path: string }): Promise<WorkspaceView>;
         rename(workspaceId: string, title: string): Promise<WorkspaceView>;
         delete(workspaceId: string): Promise<void>;
@@ -52,6 +57,3 @@ export interface WorkspaceManagerClientContext extends DshLocalizedClientContext
     };
     effect(callback: () => undefined | (() => void), label?: string): () => void;
 }
-
-export type WorkspaceSelector<Selected> = (snapshot: WorkspaceSnapshot) => Selected;
-export type UseWorkspaceSnapshot = <Selected>(selector: WorkspaceSelector<Selected>) => Selected;

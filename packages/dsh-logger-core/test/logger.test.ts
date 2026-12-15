@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 import {
     createClientLogger,
     createHostLogger,
@@ -105,6 +105,18 @@ describe('logger-core no-op and optional binding', () => {
 });
 
 describe('logger facade compatibility', () => {
+    it('keeps timestamps in domain data rather than the input contract', () => {
+        expectTypeOf<DshLogRecord>().not.toHaveProperty('timestamp');
+        const record = vi.fn<DshLogger['record']>();
+        const context = { timestamp: 123 };
+        createHostLogger({ record }).info('host', context);
+        createClientLogger({}, { record }).info('client', context);
+        expect(record.mock.calls).toStrictEqual([
+            [{ event: 'host', level: 'info', data: { timestamp: 123 } }],
+            [{ event: 'client', level: 'info', data: { timestamp: 123 } }]
+        ]);
+    });
+
     it('maps all levels and preserves event overrides and context identity', () => {
         const record = vi.fn();
         const logger = createHostLogger({ record });

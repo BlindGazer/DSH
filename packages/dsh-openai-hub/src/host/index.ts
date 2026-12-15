@@ -25,11 +25,11 @@ export class OpenAICodexAuthService {
             stateFor?: (value: T) => OpenAIHubLogEvent['state']
         ): Promise<T> => {
             const startedAt = Date.now();
-            if (operation !== 'snapshot') void logging({ event, phase: 'started', operation, ...details });
+            if (operation !== 'snapshot') void runtime.logging({ event, phase: 'started', operation, ...details });
             try {
                 const result = await action();
                 if (operation !== 'snapshot')
-                    void logging({
+                    void runtime.logging({
                         event,
                         phase: 'completed',
                         operation,
@@ -39,7 +39,7 @@ export class OpenAICodexAuthService {
                     });
                 return result;
             } catch {
-                void logging({
+                void runtime.logging({
                     event,
                     phase: 'failed',
                     operation,

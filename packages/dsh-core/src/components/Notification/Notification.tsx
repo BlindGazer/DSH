@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
+import styles from '../../theme/coreStyles.module.scss';
 import { coreStyleScopeClass } from '../../theme/styles.ts';
 import { Button } from '../Button/Button.tsx';
 import { useNotificationCopy } from './useNotificationCopy.ts';
@@ -19,12 +20,15 @@ export function Notification({ inline, severity, title, message, onClose, copyLa
     const [anchor, setAnchor] = useState<HTMLSpanElement | null>(null);
     const { copy, textRef } = useNotificationCopy(`${title}\n${message}`);
     const notice = (
-        <aside className={`${coreStyleScopeClass} dsh-notification`} data-severity={severity} data-inline={inline || undefined}>
-            <div ref={textRef} className="dsh-notification-text">
+        <aside
+            className={`${coreStyleScopeClass} ${styles['dsh-notification']}`}
+            data-severity={severity}
+            data-inline={inline || undefined}>
+            <div ref={textRef} className={styles['dsh-notification-text']}>
                 <strong>{title}</strong>
                 <p>{message}</p>
             </div>
-            <div className="dsh-notification-actions">
+            <div className={styles['dsh-notification-actions']}>
                 <Button onClick={copy}>{copyLabel}</Button>
                 <Button onClick={onClose}>{closeLabel}</Button>
             </div>

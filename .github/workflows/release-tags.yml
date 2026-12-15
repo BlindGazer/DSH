@@ -38,7 +38,7 @@ jobs:
           node scripts/version-sync.ts --check
           git checkout --detach "$HEAD_SHA"
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - run: pnpm install --frozen-lockfile
+      - run: pnpm install
       - run: pnpm version:sync --check
       - run: pnpm build
       - run: pnpm check

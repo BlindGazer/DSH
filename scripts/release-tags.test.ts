@@ -314,7 +314,7 @@ describe('release workflow', () => {
         const verify = source.split(/^ {2}preview:/m)[0] ?? '';
         expect(verify).toMatch(/HEAD_SHA: \$\{\{ github\.event\.pull_request\.head\.sha \}\}/);
         expect(verify).toMatch(
-            /check-stable "\$BASE_SHA" "\$GITHUB_SHA"\s+[^\n]+check-notes "\$GITHUB_SHA"\s+[^\n]+check-notes "\$HEAD_SHA"[\s\S]*?git checkout --detach "\$HEAD_SHA"[\s\S]*?pnpm install --frozen-lockfile/
+            /check-stable "\$BASE_SHA" "\$GITHUB_SHA"\s+[^\n]+check-notes "\$GITHUB_SHA"\s+[^\n]+check-notes "\$HEAD_SHA"[\s\S]*?git checkout --detach "\$HEAD_SHA"[\s\S]*?^ +- run: pnpm install$/m
         );
     });
 

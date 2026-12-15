@@ -1,6 +1,7 @@
 import { createPortal } from 'react-dom';
 import { TestId } from '../../constants/testId.ts';
 import type { SelectOption } from '../../models/SelectOption.ts';
+import styles from '../../theme/coreStyles.module.scss';
 import { coreStyleScopeClass } from '../../theme/styles.ts';
 import { cx } from '../../utils/classNames.ts';
 import { FieldError } from '../FieldError/FieldError.tsx';
@@ -64,10 +65,9 @@ export function ThemedSelect<TValue extends string = string>(props: ThemedSelect
             ref={rootRef}
             className={cx(
                 coreStyleScopeClass,
-                'dsh-select',
-                'ar-themed-select',
-                size === 'small' && 'dsh-select-sm',
-                fullWidth && 'dsh-select-full',
+                styles['dsh-select'],
+                size === 'small' && styles['dsh-select-sm'],
+                fullWidth && styles['dsh-select-full'],
                 className
             )}
             data-size={size}>
@@ -77,11 +77,11 @@ export function ThemedSelect<TValue extends string = string>(props: ThemedSelect
                 id={id}
                 data-invalid={error ? true : undefined}
                 data-testid={TestId.Common.SelectTrigger}
-                className={cx('dsh-select-trigger', 'ar-themed-select-trigger', triggerClassName)}
+                className={cx(styles['dsh-select-trigger'], triggerClassName)}
                 disabled={disabled}
                 onKeyDown={handleKeyDown}
                 onClick={toggle}>
-                <span className="dsh-select-label">{selectedOption?.label ?? ''}</span>
+                <span className={styles['dsh-select-label']}>{selectedOption?.label ?? ''}</span>
                 <svg
                     width={14}
                     height={14}
@@ -102,11 +102,11 @@ export function ThemedSelect<TValue extends string = string>(props: ThemedSelect
                           // Положение и размеры зависят от измеренного поля и места с обеих сторон окна.
                           style={placement}
                           data-testid={TestId.Common.SelectMenu}
-                          className={cx('dsh-select-menu', 'ar-themed-select-menu', menuClassName)}>
+                          className={cx(styles['dsh-select-menu'], menuClassName)}>
                           {search ? (
                               <input
                                   ref={searchRef}
-                                  className="dsh-input dsh-select-search"
+                                  className={cx(styles['dsh-input'], styles['dsh-select-search'])}
                                   placeholder={search.placeholder}
                                   value={query}
                                   disabled={disabled}
@@ -124,7 +124,7 @@ export function ThemedSelect<TValue extends string = string>(props: ThemedSelect
                                       data-testid={TestId.Common.SelectOption}
                                       tabIndex={-1}
                                       disabled={option.disabled}
-                                      className={cx('dsh-select-option', index === activeIndex && 'active', optionClassName)}
+                                      className={cx(styles['dsh-select-option'], index === activeIndex && styles.active, optionClassName)}
                                       onKeyDown={handleKeyDown}
                                       onMouseEnter={option.disabled ? undefined : () => setActiveIndex(index)}
                                       onClick={() => choose(index)}>

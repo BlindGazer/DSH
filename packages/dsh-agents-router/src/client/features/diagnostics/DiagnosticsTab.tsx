@@ -22,7 +22,7 @@ export function DiagnosticsTab({ data, t, inspect, inspectPath, setInspectPath, 
                 </h2>
                 {data.diagnostics.length ? (
                     <ul className={styles.list}>
-                        {data.diagnostics.map((item: { key: string; path: string; code: string; message: string }) => (
+                        {data.diagnostics.map(item => (
                             <li key={item.key}>
                                 <span>
                                     <code>{item.code}</code> {item.path}: {item.message}

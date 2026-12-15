@@ -4,7 +4,9 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { Modal } from '../src/components/Modal/Modal.tsx';
 import { ThemedSelect } from '../src/components/ThemedSelect/ThemedSelect.tsx';
+import styles from '../src/theme/coreStyles.module.scss';
 
+const menuSelector = '[data-testid="dsh-select-menu"]';
 const options = Array.from({ length: 12 }, (_, i) => ({ value: String(i), label: `Profile ${i}`, disabled: i === 1 }));
 let host: HTMLDivElement;
 let root: Root;
@@ -43,7 +45,7 @@ function render(dialog = false, search = false, value = '0') {
             )
         )
     );
-    return get('.dsh-select-trigger');
+    return get('[data-testid="dsh-select-trigger"]');
 }
 beforeEach(() => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -57,9 +59,9 @@ beforeEach(() => {
     field = new DOMRect(100, 40, 220, 32);
     vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(370);
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-        if (this.classList.contains('dsh-select-trigger')) return field;
-        if (this.classList.contains('dsh-select-menu')) return new DOMRect(88, 76, 220, Number.parseFloat(this.style.maxHeight) || 370);
-        if (this.classList.contains('dsh-select-option'))
+        if (this.dataset.testid === 'dsh-select-trigger') return field;
+        if (this.dataset.testid === 'dsh-select-menu') return new DOMRect(88, 76, 220, Number.parseFloat(this.style.maxHeight) || 370);
+        if (this.dataset.testid === 'dsh-select-option')
             return new DOMRect(88, 80 + Number(this.textContent?.split(' ')[1]) * 30 - (this.parentElement?.scrollTop ?? 0), 210, 30);
         return new DOMRect();
     });
@@ -75,8 +77,8 @@ afterEach(() => {
 it.each([true, false])('escapes clipping, inherits theme and tracks both edges (dialog: %s)', dialog => {
     const trigger = render(dialog);
     act(() => trigger.click());
-    const menu = get('.dsh-select-menu');
-    expect(menu.parentElement).toBe(dialog ? get('.dsh-modal-backdrop') : host);
+    const menu = get(menuSelector);
+    expect(menu.parentElement).toBe(dialog ? get('[data-testid="dsh-modal-backdrop"]') : host);
     expect(get('section').contains(menu)).toBe(false);
     expect(menu.hasAttribute('popover')).toBe(typeof menu.showPopover === 'function');
     expect(menu.style.top).toBe('76px');
@@ -111,7 +113,7 @@ it('prefers below when a short list fits', () => {
     field = new DOMRect(0, 500, 220, 32);
     const trigger = render();
     act(() => trigger.click());
-    expect(get('.dsh-select-menu').style.top).toBe('536px');
+    expect(get(menuSelector).style.top).toBe('536px');
 });
 
 it.each([true, false])('scrolls to the last profile without moving the parent (dialog: %s)', dialog => {
@@ -119,7 +121,7 @@ it.each([true, false])('scrolls to the last profile without moving the parent (d
     const panel = get('section');
     panel.scrollTop = 44;
     key(trigger, 'Enter');
-    const menu = get('.dsh-select-menu');
+    const menu = get(menuSelector);
     key(trigger, 'ArrowUp');
     expect(menu.scrollTop).toBe(144);
     key(trigger, 'Enter');
@@ -132,8 +134,8 @@ it('reveals the selected last item after applying the height limit and keeps it 
     field = new DOMRect(20, 130, 220, 32);
     const trigger = render(false, false, '11');
     act(() => trigger.click());
-    const menu = get('.dsh-select-menu');
-    const active = get('.dsh-select-option.active');
+    const menu = get(menuSelector);
+    const active = get(`[data-testid="dsh-select-option"].${styles.active}`);
     expect(active.textContent).toBe('Profile 11');
     expect(active.getBoundingClientRect().bottom).toBeLessThanOrEqual(menu.getBoundingClientRect().bottom);
     vi.stubGlobal('innerHeight', 300);
@@ -164,7 +166,7 @@ it('closes when a panel hides the trigger inside the viewport', () => {
     );
     const trigger = render();
     act(() => trigger.click());
-    const menu = get('.dsh-select-menu');
+    const menu = get(menuSelector);
     act(() => hide());
     expect(menu.isConnected).toBe(false);
     expect(disconnect).toHaveBeenCalledOnce();
@@ -187,14 +189,14 @@ function typeQuery(value: string) {
 it('keeps focus and pointer events inside a detached list until a valid choice', () => {
     const trigger = render(true, true);
     act(() => trigger.click());
-    const menu = get('.dsh-select-menu');
+    const menu = get(menuSelector);
     expect(document.activeElement).toBe(get('input'));
     pointerDown(get('input'));
-    const disabled = get('.dsh-select-option:disabled');
+    const disabled = get('[data-testid="dsh-select-option"]:disabled');
     pointerDown(disabled);
     act(() => disabled.click());
     expect(change).not.toHaveBeenCalled();
-    const option = get('.dsh-select-option:last-child');
+    const option = get('[data-testid="dsh-select-option"]:last-child');
     pointerDown(option);
     act(() => option.focus());
     expect(menu.isConnected).toBe(true);
@@ -209,7 +211,7 @@ it('filters, handles an empty search and resets on reopen', () => {
     const trigger = render(false, true);
     key(trigger, 'ArrowDown');
     const input = get('input');
-    const menu = get('.dsh-select-menu');
+    const menu = get(menuSelector);
     menu.scrollTop = 80;
     typeQuery('missing');
     expect(menu.textContent).toBe('No matches');
@@ -222,7 +224,7 @@ it('filters, handles an empty search and resets on reopen', () => {
     key(input, 'Enter');
     expect(change).toHaveBeenCalledExactlyOnceWith('11');
     act(() => trigger.click());
-    expect(get('.dsh-select-menu').querySelectorAll('button')).toHaveLength(12);
+    expect(get(menuSelector).querySelectorAll('button')).toHaveLength(12);
 });
 
 it('skips disabled options with arrows and selects exactly once', () => {
@@ -236,7 +238,7 @@ it('skips disabled options with arrows and selects exactly once', () => {
 it.each([false, true])('dismisses the list before the parent dialog on Escape (search: %s)', search => {
     const trigger = render(true, search);
     act(() => trigger.click());
-    const menu = get('.dsh-select-menu');
+    const menu = get(menuSelector);
     key(search ? get('input') : trigger, 'Escape');
     expect(menu.isConnected).toBe(false);
     expect(document.activeElement).toBe(trigger);
@@ -251,10 +253,10 @@ it.each([false, true])('dismisses on outside focus or pointer without selecting 
     host.append(outside);
     act(() => trigger.click());
     pointerDown(outside);
-    expect(host.querySelector('.dsh-select-menu')).toBeNull();
+    expect(host.querySelector(menuSelector)).toBeNull();
     act(() => trigger.click());
     act(() => outside.focus());
-    expect(host.querySelector('.dsh-select-menu')).toBeNull();
+    expect(host.querySelector(menuSelector)).toBeNull();
     expect(document.activeElement).toBe(outside);
     expect(change).not.toHaveBeenCalled();
 });
@@ -268,7 +270,7 @@ it('continues Tab from the field instead of the portal', () => {
     });
     expect(tab.defaultPrevented).toBe(false);
     expect(document.activeElement).toBe(trigger);
-    expect(host.querySelector('.dsh-select-menu')).toBeNull();
+    expect(host.querySelector(menuSelector)).toBeNull();
 });
 
 it('releases the exact portal listeners on unmount', () => {
@@ -278,7 +280,7 @@ it('releases the exact portal listeners on unmount', () => {
     const windowAdd = vi.spyOn(window, 'addEventListener');
     const windowRemove = vi.spyOn(window, 'removeEventListener');
     act(() => trigger.click());
-    const menu = get('.dsh-select-menu');
+    const menu = get(menuSelector);
     act(() => root.render(null));
     expect(menu.isConnected).toBe(false);
     for (const type of ['pointerdown', 'focusin']) {
