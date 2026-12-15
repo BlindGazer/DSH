@@ -3,9 +3,6 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { extname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { configureScriptEnvironment } from './temporary.ts';
-
-configureScriptEnvironment();
 const rootDir = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const jsExtensions = new Set(['.js', '.jsx', '.mjs', '.cjs']);
 const textExtensions = new Set(['.ts', '.tsx', '.mts', '.cts', '.json', '.md', '.css', '.scss', '.yml', '.yaml']);
@@ -57,7 +54,7 @@ const violations = checkDirs.flatMap(dir => findSourceViolations(resolve(rootDir
 for (const violation of violations) console.error(`[check] ${violation}`);
 
 let failed = violations.length > 0;
-const tools = [
+const tools: [string, string[]][] = [
     ['TypeScript', ['typecheck']],
     ['Lint', ['lint']]
 ];

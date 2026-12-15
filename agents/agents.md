@@ -18,8 +18,9 @@ The agent's base role is defined by the active profile and system instructions; 
 
 - Before searching and reading files, account for exclusions in `.agentignore`, if present, and [`.gitignore`](/.gitignore).
 - Do not add secrets, keys, tokens, or real connection strings to the repository.
-- Tests and project scripts must never create or write files or directories outside the repository, including through child processes, tools, or links. Redirect writable profiles, caches, and logs accordingly.
-- Use `.temp/` at the repository root for all temporary files and `.temp/tests/` for all test data created on disk. Resolve these paths independently of the working directory. Isolate parallel runs and clean up only their own temporary data, even on failure.
+- Keep agent-created scratch files under the repository's `.temp/` and all test data under `.temp/tests/`, including test profiles, caches, logs and subprocess output. Never redirect them outside the repository through tools or links. Resolve paths independently of the working directory, isolate parallel runs and clean up only each run's own files, even on failure.
+- This rule does not apply to normal build tools' own outputs, caches or temporary files. Do not change the build pipeline or Vite config loader to isolate agent or test data.
+- For OpenAI Hub model updates, check the account catalog refresh and dynamic `client_version` first. Distinguish bundled metadata from DSH transport support before changing dependencies. See [model updates](/packages/dsh-openai-hub/docs/Features_EN.md#when-a-new-model-is-released).
 - Perform commit, amend, push, and PR operations only at a person's explicit request (exception: when closing a completed item in OpenSpec `tasks.md`, the agent commits the stage through the [commit](/agents/skills/commit/SKILL.md) skill). Do not bypass hooks or force-push to `main` or `master`.
 - For local testing, install plugins directly from their repository directories as documented. Do not create archives for automated or manual checks, including handoffs to the owner. Only package a release when explicitly requested or when the task specifically tests the release archive itself.
 - Run `pnpm fix` and `pnpm check` for code validation and automatic fixes instead of manual formatting.

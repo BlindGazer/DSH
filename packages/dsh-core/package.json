@@ -18,7 +18,7 @@
 		"package.json"
 	],
 	"scripts": {
-		"build": "node ../../scripts/run-vite.ts build --config ../../configs/packages/dsh-core/vite.config.ts",
+		"build": "vite build --config ../../configs/packages/dsh-core/vite.config.ts && tsc -p ../../configs/packages/dsh-core/tsconfig.build.json",
 		"demo": "node scripts/demo.ts",
 		"test": "node ../../scripts/run-vitest.ts run --config ../../configs/packages/dsh-core/vitest.config.ts",
 		"test:watch": "node ../../scripts/run-vitest.ts --config ../../configs/packages/dsh-core/vitest.config.ts",

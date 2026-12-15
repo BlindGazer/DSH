@@ -10,6 +10,8 @@
 - После обновления сохраняются подключения каталогов, маршруты прокси, привязки аккаунтов, имена доступных моделей и настройки журнала.
 - Тесты создают временные файлы в `.temp/tests` внутри репозитория и удаляют их после запуска. Ссылки на тестовые сборки PR теперь доступны в журнале задания `preview`.
 - При проверке соединения Proxy Provider теперь отличает отказ прокси в авторизации (HTTP 407) от других ошибок подключения, в том числе для HTTPS.
+- VS Code распознаёт внутренние импорты и типы сразу при открытии workspace.
+- В VS Code Biome форматирует код при сохранении без предупреждения о пересечении папок.
 
 ## English
 
@@ -23,3 +25,5 @@
 - The upgrade preserves linked directories, proxy routes, account references, custom names for available models and logging settings.
 - Tests now create temporary files in `.temp/tests` inside the repository and remove them after each run. Find PR build links in the `preview` job log.
 - Proxy Provider connection checks now distinguish proxy authentication failures (HTTP 407) from other connection errors, including for HTTPS.
+- VS Code resolves internal imports and types as soon as you open the workspace.
+- Biome formats code on save in VS Code without warning about overlapping folders.

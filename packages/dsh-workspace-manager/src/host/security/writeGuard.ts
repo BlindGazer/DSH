@@ -38,7 +38,7 @@ function writePaths(exec: ToolDispatchExecution): string[] {
 // Регистрация функций привязана к экземпляру службы, а не к отдельному вызову инструмента.
 const providers = new WeakMap<ExecHostRegistry, ExecHostFiles>();
 
-async function checkRemote(ctx: Context, exec: ToolDispatchExecution, paths: readonly string[], protectedRoots: boolean): Promise<void> {
+async function checkRemote(ctx: Context, exec: ToolDispatchExecution, paths: readonly string[]): Promise<void> {
     const registry = ctx.get('execHosts');
     const host = exec.host;
     if (!registry || !host) throw new Error('Access Denied: execution host unavailable.');
@@ -53,61 +53,93 @@ async function checkRemote(ctx: Context, exec: ToolDispatchExecution, paths: rea
         const target = await fs.resolve(path, options);
         if (!fs.processPath(target)) throw new Error('Access Denied: unresolved execution host path.');
     }
-    // У ExecHostFiles нет отображения каталогов Host. Совпадение строк путей на разных машинах ничего не доказывает.
-    if (protectedRoots) throw new Error('Access Denied: cannot map read-only workspace directories to the execution host.');
 }
 
 type TargetCheck = (target: FsTarget) => void;
 
-async function checkWriteTargets(ctx: Context, exec: ToolDispatchExecution, service: WriteDirectories): Promise<TargetCheck | undefined> {
-    const paths = writePaths(exec);
-    if (!paths.length) return;
-    const { agent, signal } = exec;
-    const session = agent?.session;
-    if (session?.header.cwd !== undefined) service.setPrimary(session.header.cwd, session.id);
-    const entries = service.listForWrite(session?.id);
+async function loadRestrictions(
+    ctx: Context,
+    exec: ToolDispatchExecution,
+    entries: readonly LinkedDirectory[]
+): Promise<TargetCheck | undefined> {
     const protectedDirs = entries.filter(dir => dir.readOnly);
-    if (exec.host) {
-        await checkRemote(ctx, exec, paths, protectedDirs.length > 0);
-        return;
-    }
-
+    if (!protectedDirs.length) return;
+    // У ExecHostFiles нет отображения каталогов Host. Совпадение строк путей на разных машинах ничего не доказывает.
+    if (exec.host) throw new Error('Access Denied: cannot map read-only workspace directories to the execution host.');
     const fs = ctx.get('fs');
     if (!fs) throw new Error('Access Denied: filesystem unavailable.');
-    let cwd: string | undefined;
-    if (agent) {
-        const workingDirectory: WorkingDirectoryService | undefined = ctx.get('workingDirectory');
-        if (!workingDirectory) throw new Error('Access Denied: working directory unavailable.');
-        cwd = await workingDirectory.ensure(agent, signal);
-        if (!cwd) throw new Error('Access Denied: unresolved working directory.');
-    }
-    const options = { ...(cwd === undefined ? {} : { cwd }), signal };
     const mapped = async (path: string): Promise<FsTarget> => {
         const root = fs.processPathFromHostPath(path);
         if (!root) throw new Error('Access Denied: cannot map workspace directory to the active filesystem.');
-        return fs.resolve(root, { signal });
+        return fs.resolve(root, { signal: exec.signal });
     };
     const roots = await Promise.all(protectedDirs.map(dir => mapped(dir.path)));
     const project = entries.find(dir => dir.source === 'primary');
-    const primary = project && roots.length ? await mapped(project.path) : undefined;
-    const check: TargetCheck = target => {
+    const primary = project ? await mapped(project.path) : undefined;
+    return target => {
         for (const root of roots) {
             if (!fs.contains(root, target)) continue;
             if (primary && fs.contains(root, primary) && fs.contains(primary, target)) continue;
             throw new Error(`Access Denied: Path "${target.displayPath}" is inside a read-only workspace directory.`);
         }
     };
-    for (const path of paths) check(await fs.resolve(path, options));
-    return roots.length ? check : undefined;
+}
+
+async function checkLocalPaths(
+    ctx: Context,
+    exec: ToolDispatchExecution,
+    paths: readonly string[],
+    check: TargetCheck | undefined,
+    stage: 'dispatch' | 'intent'
+): Promise<void> {
+    const fs = ctx.get('fs');
+    if (!fs) throw new Error('Access Denied: filesystem unavailable.');
+    const { agent, signal } = exec;
+    let cwd: string | undefined;
+    if (agent) {
+        const workingDirectory: WorkingDirectoryService | undefined = ctx.get('workingDirectory');
+        if (!workingDirectory) throw new Error('Access Denied: working directory unavailable.');
+        // Перед intent сам инструмент RC1 уже вызвал ensure и зафиксировал восстановленный каталог.
+        cwd = stage === 'dispatch' ? await workingDirectory.ensure(agent, signal) : workingDirectory.get(agent.session);
+        if (!cwd) throw new Error('Access Denied: unresolved working directory.');
+    }
+    const options = { ...(cwd === undefined ? {} : { cwd }), signal };
+    for (const path of paths) {
+        const target = await fs.resolve(path, options);
+        check?.(target);
+    }
 }
 
 export function registerWriteGuard(ctx: Context, service: WriteDirectories): void {
-    // После подтверждения RC1 заново определяет cwd, передавая тот же объект вызова в события файловой службы.
-    const checks = new WeakMap<object, TargetCheck>();
+    const checks = new WeakMap<object, (target: FsTarget) => Promise<void>>();
     ctx.on('tools/execute', async (execution, next) => {
-        const check = await checkWriteTargets(ctx, execution, service);
-        if (!check) return next();
-        checks.set(execution, check);
+        const paths = writePaths(execution);
+        if (!paths.length) return next();
+        const session = execution.agent?.session;
+        if (session?.header.cwd !== undefined) service.setPrimary(session.header.cwd, session.id);
+        const directories = () => service.listForWrite(session?.id);
+        const initial = directories();
+        if (execution.host) await checkRemote(ctx, execution, paths);
+        let check = await loadRestrictions(ctx, execution, initial);
+        if (!execution.host) await checkLocalPaths(ctx, execution, paths, check, 'dispatch');
+
+        // За время запроса повышения прав могут измениться и cwd, и даже изначально пустой список запретов.
+        let planned: FsTarget[] | undefined = [];
+        checks.set(execution, async target => {
+            if (planned?.length === 0) {
+                check = await loadRestrictions(ctx, execution, directories());
+                if (!execution.host && paths.length > 1) await checkLocalPaths(ctx, execution, paths, check, 'intent');
+            } else if (planned && planned[0]?.targetKey === target.targetKey) {
+                // RC1 повторяет первый intent перед записью: проверяем все фактические цели из предварительного прохода.
+                check = await loadRestrictions(ctx, execution, directories());
+                if (check) {
+                    for (const path of planned) check(path);
+                }
+                planned = undefined;
+            }
+            check?.(target);
+            planned?.push(target);
+        });
         try {
             return await next();
         } finally {
@@ -115,7 +147,8 @@ export function registerWriteGuard(ctx: Context, service: WriteDirectories): voi
         }
     });
     async function guard<T>(target: FsTarget, actor: object | undefined, next: () => T | Promise<T>): Promise<T> {
-        if (actor) checks.get(actor)?.(target);
+        const check = actor && checks.get(actor);
+        if (check) await check(target);
         return next();
     }
     ctx.on('fs/write-intent', guard, { prepend: true });

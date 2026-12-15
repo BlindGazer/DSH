@@ -18,6 +18,13 @@ import styles from './codexStyles.module.scss';
 import { formatQuotaReset } from './formatQuotaReset.ts';
 import { useCodexAccountCard } from './hooks/useCodexAccountCard.ts';
 import type { OpenAICodexController } from './openAICodexRuntime.ts';
+
+const modalClasses = {
+    cardClassName: styles.modalCard ?? '',
+    headerClassName: styles.modalHeader,
+    bodyClassName: styles.modalContent
+};
+
 export interface CodexAccountCardProps {
     readonly account: AccountSnapshot;
     readonly controller: OpenAICodexController;
@@ -31,13 +38,7 @@ export function CodexAccountCard({ account, controller, locale, text, title, onC
     const panel = useCodexAccountCard(account, controller, text, onRenamed);
     if (panel.renameOpen) {
         return (
-            <Modal
-                key="rename"
-                open
-                onClose={panel.cancelRename}
-                title={text('renameTitle')}
-                closeLabel={text('close')}
-                {...(styles.modalCard ? { cardClassName: styles.modalCard } : {})}>
+            <Modal key="rename" open onClose={panel.cancelRename} title={text('renameTitle')} closeLabel={text('close')} {...modalClasses}>
                 <div className={styles.modalBody}>
                     <AccountIdentityFields identity={panel.identity} text={text} disabled={panel.busy} />
                 </div>
@@ -189,7 +190,9 @@ export function CodexAccountCard({ account, controller, locale, text, title, onC
                 onClose={panel.closeModels}
                 title={`${text('models')} - ${accountName(account)}`}
                 closeLabel={text('close')}
-                cardClassName={`${styles.modalCard} ${styles.modelEditor}`}
+                {...modalClasses}
+                cardClassName={`${modalClasses.cardClassName} ${styles.modelEditor}`}
+                footerClassName={styles.editorFooter}
                 footer={
                     <div className={styles.actionsRight} data-testid={TestId.OpenAIHub.ModalFooter}>
                         {panel.error ? <p>{panel.error}</p> : undefined}
@@ -285,19 +288,14 @@ export function CodexAccountCard({ account, controller, locale, text, title, onC
         );
     }
     return (
-        <Modal
-            open
-            onClose={onClose}
-            title={title}
-            closeLabel={text('close')}
-            {...(styles.modalCard ? { cardClassName: styles.modalCard } : {})}>
+        <Modal open onClose={onClose} title={title} closeLabel={text('close')} {...modalClasses}>
             {settings}
             <Modal
                 open={Boolean(panel.resetCard)}
                 onClose={() => panel.setResetCard('')}
                 title={text('resetConfirmTitle')}
                 closeLabel={text('close')}
-                {...(styles.modalCard ? { cardClassName: styles.modalCard } : {})}>
+                {...modalClasses}>
                 <div className={styles.modalBody}>
                     <p>{text('resetConfirm')}</p>
                     {panel.error ? <p>{panel.error}</p> : undefined}
@@ -318,7 +316,7 @@ export function CodexAccountCard({ account, controller, locale, text, title, onC
                 onClose={() => panel.setDeleteModalOpen(false)}
                 title={text('deleteAccount')}
                 closeLabel={text('close')}
-                {...(styles.modalCard ? { cardClassName: styles.modalCard } : {})}>
+                {...modalClasses}>
                 <div className={styles.modalBody}>
                     <p>{text('deleteAccountConfirm')}</p>
                     {panel.error ? <p>{panel.error}</p> : undefined}

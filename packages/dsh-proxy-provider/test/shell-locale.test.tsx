@@ -20,11 +20,22 @@ it('follows the shell instead of the former plugin setting without touching prof
     const removeItem = vi.fn((key: string) => stored.delete(key));
     vi.stubGlobal('localStorage', { getItem, setItem, removeItem });
 
-    const profiles = [{ id: 'test-proxy', name: 'Test Proxy', type: 'http', host: 'example.test', port: 8080 }];
+    const profiles = [
+        {
+            id: 'test-proxy',
+            name: 'Test Proxy',
+            protocol: 'http',
+            host: 'example.test',
+            port: 8080,
+            ignoreSslErrors: false,
+            auth: { enabled: false, hasCredentials: false, usernameMask: '' }
+        }
+    ];
     const providerBindings = { deepseek: 'test-proxy' };
     const routes = { 'api.deepseek.com': 'test-proxy' };
+    const config = { ...originalSnapshot.config, profiles, providerBindings };
     const fetchState = vi.fn(async (url: string) =>
-        Response.json(url.endsWith('/state') ? { ok: true, config: { profiles, providerBindings }, routes } : { ok: false })
+        Response.json(url.endsWith('/state') ? { ok: true, config, providers: [], conflicts: [], routes } : { ok: false })
     );
     vi.stubGlobal('fetch', fetchState);
 

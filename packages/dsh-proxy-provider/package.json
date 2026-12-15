@@ -65,8 +65,8 @@
   },
   "scripts": {
     "build": "node scripts/build.ts",
-    "build:client": "node ../../scripts/run-vite.ts build --config ../../configs/packages/dsh-proxy-provider/vite.config.ts",
-    "build:host": "node ../../scripts/run-vite.ts build --config ../../configs/packages/dsh-proxy-provider/vite.config.host.ts",
+    "build:client": "vite build --config ../../configs/packages/dsh-proxy-provider/vite.config.ts",
+    "build:host": "vite build --config ../../configs/packages/dsh-proxy-provider/vite.config.host.ts",
     "test": "node ../../scripts/run-vitest.ts run --config ../../configs/packages/dsh-proxy-provider/vitest.config.ts",
     "test:watch": "node ../../scripts/run-vitest.ts --config ../../configs/packages/dsh-proxy-provider/vitest.config.ts",
     "verify": "node scripts/verify-release.ts",

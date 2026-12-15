@@ -2,22 +2,28 @@
 import type { DshResponsiveProps, DshThemeProps } from '@kalex/dsh-core';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { type ComponentType, createElement } from 'react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { createWorktreeMenuSource } from '../src/client/features/worktree/worktreeMenuSource.ts';
-import { apply } from '../src/client/index.tsx';
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import type { WorkspaceManagerClientContext } from '../src/client/models/WorkspaceManagerClientContext.ts';
 import { createSnapshotStore } from '../src/client/features/manage-workspaces/services/snapshotStore.ts';
 import { en } from '../src/shared/constants/localizations/WorkspaceManagerLocalization.ts';
-import { inspectWorktrees } from '../src/client/worktreeApi.ts';
 
-vi.mock('../src/client/worktreeApi.ts', () => ({
-    inspectWorktrees: vi.fn(async () => ({
-        currentBranch: 'main', isLinkedWorktree: false, defaultBasePath: '/repo-worktrees', branches: ['main'], occupiedBranches: ['main'],
-        checkouts: [{ path: '/repo-worktrees/work', branch: 'work' }]
-    })),
-    prepareWorktree: vi.fn(async () => '/repo-worktrees/work'),
-    deleteWorktree: vi.fn(async () => ['branchDeleteFailed'])
-}));
+const api = '../src/client/worktreeApi.ts';
+
+// При isolate: false соседний тест мог загрузить окно удаления с настоящим API.
+beforeAll(() => { vi.resetModules(); });
+
+beforeEach(() => {
+    vi.doMock(api, () => ({
+        inspectWorktrees: vi.fn(async () => ({
+            currentBranch: 'main', isLinkedWorktree: false, defaultBasePath: '/repo-worktrees', branches: ['main'], occupiedBranches: ['main'],
+            checkouts: [{ path: '/repo-worktrees/work', branch: 'work' }]
+        })),
+        prepareWorktree: vi.fn(async () => '/repo-worktrees/work'),
+        deleteWorktree: vi.fn(async () => ['branchDeleteFailed'])
+    }));
+    const config = { enableTools: true, enableContextInjection: true, enforceReadOnly: true };
+    vi.stubGlobal('fetch', async () => Response.json({ ok: true, config }));
+});
 
 const shell: DshThemeProps & DshResponsiveProps = {
     useTheme: select => select({ active: { colorScheme: 'light' } }),
@@ -27,6 +33,8 @@ const shell: DshThemeProps & DshResponsiveProps = {
 const dispose: Array<() => void> = [];
 
 it.each([true, false])('hides deletion without selectable checkouts (linked: %s)', async isLinkedWorktree => {
+    const { createWorktreeMenuSource } = await import('../src/client/features/worktree/worktreeMenuSource.ts');
+    const { inspectWorktrees } = await import('../src/client/worktreeApi.ts');
     const inspected = Promise.resolve({ currentBranch: 'main', isLinkedWorktree, defaultBasePath: '/worktrees', branches: ['main'], occupiedBranches: ['main'], checkouts: [{ path: '/repo', branch: 'main' }], deletableCheckouts: [] });
     vi.mocked(inspectWorktrees).mockReturnValueOnce(inspected);
     const source = createWorktreeMenuSource('workspace', createSnapshotStore(true));
@@ -38,10 +46,11 @@ it.each([true, false])('hides deletion without selectable checkouts (linked: %s)
 });
 
 it('starts one inspection only while allowed and ignores the result after revocation', async () => {
+    const { createWorktreeMenuSource } = await import('../src/client/features/worktree/worktreeMenuSource.ts');
+    const { inspectWorktrees } = await import('../src/client/worktreeApi.ts');
     const access = createSnapshotStore(false);
     const source = createWorktreeMenuSource('workspace', access);
     const inspect = vi.mocked(inspectWorktrees);
-    inspect.mockClear();
     const checkout = { path: '/worktrees/a', branch: 'a' };
     const result = Promise.resolve({ currentBranch: 'main', isLinkedWorktree: false, defaultBasePath: '/worktrees', branches: ['main'], occupiedBranches: ['main'], checkouts: [checkout], deletableCheckouts: [checkout] });
     inspect.mockReturnValueOnce(result).mockReturnValueOnce(result);
@@ -67,6 +76,8 @@ it('starts one inspection only while allowed and ignores the result after revoca
 });
 
 it.each([true, false])('deletes only the selected linked checkout record (registered: %s)', async registered => {
+    const { apply } = await import('../src/client/index.tsx');
+    const { inspectWorktrees, deleteWorktree } = await import('../src/client/worktreeApi.ts');
     const target = { workspaceId: 'root', path: 'D:\\repo', displayTitle: 'Repo' };
     const checkout = { path: 'D:/repo-worktrees/work', branch: 'work' };
     const other = { path: 'D:/repo-worktrees/other', branch: 'other' };
@@ -127,22 +138,24 @@ it.each([true, false])('deletes only the selected linked checkout record (regist
     fireEvent.click(screen.getByRole('checkbox', { name: en.worktreeDeleteBranch }));
     fireEvent.click(screen.getByRole('button', { name: en.worktreeDelete }));
     expect(await screen.findByText(en.worktreeBranchDeleteFailed)).toBeTruthy();
+    expect(deleteWorktree).toHaveBeenCalledExactlyOnceWith(target.workspaceId, {
+        worktreePath: checkout.path, expectedBranch: checkout.branch, deleteBranch: true
+    });
     if (registered) expect(context.workspaces.delete).toHaveBeenCalledExactlyOnceWith('work');
     else expect(context.workspaces.delete).not.toHaveBeenCalled();
     expect(screen.queryByText(en.worktreeDeleteFolder)).toBeNull();
-});
-beforeEach(() => {
-    const config = { enableTools: true, enableContextInjection: true, enforceReadOnly: true };
-    vi.stubGlobal('fetch', async () => Response.json({ ok: true, config }));
 });
 
 afterEach(() => {
     vi.unstubAllGlobals();
     cleanup();
     for (const effect of dispose.splice(0)) effect();
+    vi.doUnmock(api);
+    vi.resetModules();
 });
 
 it('opens an explicitly new session in the selected worktree via the native workspace menu', async () => {
+    const { apply } = await import('../src/client/index.tsx');
     type Menu = Parameters<WorkspaceManagerClientContext['contextMenus']['register']>[0];
     let menu: Menu | undefined;
     let overlay: ComponentType<DshThemeProps & DshResponsiveProps & { t: (key: keyof typeof en) => string }> | undefined;

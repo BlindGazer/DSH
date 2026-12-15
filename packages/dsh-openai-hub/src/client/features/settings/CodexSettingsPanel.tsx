@@ -73,7 +73,9 @@ export function CodexSettingsPanel({ controller, text, reauthenticateAccount, on
                 onClose={panel.closeLogin}
                 title={panel.isReauthentication ? `${text('signIn')}: ${panel.accountName}` : text('addAccountDialog')}
                 closeLabel={text('close')}
-                {...(styles.modalCard ? { cardClassName: styles.modalCard } : {})}>
+                cardClassName={styles.modalCard ?? ''}
+                headerClassName={styles.modalHeader}
+                bodyClassName={styles.modalContent}>
                 <div className={styles.modalBody}>
                     {panel.signingIn ? (
                         <CodexLoginProgress text={text} />

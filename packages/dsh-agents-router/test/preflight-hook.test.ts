@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import fs, { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import { Context } from '@deepseek-ai/cordis';
 import { LocalFileSystem } from '@deepseek-ai/dsh-fs-local';
@@ -246,6 +247,78 @@ test('restores the working directory and stops both calls for a rule on the fina
     expect(await h.hook(read, next)).toBe('executed');
     expect(await h.hook(patch, next)).toBe('executed');
     expect(next).toHaveBeenCalledTimes(2);
+});
+
+test.for([
+    ['readFile', 'agents/rules/destination.md'],
+    ['realpath', 'agents/rules/destination.md'],
+    ['realpath', 'agents/router.md']
+] as const)(
+    'blocks the whole batch on %s failure for %s and checks the recovered rule before retry',
+    async ([operation, target], { onTestFinished }) => {
+        const h = await guardedHarness();
+        onTestFinished(h.dispose);
+        if (target === 'agents/router.md') await writeFile(path.join(h.projectRoot, target), 'Main project rule.');
+        const { read, patch } = h.batch(movePatch);
+        const next = vi.fn(async () => 'executed');
+        const denied = (file: Parameters<typeof fs.readFile>[0]) => {
+            if (file === path.join(h.projectRoot, target)) throw Object.assign(new Error('access denied'), { code: 'EACCES' });
+        };
+        const { readFile: originalRead, realpath } = fs;
+        const spy =
+            operation === 'readFile'
+                ? vi.spyOn(fs, 'readFile').mockImplementation(async (file, options) => {
+                      denied(file);
+                      return originalRead(file, options);
+                  })
+                : vi.spyOn(fs, 'realpath').mockImplementation(async (file, options) => {
+                      denied(file);
+                      return realpath(file, options);
+                  });
+        // Именованные импорты должны видеть подмену только на время первого вызова пакета.
+        syncBuiltinESMExports();
+        const first = await h.hook(read, next).finally(() => {
+            spy.mockRestore();
+            syncBuiltinESMExports();
+        });
+        expect(h.state.snapshot?.diagnostics).toContainEqual(
+            expect.objectContaining({ code: 'rule-read', target, message: 'access denied' })
+        );
+        expect(h.state.snapshot?.rulesComplete).toBe(false);
+        expect(h.state.text).toContain('rule discovery is incomplete');
+        expect(first).toMatchObject({ kind: 'deny', reason: expect.stringContaining('could not read all configured project rules') });
+        expect(await h.hook(patch, next)).toEqual(first);
+        expect(next).not.toHaveBeenCalled();
+
+        const signal = new AbortController().signal;
+        const retry = await h.hook({ ...read, signal }, next);
+        expect(h.state.snapshot?.rulesComplete).toBe(true);
+        expect(h.state.text).not.toContain('rule discovery is incomplete');
+        expect(h.state.text).toContain('Review move destination.');
+        expect(retry).toMatchObject({ kind: 'deny', reason: expect.stringMatching(/destination.md.*re-plan/) });
+        expect(await h.hook({ ...patch, signal }, next)).toEqual(retry);
+        expect(next).not.toHaveBeenCalled();
+        h.acceptRules();
+        const accepted = new AbortController().signal;
+        expect(await h.hook({ ...read, signal: accepted }, next)).toBe('executed');
+        expect(await h.hook({ ...patch, signal: accepted }, next)).toBe('executed');
+        expect(next).toHaveBeenCalledTimes(2);
+    }
+);
+
+test('keeps a rule parse error diagnostic even when the invalid field looks like an I/O error', async ({ onTestFinished }) => {
+    const h = await createHarness();
+    onTestFinished(h.dispose);
+    const target = 'agents/rules/invalid.md';
+    await writeFile(path.join(h.projectRoot, target), '---\nEACCES: true\n---\nInvalid rule');
+    const { read, patch } = h.batch(movePatch);
+    const next = vi.fn(async () => 'executed');
+    expect(await h.hook(read, next)).toBe('executed');
+    expect(await h.hook(patch, next)).toBe('executed');
+    expect(h.state.snapshot?.rulesComplete).toBe(true);
+    expect(h.state.snapshot?.diagnostics).toContainEqual(
+        expect.objectContaining({ code: 'rule-file', target, message: expect.stringContaining('EACCES') })
+    );
 });
 
 test.for(['read', 'read_image'])(

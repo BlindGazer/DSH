@@ -104,7 +104,8 @@ export async function addRuleFile(
         path.basename(filePath),
         diagnostics,
         projectRoot,
-        options.excluded
+        options.excluded,
+        'rule-read'
     );
     if (!existing) {
         if (!optional)
@@ -164,14 +165,24 @@ async function parseRuleFile(
     diagnostics: RouterDiagnostic[],
     options: RuleDiscoveryOptions
 ): Promise<void> {
+    const sourcePath = posixRelative(projectRoot, filePath);
+    if (options.excluded?.(sourcePath)) return;
+    let canonical: string;
+    let text: string;
     try {
-        const canonical = await realpath(filePath);
-        if (!inside(projectRoot, canonical)) throw new Error('symbolic link points outside the project');
-        const sourcePath = posixRelative(projectRoot, filePath);
-        if (options.excluded?.(sourcePath) || options.excluded?.(posixRelative(projectRoot, canonical))) return;
-        if (options.seenFiles?.has(canonical)) return;
+        canonical = await realpath(filePath);
+        if (!inside(projectRoot, canonical)) {
+            diagnostics.push(diagnostic('rule-file', sourcePath, 'symbolic link points outside the project'));
+            return;
+        }
+        if (options.excluded?.(posixRelative(projectRoot, canonical)) || options.seenFiles?.has(canonical)) return;
         options.seenFiles?.add(canonical);
-        const text = await readFile(canonical, 'utf8');
+        text = await readFile(canonical, 'utf8');
+    } catch (error) {
+        diagnostics.push(diagnostic('rule-read', sourcePath, error instanceof Error ? error.message : String(error)));
+        return;
+    }
+    try {
         const context: RuleParseContext = {
             sourcePath,
             sourceVendor: options.sourceVendor ?? 'agents',
@@ -192,7 +203,7 @@ async function parseRuleFile(
         });
     } catch (error) {
         const errorMessage = error instanceof Error ? error.message : String(error);
-        diagnostics.push(diagnostic('rule-file', posixRelative(projectRoot, filePath), errorMessage));
+        diagnostics.push(diagnostic('rule-file', sourcePath, errorMessage));
     }
 }
 
@@ -343,6 +354,11 @@ async function collectMarkdown(
     await walk(directory);
     return files.toSorted(compare);
 
+    function sourceFailure(file: string, error: Error | string, fallback: 'rule-file' | 'symlink'): void {
+        const code = folderCode === 'commands-folder' ? folderCode : isReadFailure(error) ? 'rule-read' : fallback;
+        diagnostics.push(diagnostic(code, posixRelative(projectRoot, file), error instanceof Error ? error.message : error));
+    }
+
     async function walk(current: string, viaSymlink = false): Promise<void> {
         const canonical = await safeDirectory(current, projectRoot, diagnostics, folderCode, true, excluded);
         if (!canonical) return;
@@ -382,13 +398,7 @@ async function collectMarkdown(
                     if (info.isDirectory()) await walk(candidate, true);
                     else if (info.isFile()) await addFile(candidate, target);
                 } catch (error) {
-                    diagnostics.push(
-                        diagnostic(
-                            folderCode === 'commands-folder' ? folderCode : 'symlink',
-                            posixRelative(projectRoot, candidate),
-                            error instanceof Error ? error.message : String(error)
-                        )
-                    );
+                    sourceFailure(candidate, error instanceof Error ? error : String(error), 'symlink');
                 }
             } else if (entry.isFile()) await addFile(candidate, candidate);
         }
@@ -408,13 +418,7 @@ async function collectMarkdown(
             seenFiles.add(canonical);
             files.push(displayPath);
         } catch (error) {
-            diagnostics.push(
-                diagnostic(
-                    folderCode === 'commands-folder' ? folderCode : 'rule-file',
-                    posixRelative(projectRoot, displayPath),
-                    error instanceof Error ? error.message : String(error)
-                )
-            );
+            sourceFailure(displayPath, error instanceof Error ? error : String(error), 'rule-file');
         }
     }
 }
@@ -443,12 +447,17 @@ export async function safeDirectory(
     }
 }
 
+function isReadFailure(error: Error | string): boolean {
+    return error instanceof Error && 'code' in error && ['EACCES', 'EPERM', 'EIO', 'EMFILE', 'ENFILE'].includes(String(error.code));
+}
+
 export async function findCaseInsensitiveEntry(
     directory: string,
     wanted: string,
     diagnostics: RouterDiagnostic[],
     projectRoot: string,
-    excluded?: RuleDiscoveryOptions['excluded']
+    excluded?: RuleDiscoveryOptions['excluded'],
+    readFailureCode: 'file-discovery' | 'rule-read' = 'file-discovery'
 ): Promise<string | undefined> {
     let entries: string[];
     const canonicalDirectory = await safeDirectory(directory, projectRoot, diagnostics, 'file-discovery', true, excluded);
@@ -483,9 +492,8 @@ export async function findCaseInsensitiveEntry(
         if (!(await stat(canonical)).isFile()) throw new Error('expected a file');
         return filePath;
     } catch (error) {
-        diagnostics.push(
-            diagnostic('file-discovery', posixRelative(projectRoot, filePath), error instanceof Error ? error.message : String(error))
-        );
+        const code = error instanceof Error && isReadFailure(error) ? readFailureCode : 'file-discovery';
+        diagnostics.push(diagnostic(code, posixRelative(projectRoot, filePath), error instanceof Error ? error.message : String(error)));
         return undefined;
     }
 }

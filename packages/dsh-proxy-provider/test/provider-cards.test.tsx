@@ -27,6 +27,8 @@ const pi = { id: 'deepseek', name: 'DeepSeek', settingsNs: 'pi-profile', hosts: 
 const added = { id: 'added', name: 'Added', settingsNs: 'llm-new', hosts: ['added.test'] };
 const config = { ...initial.config, profiles, providerBindings: { deepseek: 'First', 'deepseek-official': 'Second' } };
 
+const fullState = { ok: true, config, providers: [pi], routes: {}, conflicts: [] };
+
 function mountPlugin() {
     const effects: Array<() => void> = [];
     const slots = new Map<DshSlotRegistrationOptions, FunctionComponent<ProviderCardProxyEntryProps & DshThemeProps>>();
@@ -87,12 +89,12 @@ it('updates the open provider list and keeps exact route bindings through RC1 ca
     const request = vi.fn(async (url: string, _options: RequestInit) => {
         if (url.endsWith('/bind')) {
             return Response.json({
-                ok: true,
+                ...fullState,
                 config: { ...config, providerBindings: { ...config.providerBindings, deepseek: null } },
                 providers
             });
         }
-        return delayRead ? stale.promise : Response.json({ ok: true, config, providers });
+        return delayRead ? stale.promise : Response.json({ ...fullState, providers });
     });
     vi.stubGlobal('fetch', request);
     const plugin = mountPlugin();
@@ -171,7 +173,7 @@ it('updates the open provider list and keeps exact route bindings through RC1 ca
             JSON.stringify({ providerId: pi.id, profileId: null })
         ]);
         await act(async () => {
-            stale.resolve(Response.json({ ok: true, config, providers }));
+            stale.resolve(Response.json({ ...fullState, providers }));
             await previousRead;
         });
         expect(card(pi.id).textContent).toContain('Direct (No proxy)');
@@ -197,7 +199,7 @@ it.each(['bind', 'config', 'import'])('keeps directory updates that overlap a de
     const started = Promise.withResolvers<void>();
     const delayed = Promise.withResolvers<Response>();
     vi.stubGlobal('fetch', (url: string) => {
-        if (url.endsWith('/state')) return Response.json({ ok: true, config, providers: [added], routes: { 'added.test': 'First' } });
+        if (url.endsWith('/state')) return Response.json({ ...fullState, providers: [added], routes: { 'added.test': 'First' } });
         started.resolve();
         return delayed.promise;
     });
@@ -222,13 +224,11 @@ it('does not reload or publish a write response from a disposed plugin', async (
     const before = proxyStore.snapshot;
     const write = proxyStore.bindProvider(official.id, 'First');
     proxyStore.cancelRefresh();
-    delayed.resolve(Response.json({ ok: true, config, providers: [official] }));
+    delayed.resolve(Response.json({ ...fullState, providers: [official] }));
     await write;
     expect(proxyStore.snapshot).toBe(before);
     expect(request.mock.calls.some(([url]) => url.endsWith('/state'))).toBe(false);
 });
-
-const fullState = { ok: true, config, providers: [pi], routes: {}, conflicts: [] };
 
 it.each([
     { action: 'bind', status: 401, active: 'ru' },
@@ -473,7 +473,7 @@ it('explains owner denial even if the added provider card is unregistered', asyn
         'fetch',
         vi
             .fn()
-            .mockResolvedValueOnce(Response.json({ ok: true, config, providers: [added] }))
+            .mockResolvedValueOnce(Response.json({ ...fullState, providers: [added] }))
             .mockResolvedValueOnce(new Response(null, { status: 403 }))
     );
     const plugin = mountPlugin();
@@ -548,6 +548,62 @@ it.each([{ ok: true }, { ok: true, config: { profiles: [], providerBindings: {} 
     }
 );
 
+const conflict = {
+    host: 'pi.test',
+    appliedProfileId: 'First',
+    appliedProfileName: 'First',
+    providers: [
+        { providerId: pi.id, providerName: pi.name, profileId: 'First', profileName: 'First' },
+        { providerId: added.id, providerName: added.name, profileId: null, profileName: 'Direct' }
+    ]
+};
+
+it.each([
+    { config: { ...config, profiles: [{}] } },
+    { config: { ...config, profiles: [{ ...profiles[0], protocol: 'ftp' }] } },
+    { config: { ...config, profiles: [{ ...profiles[0], auth: null }] } },
+    { config: { ...config, providerBindings: { deepseek: false } } },
+    { providers: [null] },
+    { providers: [{ ...pi, hosts: [42] }] },
+    { conflicts: [{ ...conflict, providers: [null] }] },
+    { routes: { 'pi.test': null } }
+])('keeps a 403 until a valid snapshot replaces damaged state %#', async damaged => {
+    const recovered = {
+        ...fullState,
+        config: { ...config, providerBindings: { deepseek: 'First', added: null } },
+        providers: [pi, { ...added, hosts: pi.hosts }],
+        conflicts: [conflict],
+        routes: { 'pi.test': 'First' }
+    };
+    const request = vi
+        .fn()
+        .mockResolvedValueOnce(new Response(null, { status: 403 }))
+        .mockResolvedValueOnce(Response.json({ ...fullState, ...damaged }))
+        .mockResolvedValueOnce(Response.json(recovered));
+    vi.stubGlobal('fetch', request);
+    await proxyStore.refresh();
+    await proxyStore.refresh();
+    expect(proxyStore.snapshot).toEqual({ ...initial, loading: false, error: 'proxyOwnerRequired' });
+    await expect(proxyStore.saveConfig(config)).rejects.toThrow();
+    expect(request).toHaveBeenCalledTimes(2);
+    await proxyStore.refresh();
+    expect(proxyStore.snapshot).toMatchObject({ error: null, config: recovered.config, conflicts: [conflict] });
+});
+
+it('keeps the last valid state on a damaged reload', async () => {
+    proxyStore.publish({ config, providers: [pi], loading: false });
+    vi.stubGlobal('fetch', async () => Response.json({ ...fullState, providers: [null] }));
+    await proxyStore.refresh();
+    expect(proxyStore.snapshot).toMatchObject({ error: 'Failed to load proxy settings', config, providers: [pi] });
+});
+
+it('rejects a damaged write reply without publishing it', async () => {
+    vi.stubGlobal('fetch', async () => Response.json({ ...fullState, providers: [null] }));
+    const before = proxyStore.snapshot;
+    await expect(proxyStore.saveConfig(config)).rejects.toThrow('Failed to save proxy configuration');
+    expect(proxyStore.snapshot).toBe(before);
+});
+
 it('keeps ordinary transport failures distinct from owner denial', async () => {
     proxyStore.publish({ config, providers: [pi] });
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
@@ -575,7 +631,7 @@ it('ignores stale reads after a newer directory event and after unloading', asyn
     const read = vi
         .fn<() => Promise<Response>>()
         .mockReturnValueOnce(pending.promise)
-        .mockResolvedValueOnce(Response.json({ ok: true, providers: [added] }))
+        .mockResolvedValueOnce(Response.json({ ...fullState, providers: [added] }))
         .mockReturnValueOnce(final.promise);
     vi.stubGlobal('fetch', read);
     const plugin = mountPlugin();
@@ -583,7 +639,7 @@ it('ignores stale reads after a newer directory event and after unloading', asyn
         plugin.emit('llm/adapters-updated');
         await refresh.mock.results[1]?.value;
         expect(plugin.cards(added.settingsNs)).toHaveLength(1);
-        pending.resolve(Response.json({ ok: true, providers: [pi] }));
+        pending.resolve(Response.json({ ...fullState, providers: [pi] }));
         await refresh.mock.results[0]?.value;
         expect(proxyStore.snapshot.providers).toEqual([added]);
         plugin.emit('connection/reset');
@@ -591,7 +647,7 @@ it('ignores stale reads after a newer directory event and after unloading', asyn
     } finally {
         plugin.dispose();
     }
-    final.resolve(Response.json({ ok: true, providers: [] }));
+    final.resolve(Response.json({ ...fullState, providers: [] }));
     await refresh.mock.results[2]?.value;
     expect(proxyStore.snapshot.providers).toEqual([added]);
 });

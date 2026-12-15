@@ -232,7 +232,7 @@ it('requires the Core path confirmation before saving through the bundled client
         input.dispatchEvent(new Event('input', { bubbles: true }));
     });
     await React.act(async () => required(document.querySelector<HTMLButtonElement>('footer button[type="submit"]')).click());
-    const dialog = required(document.querySelector('.dsh-modal-card'));
+    const dialog = required(document.querySelector('[data-testid="dsh-modal-card"]'));
     expect(dialog.textContent).toContain('Сменить каталог логов?');
     expect(dialog.textContent).toContain('pkg.jsonl');
     expect(dialog.textContent).toContain('notes.txt');
@@ -253,7 +253,7 @@ it('returns a rejected path to its field without a modal or notification', async
     await React.act(async () => required(document.querySelector<HTMLButtonElement>('footer button[type="submit"]')).click());
     expect(required(input.parentElement).textContent).toContain('Проверьте абсолютный путь');
     expect(document.activeElement).toBe(input);
-    expect(document.querySelector('.dsh-modal-card, .dsh-notification')).toBeNull();
+    expect(document.querySelector('[data-testid="dsh-modal-card"], aside[data-severity]')).toBeNull();
     expect(wire.save).not.toHaveBeenCalled();
     clickText(required(document.querySelector('footer')), 'Отменить');
     expect(required(input.parentElement).textContent).not.toContain('Проверьте абсолютный путь');
@@ -303,11 +303,13 @@ it('updates the mounted settings section without refetching or translating raw d
 
 // Проверяет доставку CSS production bundle, не геометрию или скриншот браузера.
 it('supplies feature CSS matching the compiled panel classes through the DSH loader', async () => {
+    // В общем jsdom уже могут быть стили Vite от других тестов.
+    const existingStyles = new Set(document.querySelectorAll('style'));
     const { css } = await mountBundle();
     const panel = required(document.querySelector('form'));
     const featureClass = [...panel.classList].find(name => name !== 'dsh-core-root');
     expect(featureClass).toBeTruthy();
-    expect(document.querySelector('style')).toBeNull();
+    expect([...document.querySelectorAll('style')].filter(style => !existingStyles.has(style))).toHaveLength(0);
     expect(css.includes(`.${featureClass}`), `Missing injected CSS for ${featureClass}`).toBe(true);
     const declarations = (element: Element, suffix = '') => {
         const className = [...element.classList].find(name => name.startsWith('_'));

@@ -2,10 +2,6 @@ packages:
   - "packages/*"
 # Одинаковые имена каталогов зависимостей нужны для сравнения сборок Windows и Linux.
 virtualStoreDirMaxLength: 60
-# Запуск скрипта не должен неявно выполнять установку в системное хранилище.
-verifyDepsBeforeRun: false
-cacheDir: .temp/pnpm/cache
-updateNotifier: false
 allowBuilds:
   '@google/genai': true
   '@parcel/watcher': true

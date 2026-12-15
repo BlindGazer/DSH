@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, relative, sep } from 'node:path';
 import { expect, test, vi } from 'vitest';
 import { testTempDir } from '../packages/test-temp.ts';
-import { buildDirectory, createTemporary, localDirectory, repository } from './temporary.ts';
+import { createTemporary, localDirectory, repository } from './temporary.ts';
 
 test('keeps suite data and child process defaults inside the repository', () => {
     const directory = testTempDir();
@@ -88,7 +88,6 @@ test('removes only the failed run and does not follow a redirected directory', (
         const link = join(failed, 'link');
         symlinkSync(other, link, 'junction');
         expect(() => localDirectory(...relative(repository, link).split(sep), 'escaped')).toThrow('local directory');
-        expect(() => buildDirectory(...relative(repository, failed).split(sep))).toThrow('Linked build output');
         mkdirSync(join(failed, 'data'));
         throw new Error('fixture failure');
     }).toThrow('fixture failure');

@@ -40,7 +40,7 @@ describe('Notification', () => {
                     />
                 )
             );
-            await act(async () => document.querySelector<HTMLButtonElement>('.dsh-notification button')?.click());
+            await act(async () => document.querySelector<HTMLButtonElement>('aside[data-severity] button')?.click());
             expect(window.getSelection()?.toString()).toContain('Diagnostic');
         } finally {
             await act(async () => root.unmount());
@@ -67,7 +67,7 @@ describe('Notification', () => {
                     />
                 )
             );
-            const notice = document.querySelector('.dsh-notification');
+            const notice = document.querySelector('aside[data-severity]');
             expect(notice?.textContent).toContain('Details');
             expect(notice?.getAttribute('data-severity')).toBe(severity);
             const buttons = notice?.querySelectorAll('button');

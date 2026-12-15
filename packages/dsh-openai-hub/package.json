@@ -56,11 +56,11 @@
     }
   },
   "scripts": {
-    "demo": "node ../../scripts/run-vite.ts --config ../../configs/packages/dsh-openai-hub/vite.config.demo.ts",
+    "demo": "vite --config ../../configs/packages/dsh-openai-hub/vite.config.demo.ts",
     "build": "node scripts/build.ts",
-    "build:client": "node ../../scripts/run-vite.ts build --config ../../configs/packages/dsh-openai-hub/vite.config.ts",
+    "build:client": "vite build --config ../../configs/packages/dsh-openai-hub/vite.config.ts",
     "build:host": "node scripts/build.ts --host-only",
-    "build:remote": "node ../../scripts/run-vite.ts build --config ../../configs/packages/dsh-openai-hub/vite.config.remote.ts",
+    "build:remote": "vite build --config ../../configs/packages/dsh-openai-hub/vite.config.remote.ts",
     "test": "node ../../scripts/run-vitest.ts run --config ../../configs/packages/dsh-openai-hub/vitest.config.ts",
     "verify": "node scripts/verify-release.ts",
     "check": "pnpm run build && pnpm run test && pnpm run verify"

@@ -2,7 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { checkArchive, getReleaseViolation } from './release-content-policy.ts';
 
 function inspect(files: Record<string, string>, name = 'dsh-workspace-manager') {
-    return checkArchive(name, Object.keys(files), path => files[path]);
+    return checkArchive(name, Object.keys(files), path => {
+        const content = files[path];
+        if (content === undefined) throw new Error(`Missing fixture: ${path}`);
+        return content;
+    });
 }
 
 function plugin(name = 'dsh-workspace-manager', entry = './lib/index.js') {

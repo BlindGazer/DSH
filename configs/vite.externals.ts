@@ -12,6 +12,6 @@ const dshClientExternals = Object.freeze([
     '@deepseek-ai/dsh-client-ui-slots'
 ]);
 
-export function getDshClientExternals(additional = []) {
+export function getDshClientExternals(additional: readonly (string | RegExp)[] = []) {
     return [...dshClientExternals, ...additional];
 }

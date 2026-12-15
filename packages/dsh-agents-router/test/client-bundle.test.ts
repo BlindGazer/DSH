@@ -247,9 +247,12 @@ test('client bundle registers under the package name expected by the host', asyn
     visit(asElement(action));
     const gear = nodes.find(node => node.tag === 'button');
     assert.ok(gear);
-    assert.include(String(gear.props.className), 'dsh-btn-sm');
+    const small = String(gear.props.className)
+        .split(' ')
+        .find(name => name.includes('dsh-btn-sm'));
+    assert.ok(small && small !== 'dsh-btn-sm');
     assert.equal(asElement(gear.props.children).tag, 'svg');
-    assert.include(styles, '.dsh-btn-sm');
+    assert.include(styles, `.${small}{`);
     assert.ok(memoCalls > 0, 'Compiled components must use the shared React dispatcher');
     for (const dispose of disposers) dispose();
     assert.equal(dictionaries.size, 0);

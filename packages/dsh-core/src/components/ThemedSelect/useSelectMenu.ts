@@ -1,4 +1,5 @@
 import { type CSSProperties, useCallback, useLayoutEffect, useRef, useState } from 'react';
+import styles from '../../theme/coreStyles.module.scss';
 
 const margin = 12;
 const gap = 4;
@@ -17,7 +18,7 @@ export function useSelectMenu() {
         const trigger = triggerRef.current;
         if (!trigger) return;
         setPlacement({ width: menuWidth(trigger.getBoundingClientRect()) });
-        setTarget(trigger.closest('.dsh-modal-backdrop, [data-theme]:not(html)') ?? document.body);
+        setTarget(trigger.closest(`.${styles['dsh-modal-backdrop']}, [data-theme]:not(html)`) ?? document.body);
     };
     const close = useCallback(() => setTarget(undefined), []);
 

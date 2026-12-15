@@ -1,6 +1,6 @@
 import { checkToolArguments } from './tool-arguments.ts';
 
-checkToolArguments(process.argv.slice(2), 'vitest');
+checkToolArguments(process.argv.slice(2));
 // Задаём окружение до загрузки Vitest и Vite, в том числе для их собственных кэшей.
 await import('../configs/vitest-temp.ts');
 

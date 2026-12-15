@@ -1,7 +1,6 @@
 import { resolve } from 'node:path';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
-import { configureScriptEnvironment } from '../../../scripts/temporary.ts';
 import { getInternalSourceAliases } from '../../source-aliases.ts';
 
 const repo = resolve(import.meta.dirname, '../../..');
@@ -10,7 +9,6 @@ const transport = resolve(root, 'src/data/api.ts');
 
 export default defineConfig({
     root,
-    cacheDir: configureScriptEnvironment(),
     plugins: [
         react({ compiler: { target: '19' } }),
         {
@@ -24,6 +22,7 @@ export default defineConfig({
                 if (id.endsWith('/features/router/hooks/useRouterVisibility.ts')) {
                     return 'export function useRouterVisibility() { return false; }';
                 }
+                return null;
             }
         }
     ],

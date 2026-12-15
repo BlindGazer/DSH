@@ -3,6 +3,7 @@ import { testTempDir } from '../../test-temp.ts';
 import { join } from 'node:path';
 import { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
+import type { FsTargetKey } from '@deepseek-ai/dsh-fs';
 import { LocalFileSystem } from '@deepseek-ai/dsh-fs-local';
 import { createUserMessage, type ToolCallId, type UserMessage } from '@deepseek-ai/dsh-llm';
 import type { ToolDefinition, ToolDispatchExecution, ToolExecutionToken, ToolHostId } from '@deepseek-ai/dsh-tools';
@@ -231,7 +232,8 @@ it.each([
         expect(cwd).toBe(h.cwd);
         if (name === 'apply_patch') {
             const first = await h.ctx.fs.resolve('first', { cwd });
-            await h.ctx.waterfall('fs/write-intent', first, exec, () => undefined);
+            const intent = await h.ctx.waterfall('fs/write-intent', first, exec, () => undefined);
+            await h.ctx.fs.writeText(first, 'new', intent);
         }
         const actual = await h.ctx.fs.resolve(path, { cwd });
         await h.ctx.waterfall(event, actual, exec, () => undefined);
@@ -241,6 +243,89 @@ it.each([
     expect(h.next).not.toHaveBeenCalled();
     expect(existsSync(join(h.cwd, 'first'))).toBe(false);
     expect(readFileSync(join(h.locked, 'source'), 'utf8')).toBe('old\n');
+});
+
+it.each([
+    ['write', 'fs/write-intent'], ['edit', 'fs/edit-intent'], ['write_file', 'fs/write-intent'], ['edit_file', 'fs/edit-intent']
+] as const)('blocks %s if the first read-only link appears during escalation', async (name, event) => {
+    const h = await setup(false);
+    const path = '../locked/source';
+    const request = { ...prefixed(name), arguments: { file_path: path } };
+    const call = h.dispatch('', request, async exec => {
+        await h.ctx['dsh-workspace-manager'].add({ path: h.locked, readOnly: true }, h.agent.session.id);
+        const target = await h.ctx.fs.resolve(path, { cwd: h.cwd });
+        await h.ctx.waterfall(event, target, exec, () => undefined);
+        await h.ctx.fs.writeText(target, 'changed');
+    });
+    await expect(call).rejects.toThrow('read-only');
+    h.unchanged();
+});
+
+it.each([
+    [false, move('source', '../tree/new')], [true, move('../tree/source', 'new')], [true, '*** Delete File: ../tree/source']
+] as const)('rechecks the entire patch before its first write when saved restrictions change (existing roots: %s): %s', async (existing, last) => {
+    const h = await setup(existing);
+    const storage = new AddirStorage();
+    const saved = { path: h.worktree, alias: 'tree', readOnly: false, addedAt: 1 };
+    storage.addDirectory(h.cwd, saved);
+    const input = patch(`*** Add File: first\n+new\n${last}`);
+    const call = h.dispatch(input, prefixed('apply_patch'), async exec => {
+        storage.addDirectory(h.cwd, { ...saved, readOnly: true });
+        const first = await h.ctx.fs.resolve('first', { cwd: h.cwd });
+        const intent = await h.ctx.waterfall('fs/write-intent', first, exec, () => undefined);
+        await h.ctx.fs.writeText(first, 'new', intent);
+    });
+    await expect(call).rejects.toThrow('read-only');
+    h.unchanged();
+});
+
+it('refuses the first delete intent on broken storage and accepts a new call after recovery', async () => {
+    const h = await setup(false);
+    const storage = new AddirStorage();
+    storage.save({ workspaces: {} });
+    const input = patch('*** Delete File: source');
+    const target = await h.ctx.fs.resolve('source', { cwd: h.cwd });
+    const check = async (exec: ToolDispatchExecution) => {
+        await h.ctx.waterfall('fs/delete-intent', target, exec, () => undefined);
+    };
+    const call = h.dispatch(input, {}, async exec => {
+        writeFileSync(getDefaultStoragePath(), '{');
+        await check(exec);
+    });
+    await expect(call).rejects.toThrow('workspace storage');
+    h.unchanged();
+    writeFileSync(getDefaultStoragePath(), '{"workspaces":{}}');
+    await expect(h.dispatch(input, {}, check)).resolves.toMatchObject({ value: 'accepted' });
+});
+
+it('checks every planned target again if a restriction appears between patch preflight and commit', async () => {
+    const h = await setup(false);
+    const input = patch('*** Add File: first\n+new\n*** Delete File: ../locked/source');
+    const first = await h.ctx.fs.resolve('first', { cwd: h.cwd });
+    const last = await h.ctx.fs.resolve('source', { cwd: h.locked });
+    const call = h.dispatch(input, {}, async exec => {
+        const start = () => h.ctx.waterfall('fs/write-intent', first, exec, () => undefined);
+        await start();
+        await h.ctx.waterfall('fs/delete-intent', last, exec, () => undefined);
+        h.ctx['dsh-workspace-manager'].replaceWorkspaceDirectories(h.cwd, [{ path: h.locked, readOnly: true }]);
+        await h.ctx.fs.writeText(first, 'new', await start());
+    });
+    await expect(call).rejects.toThrow('read-only');
+    h.unchanged();
+});
+
+it('uses the refreshed restrictions on actual targets after the first intent', async () => {
+    const h = await setup(false);
+    const input = patch('*** Add File: first\n+new\n*** Delete File: source');
+    const call = h.dispatch(input, {}, async exec => {
+        await h.ctx['dsh-workspace-manager'].add({ path: h.locked, readOnly: true }, h.agent.session.id);
+        const first = await h.ctx.fs.resolve('first', { cwd: h.cwd });
+        await h.ctx.waterfall('fs/write-intent', first, exec, () => undefined);
+        const actual = await h.ctx.fs.resolve('source', { cwd: h.locked });
+        await h.ctx.waterfall('fs/delete-intent', actual, exec, () => undefined);
+    });
+    await expect(call).rejects.toThrow('read-only');
+    h.unchanged();
 });
 
 it('passes the original observation policy through for allowed writes and unrelated actors', async () => {
@@ -494,6 +579,23 @@ it('does not retry a prefixed move locally when the remote destination is unreso
     expect(run.mock.calls.map(([, request]) => request.path)).toEqual(['source', 'destination']);
     expect(local).not.toHaveBeenCalled();
     expect(h.ensure).not.toHaveBeenCalled();
+    h.unchanged();
+});
+
+it('rejects a remote intent when a new protected link cannot be mapped after escalation', async () => {
+    const h = await setup(false);
+    const local = vi.spyOn(h.ctx.fs, 'resolve');
+    const real = '/remote/project/file';
+    const run = vi.fn(async () => ({ display: real, real }));
+    h.ctx.provide('execHosts', { handle: (id: string) => id, define: () => run, limits: { maxMessageBytes: 1048576 } });
+    const request = { ...prefixed('write'), host: remote, arguments: { file_path: 'file' } };
+    const call = h.dispatch('', request, async exec => {
+        h.ctx['dsh-workspace-manager'].replaceWorkspaceDirectories(h.cwd, [{ path: h.locked, readOnly: true }]);
+        const target = { targetKey: 'remote-file' as FsTargetKey, displayPath: real };
+        await h.ctx.waterfall('fs/write-intent', target, exec, () => undefined);
+    });
+    await expect(call).rejects.toThrow('cannot map');
+    expect(local).not.toHaveBeenCalled();
     h.unchanged();
 });
 

@@ -7,6 +7,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CodexModelsFooterEntry } from '../src/client/features/settings/CodexModelsFooterEntry.tsx';
 import { CodexSettingsPanel } from '../src/client/features/settings/CodexSettingsPanel.tsx';
 import { CodexUsageNotification } from '../src/client/features/settings/CodexUsageNotification.tsx';
+import footerStyles from '../src/client/features/settings/codexFooterStyles.module.scss';
+import styles from '../src/client/features/settings/codexStyles.module.scss';
 import type { OpenAICodexRemote } from '../src/client/features/settings/openAICodexRuntime.ts';
 import { OpenAICodexController } from '../src/client/features/settings/openAICodexRuntime.ts';
 import { translateOpenAICodex } from '../src/shared/constants/localizations/OpenAICodexLocalization.ts';
@@ -239,8 +241,8 @@ describe('OpenAI Hub account settings', () => {
         const controller = new OpenAICodexController(makeRemote(snapshot));
         render(<CodexModelsFooterEntry controller={controller} locale="en" text={text} />);
         const button = await screen.findByRole('button', { name: 'Add account (2)' });
-        expect(button.classList.contains('dsh-collection-add-btn')).toBe(true);
-        expect(button.querySelector('svg.dsh-collection-add-icon')).toBeTruthy();
+        expect(button.dataset.testid).toBe('dsh-button');
+        expect(button.querySelector('svg[focusable="false"]')).toBeTruthy();
         expect(button.closest('.dsh-core-root')?.getAttribute('data-theme')).toBe(theme);
         fireEvent.click(button);
         expect(await screen.findByTestId('dsh-modal-card')).toBeTruthy();
@@ -321,7 +323,7 @@ describe('OpenAI Hub account settings', () => {
         render(<CodexModelsFooterEntry controller={controller} locale="ru" text={translateOpenAICodex.bind(undefined, 'ru')} />);
 
         const footer = await screen.findByTestId('openai-hub-models-footer-alpha');
-        const charts = [...footer.querySelectorAll('.dsh-circular-progress')];
+        const charts = [...footer.querySelectorAll(`.${footerStyles.quotaIndicator} > svg`)];
 
         expect(charts).toHaveLength(2);
         for (const [index, label] of ['Лимит на 5 часов: 92 %', 'Недельный лимит: 93 %'].entries()) {
@@ -343,7 +345,7 @@ describe('OpenAI Hub account settings', () => {
         render(<CodexModelsFooterEntry controller={controller} locale="en" text={text} />);
 
         const footer = await screen.findByTestId('openai-hub-models-footer-alpha');
-        expect(footer.querySelectorAll('.dsh-circular-progress')).toHaveLength(1);
+        expect(footer.querySelectorAll(`.${footerStyles.quotaIndicator} > svg`)).toHaveLength(1);
         expect(within(footer).getByText('93%')).toBeTruthy();
     });
     it.each([true, false])('keeps the latest quota data when automatic refresh is toggled to %s', async enabled => {
@@ -429,8 +431,8 @@ describe('OpenAI Hub account settings', () => {
         const card = await screen.findByTestId('openai-hub-account-alpha');
         fireEvent.click(within(card).getByRole('button', { name: 'Edit models' }));
         await screen.findByText('Available models - alpha');
-        const dialog = screen.getByText('Available models - alpha').closest('.dsh-modal-card');
-        expect(dialog?.classList.contains('dsh-modal-card')).toBe(true);
+        const dialog = screen.getByTestId('dsh-modal-card');
+        expect(dialog.classList).toContain(styles.modalCard);
         expect(dialog?.closest('.dsh-core-root')?.getAttribute('data-theme')).toBe(theme);
         const css = readFileSync(resolve(import.meta.dirname, '../src/client/features/settings/codexStyles.module.scss'), 'utf8');
         expect(css).toMatch(/\.modalCard\s*\{[^}]*background:\s*var\(--dsh-ui-bg-modal\)/);
@@ -527,8 +529,8 @@ describe('OpenAI Hub account settings', () => {
         expect(screen.getByRole('button', { name: 'Добавить аккаунт (2)' })).toBeTruthy();
         expect(within(first).getByText('home').nextElementSibling?.textContent).toBe('openai-home');
         expect(within(second).getAllByText('work')).toHaveLength(1);
-        expect(first.querySelectorAll('.dsh-circular-progress')).toHaveLength(2);
-        expect(second.querySelectorAll('.dsh-circular-progress')).toHaveLength(1);
+        expect(first.querySelectorAll(`.${footerStyles.quotaIndicator} > svg`)).toHaveLength(2);
+        expect(second.querySelectorAll(`.${footerStyles.quotaIndicator} > svg`)).toHaveLength(1);
         fireEvent.click(settingsButton(second));
         const dialog = await screen.findByTestId('dsh-modal-card');
         expect(within(dialog).getByText('OpenAI Hub: work')).toBeTruthy();
@@ -611,7 +613,7 @@ describe('OpenAI Hub account settings', () => {
         expect(within(dialog).getByText('No data')).toBeTruthy();
         expect(within(dialog).queryByText('0%')).toBeNull();
         expect(within(dialog).queryByText(/^Credits:/)).toBeNull();
-        expect(dialog.querySelectorAll('.dsh-linear-progress')).toHaveLength(0);
+        expect(dialog.querySelectorAll(`.${styles.quotaBar} div[data-size]`)).toHaveLength(0);
     });
     it.each([
         { balance: '12.50', unlimited: false, expected: 'Credits: 12.5' },
@@ -640,14 +642,14 @@ describe('OpenAI Hub account settings', () => {
         expect(within(dialog).getByText('Weekly limit')).toBeTruthy();
         expect(within(dialog).getByText('0%')).toBeTruthy();
         expect(within(dialog).queryByText('No data')).toBeNull();
-        expect(dialog.querySelectorAll('.dsh-linear-progress')).toHaveLength(1);
+        expect(dialog.querySelectorAll(`.${styles.quotaBar} div[data-size]`)).toHaveLength(1);
     });
     it('distinguishes missing footer quota from cached quota after a usage error', async () => {
         const noData = { ...account('empty'), usageStatus: 'idle' as const };
         const emptyController = new OpenAICodexController(makeRemote({ ...snapshot, accounts: [noData] }));
         render(<CodexModelsFooterEntry controller={emptyController} locale="en" text={text} />);
         const emptyFooter = await screen.findByTestId('openai-hub-models-footer-empty');
-        expect(emptyFooter.querySelectorAll('.dsh-circular-progress')).toHaveLength(0);
+        expect(emptyFooter.querySelectorAll(`.${footerStyles.quotaIndicator} > svg`)).toHaveLength(0);
         expect(within(emptyFooter).getByText('No data')).toBeTruthy();
         expect(screen.queryByText('Loading usage...')).toBeNull();
         cleanup();
@@ -663,12 +665,12 @@ describe('OpenAI Hub account settings', () => {
         const controller = new OpenAICodexController(makeRemote({ ...snapshot, accounts: [previous] }));
         render(<CodexModelsFooterEntry controller={controller} locale="en" text={text} />);
         const cachedFooter = await screen.findByTestId('openai-hub-models-footer-cached');
-        expect(cachedFooter.querySelectorAll('.dsh-circular-progress')).toHaveLength(2);
+        expect(cachedFooter.querySelectorAll(`.${footerStyles.quotaIndicator} > svg`)).toHaveLength(2);
         expect(within(cachedFooter).getByText('100%')).toBeTruthy();
         expect(within(cachedFooter).getByText('93%')).toBeTruthy();
         fireEvent.click(settingsButton(cachedFooter));
         const accountErrorDialog = await screen.findByTestId('dsh-modal-card');
-        const charts = accountErrorDialog.querySelectorAll('.dsh-linear-progress');
+        const charts = accountErrorDialog.querySelectorAll(`.${styles.quotaBar} div[data-size]`);
         expect([...charts].map(chart => chart.getAttribute('style'))).toEqual([
             expect.stringContaining('--dsh-progress-value: 100%'),
             expect.stringContaining('--dsh-progress-value: 93%')
@@ -728,7 +730,11 @@ describe('OpenAI Hub account settings', () => {
             expect(screen.getAllByTestId('dsh-modal-card')).toHaveLength(1);
             const save = screen.getByRole('button', { name: 'Save' });
             expect(list.contains(save)).toBe(false);
-            expect(save.closest('.dsh-modal-footer')).toBeTruthy();
+            const footer = screen.getByTestId('openai-hub-modal-footer');
+            expect(footer.contains(save)).toBe(true);
+            expect(footer.parentElement?.classList).toContain(styles.editorFooter);
+            expect(list.parentElement?.classList).toContain(styles.modalContent);
+            expect(screen.getByText('Available models - alpha').parentElement?.classList).toContain(styles.modalHeader);
             const field = within(list).getByLabelText('id-59');
             expect(field).toHaveProperty('value', 'Name 59');
             const last = within(list).getAllByRole('checkbox').at(-1);
@@ -912,7 +918,7 @@ describe('OpenAI Hub account settings', () => {
         expect(screen.getByText('99%')).toBeTruthy();
         fireEvent.click(settingsButton(screen.getAllByTestId(/^openai-hub-models-footer-/)[0] ?? document.body));
         const accountDialog = await screen.findByTestId('dsh-modal-card');
-        const chart = accountDialog.querySelector('.dsh-linear-progress');
+        const chart = accountDialog.querySelector(`.${styles.quotaBar} div[data-size]`);
         if (!chart) throw new Error('Quota chart missing');
         fireEvent.pointerEnter(chart);
         expect(await screen.findByText('5-hour limit: 99%')).toBeTruthy();
@@ -1050,7 +1056,7 @@ describe('OpenAI Hub account settings', () => {
         const api = makeRemote({ ...snapshot, status: 'idle', accounts: [] });
         render(<CodexSettingsPanel controller={new OpenAICodexController(api)} text={text} />);
         const add = await screen.findByRole('button', { name: text('addAccount') });
-        expect(add.className).toBe('dsh-btn dsh-collection-add-btn');
+        expect(add.dataset.testid).toBe('dsh-button');
         fireEvent.click(add);
         const id = screen.getByLabelText(text('accountLabel'));
         const login = screen.getByRole('button', { name: text('login') });

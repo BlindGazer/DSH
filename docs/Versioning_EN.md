@@ -28,7 +28,9 @@ The transition uses `1.0.1`, the next release after the published `1.0.0`, rathe
 
 ## Current release notes
 
-Keep one bilingual note in Git: [current-release.md](current-release.md). At the start of the first task on a new branch, reset the file to the two headings once. Do not reset it on a later push or when resuming the task. After implementing and verifying the change, add at least one non-empty item in each language and include the file in the PR before merging. Describe the result for users, not how it was implemented.
+Keep one bilingual note in Git: [current-release.md](current-release.md). At the start of the first task on a new branch, reset the file to the two headings once. Do not reset it on a later push or when resuming the task. After implementing and verifying the change, add at least one non-empty item in each language and include the file in the PR before merging.
+
+Use plain language. Describe one user-visible outcome per bullet, usually in one short sentence. Skip obvious context and implementation details. Keep important conditions, warnings and required actions.
 
 ```markdown
 ## Русский

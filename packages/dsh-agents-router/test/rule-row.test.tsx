@@ -24,11 +24,11 @@ describe('rule row', () => {
         );
 
         expect(markup).toContain(`<svg class="${styles.ruleChevron}"`);
-        expect(markup).toContain(`class="dsh-tooltip ${styles.rulePathTitle}"`);
+        expect(markup).toContain(` ${styles.rulePathTitle}"`);
         expect(markup).toContain(
             `<span class="${styles.ruleDirectory}">agents/front/rules/</span><strong class="${styles.ruleTitle}">design-system.md</strong>`
         );
-        expect(markup).toContain(`<span class="dsh-tooltip ${styles.ruleDescriptionPreview}"><span>| Design system requirements</span>`);
+        expect(markup).toContain(` ${styles.ruleDescriptionPreview}"><span>| Design system requirements</span>`);
         expect(markup).toContain('href="dsh-resource://file/session/session%2Fid/agents/front/rules/design-system.md"');
         expect(markup).toContain(`<button class="${styles.ruleCopy}" type="button">copyPath</button>`);
         expect(markup).not.toContain(' title=');

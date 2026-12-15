@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { HubDemo } from '../demo/src/HubDemo.tsx';
+import footerStyles from '../src/client/features/settings/codexFooterStyles.module.scss';
 import { translateOpenAICodex } from '../src/shared/constants/localizations/OpenAICodexLocalization.ts';
 import { TestId } from '../src/shared/constants/testId.ts';
 
@@ -31,12 +32,12 @@ it('starts at the compact boundary and switches the Home limit without changing 
     }
     fireEvent.click(screen.getByText('Home: добавить второй лимит'));
     const home = await screen.findByTestId(`${TestId.OpenAIHub.ModelsFooter}-openai-home`);
-    expect(home.querySelectorAll('.dsh-circular-progress')).toHaveLength(2);
+    expect(home.querySelectorAll(`.${footerStyles.quotaIndicator} > svg`)).toHaveLength(2);
     expect(frame?.getAttribute('data-width')).toBe('540');
     fireEvent.click(screen.getByText('EN'));
     expect(within(home).getByText('Models: 4/13')).toBeTruthy();
     fireEvent.click(screen.getByText('Home: show one limit'));
-    await waitFor(() => expect(frame?.querySelectorAll('.dsh-circular-progress')).toHaveLength(2));
+    await waitFor(() => expect(frame?.querySelectorAll(`.${footerStyles.quotaIndicator} > svg`)).toHaveLength(2));
 });
 
 it.each(['ru', 'en'] as const)('shows field help only on hover or keyboard focus in both dialogs (%s)', async locale => {
@@ -90,9 +91,9 @@ it('integrates the real Hub dialogs with local demo data, theme, locale and rese
     const work = screen.getByTestId(`${TestId.OpenAIHub.ModelsFooter}-openai-work`);
     expect(within(home).getByText('Модели: 4/13')).toBeTruthy();
     expect(within(work).getByText('Модели: 4/13')).toBeTruthy();
-    expect(home.querySelectorAll('.dsh-circular-progress')).toHaveLength(1);
-    expect(work.querySelectorAll('.dsh-circular-progress')).toHaveLength(1);
-    for (const ring of document.querySelectorAll('.dsh-circular-progress')) {
+    expect(home.querySelectorAll(`.${footerStyles.quotaIndicator} > svg`)).toHaveLength(1);
+    expect(work.querySelectorAll(`.${footerStyles.quotaIndicator} > svg`)).toHaveLength(1);
+    for (const ring of document.querySelectorAll(`.${footerStyles.quotaIndicator} > svg`)) {
         expect([ring.getAttribute('width'), ring.getAttribute('height')]).toEqual(['20', '20']);
     }
     fireEvent.click(screen.getByText('390 px'));

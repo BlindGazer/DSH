@@ -23,7 +23,26 @@ In the `OpenAI Hub` group, each model name takes the form `<account name>/<model
 
 All accounts share one `openai-hub` route. DSH may show the `openai-hub/` prefix in places such as the subagent list, but it is not part of the model name. For proxy settings, use the shared route rather than an individual account's ID.
 
-After sign-in and on manual refresh, Hub looks up the latest stable `@openai/codex` version in the public npm registry and uses it to request the account's catalog. No account credentials are sent to npm. If the registry is unavailable, the list is not replaced. Hub merges it with the local `pi-ai` catalog by ID: local models stay in the list, and the API can add models and update metadata for matching models, such as the context window and output token limit. For models not in the local catalog, Hub uses the Codex metadata template and applies the API token limits when supplied. A successful empty API response yields the local catalog, not an empty list. If refresh fails, Hub keeps the last available list, or the local catalog if no fetch has succeeded yet. The Host records a separate refresh error status.
+### When a new model is released
+
+Select **Refresh models** in the relevant account's settings. If the Codex Models API returns a new ID, Hub adds it without a library update or plugin rebuild. After sign-in, Hub automatically fetches a missing catalog. Quota auto-refresh does not periodically refresh the model list.
+
+For each catalog request, Hub looks up the `latest` version of `@openai/codex` in the public npm registry and sends it as `client_version` to `GET /backend-api/codex/models`. Hub neither installs Codex nor sends account credentials to npm. This is the client version for listing models, not a chat API version. Hub does not hardcode a minimum API version per model.
+
+- **The model is missing.** Check that the catalog refresh succeeded for the right account. If the model specifies a minimum Codex client version, compare it with `latest`. If `latest` is too old, refresh again when a suitable version ships. Do not hardcode a higher number. If refresh succeeded, check whether the model is available to the account.
+- **The model is listed but requests fail.** Check the provider message and account access. If the model requires protocol changes, check whether the `pi-ai` adapter supplied by DSH supports them. You may need a compatible DSH or Hub update. Changing `client_version` on the catalog request does not change the chat protocol.
+
+### Why pi-ai versions can differ
+
+Hub uses one library, `@earendil-works/pi-ai`, for two purposes. At runtime, the `providers/openai-codex` provider from the DSH installation handles authentication and requests (compatible range `^1.9.0`). At build time, Hub bundles local catalog data from `providers/openai-codex.models` in version `1.10.0`, not a second transport implementation.
+
+In the DSH `0.3.0-rc.1` installations checked, the Desktop catalog (`1.9.0`) lacked `gpt-6.3-astra`, while the Web catalog (`1.10.0`) included it. Relying on the DSH catalog alone would make the fallback list depend on the installation. Requiring `1.10.0` for transport would exclude a compatible Desktop installation. Installing a separate copy of `pi-ai` with Hub would duplicate the transport and required build approval for `protobufjs` during RC1 testing. The versions can match. You do not need to install a second copy manually.
+
+To update the bundled list or model metadata, choose a `pi-ai` release with the required data, update Hub's `devDependencies` and the lockfile, rebuild Hub and check the catalog without an API response. This does not update the DSH transport.
+
+### How the lists are merged
+
+Hub merges catalogs by ID. Unknown models inherit a Codex metadata template. The API can supply the context window and output token limit for both new and known models. A successful empty response yields the local catalog. If npm or the API fails, the Host records a refresh error and keeps the last available list, or the local catalog if no fetch has succeeded yet.
 
 Each account has its own model list settings. Refresh preserves display names, order, and enabled state for models that remain in the merged catalog. New models are enabled by default, and models no longer in the merged catalog are removed from the list.
 

@@ -1,5 +1,6 @@
 import { TestId } from '../../constants/testId.ts';
 import type { SelectOption } from '../../models/SelectOption.ts';
+import styles from '../../theme/coreStyles.module.scss';
 import { cx } from '../../utils/classNames.ts';
 
 /**
@@ -18,7 +19,7 @@ export interface TabsProps<TTab extends string = string> {
  */
 export function Tabs<TTab extends string = string>({ items, activeValue, onChange, className, tabClassName }: TabsProps<TTab>) {
     return (
-        <div data-testid={TestId.Common.TabsList} className={cx('dsh-tabs', 'ar-tabs', className)}>
+        <div data-testid={TestId.Common.TabsList} className={cx(styles['dsh-tabs'], className)}>
             {items.map(item => {
                 const isActive = item.value === activeValue;
                 return (
@@ -27,7 +28,7 @@ export function Tabs<TTab extends string = string>({ items, activeValue, onChang
                         type="button"
                         data-testid={TestId.Common.TabButton}
                         disabled={item.disabled}
-                        className={cx('dsh-tab', 'ar-tab', isActive && 'active', tabClassName)}
+                        className={cx(styles['dsh-tab'], isActive && styles.active, tabClassName)}
                         onClick={() => {
                             if (!item.disabled && item.value !== activeValue) {
                                 onChange(item.value);

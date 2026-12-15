@@ -690,10 +690,9 @@ describe('selected OpenAI Hub account', () => {
         const popover = screen.getByRole('dialog');
         expect(within(popover).getByText('72%')).toBeTruthy();
         expect(within(popover).getByText('48%')).toBeTruthy();
-        expect([...popover.querySelectorAll('.dsh-linear-progress')].map(chart => chart.getAttribute('style'))).toEqual([
-            expect.stringContaining('--dsh-progress-value: 72%'),
-            expect.stringContaining('--dsh-progress-value: 48%')
-        ]);
+        expect(
+            [...popover.querySelectorAll('div[data-size][style*="--dsh-progress-value"]')].map(chart => chart.getAttribute('style'))
+        ).toEqual([expect.stringContaining('--dsh-progress-value: 72%'), expect.stringContaining('--dsh-progress-value: 48%')]);
         expect(within(popover).getAllByText(/Resets in/)).toHaveLength(2);
     });
     it.each([true, false])('keeps quota visible after ten minutes with automatic refresh set to %s', async autoRefreshLimits => {

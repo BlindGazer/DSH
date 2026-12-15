@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import styles from '../../theme/coreStyles.module.scss';
 
 export interface CodeDisclosureProps {
     readonly code: string;
@@ -8,7 +9,7 @@ export interface CodeDisclosureProps {
 
 export function CodeDisclosure({ code, children, label = 'Показать пример кода' }: CodeDisclosureProps) {
     return (
-        <details className="dsh-code-disclosure">
+        <details className={styles['dsh-code-disclosure']}>
             <summary>{label}</summary>
             {children}
             <pre>

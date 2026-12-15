@@ -4,12 +4,12 @@
     "files": {
         "ignoreUnknown": true,
         "includes": [
-            "packages/**/src/**/*",
-            "packages/**/*.scss",
-            "packages/**/test/**/*",
-            "packages/**/scripts/**/*",
-            "scripts/**/*",
-            "configs/**/*"
+            "**/packages/**/src/**/*",
+            "**/packages/**/*.scss",
+            "**/packages/**/test/**/*",
+            "**/packages/**/scripts/**/*",
+            "**/scripts/**/*",
+            "**/configs/**/*"
         ]
     },
     "formatter": {
