@@ -5,6 +5,7 @@
 - **Goal:** Approved via `/openspec-apply-change dsh-11-migrate-dsh-030-rc1`. Migrate five plugins and two libraries without changing the owner profile or publishing packages.
 
 ## 2. Clarifications and Decisions
+- **Decision:** Use plain `pnpm install` in CI and in the clean installation check for 2.1. Keep pnpm's default CI lockfile checks.
 - Q: Should Router clean old chats and mixed summaries after enabling isolation? -> A: No. Use a fixed mode from session start. Tell the user to start a new session after changing isolation settings. Q: Separate item? -> A: Amend 4.3 directly. This supersedes earlier cross-mode replay requirements only, not same-mode restoration, compaction, merge or 4.6.
 - **Q:** Minimum DSH version for the five plugins? -> **A:** 0.3.0-rc.1, no dual support.
 - **Decision:** Option A: revise 1.2, 4.1 and 4.3, add 4.6, keep checked tasks. Supersedes same-call reads. For active valid project settings, explain enabled mappings in advance, deny the original read and suggest a safe separate native read under agents/. No argument mutation or plugin redispatch.

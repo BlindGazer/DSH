@@ -2,9 +2,9 @@
 description: General recommendations for working with code
 ---
 
-# Dont write unnecessary code
+# Avoid unnecessary code and actions
 
-The best code is the code never written. You solve the whole problem with the least new code
+Remove code and configuration that have no effect within the scope of the task. Skip actions that change neither the result nor its verification.
 
 ## Before you write
 

@@ -17,6 +17,7 @@
 - При проверке соединения Proxy Provider теперь отличает отказ прокси в авторизации (HTTP 407) от других ошибок подключения, в том числе для HTTPS.
 - В настройках прокси провайдеры с назначенным профилем отображаются первыми и отмечены зелёной точкой, в том числе в результатах поиска.
 - VS Code распознаёт внутренние импорты и типы сразу при открытии workspace.
+- Для сборки из исходников закреплены Vite 8.4.2 и ignore 7.0.17. Чистая установка через `pnpm install` проходит без новых исключений из проверки возраста пакетов.
 
 ## English
 
@@ -37,3 +38,4 @@
 - Proxy Provider connection checks now distinguish proxy authentication failures (HTTP 407) from other connection errors, including for HTTPS.
 - In proxy settings, providers with an assigned proxy profile appear first and have a green dot next to their name, including in search results.
 - VS Code resolves internal imports and types as soon as you open the workspace.
+- Source builds now pin Vite 8.4.2 and ignore 7.0.17. A clean `pnpm install` passes the package age check without new exceptions.
