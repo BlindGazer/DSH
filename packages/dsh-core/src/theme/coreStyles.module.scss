@@ -9,6 +9,17 @@
     --dsh-style-scope: 1;
 }
 
+.dsh-status-dot {
+    box-sizing: border-box;
+    display: inline-block;
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    corner-shape: round;
+    background: var(--dsw-alias-state-success-primary, var(--dsh-ui-success));
+}
+
 .dsh-notification {
     position: fixed;
     right: 20px;

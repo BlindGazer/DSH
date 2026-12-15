@@ -36,12 +36,12 @@ test('prompt assembly skips unchanged audit snapshots and repeated diagnostics',
     const current = state();
     await recordAudit(current, store, {
         event: 'session_init',
-        diagnostics: [{ key: 'warning-1', code: 'test', path: 'test', message: 'warning' }]
+        diagnostics: [{ key: 'warning-1', code: 'test', target: 'test', message: 'warning' }]
     });
     assert.equal(
         await recordAudit(current, store, {
             event: 'prompt_assemble',
-            diagnostics: [{ key: 'warning-1', code: 'test', path: 'test', message: 'warning' }]
+            diagnostics: [{ key: 'warning-1', code: 'test', target: 'test', message: 'warning' }]
         }),
         false
     );
@@ -49,7 +49,10 @@ test('prompt assembly skips unchanged audit snapshots and repeated diagnostics',
     assert.equal(
         await recordAudit(current, store, {
             event: 'prompt_assemble',
-            diagnostics: [{ key: 'warning-2', code: 'new', path: 'test', message: 'warning' }]
+            diagnostics: [
+                { key: 'warning-2', code: 'new', target: 'test', message: 'warning' },
+                { key: 'warning-2', code: 'new', target: 'test', message: 'warning' }
+            ]
         }),
         true
     );

@@ -75,7 +75,7 @@
   ],
   "engines": {
     "node": "^24.22.3 || >=26.13.1",
-    "dsh": ">=0.3.0-rc.1"
+    "dsh": ">=0.3.0-rc.2"
   },
   "author": "gooosie",
   "license": "MIT",
@@ -95,30 +95,24 @@
     "zod": "^4.6.7"
   },
   "peerDependencies": {
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "@deepseek-ai/cordis": "~4.2.0",
-    "@deepseek-ai/dsh-config-editor": "^0.3.0-rc.1",
-    "@deepseek-ai/dsh-credentials": "^0.3.0-rc.1",
-    "@deepseek-ai/dsh-llm": "^0.3.0-rc.1",
-    "@deepseek-ai/dsh-llm-pi-ai": "^0.3.0-rc.1",
-    "@deepseek-ai/dsh-typert-protocol": "^0.3.0-rc.1",
-    "@deepseek-ai/schemastery": "~3.20.0",
+    "@deepseek-ai/dsh-credentials": "^0.3.0-rc.2",
+    "@deepseek-ai/dsh-llm": "^0.3.0-rc.2",
+    "@deepseek-ai/dsh-llm-pi-ai": "^0.3.0-rc.2",
+    "@deepseek-ai/dsh-typert-protocol": "^0.3.0-rc.2",
     "@earendil-works/pi-ai": "^1.9.0"
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "~4.2.0",
-    "@deepseek-ai/dsh-attachment": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-config-editor": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-credentials": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-home-paths": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-llm": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-llm-pi-ai": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-typert-protocol": "0.3.0-rc.1",
-    "@deepseek-ai/schemastery": "~3.20.0",
+    "@deepseek-ai/dsh-attachment": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-config-editor": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-credentials": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-home-paths": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-llm": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-llm-pi-ai": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-typert-protocol": "0.3.0-rc.2",
     "@earendil-works/pi-ai": "1.10.0",
     "@testing-library/react": "16.3.3",
-    "jsdom": "31.2.0",
+    "jsdom": "31.3.0",
     "qrcode.react": "4.2.0"
   }
 }

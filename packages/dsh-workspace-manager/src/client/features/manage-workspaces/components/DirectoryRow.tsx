@@ -1,4 +1,4 @@
-import { Button, Checkbox, Tooltip } from '@kalex/dsh-core';
+import { Button, Checkbox } from '@kalex/dsh-core';
 import type { Dispatch, SetStateAction } from 'react';
 import type { Translate } from '../../../../shared/constants/localizations/WorkspaceManagerLocalization.ts';
 import { TestId } from '../../../../shared/constants/testId.ts';
@@ -19,9 +19,7 @@ export function DirectoryRow({ directory, index, busy, setDirectories, t }: Dire
         <div className={styles.folder} data-testid={TestId.WorkspaceManager.DirectoryRow}>
             <div className={styles.folderInfo}>
                 <span className={styles.folderName}>{directory.alias || getPathBasename(directory.path)}</span>
-                <Tooltip content={directory.path} triggerElement="span">
-                    <span className={styles.folderPath}>{directory.path}</span>
-                </Tooltip>
+                <span className={styles.folderPath}>{directory.path}</span>
             </div>
             <div className={styles.folderActions}>
                 <div className={styles.check}>
@@ -34,10 +32,7 @@ export function DirectoryRow({ directory, index, busy, setDirectories, t }: Dire
                     />
                     {t('readOnly')}
                 </div>
-                <Button
-                    tooltip={t('remove')}
-                    disabled={busy}
-                    onClick={() => setDirectories(rows => rows.filter((_, rowIndex) => rowIndex !== index))}>
+                <Button disabled={busy} onClick={() => setDirectories(rows => rows.filter((_, rowIndex) => rowIndex !== index))}>
                     {t('remove')}
                 </Button>
             </div>

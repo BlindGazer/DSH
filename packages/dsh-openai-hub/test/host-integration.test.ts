@@ -17,6 +17,7 @@ import { PiAiAdapter } from '@deepseek-ai/dsh-llm-pi-ai';
 import type { AssistantMessage, AuthInteraction, Provider } from '@earendil-works/pi-ai';
 import { createAssistantMessageEventStream } from '@earendil-works/pi-ai';
 import { estimateTextAndImageContentTokens } from '@earendil-works/pi-ai/utils/estimate';
+import type { DshLogRecord } from '@kalex/dsh-logger-core';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { currentNetworkProvider } from '../../dsh-proxy-provider/src/host/services/providerNetwork.ts';
 import { testTempDir } from '../../test-temp.ts';
@@ -38,7 +39,7 @@ const mocks = vi.hoisted(() => ({
     oauthRefresh: vi.fn(),
     usage: vi.fn(),
     resetCards: vi.fn(),
-    catalog: vi.fn(),
+    catalog: vi.fn<typeof CatalogModule.requestCatalog>(),
     providerStream: vi.fn<Provider<'openai-codex-responses'>['stream']>(),
     remote: { current: undefined as OpenAIHubRemote | undefined }
 }));
@@ -79,12 +80,18 @@ vi.mock('../src/host/catalog.ts', async importOriginal => {
     const original = await importOriginal<typeof CatalogModule>();
     return { ...original, requestCatalog: mocks.catalog };
 });
-vi.mock('../src/host/logging.ts', () => ({
-    createHubLogger: () => async (event: OpenAIHubLogEvent) => {
-        mocks.hostLog(event);
-        return false;
-    }
-}));
+vi.mock(import('../src/host/logging.ts'), async original => {
+    const { createHubLogger } = await original();
+    return {
+        createHubLogger(logger) {
+            const log = createHubLogger(logger);
+            return event => {
+                mocks.hostLog(event);
+                return log(event);
+            };
+        }
+    };
+});
 vi.mock('../src/host/remote-service.ts', () => ({
     OpenAICodexRemoteService: class {
         readonly handlers: OpenAIHubRemote;
@@ -243,6 +250,28 @@ function remote(): OpenAIHubRemote {
     const handlers = mocks.remote.current;
     if (!handlers) throw new Error('OpenAI Hub remote handlers were not registered');
     return handlers;
+}
+async function mountWithLogger(host: TestHost, initial: PluginConfig) {
+    const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+    const root = new Context();
+    root.provide('llm', host.ctx.llm);
+    root.provide('credentials', host.ctx.credentials);
+    root.provide('configEditor', host.ctx.get('configEditor'));
+    const bindings: DshLogRecord[][] = [];
+    root.provide('dshLoggerService', {
+        getLogger() {
+            const received: DshLogRecord[] = [];
+            bindings.push(received);
+            return { record: (record: DshLogRecord) => received.push(record) };
+        }
+    });
+    const fiber = await root.plugin(OpenAICodexAuthService, initial);
+    onTestFinished(() => fiber.dispose());
+    const reload = async (next: PluginConfig) => {
+        await fiber.update(next, true);
+    };
+    host.remountAfterConfigEdit(reload);
+    return { bindings, reload };
 }
 function registeredAdapter(host: TestHost): LlmAdapter {
     const adapter = host.adapters[0];
@@ -653,16 +682,41 @@ describe('OpenAI Hub host integration', () => {
         await expect(registeredAdapter(host).resolveModel(ProviderRoute, 'renamed/gpt-alpha')).rejects.toThrow('Stale OpenAI Hub account');
     });
 
-    it('returns renamed and remaining-account views when config edits synchronously remount Host', async () => {
+    it.each(['commit', 'rollback', 'reject'])('delivers one saveModels outcome to the active Cordis binding after %s', async mode => {
+        const account = config('work', 'account-work', 'device-code', [choice('gpt-alpha'), choice('gpt-beta')]);
+        const initial = { accounts: [account] };
+        const host = harness();
+        const { bindings, reload } = await mountWithLogger(host, initial);
+        const saves = () => bindings.map(records => records.filter(record => record.event === 'models_save').map(record => record.data));
+        const started = { phase: 'started', operation: 'saveModels', accountLabel: 'work' };
+        let duringEdit: ReturnType<typeof saves> = [];
+        host.remountAfterConfigEdit(async next => {
+            await reload(next);
+            duringEdit = saves();
+            if (mode === 'rollback') {
+                await reload(initial);
+                throw new Error('Rejected reconciliation');
+            }
+        });
+        if (mode === 'reject') host.rejectNextConfigEdit();
+        const models = [choice('gpt-alpha', 'Friendly'), choice('gpt-beta')];
+        const result = remote().saveModels({ accountLabel: 'work', models });
+        if (mode === 'commit') await expect(result).resolves.toMatchObject({ accounts: [{ models }] });
+        else await expect(result).rejects.toThrow('OpenAI Hub operation failed');
+        expect((await remote().snapshot()).accounts[0]?.models).toEqual(mode === 'commit' ? models : account.models);
+        if (mode !== 'reject') expect(duringEdit).toMatchObject([[started], []]);
+        const outcome = { ...started, phase: mode === 'commit' ? 'completed' : 'failed' };
+        expect(mocks.hostLog.mock.calls.flat().filter(event => event.event === 'models_save')).toMatchObject([started, outcome]);
+        expect(saves()).toMatchObject(
+            mode === 'reject' ? [[started, outcome]] : mode === 'rollback' ? [[started], [], [outcome]] : [[started], [outcome]]
+        );
+    });
+
+    it('returns renamed and remaining-account views when config edits remount Host', async () => {
         const first = config('work', 'account-work');
         const neighbor = config('neighbor', 'neighbor-account');
         const host = harness({ [first.credentialKey]: oauth('account-work'), [neighbor.credentialKey]: oauth('neighbor-account') });
-        const { OpenAICodexAuthService } = await import('../src/host/index.ts');
-        void new OpenAICodexAuthService(host.ctx, { accounts: [first, neighbor] });
-        host.remountAfterConfigEdit(nextConfig => {
-            host.dispose();
-            void new OpenAICodexAuthService(host.ctx, nextConfig);
-        });
+        const { bindings } = await mountWithLogger(host, { accounts: [first, neighbor] });
 
         const renamed = await remote().updateAccount({ accountLabel: 'work', newLabel: 'renamed', autoRefreshLimits: true });
         expect(renamed.accounts.map(account => account.accountLabel)).toEqual(['renamed', 'neighbor']);
@@ -671,24 +725,43 @@ describe('OpenAI Hub host integration', () => {
         const afterDelete = await remote().deleteAccount({ accountLabel: 'renamed' });
         expect(afterDelete.accounts.map(account => account.accountLabel)).toEqual(['neighbor']);
         expect((await remote().snapshot()).accounts.map(account => account.accountLabel)).toEqual(['neighbor']);
+        expect(bindings.map(rows => rows.filter(row => row.event.startsWith('account_')).map(row => row.data))).toMatchObject([
+            [{ operation: 'updateAccount', phase: 'started' }],
+            [
+                { operation: 'updateAccount', phase: 'completed' },
+                { operation: 'deleteAccount', phase: 'started' }
+            ],
+            [{ operation: 'deleteAccount', phase: 'completed' }]
+        ]);
     });
 
     it('returns committed catalog results when config edit remounts Host', async () => {
         const account = config('work', 'account-work', 'device-code', [choice('gpt-alpha', 'Friendly')]);
         const host = harness({ [account.credentialKey]: oauth('account-work') });
-        mocks.catalog.mockResolvedValueOnce([model('gpt-beta')]);
-        const { OpenAICodexAuthService } = await import('../src/host/index.ts');
-        void new OpenAICodexAuthService(host.ctx, { accounts: [account] });
-        host.remountAfterConfigEdit(nextConfig => {
-            host.dispose();
-            void new OpenAICodexAuthService(host.ctx, nextConfig);
-        });
+        const { requestCatalog } = await vi.importActual<typeof CatalogModule>('../src/host/catalog.ts');
+        const transport = vi
+            .fn<typeof fetch>()
+            .mockResolvedValueOnce(Response.json({ version: '1.2.3' }))
+            .mockResolvedValueOnce(Response.json({ models: [{ slug: 'gpt-beta' }] }));
+        mocks.catalog.mockImplementationOnce((credential, _fetch, report) => requestCatalog(credential, transport, report));
+        const { bindings } = await mountWithLogger(host, { accounts: [account] });
 
         const refreshed = await remote().refreshCatalog({ accountLabel: 'work' });
         expect(refreshed.accounts).toHaveLength(1);
         expect(refreshed.accounts[0]).toMatchObject({ accountLabel: 'work', catalogStatus: 'ready' });
         expect(refreshed.accounts[0]?.models).toEqual([choice('gpt-alpha', 'Friendly'), choice('gpt-beta')]);
         expect((await remote().snapshot()).accounts[0]?.models).toEqual([choice('gpt-alpha', 'Friendly'), choice('gpt-beta')]);
+        expect(bindings.map(rows => rows.filter(row => row.event === 'catalog_refresh').map(row => row.data))).toMatchObject([
+            [
+                { operation: 'refreshCatalog', phase: 'started' },
+                { phase: 'started' },
+                { operation: 'refreshCatalog', phase: 'response_received', httpStatus: 200 }
+            ],
+            [{ phase: 'completed' }, { operation: 'refreshCatalog', phase: 'completed' }]
+        ]);
+        expect(
+            mocks.hostLog.mock.calls.flat().filter(event => event.operation === 'refreshCatalog' && event.phase === 'completed')
+        ).toHaveLength(1);
     });
 
     it.each([

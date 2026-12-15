@@ -63,14 +63,12 @@ export function RuleRow({ rule, sessionId, openFile, t, locale = 'en' }: RuleRow
                                 {rule.sourcePath}
                             </a>
                         </Tooltip>
-                        <Tooltip content={t?.('copyPath') ?? 'Copy path'} triggerElement="span">
-                            <button
-                                className={styles.ruleCopy}
-                                type="button"
-                                onClick={() => void navigator.clipboard?.writeText(rule.filePath).catch(() => undefined)}>
-                                {t?.('copyPath') ?? 'Copy path'}
-                            </button>
-                        </Tooltip>
+                        <button
+                            className={styles.ruleCopy}
+                            type="button"
+                            onClick={() => void navigator.clipboard?.writeText(rule.filePath).catch(() => undefined)}>
+                            {t?.('copyPath') ?? 'Copy path'}
+                        </button>
                     </div>
                     {hasDescription ? <pre>{description}</pre> : null}
                 </div>

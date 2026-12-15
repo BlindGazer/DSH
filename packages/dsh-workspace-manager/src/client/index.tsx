@@ -15,7 +15,7 @@ import { WorkspaceFeaturesSettings } from './features/vscode/WorkspaceFeaturesSe
 import { DeleteWorktreeModal, type DeleteWorktreeModalProps } from './features/worktree/DeleteWorktreeModal.tsx';
 import { WorktreeOverlay, type WorktreeRequest } from './features/worktree/WorktreeOverlay.tsx';
 import { createWorktreeMenuSource } from './features/worktree/worktreeMenuSource.ts';
-import type { UseWorkspaceSnapshot, WorkspaceManagerClientContext } from './models/WorkspaceManagerClientContext.ts';
+import type { WorkspaceItemsSource, WorkspaceManagerClientContext } from './models/WorkspaceManagerClientContext.ts';
 
 export * from './features/manage-workspaces/components/SettingsSection.tsx';
 export * from './features/manage-workspaces/components/WorkspaceAddirModal.tsx';
@@ -251,8 +251,13 @@ export function apply(context: WorkspaceManagerClientContext): void {
         )
     );
 
+    const list = context.workspaces.list;
+    const workspaceItems: WorkspaceItemsSource = {
+        subscribe: listener => list.subscribe(listener),
+        getSnapshot: () => list.getSnapshot().items
+    };
     context.slots.inject('settings.section', () =>
-        context.slots.register<{ readonly useWorkspaces: UseWorkspaceSnapshot }>(
+        context.slots.register(
             {
                 name: 'settings.section',
                 id: '@kalex/dsh-workspace-manager.directories',
@@ -260,7 +265,9 @@ export function apply(context: WorkspaceManagerClientContext): void {
                 locale: namespace,
                 label: () => translateLabel('globalTitle')
             },
-            withDshTheme(({ useWorkspaces, t }) => <AddirSettingsSection t={t} useWorkspaces={useWorkspaces} openEdit={editor.openEdit} />)
+            withDshTheme<DshLocalizedSlotProps>(({ t }) => (
+                <AddirSettingsSection t={t} workspaceItems={workspaceItems} openEdit={editor.openEdit} />
+            ))
         )
     );
 }

@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { zstdDecompressSync } from 'node:zlib';
 import { Context } from '@deepseek-ai/cordis';
 import { createAssistantMessage, createToolResultMessage, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm';
+import type { DshLogger } from '@kalex/dsh-logger-core';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { testTempDir } from '../../test-temp.ts';
 import { AccountsRuntime } from '../src/host/accounts-runtime.ts';
@@ -10,7 +11,7 @@ import { localCatalog } from '../src/host/catalog.ts';
 import { HubAdapter } from '../src/host/hub-adapter.ts';
 import { createHubLogger } from '../src/host/logging.ts';
 import { credentialRefForAccount, ProviderRoute } from '../src/shared/constants/runtime.ts';
-import { OpenAIHubLogRecordSchema } from '../src/shared/logging.ts';
+import { OpenAIHubClientLogEventSchema } from '../src/shared/logging.ts';
 
 const accountId = 'synthetic-account';
 const call = { type: 'function_call', id: 'fc_lookup', call_id: 'call_lookup', name: 'lookup' };
@@ -335,16 +336,18 @@ describe('OpenAI Hub with the Codex SSE transport', () => {
         });
         const failed = logging.mock.calls.at(-1)?.[0];
         if (!failed) throw new Error('Missing failure');
-        const record = vi.fn();
+        const record = vi.fn<DshLogger['record']>();
         await createHubLogger({ record })(failed);
         expect(record).toHaveBeenCalledWith(expect.objectContaining({ level: 'error', event: 'provider_request' }));
-        const data = record.mock.calls[0]?.[0].data;
-        expect(OpenAIHubLogRecordSchema.parse({ ...data, source: 'host' })).toMatchObject({
+        const input = record.mock.calls[0]?.[0];
+        expect(input).not.toHaveProperty('timestamp');
+        expect(input?.data).not.toHaveProperty('timestamp');
+        expect(OpenAIHubClientLogEventSchema.parse(input?.data)).toMatchObject({
             httpStatus: 407,
             requestId: started?.requestId
         });
-        expect(data).not.toHaveProperty('message');
-        expect(record.mock.calls[0]?.[0].diagnostic.message).toBe('private-detail');
+        expect(input?.data).not.toHaveProperty('message');
+        expect(input?.diagnostic?.message).toBe('private-detail');
     });
 
     it('keeps nested transport errors separate for concurrent streams of the same prepared call', async () => {

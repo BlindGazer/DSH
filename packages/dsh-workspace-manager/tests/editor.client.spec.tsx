@@ -79,6 +79,19 @@ describe('project editor', () => {
     expect(replaceWorkspaceDirectories).toHaveBeenCalledWith('/projects/main', [{ path: '/projects/shared', alias: '', readOnly: true }])
   })
 
+  it('does not repeat visible paths or the remove button label on hover', async () => {
+    fetchWorkspaceDirectories.mockResolvedValue([{ path: '/projects/saved', alias: 'saved', readOnly: false }])
+    await editor()
+    await loaded()
+
+    for (const label of ['/projects/main', '/projects/saved', ru.remove]) {
+      const target = screen.getByText(label)
+      fireEvent.pointerEnter(target)
+      expect(screen.getAllByText(label)).toHaveLength(1)
+      fireEvent.pointerLeave(target)
+    }
+  })
+
   it('leaves saved associations unchanged when selection or editing is cancelled', async () => {
     vi.mocked(fetchWorkspaceDirectories).mockResolvedValue([{ path: '/projects/saved', alias: 'saved', readOnly: false }])
     const props = await editor({ pick: vi.fn(async () => undefined) })

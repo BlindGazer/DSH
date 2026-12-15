@@ -214,6 +214,20 @@
     border: 1px solid var(--dsh-ui-border);
     background: var(--dsh-ui-elevated);
 }
+.providerDetails {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.providerTitle {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.providerName {
+    min-width: 0;
+    font-weight: 600;
+    font-size: 13px;
+}
 .form {
     display: flex;
     flex-direction: column;
