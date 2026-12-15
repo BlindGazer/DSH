@@ -37,6 +37,7 @@ export {
     RadioCardGroup,
     type RadioCardGroupProps
 } from './RadioCardGroup/index.ts';
+export { StatusDot, type StatusDotProps } from './StatusDot/StatusDot.tsx';
 export {
     SwitchControl,
     type SwitchControlProps

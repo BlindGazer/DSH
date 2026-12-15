@@ -109,7 +109,7 @@ it.each([true, false])('deletes only the selected linked checkout record (regist
             subscribe: () => () => undefined,
             getSnapshot: () => ({ active: 'en' as const, revision: 0 })
         },
-        workspaces: { list: { getSnapshot: () => ({ items }) }, create: vi.fn(), rename: vi.fn(), delete: vi.fn() },
+        workspaces: { list: createSnapshotStore({ items }), create: vi.fn(), rename: vi.fn(), delete: vi.fn() },
         uiWorkspace: { openSession: vi.fn() },
         sessions: { create: vi.fn() }
     };
@@ -181,7 +181,7 @@ it('opens an explicitly new session in the selected worktree via the native work
             }
         },
         locale: { register: () => () => undefined, bind: () => (key: string) => Object.entries(en).find(([name]) => name === key)?.[1] ?? key, subscribe: () => () => undefined, getSnapshot: () => ({active: 'en' as const, revision: 0}), getLocale: () => ({active: 'en' as const, revision: 0}) },
-        workspaces: { list: { getSnapshot: () => ({items: []}) }, create: workspaceCreate, rename: vi.fn(), delete: vi.fn() },
+        workspaces: { list: createSnapshotStore({ items: [] }), create: workspaceCreate, rename: vi.fn(), delete: vi.fn() },
         sessions: { create: sessionCreate },
         uiWorkspace: { openSession }
     };

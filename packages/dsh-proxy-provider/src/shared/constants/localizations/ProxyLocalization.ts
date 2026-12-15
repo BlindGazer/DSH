@@ -112,6 +112,7 @@ const ru: Readonly<Record<string, string>> = {
     cardConflictDetails: 'Узел {host} используется несколькими провайдерами. Прокси "{profile}" применяется ко всему узлу.',
     routingConflict: 'Узел "{host}" используется провайдерами: {providers}. Прокси "{profile}" применяется ко всему узлу.',
     routingCount: '2. Маршрутизация провайдеров ({shown}/{total})',
+    'Proxy profile assigned': 'Назначен профиль прокси',
     noMatchingProviders: 'Нет провайдеров по запросу "{query}".',
     hosts: 'Узлы: {hosts}',
     providerId: 'Идентификатор провайдера: {id}',

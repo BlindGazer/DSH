@@ -1,6 +1,12 @@
 import path from 'node:path';
 import { RULE_CONTEXT } from '../../shared/constants/index.ts';
-import type { DiscoveredRule, ProjectDiscoverySnapshot, ProjectSettings, RouterDiagnostic } from '../../shared/models/RouterModels.ts';
+import type {
+    DiscoveredRule,
+    ProjectDiscoverySnapshot,
+    ProjectSettings,
+    RouterDiagnostic,
+    RouterDiagnosticExtended
+} from '../../shared/models/RouterModels.ts';
 import type { RouterStore } from './store.ts';
 
 export interface RouterSession {
@@ -70,6 +76,7 @@ export interface RouterSkill {
 }
 
 import { discoverProject } from './discovery.ts';
+import { diagnostic } from './discoveryFs.ts';
 import { type InstructionMessage, instructionKey, nativeRuleVersions, readGuidance } from './instructionRedirection.ts';
 import { computeContextMetrics } from './metrics.ts';
 import { renderAreas, renderRules, ruleRevision, selectRules } from './ruleSelector.ts';
@@ -80,11 +87,11 @@ export async function reportDiagnostics(
     state: RouterState,
     items: RouterDiagnostic[]
 ): Promise<RouterDiagnostic[]> {
-    for (const item of items) state.runtimeDiagnostics.set(diagnosticKey(item), item);
+    for (const item of items) state.runtimeDiagnostics.set(item.key, item);
     if (!items.length) return [];
     try {
         const fresh = await store.markDiagnostics(state.sessionId, state.projectRoot, items);
-        for (const item of fresh) _ctx.scopedLogger?.warn(`agents-router: ${item.path}: ${item.message}`);
+        for (const item of fresh) _ctx.scopedLogger?.warn(diagnosticWarning(item));
         return fresh;
     } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
@@ -99,7 +106,7 @@ export async function refreshState(ctx: RouterHostContext, store: RouterStore, s
     state.settings = project.settings;
     state.activePaths = state.forceEmptyWorkset ? [] : session.state.activePaths;
     state.snapshot = await discoverProject(state.projectRoot, project.settings);
-    state.runtimeDiagnostics = new Map(state.snapshot.diagnostics.map(item => [diagnosticKey(item), item]));
+    state.runtimeDiagnostics = new Map();
     state.areaText = [renderAreas(state.snapshot), state.snapshot.areasConfigValid && readGuidance(project.settings)]
         .filter(Boolean)
         .join('\n\n');
@@ -107,12 +114,7 @@ export async function refreshState(ctx: RouterHostContext, store: RouterStore, s
     refreshRuleText(ctx, state);
     const warnings = [project.warning, session.warning, state.restoreWarning]
         .filter((message): message is string => typeof message === 'string')
-        .map(message => ({
-            code: 'restore-warning',
-            path: state.projectRoot,
-            message,
-            key: `restore-warning:${state.projectRoot}:${message}`
-        }));
+        .map(message => diagnostic('restore-warning', state.projectRoot, message));
     if (
         (project.settings.redirectRootInstructionFiles || project.settings.redirectInstructionDirectories) &&
         !state.snapshot.areasConfigValid
@@ -120,7 +122,7 @@ export async function refreshState(ctx: RouterHostContext, store: RouterStore, s
         const configPath = `${project.settings.instructionsRoot}/dsh/agents-router.json`;
         warnings.push({
             code: 'instruction-redirection-config',
-            path: configPath,
+            target: configPath,
             message: 'Instruction redirection is disabled until agents-router.json exists and is valid; original reads are unchanged.',
             key: `instruction-redirection-config:${state.projectRoot}:${configPath}`
         });
@@ -382,10 +384,7 @@ export async function readRouterState(
             sourcePath,
             invocation
         })),
-        diagnostics: [...state.runtimeDiagnostics.values()].map(item => ({
-            ...item,
-            path: path.resolve(state.projectRoot, item.path ?? item.target ?? '')
-        })),
+        diagnostics: [...state.runtimeDiagnostics.values()].map(item => diagnosticResponse(state.projectRoot, item)),
         auditWarning: state.auditWarning,
         globalSettings: (await store.loadGlobalSettings()).settings,
         metrics,
@@ -410,6 +409,15 @@ export async function readRouterState(
     };
 }
 
-function diagnosticKey(item: RouterDiagnostic): string {
-    return item.key ?? `${item.code}:${item.path ?? ''}:${item.message}`;
+function diagnosticResponse(root: string, { target, ...details }: RouterDiagnostic): RouterDiagnosticExtended {
+    const response = { ...details, path: path.resolve(root, target) };
+    return details.code === 'restore-warning' || details.code === 'instruction-redirection-config' ? response : { ...response, target };
+}
+
+function diagnosticWarning({ code, target, message }: RouterDiagnostic): string {
+    const relative = target.split('/').every(part => part.length > 0 && part !== '..' && !/[\\:\r\n]/.test(part));
+    // Ошибки файловой системы могут повторять абсолютный путь в тексте. Полный текст остаётся в API.
+    const reason = /[\\/\r\n]/.test(message) ? message.match(/\bE[A-Z0-9]+\b/)?.[0] : message;
+    if (relative) return `agents-router: ${target}: ${reason || code}`;
+    return reason ? `agents-router: ${code}: ${reason}` : `agents-router: ${code}`;
 }

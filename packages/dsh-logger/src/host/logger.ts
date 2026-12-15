@@ -1,12 +1,19 @@
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, statSync, unlinkSync, writeSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { type DshLogger, type DshLogRecord, type JsonValue, type LogSource, NOOP_LOGGER } from '@kalex/dsh-logger-core';
+import { type DshLogger, type DshLogRecord, type JsonValue, type LogLevel, type LogSource, NOOP_LOGGER } from '@kalex/dsh-logger-core';
 import { DEFAULT_LEVEL, DEFAULT_MAX_FILE_BYTES, type LoggerConfig, type LoggerPolicy } from '../shared/index.ts';
 import { sanitizeText } from '../shared/redaction.ts';
 import { sanitizeValue } from '../shared/sanitize.ts';
 
 const LOCK_TIMEOUT_MS = 5_000;
 const STALE_LOCK_MS = 30_000;
+
+interface LogEnvelope extends Pick<DshLogRecord, 'event' | 'phase' | 'operation' | 'data'> {
+    readonly timestamp: string;
+    readonly level: LogLevel;
+    readonly packageName: string;
+    readonly source: LogSource;
+}
 
 export interface LoggerRuntimeOptions {
     readonly packageName: string;
@@ -46,7 +53,8 @@ export function createLogger(options: LoggerRuntimeOptions): DshLogger {
                           ...(diagnostic.error ? { error: diagnostic.error } : {})
                       }
                     : data;
-                const envelope = {
+                const envelope: LogEnvelope = {
+                    timestamp: new Date().toISOString(),
                     event: sanitizeText(record.event),
                     level: record.level ?? DEFAULT_LEVEL,
                     packageName: options.packageName,
@@ -67,7 +75,7 @@ export function createLogger(options: LoggerRuntimeOptions): DshLogger {
 
 const marker = '[Truncated]';
 
-function truncateEnvelope(envelope: Readonly<Record<string, JsonValue>>, maxBytes: number): string | undefined {
+function truncateEnvelope(envelope: LogEnvelope, maxBytes: number): string | undefined {
     const data = envelope.data;
     if (data === undefined) return undefined;
     const lineFor = (value: JsonValue) => `${JSON.stringify({ ...envelope, data: value })}\n`;

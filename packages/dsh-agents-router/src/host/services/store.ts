@@ -157,8 +157,9 @@ export class RouterStore {
         await this.updateSession(sessionId, projectRoot, state => {
             const seen = new Set(state.seenDiagnostics);
             for (const item of diagnostics) {
-                if (item.key === undefined || !seen.has(item.key)) fresh.push(item);
-                if (item.key !== undefined) seen.add(item.key);
+                if (seen.has(item.key)) continue;
+                seen.add(item.key);
+                fresh.push(item);
             }
             return { ...state, seenDiagnostics: [...seen].slice(-1000) };
         });

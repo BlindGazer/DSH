@@ -515,6 +515,6 @@ function digest(value: string): string {
     return createHash('sha256').update(value).digest('hex');
 }
 
-export function diagnostic(code: string, pathValue: string, message: string): RouterDiagnostic {
-    return { code, target: pathValue, message, key: `${code}:${pathValue}:${message}` };
+export function diagnostic(code: string, target: string, message: string): RouterDiagnostic {
+    return { code, target, message, key: `${code}:${target}:${message}` };
 }

@@ -46,6 +46,8 @@ Hub merges catalogs by ID. Unknown models inherit a Codex metadata template. The
 
 Each account has its own model list settings. Refresh preserves display names, order, and enabled state for models that remain in the merged catalog. New models are enabled by default, and models no longer in the merged catalog are removed from the list.
 
+With Logger enabled, look for `data.operation: saveModels` to trace model settings saves. `started` is followed by `completed` or `failed` even if DSH restarts Hub during the save. A `plugin` event with phase `stopped` is not by itself a failure. During catalog refresh, `response_received` marks the response, not the end of the refresh. New records store UTC time in the top-level `timestamp` field. Older Hub records used `data.timestamp`.
+
 ### Model limits
 
 A model listed in the catalog may not be available on your plan. After an update, check the context window, output token limit, and image support. If the selected ID disappears from the combined catalog or you disable the model, select another model in the chat. Hub does not switch to a model with the same name under another account.

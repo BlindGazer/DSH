@@ -18,10 +18,10 @@ const logger = createOptionalLogger(context, '@example/logger-demo');
 logger.record({ event: 'logger-check', level: 'info' });
 ```
 
-In the directory shown as **Resolved path**, open `@example-logger-demo.jsonl`. If this is the first record in the file, its first line should be this JSON object:
+In the directory shown as **Resolved path**, open `@example-logger-demo.jsonl`. The first record looks like this, with the actual write time in UTC in `timestamp`:
 
 ```json
-{"event":"logger-check","level":"info","packageName":"@example/logger-demo","source":"host"}
+{"timestamp":"2026-03-04T05:06:07.008Z","event":"logger-check","level":"info","packageName":"@example/logger-demo","source":"host"}
 ```
 
 If the file already contained records, look for `logger-check` among the new lines. It is normal for the file not to exist before the first matching event.

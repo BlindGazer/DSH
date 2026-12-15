@@ -61,7 +61,7 @@
     }
   },
   "engines": {
-    "dsh": ">=0.3.0-rc.1"
+    "dsh": ">=0.3.0-rc.2"
   },
   "scripts": {
     "build": "node scripts/build.ts",
@@ -81,11 +81,7 @@
   ],
   "author": "kalex.developer@gmail.com",
   "license": "ISC",
-  "packageManager": "pnpm@12.16.1",
-  "peerDependencies": {
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1"
-  },
+  "packageManager": "pnpm@12.29.0",
   "dependencies": {
     "undici": "8.14.1"
   }

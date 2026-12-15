@@ -299,7 +299,7 @@ export async function apply(ctx: PluginContext): Promise<void> {
             await recordAudit(state, store, {
                 event: source === 'clear' ? 'reset' : `session_init (source="${source}")`,
                 workset: state.activePaths.length ? `[${state.activePaths.join(', ')}]` : '[] (empty)',
-                diagnostics: [...state.runtimeDiagnostics.values()].map(item => ({ ...item, path: item.path ?? item.target ?? '' }))
+                diagnostics: [...state.runtimeDiagnostics.values()]
             });
             if (!current()) return;
             // Дочерняя область агента снимается и при отключении Router, не затрагивая другие плагины агента.
@@ -343,10 +343,7 @@ export async function apply(ctx: PluginContext): Promise<void> {
                         await recordAudit(state, store, {
                             event: 'prompt_assemble',
                             workset: `unchanged (${state.activePaths.length} paths)`,
-                            diagnostics: [...state.runtimeDiagnostics.values()].map(item => ({
-                                ...item,
-                                path: item.path ?? item.target ?? ''
-                            }))
+                            diagnostics: [...state.runtimeDiagnostics.values()]
                         });
                         const result = await next();
                         if (bindings.get(agent) !== binding) return result;

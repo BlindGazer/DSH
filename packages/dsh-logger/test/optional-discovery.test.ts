@@ -61,6 +61,11 @@ describe('real Cordis logger discovery', () => {
         const enabled = await mount(true);
         expect((await settings.read()).packageNames).toEqual(packages);
         expect(handles).toHaveLength(packages.length);
+        const timestamp = '2026-03-04T05:06:07.008Z';
+        vi.useFakeTimers({ toFake: ['Date'], now: new Date(timestamp) });
+        onTestFinished(() => {
+            vi.useRealTimers();
+        });
         for (const handle of handles) {
             handle.record({ event: 'enabled', data: { items: [{ status: 'ok', accessToken: 'omit', API_KEY: 'omit' }] } });
         }
@@ -70,6 +75,7 @@ describe('real Cordis logger discovery', () => {
         for (const packageName of packages) {
             const file = join(path, fileName(packageName));
             expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({
+                timestamp,
                 packageName,
                 source: 'host',
                 level: 'info',

@@ -582,9 +582,9 @@ describe('OpenAI Hub account settings', () => {
         expect(api.refreshUsage).not.toHaveBeenCalled();
     });
     it.each([
-        ['en', 'Weekly limit', 'No data', 'No data is available for the weekly limit.'],
-        ['ru', 'Недельный лимит', 'Нет данных', 'Данные о недельном лимите недоступны.']
-    ] as const)('shows a weekly no-data tooltip in %s when only the five-hour limit is known', async (locale, label, noData, tooltip) => {
+        ['en', 'Weekly limit', 'No data'],
+        ['ru', 'Недельный лимит', 'Нет данных']
+    ] as const)('shows missing weekly data as plain text in %s when only the five-hour limit is known', async (locale, label, noData) => {
         const partial: AccountSnapshot = {
             ...account('partial'),
             usageLimits: [{ name: 'Codex', usedPercent: 8, windowSeconds: 18_000, resetAt: 0 }]
@@ -597,10 +597,8 @@ describe('OpenAI Hub account settings', () => {
         expect(within(dialog).getByText(label)).toBeTruthy();
         expect(within(dialog).getByText(new Intl.NumberFormat(locale, { style: 'percent' }).format(0.92).replace(/\s/g, ' '))).toBeTruthy();
         expect(within(dialog).queryByText('0%')).toBeNull();
-        const tooltipTrigger = within(dialog).getByRole('button', { name: noData });
-        expect(tooltipTrigger.hasAttribute('title')).toBe(false);
-        fireEvent.focus(tooltipTrigger);
-        expect(await screen.findByText(tooltip)).toBeTruthy();
+        expect(within(dialog).getByText(noData)).toBeTruthy();
+        expect(within(dialog).queryByRole('button', { name: noData })).toBeNull();
     });
     it.each(['idle', 'error'] as const)('shows missing weekly data without fabricating a quota in %s state', async usageStatus => {
         const empty: AccountSnapshot = { ...account('empty'), usageStatus };
@@ -613,7 +611,7 @@ describe('OpenAI Hub account settings', () => {
         expect(within(dialog).getByText('No data')).toBeTruthy();
         expect(within(dialog).queryByText('0%')).toBeNull();
         expect(within(dialog).queryByText(/^Credits:/)).toBeNull();
-        expect(dialog.querySelectorAll(`.${styles.quotaBar} div[data-size]`)).toHaveLength(0);
+        expect(dialog.querySelectorAll(`.${styles.quotaItem} div[data-size]`)).toHaveLength(0);
     });
     it.each([
         { balance: '12.50', unlimited: false, expected: 'Credits: 12.5' },
@@ -642,7 +640,7 @@ describe('OpenAI Hub account settings', () => {
         expect(within(dialog).getByText('Weekly limit')).toBeTruthy();
         expect(within(dialog).getByText('0%')).toBeTruthy();
         expect(within(dialog).queryByText('No data')).toBeNull();
-        expect(dialog.querySelectorAll(`.${styles.quotaBar} div[data-size]`)).toHaveLength(1);
+        expect(dialog.querySelectorAll(`.${styles.quotaItem} div[data-size]`)).toHaveLength(1);
     });
     it('distinguishes missing footer quota from cached quota after a usage error', async () => {
         const noData = { ...account('empty'), usageStatus: 'idle' as const };
@@ -670,7 +668,7 @@ describe('OpenAI Hub account settings', () => {
         expect(within(cachedFooter).getByText('93%')).toBeTruthy();
         fireEvent.click(settingsButton(cachedFooter));
         const accountErrorDialog = await screen.findByTestId('dsh-modal-card');
-        const charts = accountErrorDialog.querySelectorAll(`.${styles.quotaBar} div[data-size]`);
+        const charts = accountErrorDialog.querySelectorAll(`.${styles.quotaItem} div[data-size]`);
         expect([...charts].map(chart => chart.getAttribute('style'))).toEqual([
             expect.stringContaining('--dsh-progress-value: 100%'),
             expect.stringContaining('--dsh-progress-value: 93%')
@@ -918,10 +916,12 @@ describe('OpenAI Hub account settings', () => {
         expect(screen.getByText('99%')).toBeTruthy();
         fireEvent.click(settingsButton(screen.getAllByTestId(/^openai-hub-models-footer-/)[0] ?? document.body));
         const accountDialog = await screen.findByTestId('dsh-modal-card');
-        const chart = accountDialog.querySelector(`.${styles.quotaBar} div[data-size]`);
+        const chart = accountDialog.querySelector(`.${styles.quotaItem} div[data-size]`);
         if (!chart) throw new Error('Quota chart missing');
+        expect(within(accountDialog).getByText('5-hour limit')).toBeTruthy();
+        expect(within(accountDialog).getByText('99%')).toBeTruthy();
         fireEvent.pointerEnter(chart);
-        expect(await screen.findByText('5-hour limit: 99%')).toBeTruthy();
+        expect(screen.queryByText('5-hour limit: 99%')).toBeNull();
         fireEvent.pointerLeave(chart);
         const reset = within(accountDialog).getByRole('button', { name: /Resets in/ });
         fireEvent.pointerEnter(reset);

@@ -3,14 +3,7 @@ import { runInNewContext } from 'node:vm';
 import { assert, test } from 'vitest';
 
 type RuntimeValue =
-    | string
-    | boolean
-    | number
-    | symbol
-    | RuntimeObject
-    | RuntimeValue[]
-    | ((...args: never[]) => RuntimeValue | undefined)
-    | undefined;
+    string | boolean | number | symbol | RuntimeObject | RuntimeValue[] | ((...args: never[]) => RuntimeValue | undefined) | undefined;
 interface RuntimeObject {
     [key: string]: RuntimeValue;
 }
@@ -25,7 +18,7 @@ interface ModuleRegistration {
 }
 interface PackageManifest {
     name: string;
-    peerDependencies: { react: string; 'react-dom': string };
+    peerDependencies?: Record<string, string>;
     dsh: { client: { inject: string[] } };
 }
 function mockReactComponent(): RuntimeValue {
@@ -71,8 +64,8 @@ test('client bundle registers under the package name expected by the host', asyn
     const pkg = JSON.parse(await readFile(new URL('package.json', root), 'utf8')) as PackageManifest;
     const source = await readFile(new URL('lib/client.js', root), 'utf8');
     const stylesheetPath = 'lib/dsh-agents-router.css';
-    assert.equal(pkg.peerDependencies.react, '^19.3.1');
-    assert.equal(pkg.peerDependencies['react-dom'], pkg.peerDependencies.react);
+    assert.equal(pkg.peerDependencies?.react, undefined);
+    assert.equal(pkg.peerDependencies?.['react-dom'], undefined);
     assert.ok(!source.includes('"aria-selected"'));
     assert.ok(source.includes('rootInstructionFileNames'));
     assert.ok(source.includes('instructionDirectoryNames'));

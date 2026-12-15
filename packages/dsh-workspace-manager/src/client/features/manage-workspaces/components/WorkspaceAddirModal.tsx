@@ -1,4 +1,4 @@
-import { Button, cx, Modal, Spinner, Tooltip, useEffectiveTheme } from '@kalex/dsh-core';
+import { Button, cx, Modal, Spinner, useEffectiveTheme } from '@kalex/dsh-core';
 import type { Translate } from '../../../../shared/constants/localizations/WorkspaceManagerLocalization.ts';
 import { TestId } from '../../../../shared/constants/testId.ts';
 import { useWorkspaceEditor } from '../hooks/useWorkspaceEditor.ts';
@@ -64,9 +64,7 @@ export function WorkspaceAddirModal({ mobile, target, onClose, rename, removeWor
                                     <div className={styles.folder}>
                                         <div className={styles.folderInfo}>
                                             <span className={styles.folderName}>{getPathBasename(target.path)}</span>
-                                            <Tooltip content={target.path} triggerElement="span">
-                                                <span className={styles.folderPath}>{target.path}</span>
-                                            </Tooltip>
+                                            <span className={styles.folderPath}>{target.path}</span>
                                         </div>
                                         <span className={styles.primary}>{t('primary')}</span>
                                     </div>

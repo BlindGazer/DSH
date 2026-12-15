@@ -79,12 +79,7 @@ export function CodexAccountCard({ account, controller, locale, text, title, onC
                                         <span>{label}</span>
                                         <span className={styles.linearUsageValue}>{percent.format(remainingPercent / 100)}</span>
                                     </div>
-                                    <Tooltip
-                                        className={styles.quotaBar ?? ''}
-                                        content={`${label}: ${percent.format(remainingPercent / 100)}`}
-                                        triggerElement="span">
-                                        <LinearProgress value={remainingPercent} size="standard" color="accent" />
-                                    </Tooltip>
+                                    <LinearProgress value={remainingPercent} size="standard" color="accent" />
                                     {limit.resetAt > 0 ? (
                                         <p className={styles.quotaReset}>
                                             <Tooltip content={new Date(limit.resetAt).toLocaleString(locale)}>
@@ -99,9 +94,7 @@ export function CodexAccountCard({ account, controller, locale, text, title, onC
                             <div className={styles.quotaItem}>
                                 <div className={styles.quotaLabel}>
                                     <span>{text('weeklyLimit')}</span>
-                                    <Tooltip className={styles.quotaUnavailable ?? ''} content={text('weeklyLimitUnavailable')} side="top">
-                                        {text('quotaNoData')}
-                                    </Tooltip>
+                                    <span className={styles.quotaUnavailable}>{text('quotaNoData')}</span>
                                 </div>
                                 <span className={styles.quotaEmptyTrack} />
                             </div>

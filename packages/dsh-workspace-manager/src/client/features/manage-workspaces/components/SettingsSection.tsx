@@ -1,7 +1,7 @@
 import { Button, cx, Spinner, useEffectiveTheme } from '@kalex/dsh-core';
 import type { Translate } from '../../../../shared/constants/localizations/WorkspaceManagerLocalization.ts';
 import { TestId } from '../../../../shared/constants/testId.ts';
-import type { UseWorkspaceSnapshot } from '../../../models/WorkspaceManagerClientContext.ts';
+import type { WorkspaceItemsSource } from '../../../models/WorkspaceManagerClientContext.ts';
 import { useGlobalConfig } from '../hooks/useGlobalConfig.ts';
 import styles from '../WorkspaceManager.module.scss';
 import { SettingRow } from './SettingRow.tsx';
@@ -9,11 +9,11 @@ import { WorkspaceEditorList } from './WorkspaceEditorList.tsx';
 
 export interface SettingsSectionProps {
     readonly t: Translate;
-    readonly useWorkspaces: UseWorkspaceSnapshot;
+    readonly workspaceItems: WorkspaceItemsSource;
     readonly openEdit: (workspaceId: string) => void;
 }
 
-export function AddirSettingsSection({ t, useWorkspaces, openEdit }: SettingsSectionProps) {
+export function AddirSettingsSection({ t, workspaceItems, openEdit }: SettingsSectionProps) {
     const theme = useEffectiveTheme();
     const { config, busy, error, saved, update, save } = useGlobalConfig();
     return (
@@ -63,7 +63,7 @@ export function AddirSettingsSection({ t, useWorkspaces, openEdit }: SettingsSec
                     </div>
                 </>
             )}
-            <WorkspaceEditorList useWorkspaces={useWorkspaces} openEdit={openEdit} t={t} />
+            <WorkspaceEditorList workspaceItems={workspaceItems} openEdit={openEdit} t={t} />
             {error !== undefined ? <div className={styles.error}>{error}</div> : undefined}
             {saved ? <p>{t('saved')}</p> : undefined}
         </section>

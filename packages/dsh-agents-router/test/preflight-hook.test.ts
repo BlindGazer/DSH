@@ -13,7 +13,14 @@ import { filterInstructionMessages, type InstructionMessage } from '../src/host/
 import type { PreflightExec } from '../src/host/services/preflight.ts';
 import { createPreflightHook, type PreflightContext, PreflightTargets } from '../src/host/services/preflightHook.ts';
 import type { PendingFeedback, RouterAgent, RouterMessage, RouterState } from '../src/host/services/sessionController.ts';
-import { claimPendingFeedback, denyCalls, historyHasRule, refreshState } from '../src/host/services/sessionController.ts';
+import {
+    claimPendingFeedback,
+    denyCalls,
+    historyHasRule,
+    readRouterState,
+    refreshState,
+    reportDiagnostics
+} from '../src/host/services/sessionController.ts';
 import { RouterStore } from '../src/host/services/store.ts';
 import { RULE_CONTEXT } from '../src/shared/constants/index.ts';
 import { DEFAULT_PROJECT_SETTINGS } from '../src/shared/index.ts';
@@ -206,6 +213,60 @@ async function createHarness(options: { settings?: Record<string, boolean | stri
         }
     };
 }
+
+test('reports missing SKILL.md once per directory and keeps the full path in the state API', async ({ onTestFinished }) => {
+    const h = await createHarness();
+    onTestFinished(h.dispose);
+    const warn = vi.fn<(message: string) => void>();
+    const ctx = { ...h.ctx, scopedLogger: { warn, error: vi.fn() } };
+    const { state, projectRoot, store } = h;
+    const message = 'missing SKILL.md; skill is ignored';
+    const targets = ['agents/skills/first', 'agents/skills/second'];
+    for (const target of targets) await mkdir(path.join(projectRoot, target), { recursive: true });
+    const issues = targets.map(target => ({ code: 'skill-file', target, message, key: `skill-file:${target}:${message}` }));
+
+    await refreshState(ctx, store, state);
+    const response = await readRouterState(ctx, new RouterStore(store.home), new Map([[state.agent.id, state]]), state.sessionId);
+
+    expect(state.snapshot?.skills).toEqual([]);
+    expect(state.snapshot?.diagnostics).toStrictEqual(issues);
+    assert.ok('diagnostics' in response);
+    expect(response.diagnostics).toStrictEqual(issues.map(item => ({ ...item, path: path.join(projectRoot, item.target) })));
+    expect((await store.loadSession(state.sessionId, projectRoot)).state.seenDiagnostics).toEqual(issues.map(item => item.key));
+    expect(warn.mock.calls).toEqual(targets.map(target => [`agents-router: ${target}: ${message}`]));
+});
+
+test('keeps restored diagnostic keys and absolute sources out of warnings', async ({ onTestFinished }) => {
+    const h = await createHarness({ settings: { redirectRootInstructionFiles: true }, configText: undefined });
+    onTestFinished(h.dispose);
+    const warn = vi.fn<(message: string) => void>();
+    const ctx = { ...h.ctx, scopedLogger: { warn, error: vi.fn() } };
+    const { state, projectRoot, store } = h;
+    const config = 'agents/dsh/agents-router.json';
+    const key = `instruction-redirection-config:${projectRoot}:${config}`;
+    await store.updateSession(state.sessionId, projectRoot, session => ({ ...session, seenDiagnostics: [key] }));
+    state.restoreWarning = 'session workset was missing; restored as an empty project workset';
+
+    const response = await readRouterState(ctx, store, new Map([[state.agent.id, state]]), state.sessionId);
+    const missing = await discoverProject(path.join(projectRoot, 'missing'));
+    await reportDiagnostics(ctx, store, state, missing.diagnostics);
+
+    assert.ok('diagnostics' in response);
+    expect(response.diagnostics).toContainEqual({
+        code: 'restore-warning',
+        key: `restore-warning:${projectRoot}:${state.restoreWarning}`,
+        path: projectRoot,
+        message: state.restoreWarning
+    });
+    expect(response.diagnostics).toContainEqual(expect.objectContaining({ key, path: path.join(projectRoot, config) }));
+    expect(warn).toHaveBeenCalledTimes(2);
+    expect(warn.mock.calls[0]?.[0]).toContain(state.restoreWarning);
+    expect(warn.mock.calls[1]?.[0]).toBe('agents-router: project-root: ENOENT');
+    for (const [line] of warn.mock.calls) {
+        expect(line).not.toContain('undefined');
+        expect(line).not.toContain(projectRoot);
+    }
+});
 
 const movePatch = `*** Begin Patch
 *** Add File: created
