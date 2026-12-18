@@ -2,7 +2,7 @@ import { createHostLogger, createOptionalLogger } from '@kalex/dsh-logger-core';
 import { BUILTIN_PROVIDER_ENDPOINTS } from '../shared/constants/endpoints.ts';
 import type { KalexProviderProxyConfig } from '../shared/models/ProxyModels.ts';
 import { extractHost, resolveProviderHosts, sanitizeHostInput } from '../shared/utils/hostUtils.ts';
-import { registerHttpRoutes, type WebServerHostContext } from './api/httpRoutes.ts';
+import { type ConnectionHostContext, registerHttpRoutes } from './api/httpRoutes.ts';
 import { normalizeProfile, normalizeProxyConfig, sanitizeConfigForClient } from './services/configNormalizer.ts';
 import { checkTcpReachability, dispatchWithUndiciFetch, testProxyConnection } from './services/connectionTest.ts';
 import { type ControllerOptions, createProviderProxyController, type ProviderProxyController } from './services/controller.ts';
@@ -20,7 +20,7 @@ import { establishSocks5Tunnel } from './services/socks5.ts';
 
 export const name = 'dsh-proxy-provider';
 
-export interface CordisHostPluginContext extends HostDiscoveryContext, WebServerHostContext {
+export interface CordisHostPluginContext extends HostDiscoveryContext, ConnectionHostContext {
     on?(eventName: string, listener: () => void): void;
     effect?(fn: () => () => void): void;
 }
@@ -35,28 +35,36 @@ export function apply(ctx: CordisHostPluginContext, config: Partial<KalexProvide
     });
     controller.installFetchInterceptor();
     const logger = createHostLogger(createOptionalLogger(ctx, '@kalex/dsh-proxy-provider'));
-    controller.refreshRouting().catch((error: Error) => {
-        logger.warn(`[${name}] Initial routing refresh failed`, {
-            event: 'routing_refresh_failed',
-            operation: 'initial_refresh',
-            errorCode: error.message
+    let scheduled = false;
+    let disposed = false;
+    // describe() сам сообщает об изменениях документов. Читаем снимок после завершения публикации.
+    const refresh = () => {
+        if (scheduled || disposed) return;
+        scheduled = true;
+        queueMicrotask(() => {
+            if (disposed) return;
+            void controller.refreshRouting().catch(() => {
+                const message = `[${name}] Routing refresh failed`;
+                console.error(message);
+                logger.warn(message, { event: 'routing_refresh_failed', operation: 'refresh' });
+            });
+            scheduled = false;
         });
-    });
-
-    if (typeof ctx.on === 'function') {
-        ctx.on('loader/volatile-update', () => {
-            controller.refreshRouting().catch(() => {});
-        });
-        ctx.on('llm/adapters-updated', () => {
-            controller.refreshRouting().catch(() => {});
-        });
-    }
+    };
+    ctx.on?.('settings/document-updated', refresh);
+    ctx.on?.('llm/adapters-updated', refresh);
+    refresh();
     if (typeof ctx.effect === 'function') {
         ctx.effect(() => () => {
-            controller.dispose().catch(() => {});
+            disposed = true;
+            return controller.dispose();
         });
     }
-    registerHttpRoutes(ctx, controller);
+    registerHttpRoutes(ctx, controller, action => {
+        const message = `[${name}] Proxy request failed: ${action}`;
+        console.error(message);
+        logger.error(message, { event: 'proxy_request_failed', operation: action });
+    });
 }
 
 export {

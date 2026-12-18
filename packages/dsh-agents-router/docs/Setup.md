@@ -1,56 +1,43 @@
 # Установка и команды
 
-## Установка из GitHub через DSH CLI
+Требуется DSH `>=0.3.0-rc.2`. Перед обновлением проверьте [требования CLI и порядок обновления](../../../README.md#обновление-и-откат). Для общих настроек откройте **Плагины** и выберите карточку Agents Router.
+
+## Из релиза GitHub
+
+Используйте ссылку ниже, только если последний стабильный релиз GitHub содержит архив `.tgz` этого плагина. В релизе `1.0.0` архива нет; установите плагин из [локальной сборки](#из-локальной-копии).
+
+В DSH Desktop откройте **Плагины** > **Добавить плагин** и введите источник:
+
+```text
+https://github.com/BlindGazer/DSH/releases/latest/download/dsh-agents-router.tgz
+```
+
+Нажмите **Установить**, а после установки **Включить сейчас**. Если DSH запросит перезапуск для активации, перезапустите приложение. Общие шаги описаны в [руководстве по установке DSH Desktop](../../../README.md#dsh-desktop).
+
+Для отдельного профиля CLI, например `web`, выполните:
 
 ```powershell
-$desktopDsh = "$env:LOCALAPPDATA\Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd"
-& $desktopDsh plugin --profile desktop add github:BlindGazer/DSH#path:packages/dsh-agents-router
+dsh plugin --profile web add https://github.com/BlindGazer/DSH/releases/latest/download/dsh-agents-router.tgz
 ```
 
-## Установка через pnpm
+## Из локальной копии
 
-Выполните из каталога профиля DSH Desktop:
+Сначала выполните `pnpm install` и `pnpm build` из корня репозитория. В DSH Desktop повторите шаги выше, но вместо ссылки на архив введите абсолютный путь к каталогу `packages/dsh-agents-router`.
+
+Для отдельного CLI-профиля подставьте путь к своей локальной копии:
 
 ```powershell
-Set-Location "$env:USERPROFILE/.dsh/profiles/desktop"
-pnpm add github:BlindGazer/DSH#path:packages/dsh-agents-router
+dsh plugin --profile web add C:/git/DSH/packages/dsh-agents-router
 ```
 
-## Установка из локальной папки
+## Разработка
 
-```powershell
-$desktopDsh = "$env:LOCALAPPDATA\Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd"
-& $desktopDsh plugin --profile desktop add C:\git\DSH\packages\dsh-agents-router
-```
+Запускайте команды из каталога пакета:
 
-## Доступные команды
-
-Выполняйте команды из каталога `packages/dsh-agents-router`:
-
-```bash
-# Сборка плагина (Host + Client)
-pnpm run build
-
-# Сборка только клиентской части (Vite)
-pnpm run build:client
-
-# Сборка только серверной части (Vite)
-pnpm run build:host
-
-# Запуск модульных тестов (Vitest)
-pnpm run test
-
-# Запуск тестов в режиме отслеживания изменений
-pnpm run test:watch
-
-# Полная проверка: сборка + тесты + верификация артефактов
-pnpm run check
-
-# Проверка готовности артефактов к релизу в DSH
-pnpm run verify
-```
-
-## Требования
-
-- Node.js и pnpm.
-- Версия DSH не ниже `0.2.2-rc.5` (см. `engines.dsh` в `package.json`).
+| Команда | Назначение |
+| --- | --- |
+| `pnpm build` | Собрать серверную и клиентскую части. |
+| `pnpm build:host` / `pnpm build:client` | Собрать только серверную / клиентскую часть. |
+| `pnpm test` / `pnpm test:watch` | Запустить тесты один раз / при изменениях. |
+| `pnpm verify` | Проверить файлы для выпуска. |
+| `pnpm check` | Собрать пакет, запустить тесты и проверить файлы для выпуска. |

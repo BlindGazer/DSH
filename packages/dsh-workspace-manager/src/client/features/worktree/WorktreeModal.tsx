@@ -5,6 +5,7 @@ import type { WorktreeRepository, WorktreeSelection } from '../../../shared/mode
 import type { WorkspaceEditTarget } from '../manage-workspaces/models/WorkspaceEditTarget.ts';
 import { useWorktreeDialog } from './hooks/useWorktreeDialog.ts';
 import styles from './WorktreeModal.module.scss';
+import { WorktreeSummary } from './WorktreeSummary.tsx';
 
 export interface WorktreeModalProps {
     readonly target: WorkspaceEditTarget;
@@ -26,8 +27,16 @@ export function WorktreeModal({ target, t, ...actions }: WorktreeModalProps) {
     const folderNameId = `${id}-folder`;
     const locked = dialog.action !== undefined || dialog.loading;
     const prepared = dialog.preparedPath !== undefined;
-    const available = dialog.mode === 'new' ? dialog.branches : dialog.freeBranches;
-    const branchOptions = available.map(branch => ({ value: branch, label: branch }));
+    const branchOptions =
+        dialog.mode === 'new'
+            ? dialog.sourceOptions.map(({ value, name, remote }) => ({
+                  value,
+                  label: remote ? `${name} (${t('worktreeRemoteBranch')})` : name
+              }))
+            : dialog.existingOptions.map(option => ({
+                  value: option.value,
+                  label: option.originBranch !== undefined ? `${option.originBranch} (${t('worktreeCreateLocalBranch')})` : option.branch
+              }));
     const checkoutOptions = dialog.checkouts.map(item => ({
         value: item.path,
         label: `${item.branch ?? t('worktreeDetached')} (${item.path})`
@@ -36,11 +45,11 @@ export function WorktreeModal({ target, t, ...actions }: WorktreeModalProps) {
     return (
         <div className="dsh-core-root" data-theme={theme}>
             <Modal
-                open
+                open={dialog.action !== 'pick'}
                 title={t('worktreeTitle')}
                 closeLabel={t('close')}
                 onClose={dialog.close}
-                cardClassName={styles.dialog ?? ''}
+                cardClassName={`${styles.dialog} ${styles.creationDialog}`}
                 footer={
                     <div className={styles.footer}>
                         <Button disabled={dialog.action !== undefined} onClick={dialog.close}>
@@ -59,42 +68,12 @@ export function WorktreeModal({ target, t, ...actions }: WorktreeModalProps) {
                     </div>
                 }>
                 <div className={styles.form}>
-                    <div className={styles.summary}>
-                        <div className={styles.location}>
-                            <svg
-                                width="16"
-                                height="16"
-                                viewBox="0 0 16 16"
-                                fill="none"
-                                stroke="currentColor"
-                                strokeWidth="1.2"
-                                strokeLinejoin="round"
-                                aria-hidden="true">
-                                <path d="M1.75 12.5v-9h4.5l1.5 1.75h6.5v7.25z" />
-                            </svg>
-                            <strong>{target.displayTitle}</strong>
-                            <p>{target.path}</p>
-                        </div>
-                        {!dialog.loading && dialog.repository ? (
-                            <span className={styles.branch} title={t('worktreeCurrentBranch')}>
-                                <svg
-                                    width="13"
-                                    height="13"
-                                    viewBox="0 0 16 16"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    strokeWidth="1.3"
-                                    strokeLinecap="round"
-                                    aria-hidden="true">
-                                    <circle cx="4.5" cy="3" r="1.65" />
-                                    <circle cx="4.5" cy="13" r="1.65" />
-                                    <circle cx="11.5" cy="3" r="1.65" />
-                                    <path d="M4.5 4.7v6.6m7-6.6c0 4.2-7 1.7-7 6.6" />
-                                </svg>
-                                <span>{dialog.repository.currentBranch ?? t('worktreeDetached')}</span>
-                            </span>
-                        ) : null}
-                    </div>
+                    <WorktreeSummary
+                        title={target.displayTitle}
+                        path={target.path}
+                        branch={dialog.loading ? undefined : dialog.repository?.currentBranch}
+                        t={t}
+                    />
                     {dialog.loading ? (
                         <p>
                             <Spinner /> {t('loading')}
@@ -131,6 +110,10 @@ export function WorktreeModal({ target, t, ...actions }: WorktreeModalProps) {
                                                 id={selectId}
                                                 optionClassName={styles.option ?? ''}
                                                 value={dialog.checkout}
+                                                search={{
+                                                    placeholder: t('worktreeSearchCheckout'),
+                                                    emptyText: t('worktreeNoCheckoutMatches')
+                                                }}
                                                 options={[
                                                     { value: '', label: t('worktreeSelectCheckout'), disabled: true },
                                                     ...checkoutOptions
@@ -138,7 +121,6 @@ export function WorktreeModal({ target, t, ...actions }: WorktreeModalProps) {
                                                 onChange={dialog.setCheckout}
                                                 disabled={locked}
                                             />
-                                            {dialog.checkout ? <p>{dialog.checkout}</p> : null}
                                         </>
                                     ) : (
                                         <p>{t('worktreeNoCheckouts')}</p>
@@ -146,42 +128,48 @@ export function WorktreeModal({ target, t, ...actions }: WorktreeModalProps) {
                                 </div>
                             ) : (
                                 <>
-                                    <div className={styles.field}>
-                                        {branchOptions.length ? (
-                                            <>
-                                                <label htmlFor={selectId}>
-                                                    {t(dialog.mode === 'new' ? 'worktreeSourceBranch' : 'worktreeFreeBranch')}
-                                                </label>
-                                                <ThemedSelect
-                                                    key={dialog.mode}
-                                                    fullWidth
-                                                    id={selectId}
-                                                    optionClassName={styles.option ?? ''}
-                                                    value={dialog.mode === 'new' ? dialog.sourceBranch : dialog.branch}
-                                                    options={[
-                                                        { value: '', label: t('worktreeSelectBranch'), disabled: true },
-                                                        ...branchOptions
-                                                    ]}
-                                                    onChange={dialog.mode === 'new' ? dialog.setSourceBranch : dialog.setBranch}
+                                    <div className={styles.branchFields}>
+                                        <div className={styles.field}>
+                                            {branchOptions.length ? (
+                                                <>
+                                                    <label htmlFor={selectId}>
+                                                        {t(dialog.mode === 'new' ? 'worktreeSourceBranch' : 'worktreeFreeBranch')}
+                                                    </label>
+                                                    <ThemedSelect
+                                                        key={dialog.mode}
+                                                        fullWidth
+                                                        id={selectId}
+                                                        optionClassName={styles.option ?? ''}
+                                                        value={dialog.mode === 'new' ? dialog.sourceBranch : dialog.branch}
+                                                        search={{
+                                                            placeholder: t('worktreeSearchBranch'),
+                                                            emptyText: t('worktreeNoBranchMatches')
+                                                        }}
+                                                        options={[
+                                                            { value: '', label: t('worktreeSelectBranch'), disabled: true },
+                                                            ...branchOptions
+                                                        ]}
+                                                        onChange={dialog.mode === 'new' ? dialog.setSourceBranch : dialog.setBranch}
+                                                        disabled={locked}
+                                                    />
+                                                </>
+                                            ) : (
+                                                <p>{t(dialog.mode === 'new' ? 'worktreeNoBranches' : 'worktreeNoFreeBranches')}</p>
+                                            )}
+                                        </div>
+                                        {dialog.mode === 'new' ? (
+                                            <div className={styles.field}>
+                                                <label htmlFor={branchNameId}>{t('worktreeBranchName')}</label>
+                                                <TextField
+                                                    id={branchNameId}
+                                                    className={styles.input ?? ''}
+                                                    value={dialog.branchName}
+                                                    onChange={dialog.setBranchName}
                                                     disabled={locked}
                                                 />
-                                            </>
-                                        ) : (
-                                            <p>{t(dialog.mode === 'new' ? 'worktreeNoBranches' : 'worktreeNoFreeBranches')}</p>
-                                        )}
+                                            </div>
+                                        ) : null}
                                     </div>
-                                    {dialog.mode === 'new' ? (
-                                        <div className={styles.field}>
-                                            <label htmlFor={branchNameId}>{t('worktreeBranchName')}</label>
-                                            <TextField
-                                                id={branchNameId}
-                                                className={styles.input ?? ''}
-                                                value={dialog.branchName}
-                                                onChange={dialog.setBranchName}
-                                                disabled={locked}
-                                            />
-                                        </div>
-                                    ) : null}
                                     <div className={styles.field}>
                                         <label htmlFor={basePathId}>{t('worktreeBasePath')}</label>
                                         <div className={styles.picker}>
@@ -212,7 +200,9 @@ export function WorktreeModal({ target, t, ...actions }: WorktreeModalProps) {
                                     <dl>
                                         <div>
                                             <dt>{t('worktreeResultPath')}</dt>
-                                            <dd>{dialog.resultPath}</dd>
+                                            <dd className={dialog.resultPath ? undefined : styles.pathHint}>
+                                                {dialog.resultPath ?? (dialog.invalidFolder ? '-' : t('worktreeResultPathHint'))}
+                                            </dd>
                                         </div>
                                     </dl>
                                 </>

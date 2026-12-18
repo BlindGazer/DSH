@@ -20,6 +20,7 @@ export interface RuleDiscoveryOptions {
     readonly forceAlwaysApply?: boolean;
     readonly defaultAlwaysApply?: boolean;
     readonly seenFiles?: Set<string>;
+    readonly excluded?: (relativePath: string) => boolean;
 }
 
 export async function discoverAreaFolders(
@@ -27,7 +28,8 @@ export async function discoverAreaFolders(
     areas: Map<string, AreaDefinition>,
     settings: ProjectSettings,
     projectRoot: string,
-    diagnostics: RouterDiagnostic[]
+    diagnostics: RouterDiagnostic[],
+    excluded: (relativePath: string) => boolean
 ): Promise<void> {
     const reserved = new Set(['dsh', settings.rulesFolder.toLowerCase(), settings.skillsFolder.toLowerCase()]);
     let entries: Dirent[];
@@ -63,7 +65,7 @@ export async function discoverAreaFolders(
         }
         const folder = path.join(instructionsRoot, ...name.split('/'));
         area.directory = folder;
-        area.available = Boolean(await safeDirectory(folder, projectRoot, diagnostics, 'missing-area'));
+        area.available = Boolean(await safeDirectory(folder, projectRoot, diagnostics, 'missing-area', false, excluded));
     }
     for (const [name, area] of areas) {
         if (!area.available || !area.directory) continue;
@@ -96,7 +98,15 @@ export async function addRuleFile(
     optional: boolean,
     options: RuleDiscoveryOptions = {}
 ): Promise<void> {
-    const existing = await findCaseInsensitiveEntry(path.dirname(filePath), path.basename(filePath), diagnostics, projectRoot);
+    if (options.excluded?.(posixRelative(projectRoot, filePath))) return;
+    const existing = await findCaseInsensitiveEntry(
+        path.dirname(filePath),
+        path.basename(filePath),
+        diagnostics,
+        projectRoot,
+        options.excluded,
+        'rule-read'
+    );
     if (!existing) {
         if (!optional)
             diagnostics.push(diagnostic('missing-rule-folder', posixRelative(projectRoot, filePath), 'configured rule source is missing'));
@@ -113,7 +123,7 @@ export async function collectRules(
     diagnostics: RouterDiagnostic[],
     options: RuleDiscoveryOptions = {}
 ): Promise<void> {
-    for (const file of await collectMarkdown(directory, projectRoot, diagnostics))
+    for (const file of await collectMarkdown(directory, projectRoot, diagnostics, options.excluded))
         await parseRuleFile(file, area, projectRoot, rules, diagnostics, options);
 }
 
@@ -125,7 +135,7 @@ export async function collectTopLevelRules(
     diagnostics: RouterDiagnostic[],
     options: RuleDiscoveryOptions = {}
 ): Promise<void> {
-    const canonicalDirectory = await safeDirectory(directory, projectRoot, diagnostics, 'rules-folder', true);
+    const canonicalDirectory = await safeDirectory(directory, projectRoot, diagnostics, 'rules-folder', true, options.excluded);
     if (!canonicalDirectory) return;
     let entries: Dirent[];
     try {
@@ -155,13 +165,24 @@ async function parseRuleFile(
     diagnostics: RouterDiagnostic[],
     options: RuleDiscoveryOptions
 ): Promise<void> {
+    const sourcePath = posixRelative(projectRoot, filePath);
+    if (options.excluded?.(sourcePath)) return;
+    let canonical: string;
+    let text: string;
     try {
-        const canonical = await realpath(filePath);
-        if (!inside(projectRoot, canonical)) throw new Error('symbolic link points outside the project');
-        if (options.seenFiles?.has(canonical)) return;
+        canonical = await realpath(filePath);
+        if (!inside(projectRoot, canonical)) {
+            diagnostics.push(diagnostic('rule-file', sourcePath, 'symbolic link points outside the project'));
+            return;
+        }
+        if (options.excluded?.(posixRelative(projectRoot, canonical)) || options.seenFiles?.has(canonical)) return;
         options.seenFiles?.add(canonical);
-        const text = await readFile(canonical, 'utf8');
-        const sourcePath = posixRelative(projectRoot, filePath);
+        text = await readFile(canonical, 'utf8');
+    } catch (error) {
+        diagnostics.push(diagnostic('rule-read', sourcePath, error instanceof Error ? error.message : String(error)));
+        return;
+    }
+    try {
         const context: RuleParseContext = {
             sourcePath,
             sourceVendor: options.sourceVendor ?? 'agents',
@@ -175,14 +196,20 @@ async function parseRuleFile(
             hash,
             sourcePath,
             filePath,
+            canonicalPath: canonical,
             area,
             ...metadata,
             content
         });
     } catch (error) {
         const errorMessage = error instanceof Error ? error.message : String(error);
-        diagnostics.push(diagnostic('rule-file', posixRelative(projectRoot, filePath), errorMessage));
+        diagnostics.push(diagnostic('rule-file', sourcePath, errorMessage));
     }
+}
+
+export interface SkillDiscoveryOptions {
+    readonly seenFiles: Set<string>;
+    readonly excluded: (relativePath: string) => boolean;
 }
 
 export async function collectCommandSkills(
@@ -190,13 +217,13 @@ export async function collectCommandSkills(
     projectRoot: string,
     skills: DiscoveredSkill[],
     diagnostics: RouterDiagnostic[],
-    seenFiles: Set<string> = new Set()
+    { seenFiles, excluded }: SkillDiscoveryOptions
 ): Promise<void> {
-    for (const filePath of await collectMarkdown(directory, projectRoot, diagnostics)) {
+    for (const filePath of await collectMarkdown(directory, projectRoot, diagnostics, excluded, 'commands-folder')) {
         try {
             const canonicalFile = await realpath(filePath);
             if (!inside(projectRoot, canonicalFile)) throw new Error('symbolic link points outside the project');
-            if (seenFiles.has(canonicalFile)) continue;
+            if (excluded(posixRelative(projectRoot, canonicalFile)) || seenFiles.has(canonicalFile)) continue;
             seenFiles.add(canonicalFile);
             const metadata = await readSkillMetadata(canonicalFile);
             const commandPath = path.relative(directory, filePath).replace(/\.(?:md|mdc)$/i, '');
@@ -244,9 +271,9 @@ export async function collectSkills(
     projectRoot: string,
     skills: DiscoveredSkill[],
     diagnostics: RouterDiagnostic[],
-    seenFiles: Set<string> = new Set()
+    { seenFiles, excluded }: SkillDiscoveryOptions
 ): Promise<void> {
-    const canonical = await safeDirectory(directory, projectRoot, diagnostics, 'skills-folder', true);
+    const canonical = await safeDirectory(directory, projectRoot, diagnostics, 'skills-folder', true, excluded);
     if (!canonical) return;
     let entries: Dirent[];
     try {
@@ -274,17 +301,14 @@ export async function collectSkills(
             );
             continue;
         }
-        const skillDir = await safeDirectory(path.join(canonical, entry.name), projectRoot, diagnostics, 'skill-folder');
+        const skillDir = await safeDirectory(path.join(canonical, entry.name), projectRoot, diagnostics, 'skill-folder', false, excluded);
         if (!skillDir) continue;
-        const skillFile = await findCaseInsensitiveEntry(skillDir, 'SKILL.md', diagnostics, projectRoot);
-        if (!skillFile) {
-            diagnostics.push(diagnostic('skill-file', posixRelative(projectRoot, skillDir), 'missing SKILL.md; skill is ignored'));
-            continue;
-        }
+        const skillFile = await findCaseInsensitiveEntry(skillDir, 'SKILL.md', diagnostics, projectRoot, excluded);
+        if (!skillFile) continue;
         try {
             const canonicalFile = await realpath(skillFile);
             if (!inside(projectRoot, canonicalFile)) throw new Error('symbolic link points outside the project');
-            if (seenFiles.has(canonicalFile)) continue;
+            if (excluded(posixRelative(projectRoot, canonicalFile)) || seenFiles.has(canonicalFile)) continue;
             seenFiles.add(canonicalFile);
             const metadata = await readSkillMetadata(canonicalFile);
             const fileInfo = await stat(canonicalFile);
@@ -317,15 +341,26 @@ export async function collectSkills(
     }
 }
 
-async function collectMarkdown(directory: string, projectRoot: string, diagnostics: RouterDiagnostic[]): Promise<string[]> {
+async function collectMarkdown(
+    directory: string,
+    projectRoot: string,
+    diagnostics: RouterDiagnostic[],
+    excluded?: RuleDiscoveryOptions['excluded'],
+    folderCode = 'rules-folder'
+): Promise<string[]> {
     const files: string[] = [];
     const seenDirectories = new Set();
     const seenFiles = new Set();
     await walk(directory);
     return files.toSorted(compare);
 
+    function sourceFailure(file: string, error: Error | string, fallback: 'rule-file' | 'symlink'): void {
+        const code = folderCode === 'commands-folder' ? folderCode : isReadFailure(error) ? 'rule-read' : fallback;
+        diagnostics.push(diagnostic(code, posixRelative(projectRoot, file), error instanceof Error ? error.message : error));
+    }
+
     async function walk(current: string, viaSymlink = false): Promise<void> {
-        const canonical = await safeDirectory(current, projectRoot, diagnostics, 'rules-folder', true);
+        const canonical = await safeDirectory(current, projectRoot, diagnostics, folderCode, true, excluded);
         if (!canonical) return;
         if (seenDirectories.has(canonical)) {
             if (viaSymlink)
@@ -341,9 +376,9 @@ async function collectMarkdown(directory: string, projectRoot: string, diagnosti
         } catch (error) {
             diagnostics.push(
                 diagnostic(
-                    'rules-folder',
+                    folderCode,
                     posixRelative(projectRoot, current),
-                    `cannot list rules: ${error instanceof Error ? error.message : String(error)}`
+                    `cannot list directory: ${error instanceof Error ? error.message : String(error)}`
                 )
             );
             return;
@@ -358,13 +393,12 @@ async function collectMarkdown(directory: string, projectRoot: string, diagnosti
                 try {
                     const target = await realpath(candidate);
                     if (!inside(projectRoot, target)) throw new Error('symbolic link points outside the project');
+                    if (excluded?.(posixRelative(projectRoot, target))) continue;
                     const info = await stat(target);
                     if (info.isDirectory()) await walk(candidate, true);
                     else if (info.isFile()) await addFile(candidate, target);
                 } catch (error) {
-                    diagnostics.push(
-                        diagnostic('symlink', posixRelative(projectRoot, candidate), error instanceof Error ? error.message : String(error))
-                    );
+                    sourceFailure(candidate, error instanceof Error ? error : String(error), 'symlink');
                 }
             } else if (entry.isFile()) await addFile(candidate, candidate);
         }
@@ -375,13 +409,16 @@ async function collectMarkdown(directory: string, projectRoot: string, diagnosti
         try {
             const canonical = await realpath(targetPath);
             if (!inside(projectRoot, canonical)) throw new Error('symbolic link points outside the project');
-            if (seenFiles.has(canonical)) return;
+            if (
+                excluded?.(posixRelative(projectRoot, displayPath)) ||
+                excluded?.(posixRelative(projectRoot, canonical)) ||
+                seenFiles.has(canonical)
+            )
+                return;
             seenFiles.add(canonical);
             files.push(displayPath);
         } catch (error) {
-            diagnostics.push(
-                diagnostic('rule-file', posixRelative(projectRoot, displayPath), error instanceof Error ? error.message : String(error))
-            );
+            sourceFailure(displayPath, error instanceof Error ? error : String(error), 'rule-file');
         }
     }
 }
@@ -391,11 +428,14 @@ export async function safeDirectory(
     projectRoot: string,
     diagnostics: RouterDiagnostic[],
     code: string,
-    quietMissing = false
+    quietMissing = false,
+    excluded?: RuleDiscoveryOptions['excluded']
 ): Promise<string | undefined> {
+    if (excluded?.(`${posixRelative(projectRoot, candidate)}/`)) return;
     try {
         const canonical = await realpath(candidate);
         if (!inside(projectRoot, canonical)) throw new Error('symbolic link points outside the project');
+        if (excluded?.(`${posixRelative(projectRoot, canonical)}/`)) return;
         if (!(await stat(canonical)).isDirectory()) throw new Error('expected a directory');
         return canonical;
     } catch (error) {
@@ -407,17 +447,22 @@ export async function safeDirectory(
     }
 }
 
+function isReadFailure(error: Error | string): boolean {
+    return error instanceof Error && 'code' in error && ['EACCES', 'EPERM', 'EIO', 'EMFILE', 'ENFILE'].includes(String(error.code));
+}
+
 export async function findCaseInsensitiveEntry(
     directory: string,
     wanted: string,
     diagnostics: RouterDiagnostic[],
-    projectRoot: string
+    projectRoot: string,
+    excluded?: RuleDiscoveryOptions['excluded'],
+    readFailureCode: 'file-discovery' | 'rule-read' = 'file-discovery'
 ): Promise<string | undefined> {
     let entries: string[];
+    const canonicalDirectory = await safeDirectory(directory, projectRoot, diagnostics, 'file-discovery', true, excluded);
+    if (!canonicalDirectory) return;
     try {
-        const canonicalDirectory = await realpath(directory);
-        if (!inside(projectRoot, canonicalDirectory)) throw new Error('symbolic link points outside the project');
-        if (!(await stat(canonicalDirectory)).isDirectory()) throw new Error('expected a directory');
         entries = await readdir(canonicalDirectory);
     } catch (error) {
         if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT'))
@@ -434,17 +479,21 @@ export async function findCaseInsensitiveEntry(
         return undefined;
     }
     const match = matches[0];
-    if (!match) return undefined;
+    if (!match) {
+        if (wanted === 'SKILL.md')
+            diagnostics.push(diagnostic('skill-file', posixRelative(projectRoot, directory), 'missing SKILL.md; skill is ignored'));
+        return;
+    }
     const filePath = path.join(directory, match);
     try {
         const canonical = await realpath(filePath);
         if (!inside(projectRoot, canonical)) throw new Error('symbolic link points outside the project');
+        if (excluded?.(posixRelative(projectRoot, canonical))) return;
         if (!(await stat(canonical)).isFile()) throw new Error('expected a file');
         return filePath;
     } catch (error) {
-        diagnostics.push(
-            diagnostic('file-discovery', posixRelative(projectRoot, filePath), error instanceof Error ? error.message : String(error))
-        );
+        const code = error instanceof Error && isReadFailure(error) ? readFailureCode : 'file-discovery';
+        diagnostics.push(diagnostic(code, posixRelative(projectRoot, filePath), error instanceof Error ? error.message : String(error)));
         return undefined;
     }
 }
@@ -466,6 +515,6 @@ function digest(value: string): string {
     return createHash('sha256').update(value).digest('hex');
 }
 
-export function diagnostic(code: string, pathValue: string, message: string): RouterDiagnostic {
-    return { code, target: pathValue, message, key: `${code}:${pathValue}:${message}` };
+export function diagnostic(code: string, target: string, message: string): RouterDiagnostic {
+    return { code, target, message, key: `${code}:${target}:${message}` };
 }

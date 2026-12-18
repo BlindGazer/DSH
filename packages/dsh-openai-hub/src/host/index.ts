@@ -1,7 +1,7 @@
 import type { Context } from '@deepseek-ai/cordis';
-import { createHostLogger, createOptionalLogger } from '@kalex/dsh-logger-core';
+import { createOptionalLogger } from '@kalex/dsh-logger-core';
 import type { z } from 'zod';
-import { Config } from '../shared/accounts.ts';
+import { AccountLabelSchema, Config } from '../shared/accounts.ts';
 import { PackageId, ProviderRoute } from '../shared/constants/runtime.ts';
 import type { OpenAIHubLogEvent } from '../shared/logging.ts';
 import { AccountsRuntime } from './accounts-runtime.ts';
@@ -14,20 +14,9 @@ export class OpenAICodexAuthService {
     static Config = Config;
     static name = PackageId;
     constructor(ctx: Context, config: z.infer<typeof Config> = Config.parse({})) {
-        const scopedLogger = createOptionalLogger(ctx, PackageId);
-        const logger = createHostLogger(scopedLogger);
-        const logging = createHubLogger(scopedLogger);
+        const logging = createHubLogger(createOptionalLogger(ctx, PackageId));
         const runtime = new AccountsRuntime(ctx, config, logging);
         ctx.llm.registerAdapter([ProviderRoute], new HubAdapter(ctx, runtime, logging));
-        const guard = async <T>(operation: () => Promise<T>): Promise<T> => {
-            try {
-                return await operation();
-            } catch {
-                const message = 'OpenAI Hub operation failed; retry or check account settings';
-                logger.error(message, { event: 'operation', operation: 'guard' });
-                throw new Error(message);
-            }
-        };
         const track = async <T>(
             event: OpenAIHubLogEvent['event'],
             operation: NonNullable<OpenAIHubLogEvent['operation']>,
@@ -36,11 +25,11 @@ export class OpenAICodexAuthService {
             stateFor?: (value: T) => OpenAIHubLogEvent['state']
         ): Promise<T> => {
             const startedAt = Date.now();
-            if (operation !== 'snapshot') void logging({ event, phase: 'started', operation, ...details });
+            if (operation !== 'snapshot') void runtime.logging({ event, phase: 'started', operation, ...details });
             try {
-                const result = await guard(action);
+                const result = await action();
                 if (operation !== 'snapshot')
-                    void logging({
+                    void runtime.logging({
                         event,
                         phase: 'completed',
                         operation,
@@ -50,7 +39,7 @@ export class OpenAICodexAuthService {
                     });
                 return result;
             } catch {
-                void logging({
+                void runtime.logging({
                     event,
                     phase: 'failed',
                     operation,
@@ -72,7 +61,7 @@ export class OpenAICodexAuthService {
                 ),
             startLogin: input =>
                 track('login', 'startLogin', () => runtime.startLogin(input), {
-                    accountLabel: input.accountLabel,
+                    ...(AccountLabelSchema.safeParse(input.accountLabel).success ? { accountLabel: input.accountLabel } : {}),
                     authMethod: input.authMethod
                 }),
             cancelLogin: () => track('login', 'cancelLogin', () => runtime.cancelLogin()),
@@ -84,12 +73,11 @@ export class OpenAICodexAuthService {
                 track('account_delete', 'deleteAccount', () => runtime.deleteAccount(input), { accountLabel: input.accountLabel }),
             refreshCatalog: input =>
                 track('catalog_refresh', 'refreshCatalog', () => runtime.refreshCatalog(input), { accountLabel: input.accountLabel }),
-            refreshUsage: input =>
-                track('usage_refresh', 'refreshUsage', () => runtime.refreshUsage(input), { accountLabel: input.accountLabel }),
+            refreshUsage: (input, signal) =>
+                track('usage_refresh', 'refreshUsage', () => runtime.refreshUsage(input, signal), { accountLabel: input.accountLabel }),
             saveModels: input => track('models_save', 'saveModels', () => runtime.saveModels(input), { accountLabel: input.accountLabel }),
             consumeReset: input => track('reset', 'consumeReset', () => runtime.consumeReset(input), { accountLabel: input.accountLabel }),
             async reportUiError() {
-                logger.error('Client UI render failed', { event: 'ui_render', operation: 'reportUiError' });
                 await logging({ event: 'ui_render', phase: 'failed', errorCode: 'unknown' });
                 return true;
             },
@@ -98,10 +86,7 @@ export class OpenAICodexAuthService {
                 return true;
             }
         });
-        // Zod-конфигурация проходит обычный remount Loader, поэтому незавершенный первый каталог продолжает новый экземпляр.
-        for (const account of runtime.accounts)
-            if (!account.config.catalogLoaded)
-                void runtime.refreshCatalog({ accountLabel: account.config.accountLabel }).catch(() => undefined);
+        runtime.initializeCatalogs();
         void logging({ event: 'plugin', phase: 'started', diagnosticVersion: 3 });
     }
 }

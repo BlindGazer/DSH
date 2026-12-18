@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { runInNewContext } from 'node:vm';
+import type { DshThemeProps } from '@kalex/dsh-core';
 import * as React from 'react';
 import * as jsxRuntime from 'react/jsx-runtime';
 import * as ReactDOM from 'react-dom';
@@ -37,13 +38,13 @@ afterEach(async () => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
     for (const dispose of disposers.splice(0).toReversed()) await dispose();
-    document.querySelectorAll('style').forEach(style => {
-        style.remove();
-    });
 });
 
 async function mountBundle(locale = 'ru', readState: ReadState = 'ready') {
-    const registrations = new Map<string, { namespace: string; component: React.ComponentType<{ t: (key: string) => string }> }>();
+    const registrations = new Map<
+        string,
+        { namespace: string; component: React.ComponentType<DshThemeProps & { t: (key: string) => string }> }
+    >();
     const dictionaries = new Map<string, Readonly<Record<string, string>>>();
     let activeLocale = locale;
     const translator = (namespace: string, language: string) => (key: string) =>
@@ -71,7 +72,10 @@ async function mountBundle(locale = 'ru', readState: ReadState = 'ready') {
         effect: (callback: () => Disposer) => disposers.push(callback()),
         slots: {
             inject: (_name: string, callback: () => Disposer) => disposers.push(callback()),
-            register: (options: { id: string; locale: string }, component: React.ComponentType<{ t: (key: string) => string }>) => {
+            register: (
+                options: { id: string; locale: string },
+                component: React.ComponentType<DshThemeProps & { t: (key: string) => string }>
+            ) => {
                 registrations.set(options.id, { namespace: options.locale, component });
                 return () => {
                     registrations.delete(options.id);
@@ -83,11 +87,19 @@ async function mountBundle(locale = 'ru', readState: ReadState = 'ready') {
         apply(value: typeof context): Promise<Disposer>;
     }
     let plugin: BundlePlugin | undefined;
+    let css = '';
     const browser = {
         addEventListener: window.addEventListener.bind(window),
         removeEventListener: window.removeEventListener.bind(window),
         __ModuleLoader__: {
-            load({ factory }: { factory: (resolve: typeof resolveRuntime) => BundlePlugin }) {
+            load({
+                factory,
+                meta
+            }: {
+                factory: (resolve: typeof resolveRuntime) => BundlePlugin;
+                meta(): { stylesheets: Record<string, { text(): string }> };
+            }) {
+                css = required(meta().stylesheets['lib/dsh-logger.css']).text();
                 plugin = factory(resolveRuntime);
             }
         }
@@ -117,11 +129,18 @@ async function mountBundle(locale = 'ru', readState: ReadState = 'ready') {
     const { namespace, component } = required(registrations.get('dsh-logger'), 'Logger settings did not register');
     const setLocale = async (language: string) => {
         activeLocale = language;
-        await React.act(async () => mountedRoot.render(React.createElement(component, { t: translator(namespace, language) })));
+        await React.act(async () =>
+            mountedRoot.render(
+                React.createElement(component, {
+                    useTheme: select => select({ active: { colorScheme: 'dark' } }),
+                    t: translator(namespace, language)
+                })
+            )
+        );
     };
     await setLocale(locale);
     if (readState === 'ready') expect(document.body.textContent).toContain('pkg');
-    return { wire, setLocale };
+    return { wire, setLocale, css };
 }
 
 it('matches literal Russian mockup labels and keeps global/plugin collections independent', async () => {
@@ -186,15 +205,14 @@ it('matches literal Russian mockup labels and keeps global/plugin collections in
     expect(document.body.textContent).toContain('Есть несохранённые изменения');
 });
 
-it.each(['loading', 'error'] as const)('injects compiled section styles in the %s state without mounting a panel', async state => {
+it.each(['loading', 'error'] as const)('uses the loader stylesheet in the %s state without mounting a panel', async state => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    await mountBundle('en', state);
+    const { css } = await mountBundle('en', state);
     expect(document.querySelector('form')).toBeNull();
     const section = required(document.querySelector('section.dsh-core-root'));
     const featureClass = [...section.classList].find(name => name !== 'dsh-core-root');
-    const styles = section.querySelectorAll('style');
-    expect(styles).toHaveLength(1);
-    expect(required(styles[0]).textContent?.includes(`.${featureClass}`)).toBe(true);
+    expect(section.querySelector('style')).toBeNull();
+    expect(css).toContain(`.${featureClass}`);
     expect(document.body.textContent).toContain(state === 'loading' ? 'Loading logger settings...' : 'Could not load logger settings.');
 });
 
@@ -214,7 +232,7 @@ it('requires the Core path confirmation before saving through the bundled client
         input.dispatchEvent(new Event('input', { bubbles: true }));
     });
     await React.act(async () => required(document.querySelector<HTMLButtonElement>('footer button[type="submit"]')).click());
-    const dialog = required(document.querySelector('.dsh-modal-card'));
+    const dialog = required(document.querySelector('[data-testid="dsh-modal-card"]'));
     expect(dialog.textContent).toContain('Сменить каталог логов?');
     expect(dialog.textContent).toContain('pkg.jsonl');
     expect(dialog.textContent).toContain('notes.txt');
@@ -235,7 +253,7 @@ it('returns a rejected path to its field without a modal or notification', async
     await React.act(async () => required(document.querySelector<HTMLButtonElement>('footer button[type="submit"]')).click());
     expect(required(input.parentElement).textContent).toContain('Проверьте абсолютный путь');
     expect(document.activeElement).toBe(input);
-    expect(document.querySelector('.dsh-modal-card, .dsh-notification')).toBeNull();
+    expect(document.querySelector('[data-testid="dsh-modal-card"], aside[data-severity]')).toBeNull();
     expect(wire.save).not.toHaveBeenCalled();
     clickText(required(document.querySelector('footer')), 'Отменить');
     expect(required(input.parentElement).textContent).not.toContain('Проверьте абсолютный путь');
@@ -284,12 +302,14 @@ it('updates the mounted settings section without refetching or translating raw d
 });
 
 // Проверяет доставку CSS production bundle, не геометрию или скриншот браузера.
-it('injects feature CSS matching the compiled panel classes through the DSH loader', async () => {
-    await mountBundle();
+it('supplies feature CSS matching the compiled panel classes through the DSH loader', async () => {
+    // В общем jsdom уже могут быть стили Vite от других тестов.
+    const existingStyles = new Set(document.querySelectorAll('style'));
+    const { css } = await mountBundle();
     const panel = required(document.querySelector('form'));
     const featureClass = [...panel.classList].find(name => name !== 'dsh-core-root');
     expect(featureClass).toBeTruthy();
-    const css = [...document.querySelectorAll('style')].map(style => style.textContent).join('\n');
+    expect([...document.querySelectorAll('style')].filter(style => !existingStyles.has(style))).toHaveLength(0);
     expect(css.includes(`.${featureClass}`), `Missing injected CSS for ${featureClass}`).toBe(true);
     const declarations = (element: Element, suffix = '') => {
         const className = [...element.classList].find(name => name.startsWith('_'));
@@ -313,7 +333,7 @@ it('injects feature CSS matching the compiled panel classes through the DSH load
     expect(css).toContain('margin-inline-end:');
     expect(footer.querySelector('button:last-child[type="submit"]')).not.toBeNull();
     expect(declarations(panel)).toContain('grid-template-rows:minmax(0,1fr)auto');
-    expect(declarations(footer)).toContain('background-color:var(--dsh-ui-bg-modal)');
+    expect(declarations(footer)).toContain('background-color:var(--dsw-alias-bg-layer-2)');
     expect(declarations(panel, ' h3')).toContain('font-size:15px');
     expect(declarations(required(document.querySelector('fieldset')))).toContain('border:0');
     const sections = [...body.querySelectorAll(':scope > section')];
@@ -328,8 +348,4 @@ it('injects feature CSS matching the compiled panel classes through the DSH load
         'grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr))'
     );
     expect(css).toMatch(/grid-template-columns:\s*repeat\(auto-fit,\s*minmax\(min\(100%,\s*14rem\),\s*1fr\)\)/);
-    React.act(() => required(root).unmount());
-    root = undefined;
-    const remaining = [...document.querySelectorAll('style')].map(style => style.textContent).join('\n');
-    expect(remaining.includes(`.${featureClass}`)).toBe(false);
 });

@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { runInNewContext } from 'node:vm';
-import type { DshTranslate } from '@kalex/dsh-core';
+import type { DshThemeProps, DshTranslate } from '@kalex/dsh-core';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import * as React from 'react';
 import * as jsxRuntime from 'react/jsx-runtime';
@@ -24,10 +24,12 @@ interface SlotOptions {
     readonly locale: string;
 }
 
+const useTheme: DshThemeProps['useTheme'] = select => select({ active: { colorScheme: 'light' } });
+
 it('relocalizes the built, open OpenAI Hub footer, quota and settings without fetching again', async () => {
     const registrations = new Map<
         string,
-        { options: SlotOptions; component: React.ComponentType<{ t: DshTranslate; sessionId?: string }> }
+        { options: SlotOptions; component: React.ComponentType<DshThemeProps & { t: DshTranslate; sessionId?: string }> }
     >();
     const dictionaries = new Map<string, Readonly<Record<string, string>>>();
     const disposers: (() => void)[] = [];
@@ -110,7 +112,7 @@ it('relocalizes the built, open OpenAI Hub footer, quota and settings without fe
             inject: (_name: string, callback: () => void) => {
                 callback();
             },
-            register: (options: SlotOptions, component: React.ComponentType<{ t: DshTranslate; sessionId?: string }>) => {
+            register: (options: SlotOptions, component: React.ComponentType<DshThemeProps & { t: DshTranslate; sessionId?: string }>) => {
                 registrations.set(`${options.name}:${options.id ?? ''}`, { options, component });
                 return () => registrations.delete(`${options.name}:${options.id ?? ''}`);
             }
@@ -120,13 +122,21 @@ it('relocalizes the built, open OpenAI Hub footer, quota and settings without fe
         apply(value: typeof context): Promise<() => Promise<void>>;
     }
     let plugin: BundlePlugin | undefined;
+    let css = '';
     const browser = {
         addEventListener: window.addEventListener.bind(window),
         removeEventListener: window.removeEventListener.bind(window),
         setInterval: window.setInterval.bind(window),
         clearInterval: window.clearInterval.bind(window),
         __ModuleLoader__: {
-            load({ factory }: { factory: (resolve: typeof resolveRuntime) => BundlePlugin }) {
+            load({
+                factory,
+                meta
+            }: {
+                factory: (resolve: typeof resolveRuntime) => BundlePlugin;
+                meta(): { stylesheets: Record<string, { text(): string }> };
+            }) {
+                css = meta().stylesheets['lib/dsh-openai-hub.css']?.text() ?? '';
                 plugin = factory(resolveRuntime);
             }
         }
@@ -146,6 +156,8 @@ it('relocalizes the built, open OpenAI Hub footer, quota and settings without fe
     if (!plugin) throw new Error('OpenAI Hub bundle did not register');
     const dispose = await plugin.apply(context);
     try {
+        expect(wire.snapshot).not.toHaveBeenCalled();
+        expect(wire.refreshUsage).not.toHaveBeenCalled();
         const footer = registrations.get('settings.models.footer:openai-hub-models');
         const quota = registrations.get('conversation.composer.dock:openai-hub-quota');
         if (!footer || !quota) throw new Error('OpenAI Hub slots did not register');
@@ -153,13 +165,41 @@ it('relocalizes the built, open OpenAI Hub footer, quota and settings without fe
             React.createElement(
                 React.Fragment,
                 undefined,
-                React.createElement(footer.component, { t: (key, params) => bind(footer.options.locale)(key, params) }),
-                React.createElement(quota.component, { sessionId: 'session', t: (key, params) => bind(quota.options.locale)(key, params) })
+                React.createElement(footer.component, { useTheme, t: (key, params) => bind(footer.options.locale)(key, params) }),
+                React.createElement(quota.component, {
+                    useTheme,
+                    sessionId: 'session',
+                    t: (key, params) => bind(quota.options.locale)(key, params)
+                })
             );
         const { rerender } = render(view());
-        const summary = await screen.findByText('Models: 1/1 enabled');
+        const summary = await screen.findByText('Models: 1/1');
         const row = screen.getByTestId('openai-hub-models-footer-work');
-        const settingsButton = [...row.querySelectorAll('button')].find(button => !button.hasAttribute('data-checked'));
+        // Проверяем подключенные к реальной разметке правила, а не хеши CSS Modules или размеры из jsdom.
+        const bar = row.querySelector('[data-enabled]')?.parentElement;
+        const metrics = bar?.parentElement?.parentElement;
+        if (!bar || !metrics) throw new Error('Missing model count or quota group');
+        expect(document.querySelector('style[data-plugin-css]')).toBeNull();
+        expect(css).toContain('--dsh-ui-text:');
+        const rules = css
+            .split(`.${bar.className}{`)
+            .slice(1)
+            .map(rule => rule.split('}')[0]);
+        expect(rules[0]).toContain('width:98px');
+        expect(rules[0]).toContain('height:4px');
+        expect(rules[0]).toContain('flex:none');
+        expect(css.split('@container (width<=360px)')[1]?.split('@container')[0]).toContain(`.${bar.className}{width:72px`);
+        expect(css.split(`.${metrics.className}{`)[1]?.split('}')[0]).toContain('justify-content:center');
+        const compact = css.split('@container (540px<=width<=605px)')[1]?.split('@container')[0];
+        expect(compact).toContain(`.${metrics.parentElement?.className}{grid-template-columns:minmax(88px,1fr) minmax(0,4fr) auto`);
+        expect(compact).toContain(`.${metrics.className}`);
+        expect(compact).toContain('flex-wrap:nowrap');
+        expect(css.split('@container (width<540px)')[1]?.split('@container')[0]).toContain(
+            `.${metrics.className}{justify-content:space-between`
+        );
+        const settingsButton = [...row.querySelectorAll('button')].find(
+            button => !button.hasAttribute('data-checked') && !button.textContent?.trim()
+        );
         if (!settingsButton) throw new Error('Account settings button missing');
         fireEvent.click(settingsButton);
         const settings = screen.getByTestId('dsh-modal-card');
@@ -191,7 +231,7 @@ it('relocalizes the built, open OpenAI Hub footer, quota and settings without fe
         active = 'en';
         rerender(view());
         expect(within(settings).getByRole('button', { name: 'Close' })).toBe(close);
-        expect(summary.textContent).toBe('Models: 1/1 enabled');
+        expect(summary.textContent).toBe('Models: 1/1');
         expect(quotaDetails?.textContent).toBe('5-hour limit');
         expect(calls()).toStrictEqual(before);
     } finally {

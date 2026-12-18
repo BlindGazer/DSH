@@ -54,7 +54,7 @@ const violations = checkDirs.flatMap(dir => findSourceViolations(resolve(rootDir
 for (const violation of violations) console.error(`[check] ${violation}`);
 
 let failed = violations.length > 0;
-const tools = [
+const tools: [string, string[]][] = [
     ['TypeScript', ['typecheck']],
     ['Lint', ['lint']]
 ];

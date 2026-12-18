@@ -1,11 +1,17 @@
 import path from 'node:path';
 import { RULE_CONTEXT } from '../../shared/constants/index.ts';
-import type { DiscoveredRule, ProjectDiscoverySnapshot, ProjectSettings, RouterDiagnostic } from '../../shared/models/RouterModels.ts';
+import type {
+    DiscoveredRule,
+    ProjectDiscoverySnapshot,
+    ProjectSettings,
+    RouterDiagnostic,
+    RouterDiagnosticExtended
+} from '../../shared/models/RouterModels.ts';
 import type { RouterStore } from './store.ts';
 
 export interface RouterSession {
     readonly id: string;
-    readonly header: { readonly cwd?: string };
+    readonly header: { readonly cwd?: string; readonly createdAt?: number };
     deriveMessages(): RouterMessage[];
 }
 
@@ -21,7 +27,7 @@ export interface RouterMessage {
     id?: string;
     role?: string;
     content?: { type: string; text?: string }[];
-    source?: {
+    source?: InstructionMessage['source'] & {
         kind: string;
         name?: string;
         form?: string;
@@ -39,6 +45,7 @@ export interface RouterState {
     areaText: string;
     snapshot: ProjectDiscoverySnapshot | undefined;
     rules: ReturnType<typeof selectRules>;
+    nativeVersions?: ReadonlyMap<string, string>;
     text: string;
     readonly source: string;
     readonly blockedRoots: Map<string, string>;
@@ -53,9 +60,10 @@ export interface RouterState {
 }
 
 export interface RouterHostContext {
+    readonly localAlias?: string | undefined;
     readonly scopedLogger?: { warn(message: string): void; error(message: string): void };
     readonly agents: { list(): RouterAgent[] };
-    readonly workingDirectory: { get(session: RouterSession): string | undefined };
+    readonly workingDirectory: { get(session: RouterSession): string | undefined; host?(session: RouterSession): object | undefined };
     readonly skills: { list(options: { readonly cwd: string; readonly scope?: RouterAgent }): Promise<RouterSkill[]> };
 }
 
@@ -68,8 +76,10 @@ export interface RouterSkill {
 }
 
 import { discoverProject } from './discovery.ts';
+import { diagnostic } from './discoveryFs.ts';
+import { type InstructionMessage, instructionKey, nativeRuleVersions, readGuidance } from './instructionRedirection.ts';
 import { computeContextMetrics } from './metrics.ts';
-import { renderAreas, renderRules, selectRules } from './ruleSelector.ts';
+import { renderAreas, renderRules, ruleRevision, selectRules } from './ruleSelector.ts';
 
 export async function reportDiagnostics(
     _ctx: RouterHostContext,
@@ -77,11 +87,11 @@ export async function reportDiagnostics(
     state: RouterState,
     items: RouterDiagnostic[]
 ): Promise<RouterDiagnostic[]> {
-    for (const item of items) state.runtimeDiagnostics.set(diagnosticKey(item), item);
+    for (const item of items) state.runtimeDiagnostics.set(item.key, item);
     if (!items.length) return [];
     try {
         const fresh = await store.markDiagnostics(state.sessionId, state.projectRoot, items);
-        for (const item of fresh) _ctx.scopedLogger?.warn(`agents-router: ${item.path}: ${item.message}`);
+        for (const item of fresh) _ctx.scopedLogger?.warn(diagnosticWarning(item));
         return fresh;
     } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
@@ -96,25 +106,15 @@ export async function refreshState(ctx: RouterHostContext, store: RouterStore, s
     state.settings = project.settings;
     state.activePaths = state.forceEmptyWorkset ? [] : session.state.activePaths;
     state.snapshot = await discoverProject(state.projectRoot, project.settings);
-    state.runtimeDiagnostics = new Map(state.snapshot.diagnostics.map(item => [diagnosticKey(item), item]));
-    state.areaText = renderAreas(state.snapshot);
+    state.runtimeDiagnostics = new Map();
+    state.areaText = [renderAreas(state.snapshot), state.snapshot.areasConfigValid && readGuidance(project.settings)]
+        .filter(Boolean)
+        .join('\n\n');
     state.rules = selectRules(state.snapshot, state.activePaths);
-    state.text = renderRules(state.rules);
-    if (!state.snapshot.rulesComplete)
-        state.text = [
-            state.text,
-            'Router warning: project rule discovery is incomplete; do not perform project file operations until access is restored.'
-        ]
-            .filter(Boolean)
-            .join('\n\n');
+    refreshRuleText(ctx, state);
     const warnings = [project.warning, session.warning, state.restoreWarning]
         .filter((message): message is string => typeof message === 'string')
-        .map(message => ({
-            code: 'restore-warning',
-            path: state.projectRoot,
-            message,
-            key: `restore-warning:${state.projectRoot}:${message}`
-        }));
+        .map(message => diagnostic('restore-warning', state.projectRoot, message));
     if (
         (project.settings.redirectRootInstructionFiles || project.settings.redirectInstructionDirectories) &&
         !state.snapshot.areasConfigValid
@@ -122,13 +122,43 @@ export async function refreshState(ctx: RouterHostContext, store: RouterStore, s
         const configPath = `${project.settings.instructionsRoot}/dsh/agents-router.json`;
         warnings.push({
             code: 'instruction-redirection-config',
-            path: configPath,
+            target: configPath,
             message: 'Instruction redirection is disabled until agents-router.json exists and is valid; original reads are unchanged.',
             key: `instruction-redirection-config:${state.projectRoot}:${configPath}`
         });
     }
     await reportDiagnostics(ctx, store, state, [...state.snapshot.diagnostics, ...warnings]);
     return state;
+}
+
+export function nativeHasRule(versions: ReadonlyMap<string, string> | undefined, rule: DiscoveredRule): boolean {
+    if (!rule.hash || !versions?.size) return false;
+    return (
+        versions.get(instructionKey(rule.filePath)) === rule.hash ||
+        Boolean(rule.canonicalPath && versions.get(instructionKey(rule.canonicalPath)) === rule.hash)
+    );
+}
+
+export function refreshRuleText(ctx: RouterHostContext, state: RouterState, pending: readonly InstructionMessage[] = []): void {
+    const versions =
+        state.settings.discoveryMode === 'merge' && !ctx.workingDirectory.host?.(state.agent.session)
+            ? nativeRuleVersions(
+                  state.projectRoot,
+                  [...state.agent.session.deriveMessages(), ...pending],
+                  currentDirectory(ctx, state, state.agent),
+                  ctx.localAlias
+              )
+            : new Map<string, string>();
+    if (!pending.length) state.nativeVersions = versions;
+    const missing = state.rules.filter(rule => !nativeHasRule(versions, rule));
+    state.text = renderRules(missing);
+    if (state.snapshot && !state.snapshot.rulesComplete)
+        state.text = [
+            state.text,
+            'Router warning: project rule discovery is incomplete; do not perform project file operations until access is restored.'
+        ]
+            .filter(Boolean)
+            .join('\n\n');
 }
 
 export function findLiveState(
@@ -156,15 +186,16 @@ export function isTrulyIdle(agent: RouterAgent): boolean {
 }
 
 export function historyHasRule(session: RouterSession, rule: DiscoveredRule): boolean {
-    const messages = session.deriveMessages();
-    let latestSections: readonly { readonly name: string; readonly text?: string }[] = [];
-    for (const message of messages) {
-        const source = message.source;
-        if (source?.kind !== 'runtime-context') continue;
-        latestSections = source.form === 'snapshot' && Array.isArray(source.sections) ? source.sections : [];
-    }
-    const contribution = latestSections.find(section => section.name === RULE_CONTEXT);
-    return typeof contribution?.text === 'string' && contribution.text.includes(`Revision: ${rule.hash}`);
+    const snapshot = session.deriveMessages().findLast(message => message.role === 'user' && message.source?.kind === 'runtime-context');
+    const source = snapshot?.source;
+    if (source?.form !== 'snapshot' || !Array.isArray(source.sections) || !rule.hash || typeof rule.content !== 'string') return false;
+    const text = source.sections.find(section => section?.name === RULE_CONTEXT)?.text;
+    if (typeof text !== 'string') return false;
+    const revision = `\n${ruleRevision(rule)}Applies to: `;
+    const start = text.indexOf(revision);
+    if (start < 0) return false;
+    const body = text.indexOf('\n\n', start + revision.length);
+    return body >= 0 && text.startsWith(rule.content.trim(), body + 2);
 }
 
 interface PreflightCall {
@@ -176,7 +207,7 @@ interface PreflightCall {
 interface ToolExecution {
     readonly callId: string;
     readonly rootCallId?: string;
-    readonly parent?: string;
+    readonly parent?: object;
 }
 
 export interface FeedbackGroup {
@@ -225,7 +256,11 @@ export function denyCalls(
     const group: FeedbackGroup = { key: groupKey, callCount: callIds.length, claimed: false };
     for (const call of calls) pendingFeedback.set(feedbackKey(state.agent.id, call.callId), { reason, group });
     if (exec.parent !== undefined) state.blockedRoots.set(exec.rootCallId ?? exec.callId, reason);
-    return { kind: 'deny', reason, info: { name: 'AgentsRouterPreflightError', code: 'AGENTS_ROUTER_REPLAN_REQUIRED', reason } };
+    return preflightDenial(reason);
+}
+
+export function preflightDenial(reason: string) {
+    return { kind: 'deny' as const, reason, info: { name: 'AgentsRouterPreflightError', code: 'AGENTS_ROUTER_REPLAN_REQUIRED', reason } };
 }
 
 export function feedbackKey(agentId: string, callId: string): string {
@@ -261,7 +296,9 @@ export async function readRouterState(
     if (!snapshot) throw new Error('project discovery is unavailable after refresh');
     state.invalidateSkills();
     const availableSkills = (await ctx.skills.list({ cwd: state.projectRoot, scope: agent })).filter(
-        skill => skill.provider === 'agents-router-project'
+        skill =>
+            skill.provider === 'agents-router-project' &&
+            (skill.invocation?.userInvocable !== false || skill.invocation?.modelInvocable !== false)
     );
     const modelSkills = availableSkills.filter(skill => skill.invocation?.modelInvocable !== false);
     const selected = new Map(state.rules.map(rule => [rule.id ?? rule.sourcePath, rule]));
@@ -347,10 +384,7 @@ export async function readRouterState(
             sourcePath,
             invocation
         })),
-        diagnostics: [...state.runtimeDiagnostics.values()].map(item => ({
-            ...item,
-            path: path.resolve(state.projectRoot, item.path ?? item.target ?? '')
-        })),
+        diagnostics: [...state.runtimeDiagnostics.values()].map(item => diagnosticResponse(state.projectRoot, item)),
         auditWarning: state.auditWarning,
         globalSettings: (await store.loadGlobalSettings()).settings,
         metrics,
@@ -359,6 +393,11 @@ export async function readRouterState(
             { tool: 'read_image', pathField: 'file_path', coverage: 'single path; all assistant file calls preflighted before execution' },
             { tool: 'write', pathField: 'file_path', coverage: 'single target path; new files supported' },
             { tool: 'edit', pathField: 'file_path', coverage: 'single target path' },
+            {
+                tool: 'apply_patch',
+                pathField: 'input',
+                coverage: 'add, update, delete and both move paths; whole assistant batch or one nested patch'
+            },
             { tool: 'str_replace_editor', pathField: 'path', coverage: 'single path; supported command required' },
             { tool: 'glob / grep', pathField: 'none', coverage: 'search only; results do not enter workset' },
             {
@@ -370,6 +409,15 @@ export async function readRouterState(
     };
 }
 
-function diagnosticKey(item: RouterDiagnostic): string {
-    return item.key ?? `${item.code}:${item.path ?? ''}:${item.message}`;
+function diagnosticResponse(root: string, { target, ...details }: RouterDiagnostic): RouterDiagnosticExtended {
+    const response = { ...details, path: path.resolve(root, target) };
+    return details.code === 'restore-warning' || details.code === 'instruction-redirection-config' ? response : { ...response, target };
+}
+
+function diagnosticWarning({ code, target, message }: RouterDiagnostic): string {
+    const relative = target.split('/').every(part => part.length > 0 && part !== '..' && !/[\\:\r\n]/.test(part));
+    // Ошибки файловой системы могут повторять абсолютный путь в тексте. Полный текст остаётся в API.
+    const reason = /[\\/\r\n]/.test(message) ? message.match(/\bE[A-Z0-9]+\b/)?.[0] : message;
+    if (relative) return `agents-router: ${target}: ${reason || code}`;
+    return reason ? `agents-router: ${code}: ${reason}` : `agents-router: ${code}`;
 }

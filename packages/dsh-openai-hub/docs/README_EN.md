@@ -1,38 +1,29 @@
-# [@kalex/dsh-openai-hub](https://github.com/BlindGazer/DSH/tree/main/packages/dsh-openai-hub)
+# [@kalex/dsh-openai-hub](..)
 
-[![DSH](https://img.shields.io/badge/DSH-%3E%3D0.2.2-4B32C3)](https://github.com/BlindGazer/DSH)
-[![Node](https://img.shields.io/badge/Node-%3E%3D22.19.0-339933)](https://nodejs.org/)
-[![License](https://img.shields.io/badge/license-MIT-green)](../LICENSE)
+[![DSH >=0.3.0-rc.2](https://img.shields.io/badge/DSH-%3E%3D0.3.0--rc.2-4B32C3)](https://github.com/deepseek-ai/deepseek-harness) [![CLI: Node.js ^24.22.3 or >=26.13.1](https://img.shields.io/badge/CLI_Node.js-%5E24.22.3_%7C%7C_%3E%3D26.13.1-147D73)](https://nodejs.org/) [![TypeScript 7](https://img.shields.io/badge/TypeScript-7-3178C6)](https://www.typescriptlang.org/) [![React ^19.3.1](https://img.shields.io/badge/React-%5E19.3.1-61DAFB)](https://react.dev/) [![Vite 8](https://img.shields.io/badge/Vite-8-D97706)](https://vite.dev/) [![license MIT](https://img.shields.io/badge/license-MIT-568814)](../LICENSE)
 
-A DeepSeek Harness plugin for signing into ChatGPT and using available OpenAI Codex models without an OpenAI Platform API key. Based on [gooosie/dsh-openai-codex-auth](https://github.com/gooosie/dsh-openai-codex-auth).
+> [GitHub BlindGazer/DSH](https://github.com/BlindGazer/DSH)
 
-No public `.d.ts` files are generated: this package is installed as a DSH plugin, not used as a library.
+A DeepSeek Harness (DSH) plugin for signing into ChatGPT accounts and using their available OpenAI Codex models without an OpenAI Platform API key. Models from all accounts appear in the `OpenAI Hub` group; settings and quotas are separate for each account. Based on [gooosie/dsh-openai-codex-auth](https://github.com/gooosie/dsh-openai-codex-auth).
 
-## Features
+## Proxy for OpenAI Hub requests
 
-- Multiple accounts behind one static DSH route, `openai-hub`, in the `OpenAI Hub` provider group.
-- Combined model catalog with public IDs `<accountLabel>/<upstreamModelId>`.
-- Per-account model settings and quota preferences.
-- OAuth secrets and full account identifiers remain in DSH Credential Store; configuration contains non-secret settings only.
+In a compatible proxy plugin such as [DSH Proxy Provider](../../dsh-proxy-provider/docs/README_EN.md), select a proxy profile only on the **OpenAI Hub** (`openai-hub`) row. This is the shared route for all accounts, not the proxy profile name or the [Provider ID in account settings](Features_EN.md#accounts-and-sign-in). You do not need to assign the same profile to the `openai` or `openai-codex` rows.
 
-Choose a unique lowercase ASCII label (letters, digits, hyphens) before signing in. The catalog loads from the authenticated API after login and on refresh. If a request fails, the last successful catalog remains available; before the first success, the local `pi-ai` catalog is used with a refresh error indication. Automatic quota refresh is off by default. See [Workflow](Workflow.md) for cadence and priority details.
+Hub tags its server-side requests with `openai-hub`, including sign-in, token exchange and refresh, model catalog and quotas, limit resets, and model requests. DSH Proxy Provider uses only the `openai-hub` binding. Without that binding, requests use the Host's normal network path, not another provider's domain binding. If the assigned proxy is unavailable, the request is not retried directly. Hub does not read proxy settings or require a proxy plugin. The verification page on a computer or phone uses the browser's network settings.
 
-## Install
+## Installation
 
-```sh
-dsh plugin --profile web add github:BlindGazer/DSH#path:packages/dsh-openai-hub
+Use the URL below only if the latest stable GitHub release includes this plugin's `.tgz` archive. Release `1.0.0` has no such archive; install from a [local build](Setup_EN.md#from-a-local-checkout) instead.
+
+**DSH Desktop:** open **Plugins** > **Add plugin**, paste `https://github.com/BlindGazer/DSH/releases/latest/download/dsh-openai-hub.tgz`, select **Install**, then **Enable now**. Restart DSH if prompted. For a built local package, enter its absolute path in the same field instead of the archive URL. See the [general Desktop installation instructions](../../../docs/README_EN.md#dsh-desktop).
+
+**Terminal:** replace `web` with your CLI profile name. The Desktop app manages the `desktop` profile.
+
+```powershell
+dsh plugin --profile web add https://github.com/BlindGazer/DSH/releases/latest/download/dsh-openai-hub.tgz
 ```
 
-Moving from the legacy package requires manual removal and installation; migration of credentials and settings is not guaranteed. See [installation and acceptance](Setup_EN.md) for instructions and a manual checklist.
+Stack: TypeScript, React, Cordis, pi-ai, Vite, and Vitest.
 
-## Security
-
-Tokens and full account IDs are not sent to the client and must not appear in configuration, logs, errors, or public model IDs. See [Security](Security_EN.md).
-
-## Documentation
-
-- [Features](Features_EN.md)
-- [Examples](Examples_EN.md)
-- [Workflow and architecture](Workflow.md)
-- [Installation and acceptance](Setup_EN.md) | [Установка и приемка](Setup.md)
-- [Русский README](../README.md)
+[Examples in DSH](Examples_EN.md) | [Features](Features_EN.md) | [Installation and verification](Setup_EN.md) | [Security](Security_EN.md) | [Русский](../README.md)

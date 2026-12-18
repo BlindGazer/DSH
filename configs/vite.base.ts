@@ -1,7 +1,7 @@
 import { resolve } from 'node:path';
 import react from '@vitejs/plugin-react';
-import { MagicString } from 'magic-string';
 import { defineConfig, type Plugin, type UserConfig } from 'vite';
+import { buildThemeRules } from '../packages/dsh-core/src/theme/palettes.ts';
 import { getInternalSourceAliases } from './source-aliases.ts';
 import { getDshClientExternals } from './vite.externals.ts';
 
@@ -11,14 +11,24 @@ import { getDshClientExternals } from './vite.externals.ts';
 export function dshModuleLoaderPlugin(packageName: string): Plugin {
     return {
         name: 'dsh-module-loader-wrapper',
-        renderChunk(code, chunk) {
-            if (chunk.isEntry) {
-                const banner = `window.__ModuleLoader__.load({ id: ${JSON.stringify(packageName)}, factory: (require) => {\n'use strict';\nvar module = { exports: {} }; var exports = module.exports;\n`;
-                const footer = '\nreturn module.exports; } });\n';
-                const wrapped = new MagicString(code, { filename: chunk.fileName }).prepend(banner).append(footer);
-                return { code: wrapped.toString(), map: wrapped.generateMap({ hires: true, includeContent: true }) };
+        // Только после извлечения CSS известны итоговые имена классов и путь ресурса Vite.
+        generateBundle: {
+            order: 'post',
+            handler(_options, bundle) {
+                const styles: string[] = [];
+                for (const asset of Object.values(bundle)) {
+                    if (asset.type !== 'asset' || !asset.fileName.endsWith('.css')) continue;
+                    const css = typeof asset.source === 'string' ? asset.source : new TextDecoder().decode(asset.source);
+                    asset.source = `${buildThemeRules()}\n${css}`;
+                    styles.push(`${JSON.stringify(`lib/${asset.fileName}`)}:{text:()=>${JSON.stringify(asset.source)}}`);
+                }
+                const meta = `meta:()=>({stylesheets:{${styles.join(',')}}})`;
+                for (const chunk of Object.values(bundle)) {
+                    if (chunk.type !== 'chunk' || !chunk.isEntry) continue;
+                    const banner = `window.__ModuleLoader__.load({id:${JSON.stringify(packageName)},${meta},factory:(require)=>{\n'use strict';\nvar module={exports:{}},exports=module.exports;\n`;
+                    chunk.code = `${banner}${chunk.code}\nreturn module.exports;}});\n`;
+                }
             }
-            return null;
         }
     };
 }
@@ -37,7 +47,7 @@ export function createDshClientViteConfig(options: {
 
     return defineConfig({
         root: options.packageRoot,
-        plugins: [react({ compiler: { target: '18' } }), dshModuleLoaderPlugin(options.packageName)],
+        plugins: [react({ compiler: { target: '19' } }), dshModuleLoaderPlugin(options.packageName)],
         define: { 'process.env.NODE_ENV': JSON.stringify('production') },
         resolve: {
             alias: getInternalSourceAliases(monorepoRoot)

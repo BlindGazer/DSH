@@ -5,7 +5,6 @@ import { DEFAULT_LEVEL, DEFAULT_MAX_FILE_BYTES, type LoggerConfig, type LoggerPo
 import { type LoggerText, loggerDictionaries } from '../shared/localization.ts';
 import type { LoggerPathPreview } from '../shared/remote.ts';
 import styles from './LoggerManagementPanel.module.css';
-import panelCss from './LoggerManagementPanel.module.css?inline';
 import { LoggerSanitizerRules } from './LoggerSanitizerRules.tsx';
 import { useLoggerPanel } from './useLoggerPanel.ts';
 
@@ -52,7 +51,6 @@ export function LoggerManagementPanel(props: LoggerManagementPanelProps): React.
                 event.preventDefault();
                 state.submit();
             }}>
-            <style>{panelCss}</style>
             <div className={styles.body}>
                 <section>
                     <div className={styles.row}>

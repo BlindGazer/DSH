@@ -7,9 +7,10 @@
 
 import { type Context, Service } from '@deepseek-ai/cordis';
 import type { PreStepDecision } from '@deepseek-ai/dsh-agent';
-import type { DshLogger } from '@kalex/dsh-logger-core';
-import type { AddDirectoryOptions, AddirService } from '../shared/models/WorkspaceDirectories.ts';
+import { createOptionalLogger } from '@kalex/dsh-logger-core';
+import type { AddDirectoryOptions, AddirService, LinkedDirectory } from '../shared/models/WorkspaceDirectories.ts';
 import { registerAddirRoutes } from './api/httpRoutes.ts';
+import { registerVscodeRoutes } from './api/vscodeRoutes.ts';
 import { registerWorktreeRoutes } from './api/worktreeRoutes.ts';
 import { Config, type ConfigSchema, resolveConfig } from './config.ts';
 import {
@@ -17,6 +18,7 @@ import {
     getWorkspaceDirectoriesFingerprint,
     isWorkspaceDirectoriesMessage
 } from './context/workspaceDirectoriesContext.ts';
+import { registerWriteGuard } from './security/writeGuard.ts';
 import { WorkspaceDirectoriesServiceImpl } from './services/WorkspaceDirectoriesService.ts';
 import { createAddTool, createListTool, createRemoveTool } from './tools/workspaceDirectoryTools.ts';
 
@@ -28,10 +30,6 @@ export * from './services/WorkspaceDirectoriesService.ts';
 export * from './tools/workspaceDirectoryTools.ts';
 
 export const name = 'dsh-workspace-manager';
-
-export function createWorkspaceLogger(logger: DshLogger | undefined): DshLogger {
-    return logger ?? { record: () => undefined };
-}
 
 /**
  * Service Provider wrapping WorkspaceDirectoriesServiceImpl for Cordis.
@@ -70,7 +68,16 @@ export class AddirProvider extends Service implements AddirService {
                 const cwd = agent.session.header.cwd;
                 if (cwd !== undefined) this.setPrimary(cwd, sessionId);
 
-                const dirs = this.list(sessionId);
+                let dirs: readonly LinkedDirectory[];
+                try {
+                    dirs = this.list(sessionId);
+                } catch {
+                    // Непроверенный список не подставляем в чат. Проверка записи по-прежнему обязательна.
+                    console.error('[workspace-manager] Cannot load workspace directories');
+                    logger.record({ event: 'workspace-api-failed', level: 'error', operation: 'context' });
+                    this.contextState.delete(sessionId);
+                    return { ...decision, messages: decision.messages.filter(m => !isWorkspaceDirectoriesMessage(m)) };
+                }
                 const contextMsg = createWorkspaceDirectoriesMessage(dirs);
                 if (!contextMsg) return decision;
 
@@ -95,28 +102,22 @@ export class AddirProvider extends Service implements AddirService {
             this.contextState.delete(agent.session.id);
         });
 
-        // Protection guard: intercept write attempts on read-only directories
-        if (resolved.enforceReadOnly) {
-            ctx.on('tools/execute', async (execution, next) => {
-                const args = execution.arguments;
-                if (['write', 'edit', 'write_file', 'edit_file'].includes(execution.name) && args && typeof args === 'object') {
-                    const filePath =
-                        'file_path' in args ? args.file_path : 'path' in args ? args.path : 'target' in args ? args.target : undefined;
-                    if (typeof filePath === 'string') {
-                        const sessionId = execution.agent?.session.id;
-                        const resolvedPath = this.resolvePath(filePath, sessionId);
-                        if (this.isReadOnly(resolvedPath, sessionId)) {
-                            throw new Error(`Access Denied: Path "${filePath}" is inside a read-only workspace directory.`);
-                        }
-                    }
-                }
-                return next();
-            });
-        }
+        if (resolved.enforceReadOnly) registerWriteGuard(ctx, this.impl);
 
         // Register Web API routes
-        registerAddirRoutes(ctx, this.impl, resolved);
-        registerWorktreeRoutes(ctx, this.impl);
+        let vscodeEnabled = resolved.vscodeEnabled;
+        const logger = createOptionalLogger(ctx, '@kalex/dsh-workspace-manager');
+        registerAddirRoutes(
+            ctx,
+            this.impl,
+            resolved,
+            enabled => {
+                vscodeEnabled = enabled;
+            },
+            logger
+        );
+        registerWorktreeRoutes(ctx, this.impl, logger);
+        registerVscodeRoutes(ctx, () => vscodeEnabled, logger);
     }
 
     list(sessionId?: string) {

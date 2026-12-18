@@ -3,21 +3,20 @@ import { glob, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import vm from 'node:vm';
+import {
+    assertDetailAction,
+    type ClientRegistration,
+    createReleaseChecks,
+    type SlotRegistration
+} from '../../../scripts/release-checks.ts';
+import type manifest from '../package.json';
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
-const pkg = JSON.parse(await readFile(resolve(root, 'package.json'), 'utf8'));
+const pkg: typeof manifest = JSON.parse(await readFile(resolve(root, 'package.json'), 'utf8'));
 const patch = await readFile(resolve(root, 'cordis.patch.yml'), 'utf8');
-const failures = [];
-const check = async (label, run) => {
-    try {
-        await run();
-        console.log(`OK ${label}`);
-    } catch (error) {
-        failures.push(`${label}: ${error.message}`);
-    }
-};
+const { check, failures } = createReleaseChecks();
 
-const targets = new Set();
+const targets = new Set<string>();
 for (const entry of Object.values(pkg.exports || {})) {
     if (typeof entry === 'string') targets.add(entry);
     else if (entry && typeof entry === 'object')
@@ -50,9 +49,7 @@ await check('Node entry imports and matches package exports and Cordis patch', a
 const clientPath = resolve(root, 'lib/client.js');
 const clientCode = await readFile(clientPath, 'utf8');
 await check('client bundle parses', () => new vm.Script(clientCode, { filename: clientPath }));
-let registration:
-    | { id: string; factory: (resolveModule: (id: string) => object) => { inject: readonly string[]; apply: (context: object) => void } }
-    | undefined;
+let registration: ClientRegistration | undefined;
 const windowEvents = new EventTarget();
 const sandbox = {
     window: {
@@ -60,7 +57,7 @@ const sandbox = {
         removeEventListener: windowEvents.removeEventListener.bind(windowEvents),
         dispatchEvent: windowEvents.dispatchEvent.bind(windowEvents),
         __ModuleLoader__: {
-            load: entry => {
+            load: (entry: ClientRegistration) => {
                 registration = entry;
             }
         }
@@ -76,29 +73,18 @@ await check('exactly one ModuleLoader registration uses package id', () => {
 });
 
 if (registration) {
-    const react = {
-        Component: class {
-            state = {};
-        },
-        useState: value => [value, () => {}],
-        useEffect() {},
-        useRef: current => ({ current }),
-        useCallback: fn => fn,
-        useMemo: fn => fn()
-    };
-    const jsxRuntime = {
-        jsx: (type, props) => ({ type, props }),
-        jsxs: (type, props) => ({ type, props }),
-        Fragment: Symbol.for('fragment')
-    };
-    const client = registration.factory(id => (id === 'react' ? react : id === 'react/jsx-runtime' ? jsxRuntime : {}));
-    const registrations = [];
+    const react = await import('react');
+    const jsxRuntime = await import('react/jsx-runtime');
+    const dom = await import('react-dom');
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const client = registration.factory(id => (id === 'react' ? react : id === 'react/jsx-runtime' ? jsxRuntime : dom));
+    const registrations: SlotRegistration[] = [];
     const rawContext = {
-        effect: setup => setup(),
-        locale: { register: () => () => {}, bind: () => key => key },
+        effect: (setup: () => () => void) => setup(),
+        locale: { register: () => () => {}, bind: () => (key: string) => key },
         slots: {
-            inject: (_slot, callback) => callback(),
-            register: (options, component) => {
+            inject: (_slot: string, callback: () => () => void) => callback(),
+            register: (options: SlotRegistration['options'], component: SlotRegistration['component']) => {
                 registrations.push({ options, component });
                 return () => {};
             }
@@ -112,7 +98,7 @@ if (registration) {
         }
     });
     await check('client context dependencies match declared inject', () => {
-        assert.deepEqual([...allowed].toSorted(), ['locale', 'slots']);
+        assert.deepEqual([...allowed].toSorted(), ['locale', 'slots', 'theme']);
         assert.ok(pkg.dsh.client.inject.every(id => typeof id === 'string'));
     });
     await check('apply reads only injected context properties', () => client.apply(strictContext));
@@ -121,8 +107,12 @@ if (registration) {
     });
     await check('plugin detail action filters unrelated bundles', () => {
         const action = registrations.find(({ options }) => options.name === 'plugins.detail.actions')?.component;
-        assert.equal(typeof action, 'function');
-        assert.equal(action({ subject: { kind: 'bundle', pkg: { name: '@unrelated/plugin' } } }), undefined);
+        assertDetailAction(action);
+        const element = react.createElement(action, {
+            useTheme: select => select({ active: { colorScheme: 'light' } }),
+            subject: { kind: 'bundle', pkg: { name: '@unrelated/plugin' } }
+        });
+        assert.equal(renderToStaticMarkup(element), '');
     });
 }
 

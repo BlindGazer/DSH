@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <title>DSH-9 | Сравнение отступов подсказки | v2</title>
+  <style>
+    * { box-sizing: border-box }
+    body { margin: 0; background: #f4f5f7; color: #202329; font: 15px/1.5 'Segoe UI', sans-serif }
+    main { max-width: 1080px; margin: auto; padding: clamp(12px, 3vw, 32px) }
+    header { border-bottom: 1px solid #ced3da; padding-bottom: 20px }
+    small { color: #375c97; font-weight: 650; letter-spacing: .08em }
+    h1 { margin: 6px 0; font-size: clamp(22px, 4vw, 32px); line-height: 1.25 }
+    p, figure { margin: 0 }
+    p { color: #515966 }
+    section { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 24px 32px; margin: 22px 0 }
+    figure { min-width: 0 }
+    figcaption { margin-bottom: 10px; font-size: 14px }
+    figcaption b { display: block; font-size: 16px }
+    .frame {
+      --surface: #2b2b2e; --button: #242427; --border: #505055; --fg: #f3f3f5; --muted: #c8cbd0;
+      --dsw-alias-tooltip-bg: #43454a; --dsw-alias-tooltip-label: white; --accent: #89b2ff;
+      container-type: inline-size; position: relative; height: 210px; background: var(--surface); color: var(--fg);
+      border-radius: 10px; box-shadow: inset 0 0 0 1px var(--border); font-size: 14px;
+    }
+    .light {
+      --surface: white; --button: #f7f8fa; --border: #d8dbe1; --fg: #24262b; --muted: #555b65;
+      --dsw-alias-tooltip-bg: #33353a; --accent: #4073c4;
+    }
+    .narrow { width: min(320px, 100%); margin: auto }
+    .row {
+      position: absolute; inset: auto 12px 16px; height: 56px; border: 1px solid var(--border); border-radius: 10px;
+      display: flex; align-items: center; padding: 0 12px; gap: 10px;
+    }
+    .row > span:first-child { color: var(--muted); margin-right: auto; min-width: 0 }
+    .quota { color: var(--muted); display: flex; align-items: center; gap: 8px; margin-right: 20px }
+    .quota::before { content: ''; width: 80px; height: 5px; border-radius: 3px; background: linear-gradient(to right, var(--accent) 40%, var(--border) 40%) }
+    .switch { flex: none; width: 36px; height: 20px; border-radius: 9px; background: var(--fg); position: relative }
+    .switch::after { content: ''; position: absolute; inset: 2px 2px 2px auto; width: 16px; border-radius: 6px; background: var(--surface) }
+    .settings { display: grid; place-items: center; flex: none; width: 36px; height: 28px; background: var(--button); border: 1px solid var(--border); border-radius: 6px }
+    .settings::before { content: '\2699'; font: 18px/1 'Segoe UI Symbol', sans-serif }
+    .hint {
+      position: absolute; bottom: calc(100% + 8px); right: -59px;
+      width: max-content; max-width: min(300px, 100cqw - 24px);
+      background: var(--dsw-alias-tooltip-bg); color: var(--dsw-alias-tooltip-label); border-radius: 6px;
+      padding: var(--inset); font-size: 13px; line-height: 20px; font-weight: 400; overflow-wrap: anywhere;
+    }
+    .compact, main:has(#a:checked) section { --inset: 3px 7px }
+    .medium, main:has(#b:checked) section { --inset: 8px 12px }
+    .roomy, main:has(#c:checked) section { --inset: 12px 16px }
+    fieldset { margin: 20px 0 28px; border: none; padding: 0; min-width: 0 }
+    legend { margin-bottom: 12px; padding: 0; font-weight: 600 }
+    .compare { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px }
+    .compare label { min-width: 0; display: grid; grid-template-rows: auto 1fr; cursor: pointer; border-radius: 12px; background: white }
+    .compare label:has(:checked) { outline: 2px solid #386ab6; background: #e5efff }
+    .compare label:has(:focus-visible) { outline: 3px solid #184891; outline-offset: 3px }
+    .choice { display: flex; gap: 10px; padding: 12px; align-items: center; font-size: 14px }
+    .choice b { display: block; font-size: 16px }
+    input { margin: 0; width: 17px; height: 17px; accent-color: #265eae }
+    .samples { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; align-items: start; align-content: space-between; gap: 22px; height: auto; padding: 22px 0; border-radius: 0 0 10px 10px }
+    .samples .hint { position: static }
+    h2 { font-size: 20px; margin: 0 0 4px }
+    @media (max-width: 960px) { .compare { grid-template-columns: minmax(0, 332px); justify-content: center; gap: 18px } }
+    @media (max-width: 430px) { section .frame { height: 250px } section .wide { height: 314px } }
+    .edge .row { top: 16px; bottom: auto }
+    .edge .hint { top: calc(100% + 8px); bottom: auto }
+    .regular .switch { outline: 2px solid var(--accent); outline-offset: 2px }
+    .wide { height: 300px; border-radius: 0; box-shadow: none }
+    .wide .row { right: calc(50% - 77px) }
+    .wide .row:first-child { bottom: 80px }
+    .wide .row:last-child .switch { opacity: .5 }
+    .wide .row:last-child .switch::after { left: 2px }
+    .wide .hint, .short .hint { right: auto; left: 50%; transform: translateX(-50%) }
+    .short .row { bottom: 70px }
+    .short .settings { position: relative }
+    .short .hint { left: auto; right: 0; transform: none }
+    @container (width < 580px) { .quota { display: none } }
+    @container (width < 420px) {
+      .wide .row { right: 12px }
+      .wide .hint { left: auto; right: -59px; transform: none }
+    }
+    @container (width < 290px) { .row > span:first-child { font-size: 12px } }
+    @media (max-width: 900px) { section { grid-template-columns: minmax(0, 1fr) } .narrow { margin: 0 } }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <small>DSH-9 / OPENAI HUB / V2</small>
+    <h1>Отступы внутри подсказки</h1>
+    <p>Меняются только поля: сначала указаны верх и низ, затем бока. Шрифт 13 px, высота строки 20 px.</p>
+  </header>
+  <fieldset>
+    <legend>Выберите вариант, чтобы увидеть его на примерах ниже</legend>
+    <div class="compare">
+      <label class="compact">
+        <span class="choice"><input type="radio" name="padding" id="a"><span><b>A. Стандарт DSH</b>3 px / 7 px</span></span>
+        <span class="frame samples">
+          <span class="hint">Выключение остановит автоматическое обновление лимитов. При включении они обновляются каждые 5 минут или каждую минуту, если осталось меньше 25%.</span>
+          <span class="hint">Настройки</span>
+        </span>
+      </label>
+      <label class="medium">
+        <span class="choice"><input type="radio" name="padding" id="b" checked><span><b>B. Средний</b>8 px / 12 px</span></span>
+        <span class="frame samples">
+          <span class="hint">Выключение остановит автоматическое обновление лимитов. При включении они обновляются каждые 5 минут или каждую минуту, если осталось меньше 25%.</span>
+          <span class="hint">Настройки</span>
+        </span>
+      </label>
+      <label class="roomy">
+        <span class="choice"><input type="radio" name="padding" id="c"><span><b>C. Просторный</b>12 px / 16 px</span></span>
+        <span class="frame samples">
+          <span class="hint">Выключение остановит автоматическое обновление лимитов. При включении они обновляются каждые 5 минут или каждую минуту, если осталось меньше 25%.</span>
+          <span class="hint">Настройки</span>
+        </span>
+      </label>
+    </div>
+  </fieldset>
+  <h2>Выбранные отступы в OpenAI Hub</h2>
+  <p>До 300 px с полями внутри. От края окна не меньше 12 px. Текст без сокращений.</p>
+  <section>
+    <figure class="narrow">
+      <figcaption><b>320 px / верхний правый угол</b>Одна строка аккаунта. Снизу, 296 px</figcaption>
+      <div class="frame edge">
+        <div class="row"><span>Модели: 4/11</span>
+          <span class="switch"><span class="hint">Выключение остановит автоматическое обновление лимитов. При включении они обновляются каждые 5 минут или каждую минуту, если осталось меньше 25%.</span></span>
+          <span class="settings"></span>
+        </div>
+      </div>
+    </figure>
+    <figure>
+      <figcaption><b>1024 px / у правого края</b>Фокус с клавиатуры. Блок смещен влево, ширина 300 px</figcaption>
+      <div class="frame regular light">
+        <div class="row"><span>Модели: 4/11</span><span class="quota">23 %</span>
+          <span class="switch"><span class="hint">Выключение остановит автоматическое обновление лимитов. При включении они обновляются каждые 5 минут или каждую минуту, если осталось меньше 25%.</span></span>
+          <span class="settings"></span>
+        </div>
+      </div>
+    </figure>
+    <figure class="narrow">
+      <figcaption><b>Короткая подпись</b>Ширина по тексту</figcaption>
+      <div class="frame light short">
+        <div class="row"><span>Модели: 4/11</span>
+          <span class="switch"></span><span class="settings"><span class="hint">Настройки</span></span>
+        </div>
+      </div>
+    </figure>
+    <figure>
+      <figcaption><b>1920 px / в центре окна</b>Наведение. По центру переключателя, те же 300 px</figcaption>
+      <div class="frame wide">
+        <div class="row"><span>Модели: 4/11</span><span class="quota">23 %</span>
+          <span class="switch"><span class="hint">Выключение остановит автоматическое обновление лимитов. При включении они обновляются каждые 5 минут или каждую минуту, если осталось меньше 25%.</span></span>
+          <span class="settings"></span>
+        </div>
+        <div class="row"><span>Модели: 4/11</span><span class="quota">23 %</span>
+          <span class="switch"></span><span class="settings"></span>
+        </div>
+      </div>
+    </figure>
+  </section>
+  <p>Статические фрагменты, не снимки приложения. На узком экране фрагменты подстраиваются под страницу. Для сравнения в масштабе 1:1 откройте страницу при ширине от 1024 px и масштабе 100%.</p>
+</main>
+</body>
+</html>

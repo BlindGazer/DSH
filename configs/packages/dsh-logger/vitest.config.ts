@@ -1,15 +1,11 @@
-import { resolve } from 'node:path';
 import { defineConfig } from 'vitest/config';
-import { getInternalSourceAliases } from '../../source-aliases.ts';
+import rootConfig from '../../../vitest.config.ts';
 
+// Logger использует ту же трансформацию декораторов, что и общий запуск.
 export default defineConfig({
+    ...rootConfig,
     test: {
-        environment: 'node',
-        globals: true,
-        isolate: false,
+        ...rootConfig.test,
         include: ['test/**/*.{test,spec}.{ts,tsx,js,mjs}']
-    },
-    resolve: {
-        alias: getInternalSourceAliases(resolve(import.meta.dirname, '../../..'))
     }
 });

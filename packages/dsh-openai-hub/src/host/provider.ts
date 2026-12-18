@@ -1,12 +1,28 @@
-import type { Model, Provider } from '@earendil-works/pi-ai';
+import type { Model, Provider, StreamOptions } from '@earendil-works/pi-ai';
 import { openaiCodexProvider } from '@earendil-works/pi-ai/providers/openai-codex';
+import { OPENAI_CODEX_MODELS } from '@earendil-works/pi-ai/providers/openai-codex.models';
 import type { ModelChoice } from '../shared/accounts.ts';
 import { ProviderRoute } from '../shared/constants/runtime.ts';
 
+import { hubFetch, observeStreamErrors, withHubNetwork } from './network.ts';
+
 export type CodexModel = Model<'openai-codex-responses'>;
+
+function codexOptions<T extends StreamOptions>(options?: T) {
+    const clean = {
+        ...options,
+        transport: 'sse' as const,
+        fetch: hubFetch,
+        onProviderStreamEvent: observeStreamErrors(options?.onProviderStreamEvent)
+    };
+    delete clean.temperature;
+    return clean;
+}
+
 export function createCodexProvider(models?: readonly CodexModel[], settings?: readonly ModelChoice[]): Provider<'openai-codex-responses'> {
     const provider = openaiCodexProvider();
-    const catalog = models ?? provider.getModels();
+    // Каталог фиксируем при сборке Hub: в Desktop RC1 он старше, чем в Web.
+    const catalog = models ?? Object.values(OPENAI_CODEX_MODELS);
     return {
         ...provider,
         id: ProviderRoute,
@@ -23,14 +39,10 @@ export function createCodexProvider(models?: readonly CodexModel[], settings?: r
             }
         },
         stream(model, context, options) {
-            const clean = { ...options };
-            delete clean.temperature;
-            return provider.stream<'openai-codex-responses'>(model, context, clean);
+            return withHubNetwork(() => provider.stream<'openai-codex-responses'>(model, context, codexOptions(options)));
         },
         streamSimple(model, context, options) {
-            const clean = { ...options };
-            delete clean.temperature;
-            return provider.streamSimple(model, context, clean);
+            return withHubNetwork(() => provider.streamSimple(model, context, codexOptions(options)));
         },
         getModels() {
             if (!settings) return catalog.map(model => ({ ...model, provider: ProviderRoute }));

@@ -10,7 +10,7 @@ const packages = readdirSync(join(root, 'packages'), { withFileTypes: true })
 const manifests = packages.map(name => JSON.parse(readFileSync(join(root, 'packages', name, 'package.json'), 'utf8')));
 const internalNames = new Set(manifests.map(manifest => manifest.name));
 
-function sources(directory) {
+function sources(directory: string): string[] {
     return readdirSync(directory, { withFileTypes: true }).flatMap(entry => {
         const path = join(directory, entry.name);
         return entry.isDirectory() ? sources(path) : /\.[cm]?[jt]sx?$/.test(entry.name) ? [path] : [];
@@ -36,7 +36,16 @@ describe('internal source sharing boundaries', () => {
         }
         for (const file of sources(join(root, 'packages/dsh-logger-core/src'))) {
             for (const match of readFileSync(file, 'utf8').matchAll(imports)) {
-                expect(match[1].startsWith('./'), `${file}: ${match[1]}`).toBe(true);
+                expect(match[1], file).toMatch(/^\.\//);
+            }
+        }
+    });
+    it('uses only the public logger-core entry, including for type-only imports', () => {
+        for (const name of packages.filter(packageName => packageName !== 'dsh-logger-core')) {
+            for (const file of sources(join(root, 'packages', name, 'src'))) {
+                for (const [, specifier] of readFileSync(file, 'utf8').matchAll(imports)) {
+                    if (specifier?.includes('dsh-logger-core')) expect(specifier, file).toBe('@kalex/dsh-logger-core');
+                }
             }
         }
     });

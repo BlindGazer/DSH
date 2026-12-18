@@ -1,76 +1,49 @@
-# Installation and Acceptance
+# Installation and verification
 
-## Requirements
+Requires DSH `>=0.3.0-rc.2` and a ChatGPT account with Codex access. The CLI requires Node.js `^24.22.3 || >=26.13.1`. Desktop includes its own runtime. See [upgrade and rollback](../../../docs/README_EN.md#upgrade-and-rollback).
 
-- DeepSeek Harness `>=0.2.2-rc.5` with host dependencies compatible with this package.
-- Node.js `>=22.19.0` for CLI installation.
-- A ChatGPT account with Codex access and a supported OAuth method.
+## From a GitHub release
 
-The plugin registers exactly one LLM provider route, `openai-hub`, with provider group `OpenAI Hub`. Keep that route unique. The Remote service key is also `openai-hub` and its namespace is `openaiHub`; these are not additional provider routes.
+Use the URL below only if the latest stable GitHub release includes this plugin's `.tgz` archive. Release `1.0.0` has no such archive; install from a [local build](#from-a-local-checkout) instead.
 
-## Install or update
+In DSH Desktop, open **Plugins** > **Add plugin**, enter `https://github.com/BlindGazer/DSH/releases/latest/download/dsh-openai-hub.tgz`, select **Install**, then **Enable now**. Restart DSH if prompted. See the [general Desktop installation instructions](../../../docs/README_EN.md#dsh-desktop).
 
-For the Web profile:
+For a separate CLI profile (for example, `web`):
 
-```sh
-dsh plugin --profile web add github:BlindGazer/DSH#path:packages/dsh-openai-hub
+```powershell
+dsh plugin --profile web add https://github.com/BlindGazer/DSH/releases/latest/download/dsh-openai-hub.tgz
 ```
 
-For local development, run these commands from the repository root:
+## From a local checkout
+
+Build the package from the repository root:
 
 ```powershell
 pnpm install
 pnpm --filter @kalex/dsh-openai-hub build
-dsh plugin --profile desktop add ./packages/dsh-openai-hub
 ```
 
-Restart DSH if required by the installed version. Manage a separate desktop profile through its corresponding plugin manager or application CLI.
+For Desktop, open **Plugins** > **Add plugin**, enter the built package's absolute path in the same field instead of the archive URL, select **Install**, then **Enable now**. Restart DSH if prompted.
 
-## Legacy reinstall procedure
+For a separate CLI profile, use the path to your local checkout:
 
-The legacy package/configuration is not guaranteed to migrate automatically. To install the renamed package safely:
-
-1. Back up any profile configuration you need.
-2. Sign out of and uninstall the legacy OpenAI Codex plugin using its exact package identifier in the profile where it is installed.
-3. Install the new package:
-
-   ```sh
-   dsh plugin --profile web add github:BlindGazer/DSH#path:packages/dsh-openai-hub
-   ```
-4. Restart DSH if needed, open Settings -> Models, choose a unique lowercase label for each account, and sign in again.
-5. Verify the catalog and quota behavior with the checklist below. Do not assume old credentials or account settings were migrated.
-
-To remove this package from the Web profile:
-
-```sh
-dsh plugin --profile web remove @kalex/dsh-openai-hub
+```powershell
+dsh plugin --profile web add C:/git/DSH/packages/dsh-openai-hub
 ```
 
-Remove a desktop installation separately through its own manager/CLI. Removing the Web profile copy does not remove a desktop copy.
+## Manual checks
 
-## Manual acceptance checklist
+1. In **Settings** > **Models**, [add two accounts](Examples_EN.md#add-an-account): `home` with ID `openai-home` and `work` with ID `work`. Check that the button reads **Add account (2)**. The first panel shows the ID below the name; the second shows `work` only once. Each panel opens its own model list.
+2. Use **Refresh models** in account settings. If refresh fails, the last available list stays in use; before the first successful fetch, the local catalog is used.
+3. Verify that automatic quota refresh is enabled for new accounts. Select an OpenAI Hub model in chat and expect the indicator once at least one limit window is available for its account. If needed, click **Refresh usage** in account settings. The indicator may be absent while there is no data: this does not mean zero remaining quota or a model selection error.
+4. Open the [rename dialog](Examples_EN.md#rename-an-account) for `home`. Change the ID and check for the warning. Click **Cancel**: the name and ID should stay the same. Then change only the name and save. Verify that the [model keys](Features_EN.md#combined-model-catalog) have not changed.
+5. Narrow the models panel in both light and dark themes. Usage should move below the name without hiding the switch or gear. If an account only has a weekly limit, there should be no gap or zero for the missing five-hour limit.
+6. In a short window, open **Edit models**. Reach the last field by scrolling and again using `Tab`. Enter the first model's name. Both fields should show errors below them, the buttons should stay in place and **Save** should be disabled. Switch the DSH language: the errors should change language without losing your input. Test cancellation, then correct the duplicate and save. You cannot disable the last enabled model.
+7. Restore the account name `home` and give the model `gpt-6.3-astra` the display name `Astra`. Check that the picker shows `home/Astra`. After you clear the name and save, expect `home/gpt-6.3-astra`. The selection key stays `openai-home/gpt-6.3-astra` in both cases.
+8. With test accounts only, remove one account and check that the other account's catalog remains available and the **Add account** button no longer shows a count. The button should still be available after you remove the last account.
 
-- [ ] Only the `openai-hub` provider route is registered; its group is `OpenAI Hub`.
-- [ ] Add two accounts with distinct lowercase ASCII labels before OAuth; both account blocks appear, each with its own model modal.
-- [ ] Each model appears as `<label>/<upstreamModelId>` and chat requests use the upstream ID; renaming a label rebuilds public IDs without changing credential identity.
-- [ ] Refresh the catalog. If the API is unavailable, a last successful catalog remains usable; before the first success, the local catalog is shown with an error state.
-- [ ] Per-account automatic quota refresh is off for new accounts. When enabled it polls every five minutes, or every minute for a selected model with a nearest applicable remaining quota below 25%; quota window priority is hourly, five-hour, then daily.
-- [ ] Hiding the DSH page pauses polling; returning to it causes one relevant refresh. Chat status shows only the selected OpenAI Hub model's account quota.
-- [ ] Remove one account and confirm the other account is unchanged and existing history is not rewritten. Remove the last account and confirm the initial add-account state is restored.
-- [ ] Confirm credentials and full account IDs do not appear in UI, configuration, logs, errors, or client snapshots.
-- [ ] In light and dark themes, verify visible card backgrounds for every OpenAI Hub modal (models, deletion/reset confirmations) and workspace-manager (`addir-modal`). Refresh the existing DSH page after rebuilding artifacts.
-- [ ] Complete Browser OAuth through its local callback on the DSH machine, or use device code for remote/headless Hosts. Never use real credentials in automated tests.
+Use DSH manually to verify real sign-in. Automated tests do not require real tokens.
 
-Real-account acceptance is a user action. Automated tests should use synthetic OAuth/network data only.
+## Package commands
 
-## Build from source
-
-```sh
-pnpm run build
-pnpm run build:client
-pnpm run build:host
-pnpm run build:remote
-pnpm run test
-pnpm run verify
-pnpm run check
-```
+From the package directory, `pnpm run build` builds the plugin; `pnpm run build:host`, `pnpm run build:client`, and `pnpm run build:remote` build its parts separately. `pnpm run test` runs tests and `pnpm run verify` checks artifacts. `pnpm run check` builds, tests, and verifies artifacts.

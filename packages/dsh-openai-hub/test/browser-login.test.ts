@@ -164,6 +164,51 @@ describe('manual browser login', () => {
         expect(JSON.stringify(login.report.mock.calls)).not.toContain('private');
     });
 
+    it.each([
+        {
+            kind: 'json',
+            response: Response.json(
+                { error: { code: 'unsupported_country_region_territory', message: 'private-detail' } },
+                { status: 403 }
+            ),
+            expected: { oauthServerError: 'unsupported_country_region_territory' }
+        },
+        {
+            kind: 'json',
+            response: Response.json({ error: { code: 'private_code', message: 'private-detail' } }, { status: 403 }),
+            expected: {}
+        },
+        {
+            kind: 'html',
+            response: new Response('<html>private-detail</html>', { status: 403, headers: { 'content-type': 'text/html' } }),
+            expected: {}
+        },
+        {
+            kind: 'challenge',
+            response: new Response('<html>private-detail</html>', {
+                status: 403,
+                headers: { 'content-type': 'text/html', 'cf-mitigated': 'challenge' }
+            }),
+            expected: {}
+        }
+    ])('classifies HTTP 403 as $kind without leaking response data (case $i)', async ({ kind, response, expected }) => {
+        const login = setup();
+        login.request.mockResolvedValue(response);
+        login.input.resolve(login.callback.toString());
+        await expect(login.result).rejects.toThrow();
+        await expect(login.result).rejects.not.toThrow(/private/);
+        expect(login.report).toHaveBeenCalledWith(
+            expect.objectContaining({
+                phase: 'failed',
+                errorCode: 'oauth_http_failed',
+                httpStatus: 403,
+                oauthResponseKind: kind,
+                ...expected
+            })
+        );
+        expect(JSON.stringify(login.report.mock.calls)).not.toContain('private');
+    });
+
     it('does not expose an unsuccessful token response in the error', async () => {
         const login = setup();
         login.request.mockResolvedValue(new Response('private response', { status: 400 }));

@@ -5,24 +5,18 @@ import type { WorkspaceEditActions } from '../models/WorkspaceEditActions.ts';
 import { WorkspaceAddirModal } from './WorkspaceAddirModal.tsx';
 
 export interface WorkspaceEditOverlayProps extends WorkspaceEditOverlayOptions, WorkspaceEditActions {
+    readonly mobile: boolean;
     readonly t: Translate;
 }
 
-export function WorkspaceEditOverlay({
-    editRequest,
-    workspaceSnapshot,
-    useWorkspaces,
-    t,
-    rename,
-    removeWorkspace,
-    pick
-}: WorkspaceEditOverlayProps) {
-    const editor = useWorkspaceEditOverlay({ editRequest, workspaceSnapshot, useWorkspaces });
+export function WorkspaceEditOverlay({ editRequest, mobile, t, rename, removeWorkspace, pick }: WorkspaceEditOverlayProps) {
+    const editor = useWorkspaceEditOverlay({ editRequest });
     if (editor.target === undefined) return undefined;
     return (
         <WorkspaceAddirModal
             key={editor.target.workspaceId}
             target={editor.target}
+            mobile={mobile}
             onClose={editor.close}
             t={t}
             rename={rename}

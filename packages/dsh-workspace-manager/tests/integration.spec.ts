@@ -1,5 +1,6 @@
-import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { Context } from "@deepseek-ai/cordis";
+import { LocalFileSystem } from "@deepseek-ai/dsh-fs-local";
 import type { Agent, ModelSelection } from "@deepseek-ai/dsh-agent";
 import {
   createUserMessage,
@@ -9,7 +10,7 @@ import {
 import { apply, WorkspaceDirectoriesProvider } from "../src/index.ts";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
+import { testTempDir } from "../../test-temp.ts";
 import { canonicalizePath } from "../src/host/services/WorkspaceDirectoriesService.ts";
 import type {
   ToolDispatchExecution,
@@ -17,10 +18,12 @@ import type {
 } from "@deepseek-ai/dsh-tools";
 
 describe("WorkspaceDirectoriesProvider (dsh-workspace-manager) integration", () => {
-  const testRoot = canonicalizePath(
-    join(tmpdir(), `dsh-test-integ-${Date.now()}`),
-  );
-  mkdirSync(testRoot, { recursive: true });
+  const testRoot = testTempDir();
+
+  beforeEach(() => {
+    vi.stubEnv("DSH_HOME", join(testRoot, "profile"));
+    return () => { vi.unstubAllEnvs(); };
+  });
 
   const mainDir = canonicalizePath(join(testRoot, "main"));
   const subDir = canonicalizePath(join(testRoot, "sub"));
@@ -117,7 +120,10 @@ describe("WorkspaceDirectoriesProvider (dsh-workspace-manager) integration", () 
         expect(contentBlock?.type).toBe("text");
         if (contentBlock?.type === "text") {
           expect(contentBlock.text).toContain("# Active Workspace Directories");
-          expect(contentBlock.text).toContain("[sub-service]");
+          expect(contentBlock.text.split("[sub-service]")).toHaveLength(2);
+          expect(contentBlock.text.split("[primary]")).toHaveLength(2);
+          expect(contentBlock.text.split(`\`${mainDir}\``)).toHaveLength(2);
+          expect(contentBlock.text.split(`\`${subDir}\``)).toHaveLength(2);
         }
       }
     }
@@ -159,6 +165,7 @@ describe("WorkspaceDirectoriesProvider (dsh-workspace-manager) integration", () 
     const disposeTool = vi.fn();
     const register = vi.fn(() => disposeTool);
     ctx.provide("tools", { register });
+    await ctx.plugin(LocalFileSystem, { cwd: mainDir }).await();
     const plugin = ctx.plugin(WorkspaceDirectoriesProvider, {
       defaultDirectories: [{ path: subDir, alias: "readonly", readOnly: true }],
       enableContextInjection: false,

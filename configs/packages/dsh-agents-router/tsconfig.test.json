@@ -9,6 +9,7 @@
     "include": [
         "../../../packages/dsh-agents-router/src/client/scss.d.ts",
         "../../../packages/dsh-core/src/scss.d.ts",
-        "../../../packages/dsh-agents-router/test/**/*"
+        "../../../packages/dsh-agents-router/test/**/*",
+        "../../../packages/dsh-agents-router/examples/**/*.test.ts"
     ]
 }

@@ -3,12 +3,20 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import type { createPathTool as createSourceTool } from '../src/host/services/pathTool.ts';
 
-const runtime = pathToFileURL(path.resolve(process.argv[2]) + path.sep);
+interface PathSession {
+    readonly activePaths: string[];
+}
+
+const [, , runtimeDir, toolPath] = process.argv;
+assert.ok(runtimeDir !== undefined);
+const runtime = pathToFileURL(path.resolve(runtimeDir) + path.sep);
 const { defineTool, ToolsService, assertObjectJsonSchema, assertSupportedJsonSchema } = await import(
-    new URL('node_modules/@deepseek-ai/dsh-tools/lib/index.js', runtime)
+    new URL('node_modules/@deepseek-ai/dsh-tools/lib/index.js', runtime).href
 );
-const { createPathTool } = await import(pathToFileURL(path.resolve(process.argv[3])));
+assert.ok(toolPath !== undefined);
+const { createPathTool } = await import(pathToFileURL(path.resolve(toolPath)).href);
 const owner = { id: 'owner' };
 const state = {
     agent: owner,
@@ -22,7 +30,7 @@ const state = {
 const tool = createPathTool(
     {},
     {
-        async updateSession(_id, _root, update) {
+        async updateSession(_id: string, _root: string, update: (session: PathSession) => PathSession) {
             return { state: update({ activePaths: state.activePaths }) };
         }
     },
@@ -41,11 +49,22 @@ assert.throws(
 );
 assertObjectJsonSchema(tool.parameters);
 assertSupportedJsonSchema(tool.output.schema);
-let registered: { name: string; definition: typeof tool } | undefined;
+interface RegisteredTool {
+    readonly name: string;
+    readonly definition: ReturnType<typeof createSourceTool>;
+}
+
+interface ToolLayer {
+    readonly tools: {
+        insert(name: string, value: Pick<RegisteredTool, 'definition'>): void;
+    };
+}
+
+let registered: RegisteredTool | undefined;
 const registry = {
     ctx: {},
     layers: {
-        effect(_ctx, apply) {
+        effect(_ctx: object, apply: (layer: ToolLayer) => void) {
             apply({
                 tools: {
                     insert(name, value) {
@@ -58,6 +77,7 @@ const registry = {
     }
 };
 ToolsService.prototype.register.call(registry, tool);
+assert.ok(registered);
 assert.equal(registered.name, 'agents_router_paths');
 assert.equal(registered.definition, tool);
 assert.deepEqual((await tool.execute({ action: 'add', paths: ['.'] }, { agent: owner })).paths, ['.']);

@@ -1,18 +1,32 @@
-import { createHostLogger, type DshLogger, type JsonValue } from '@kalex/dsh-logger-core';
+import type { DshLogger, JsonValue } from '@kalex/dsh-logger-core';
 import type { OpenAIHubLogEvent } from '../shared/logging.ts';
 
 export type HubLogger = (event: OpenAIHubLogEvent) => Promise<boolean>;
 
 export function createHubLogger(logger?: DshLogger): HubLogger {
-    const facade = createHostLogger(logger);
-    return event => recordHubEvent(facade, event);
-}
-
-function recordHubEvent(logger: ReturnType<typeof createHostLogger>, event: OpenAIHubLogEvent): Promise<boolean> {
-    const context: Record<string, JsonValue> = {};
-    for (const [key, value] of Object.entries(event)) {
-        if (value !== undefined) context[key] = value as JsonValue;
-    }
-    logger.info(event.event, context);
-    return Promise.resolve(true);
+    return async event => {
+        if (!logger) return false;
+        try {
+            // Старый получатель пишет только data и не должен получить необработанный текст.
+            const { message, error, responseJson, ...fields } = event;
+            const data: Record<string, JsonValue> = {};
+            for (const [key, value] of Object.entries(fields)) {
+                if (value !== undefined) data[key] = value;
+            }
+            if (responseJson) {
+                const { itemCount, ...response } = responseJson;
+                data.responseJson = itemCount === undefined ? response : { ...response, itemCount };
+            }
+            logger.record({
+                event: event.event,
+                level: event.phase === 'failed' && event.failureCode !== 'ABORTED' ? 'error' : 'info',
+                data,
+                ...(message !== undefined ? { diagnostic: { message, error } } : {})
+            });
+            return true;
+        } catch {
+            // Не подменяем ошибку провайдера сбоем необязательного получателя.
+            return false;
+        }
+    };
 }

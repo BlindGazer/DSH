@@ -11,6 +11,8 @@ export interface DshLogRecord {
     readonly phase?: string;
     readonly operation?: string;
     readonly data?: JsonValue;
+    /** Только для локального получателя Host. Не входит в JSON-контекст или клиентский транспорт. */
+    readonly diagnostic?: { readonly message: string; readonly error?: Error | undefined };
 }
 
 export interface DshLogger {

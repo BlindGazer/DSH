@@ -1,6 +1,6 @@
 {
   "name": "@kalex/dsh-agents-router",
-  "version": "2.0.0",
+  "version": "1.1.2",
   "description": "Project-aware rules and skills routing for DeepSeek Harness",
   "icon": "assets/icon.svg",
   "type": "module",
@@ -50,20 +50,22 @@
         "@deepseek-ai/dsh-client-ui-conversation",
         "@deepseek-ai/dsh-client-locale",
         "@deepseek-ai/dsh-client-ui-plugin-manager",
+        "@deepseek-ai/dsh-client-ui-theme",
         "@deepseek-ai/dsh-client-ui-renderer",
         "@deepseek-ai/dsh-client-ui-slots"
       ]
     }
   },
   "engines": {
-    "dsh": ">=0.2.2-rc.5"
+    "dsh": ">=0.3.0-rc.2"
   },
   "scripts": {
+    "demo": "node ../dsh-core/scripts/sync-demo-styles.ts && vite --config ../../configs/packages/dsh-agents-router/vite.demo.config.ts",
     "build": "node scripts/build.ts",
     "build:client": "vite build --config ../../configs/packages/dsh-agents-router/vite.config.ts",
     "build:host": "vite build --config ../../configs/packages/dsh-agents-router/vite.config.host.ts",
-    "test": "vitest run --config ../../configs/packages/dsh-agents-router/vitest.config.ts",
-    "test:watch": "vitest --config ../../configs/packages/dsh-agents-router/vitest.config.ts",
+    "test": "node ../../scripts/run-vitest.ts run --config ../../configs/packages/dsh-agents-router/vitest.config.ts",
+    "test:watch": "node ../../scripts/run-vitest.ts --config ../../configs/packages/dsh-agents-router/vitest.config.ts",
     "verify": "node scripts/verify-release.ts",
     "check": "pnpm run build && pnpm run test && pnpm run verify"
   },
@@ -75,13 +77,26 @@
   ],
   "author": "kalex.developer@gmail.com",
   "license": "ISC",
-  "packageManager": "pnpm@12.16.1",
+  "packageManager": "pnpm@12.29.0",
+  "peerDependencies": {
+    "@deepseek-ai/dsh-llm": "^0.3.0-rc.2",
+    "@deepseek-ai/dsh-scope": "^0.3.0-rc.2",
+    "@deepseek-ai/dsh-skill-filesystem": "^0.3.0-rc.2"
+  },
   "dependencies": {
-    "react": "^18.0.0 || ^19.0.0",
-    "react-compiler-runtime": "^1.0.0",
+    "@deepseek-ai/dsh-fs-exec-host": "0.3.0-rc.2",
     "yaml": "^2.9.1"
   },
   "devDependencies": {
-    "jsdom": "^31.0.1"
+    "@deepseek-ai/cordis": "4.2.0",
+    "@deepseek-ai/dsh-exec-host": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-fs": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-fs-local": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-fs-patch": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-llm": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-scope": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-skill-filesystem": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-working-directory": "0.3.0-rc.2",
+    "jsdom": "^31.3.0"
   }
 }

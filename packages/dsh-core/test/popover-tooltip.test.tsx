@@ -1,14 +1,16 @@
 // @vitest-environment jsdom
+import { resolve } from 'node:path';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { compile } from 'sass';
 import { expect, it, vi } from 'vitest';
 import { Popover } from '../src/components/Popover/Popover.tsx';
 import { Tooltip } from '../src/components/Tooltip/Tooltip.tsx';
+import styles from '../src/theme/coreStyles.module.scss';
 
 it('gives the dialog its own interactive DSH menu surface rather than tooltip styles', () => {
     const sheet = new CSSStyleSheet();
-    sheet.replaceSync(compile('packages/dsh-core/src/theme/coreStyles.module.scss').css.replaceAll(':global ', ''));
+    sheet.replaceSync(compile(resolve(import.meta.dirname, '../src/theme/coreStyles.module.scss')).css);
     const declarations = Array.from(sheet.cssRules)
         .filter(
             (rule): rule is CSSStyleRule =>
@@ -48,12 +50,12 @@ it.each([0, 100])('opening a popover dismisses the hover tooltip with delay %i',
         await act(async () => {
             trigger.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }));
         });
-        expect(host.querySelector('.dsh-tooltip-content')?.textContent).toBe(delayMs ? undefined : 'Preview');
+        expect(host.querySelector(`.${styles['dsh-tooltip-content']}`)?.textContent).toBe(delayMs ? undefined : 'Preview');
         await act(async () => trigger.click());
         await act(async () => {
             vi.advanceTimersByTime(delayMs);
         });
-        expect(document.querySelector('.dsh-tooltip-content')).toBeNull();
+        expect(document.querySelector(`.${styles['dsh-tooltip-content']}`)).toBeNull();
         const panel = host.querySelector('[role="dialog"]');
         expect(panel?.parentElement).toBe(host);
         expect(panel?.hasAttribute('data-theme')).toBe(false);

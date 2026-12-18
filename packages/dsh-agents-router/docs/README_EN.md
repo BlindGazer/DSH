@@ -1,38 +1,22 @@
-# [@kalex/dsh-agents-router](https://github.com/BlindGazer/DSH/tree/main/packages/dsh-agents-router)
+# @kalex/dsh-agents-router
 
-[![DSH](https://img.shields.io/badge/DSH-%3E%3D0.2.2-4B32C3)](https://github.com/BlindGazer/DSH)
-[![TypeScript](https://img.shields.io/badge/TypeScript-7-3178C6)](https://www.typescriptlang.org/)
-[![React](https://img.shields.io/badge/React-19-61DAFB)](https://react.dev/)
-[![License](https://img.shields.io/badge/license-ISC-green)](../package.json)
+[![DSH >=0.3.0-rc.2](https://img.shields.io/badge/DSH-%3E%3D0.3.0--rc.2-4B32C3)](https://github.com/deepseek-ai/deepseek-harness) [![TypeScript 7](https://img.shields.io/badge/TypeScript-7-3178C6)](https://www.typescriptlang.org/) [![React ^19.3.1](https://img.shields.io/badge/React-%5E19.3.1-61DAFB)](https://react.dev/) [![Vite 8](https://img.shields.io/badge/Vite-8-D97706)](https://vite.dev/) [![license ISC](https://img.shields.io/badge/license-ISC-568814)](../../../LICENSE.md)
 
-> [GitHub BlindGazer/DSH](https://github.com/BlindGazer/DSH)
+A DeepSeek Harness plugin that loads project rules based on paths and makes project skills available to invoke through DSH. For example, you can associate React rules with files under `src/front/`.
 
-A **DeepSeek Harness (DSH)** plugin that selects and loads only the project rules, skills, and instructions relevant to the current task into the agent context.
+## Installation
 
-No public `.d.ts` files are generated: this package is installed as a DSH plugin, not used as a library.
+Use the URL below only if the latest stable GitHub release includes this plugin's `.tgz` archive. Release `1.0.0` has no such archive; install from a [local build](Setup_EN.md#from-a-local-checkout) instead.
 
-## 🎯 Purpose
+**DSH Desktop:** open **Plugins** > **Add plugin**. Enter `https://github.com/BlindGazer/DSH/releases/latest/download/dsh-agents-router.tgz` or enter the absolute path to `packages/dsh-agents-router` in a built local checkout in the same field. Click **Install**, then **Enable now**. If DSH asks for a restart to activate the plugin, restart the app.
 
-Prevents context overload: instead of all project rules, the agent receives only those relevant to the active files and the session's working set. Supports responsibility areas (front, back, openspec), a soft token budget, and instruction isolation.
-
-## 🚀 Install from GitHub
+**Terminal:** replace `web` with your CLI profile name. The Desktop app manages the `desktop` profile.
 
 ```powershell
-dsh plugin --profile desktop add github:BlindGazer/DSH#path:packages/dsh-agents-router
+dsh plugin --profile web add https://github.com/BlindGazer/DSH/releases/latest/download/dsh-agents-router.tgz
 ```
 
-## 🛠 Tech Stack
-
-| Technology             | Version / features      |
-| ---------------------- | ----------------------- |
-| TypeScript             | >= 7.0.2, strict typing |
-| React + React Compiler | 19.3                    |
-| Vite (Oxc)             | 8                   |
-| Vitest                 | 5                   |
-
-## 📸 Examples in DSH
-
-See how the plugin looks and works inside DSH in [Examples](Examples_EN.md).
-
-- [Commands and installation](Setup_EN.md) | [Команды и установка](Setup.md)
-- [Русский README](../README.md)
+- [Installation and commands](Setup_EN.md)
+- [Settings and routing](Features_EN.md)
+- [Examples in DSH](Examples_EN.md)
+- [Русский](../README.md)

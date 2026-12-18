@@ -1,144 +1,104 @@
-# DeepSeek Harness (DSH) Monorepo: Плагины и Общая Библиотека
+# Плагины и библиотеки для DeepSeek Harness
 
-[![DSH](https://img.shields.io/badge/DSH-%3E%3D0.2.2-4B32C3)](https://github.com/BlindGazer/DSH) [![TypeScript](https://img.shields.io/badge/TypeScript-7-3178C6)](https://www.typescriptlang.org/) [![React](https://img.shields.io/badge/React-19-61DAFB)](https://react.dev/) [![Vite](https://img.shields.io/badge/Vite-8-4B32C3)](https://vite.dev/) [![License](https://img.shields.io/badge/license-ISC-green)](https://github.com/BlindGazer/DSH/blob/main/packages/dsh-agents-router/package.json)
+[![DSH >=0.3.0-rc.2](https://img.shields.io/badge/DSH-%3E%3D0.3.0--rc.2-4B32C3)](https://github.com/deepseek-ai/deepseek-harness) [![TypeScript 7](https://img.shields.io/badge/TypeScript-7-3178C6)](https://www.typescriptlang.org/) [![React ^19.3.1](https://img.shields.io/badge/React-%5E19.3.1-61DAFB)](https://react.dev/) [![Vite 8](https://img.shields.io/badge/Vite-8-D97706)](https://vite.dev/) [![license ISC](https://img.shields.io/badge/license-ISC-568814)](https://github.com/BlindGazer/DSH/blob/main/LICENSE.md)
 
-> [English](https://github.com/BlindGazer/DSH/blob/main/docs/README_EN.md)
+[English](https://github.com/BlindGazer/DSH/blob/main/docs/README_EN.md)
 
-Набор плагинов для **DeepSeek Harness (DSH)** на основе автономных пакетов с единой архитектурой, строгой системой типов и общим UI-фреймворком.
+В репозитории пять плагинов для DeepSeek Harness (DSH) и две библиотеки. Для установки плагинов требуется DSH `0.3.0-rc.2` или новее.
+
+## Пакеты
+
+| Пакет                                                                                                                | Что делает                                                                                                                                      |
+| -------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| [@kalex/dsh-agents-router](https://github.com/BlindGazer/DSH/blob/main/packages/dsh-agents-router/README.md)         | Выбирает правила проекта по путям и настроенным условиям. Навыки доступны для вызова через DSH; ключевые слова служат подсказками.                                                |
+| [@kalex/dsh-proxy-provider](https://github.com/BlindGazer/DSH/blob/main/packages/dsh-proxy-provider/README.md)       | Настраивает HTTP-, HTTPS- или SOCKS5-прокси отдельно для каждого провайдера моделей и проверяет соединение.                                     |
+| [@kalex/dsh-workspace-manager](https://github.com/BlindGazer/DSH/blob/main/packages/dsh-workspace-manager/README.md) | Подключает дополнительные каталоги к рабочей области, в том числе в режиме только для чтения. Создаёт, открывает и удаляет рабочие деревья Git. |
+| [@kalex/dsh-openai-hub](https://github.com/BlindGazer/DSH/blob/main/packages/dsh-openai-hub/README.md)               | Подключает аккаунты ChatGPT для доступа к моделям Codex, настраивает список моделей и показывает лимиты аккаунтов.                              |
+| [@kalex/dsh-logger](https://github.com/BlindGazer/DSH/blob/main/packages/dsh-logger/README.md)                       | Настраивает и собирает логи плагинов, подключённых через `dsh-logger-core`.                                                                     |
+| [@kalex/dsh-core](https://github.com/BlindGazer/DSH/blob/main/packages/dsh-core/README.md)                           | Библиотека компонентов React, тем и средств локализации.                                                                                        |
+| [@kalex/dsh-logger-core](https://github.com/BlindGazer/DSH/blob/main/packages/dsh-logger-core/README.md)             | Библиотека типов и адаптеров для логирования.                                                                                                   |
 
 ## Установка
 
-```powershell
-dsh plugin --profile desktop add github:BlindGazer/DSH#path:packages/dsh-proxy-provider
-dsh plugin --profile desktop add github:BlindGazer/DSH#path:packages/dsh-agents-router
-dsh plugin --profile desktop add github:BlindGazer/DSH#path:packages/dsh-workspace-manager
-dsh plugin --profile desktop add github:BlindGazer/DSH#path:packages/dsh-openai-hub
-dsh plugin --profile desktop add github:BlindGazer/DSH#path:packages/dsh-logger
+### Обновление и откат
+
+Если задаёте `DSH_HOME` впервые, укажите абсолютный путь. При обновлении сохраните прежнее значение. Если оно равно `~` или начинается с `~/` либо `~\`, сохраните и прежний каталог запуска DSH: Workspace Manager, Proxy Provider и Agents Router могут искать данные относительно него. Перед сменой пути сделайте резервные копии данных из обоих расположений. Перед записью проверьте подключения только для чтения.
+
+Если прокси требует авторизации, до остановки DSH сделайте [зашифрованный экспорт с учётными данными](packages/dsh-proxy-provider/docs/Examples.md). Ключ шифрования хранится [отдельно от профиля](packages/dsh-proxy-provider/docs/Security.md). Без него копия настроек не восстановит логин и пароль.
+
+1. Остановите DSH. Сохраните резервную копию профиля и данных плагинов, запишите версии DSH и пакетов. Для CLI нужна Node.js `^24.22.3 || >=26.13.1`. В Desktop она уже есть.
+2. Обновите DSH до `0.3.0-rc.2` или новее. Если остаётесь на старом DSH, используйте прежние совместимые выпуски, а не `latest`. Не отключайте проверку версии.
+3. Установите совместимые архивы в тот же профиль через CLI или запустите Web либо Desktop и откройте **Плагины**. При повторной установке по прежней ссылке или пути DSH может сообщить `already-installed`. Укажите ссылку на архив конкретного выпуска или другой путь к новому архиву. Перезапуск сам по себе пакет не обновляет.
+4. Перезапустите DSH. На странице **Плагины** проверьте версии и состояние плагинов. В карточках плагинов сверьте настройки Workspace Manager и общие настройки Agents Router. Для проверки правил проекта откройте его сессию и выберите **Маршрутизатор** > **Лог и Проект** > **Настройки текущего проекта**. Для DSH logger откройте **Настройки** > **DSH logger**, для Proxy Provider и OpenAI Hub - **Настройки** > **Модели**.
+
+Для отката остановите DSH и восстановите прежние версии DSH и плагинов вместе с исходной копией профиля и данных. Не открывайте обновлённое хранилище старым DSH без подтверждения обратной совместимости.
+
+### DSH Desktop
+
+В DSH Desktop откройте **Плагины** > **Добавить плагин**. В поле **Название или адрес пакета** вставьте ссылку на архив нужного плагина.
+
+Ссылки `latest` ведут на [последний стабильный выпуск](https://github.com/BlindGazer/DSH/releases/latest), а не на текущую ветку. Перед установкой проверьте его совместимость с вашей версией DSH.
+
+![Добавление плагина в DSH Desktop](https://github.com/user-attachments/assets/fe3f5650-f18e-43dc-a613-dc05d3b38c5a)
+
+```text
+https://github.com/BlindGazer/DSH/releases/latest/download/dsh-agents-router.tgz
+https://github.com/BlindGazer/DSH/releases/latest/download/dsh-proxy-provider.tgz
+https://github.com/BlindGazer/DSH/releases/latest/download/dsh-workspace-manager.tgz
+https://github.com/BlindGazer/DSH/releases/latest/download/dsh-openai-hub.tgz
+https://github.com/BlindGazer/DSH/releases/latest/download/dsh-logger.tgz
 ```
 
----
+Нажмите **Установить**. После завершения установки нажмите **Включить сейчас**. Если DSH запросит перезапуск для применения изменений, перезапустите приложение.
 
-## 📦 Проекты в монорепозитории
+Для установки из локальной копии сначала выполните `pnpm install` и `pnpm build` из корня репозитория. В то же поле **Название или адрес пакета** введите абсолютный путь к каталогу пакета вместо ссылки на архив, например `C:\git\DSH\packages\dsh-proxy-provider`. Нажмите **Установить**, затем **Включить сейчас**. Если DSH запросит перезапуск, перезапустите приложение.
 
-| Пакет                                                                        | Описание и решаемые задачи                                                                                                                                                                                                                                                                                                                   | Ссылка                                                                                                |
-| ---------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| **[@kalex/dsh-core](https://github.com/BlindGazer/DSH/blob/main/packages/dsh-core/README.md)**                                   | **Общая библиотека дизайн-системы и утилит.** Решает проблему дублирования кода между плагинами, предоставляет адаптивные UI-компоненты (ThemedSelect, SwitchControl, Modal, Tabs, Button, Loader), палитры тем DSH (тёмная/светлая/кастомные), утилиты санитизации хостов, форматирования сообщений и сохранения локали.                    | [Подробнее](https://github.com/BlindGazer/DSH/tree/main/packages/dsh-core/README.md)                  |
-| **[@kalex/dsh-proxy-provider](https://github.com/BlindGazer/DSH/blob/main/packages/dsh-proxy-provider/README.md)**               | **Плагин выборочного проксирования провайдеров LLM.** Решает проблему сетевых ограничений и блокировок API провайдеров (OpenAI, Anthropic, DeepSeek, OpenRouter и др.). Позволяет настраивать индивидуальные HTTP/HTTPS/SOCKS5 прокси для каждого провайдера, шифровать учетные данные (AES-256-GCM) и тестировать задержку соединения.      | [Подробнее](https://github.com/BlindGazer/DSH/tree/main/packages/dsh-proxy-provider/README.md)        |
-| **[@kalex/dsh-agents-router](https://github.com/BlindGazer/DSH/blob/main/packages/dsh-agents-router/README.md)**                 | **Интеллектуальный маршрутизатор правил и навыков агентов.** Решает проблему раздувания контекста (context window bloat) и перегрузки LLM лишними инструкциями. Динамически подгружает в контекст только те правила, которые соответствуют текущему рабочему набору файлов сессии, обеспечивает мягкий бюджет токенов и изоляцию инструкций. | [Подробнее](https://github.com/BlindGazer/DSH/tree/main/packages/dsh-agents-router/README.md)         |
-| **[@kalex/dsh-workspace-manager](https://github.com/BlindGazer/DSH/blob/main/packages/dsh-workspace-manager/README.md)**         | **Управление каталогами рабочего пространства.** Подключает несколько каталогов из разных расположений, позволяет задавать псевдонимы и описания, а также ограничивать доступ режимом только для чтения.                                                                                                                                     | [Подробнее](https://github.com/BlindGazer/DSH/tree/main/packages/dsh-workspace-manager/README.md)     |
-| **[@kalex/dsh-openai-hub](https://github.com/BlindGazer/DSH/blob/main/packages/dsh-openai-hub/README.md)** | **OpenAI Hub: несколько аккаунтов ChatGPT.** Единый маршрут моделей, авторизованный каталог с локальным fallback, изолированные настройки аккаунтов и лимиты выбранной модели. Токены хранятся только в Credential Store DSH.                                                                             | [Подробнее](https://github.com/BlindGazer/DSH/tree/main/packages/dsh-openai-hub/README.md) |
-| **@kalex/dsh-logger** | Плагин централизованной записи и настройки логов подключенных плагинов. | [Подробнее](https://github.com/BlindGazer/DSH/blob/main/packages/dsh-logger/README.md) |
-| **@kalex/dsh-logger-core** | Библиотека интерфейсов логирования и адаптеров без зависимостей. | [Подробнее](https://github.com/BlindGazer/DSH/blob/main/packages/dsh-logger-core/README.md) |
+### CLI
 
----
-
-## 📚 Документация
-
-Стандарт документации для всех пакетов описан в [docs/DOCUMENTATION_SPEC.md](https://github.com/BlindGazer/DSH/blob/main/docs/DOCUMENTATION_SPEC.md).
-
-Каждый пакет содержит:
-
-- `README.md` - краткое описание пакета. У плагинов оно отображается в настройках DSH.
-- `docs/` - установка, команды, возможности и примеры на русском и английском. Раздел безопасности есть там, где он нужен.
-
-Внутри монорепозитория пакеты используют TypeScript-исходники. Только `dsh-core` и `dsh-logger-core` включают публичные декларации `.d.ts` в свои архивы: они предназначены для импорта во внешних проектах. Остальные пять пакетов устанавливаются как плагины DSH и не выпускают декларации.
-
----
-
-## 🛠 Технологический стек
-
-- **TypeScript >= 7.0.2** со строгой типизацией
-- **React 18 и 19** включая **React Compiler** (`@vitejs/plugin-react`).
-- **Vite 8** на базе современного **Oxc** (`minify: 'oxc'`).
-- **Vitest 5** для быстрого запуска модульных тестов с нативной поддержкой ESM и TypeScript.
-- **Biome 2** и **Oxlint 1** для молниеносного линтинга и форматирования кода.
-
----
-
-## ⚡ Доступные команды
-
-Все команды выполняются из корня репозитория через `pnpm`:
-
-```bash
-# Установка зависимостей монорепозитория
-pnpm install
-
-# Сборка всех пакетов через Vite 8
-pnpm run build
-
-# Запуск тестов во всех пакетах через Vitest
-pnpm run test
-
-# Запуск тестов в режиме отслеживания изменений
-pnpm run test:watch
-
-# Проверка типов TypeScript во всех проектах
-pnpm run typecheck
-
-# Проверка типов, кодировки и правил линтера
-pnpm run check
-
-# Автоматическое форматирование и исправление кода (Biome, Oxlint, UTF-8 LF)
-pnpm run fix
-
-# Проверка готовности артефактов к релизу в DSH (Cordis patch, манифесты, сборки)
-pnpm run verify
-```
-
----
-
-## 🚀 Установка плагинов в DSH Desktop Profile
-
-Команды ниже учитывают, что у вас `dsh` настроен в глобальной области видимости, или можете всегда указывать его полный путь
+Для отдельного профиля, которым управляет CLI, используйте `dsh plugin`. В примере `web` - имя профиля:
 
 ```powershell
-$env:LOCALAPPDATA\Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd
+dsh plugin --profile web add 'https://github.com/BlindGazer/DSH/releases/latest/download/dsh-proxy-provider.tgz'
 ```
 
-команды `pnpm` должны выполняться из следующего каталога
+Профиль `desktop` управляется приложением: не передавайте его в `dsh plugin`.
 
-```powershell
-Set-Location "$env:USERPROFILE/.dsh/profiles/desktop"
+### Версии из GitHub
+
+На примере Router: первая строка выбирает последний стабильный выпуск, вторая - конкретный стабильный выпуск `1.0.1`, третья - последнюю успешно опубликованную сборку из PR ветки `feature/versions-support` для версии `1.0.1`.
+
+```text
+https://github.com/BlindGazer/DSH/releases/latest/download/dsh-agents-router.tgz
+https://github.com/BlindGazer/DSH/releases/download/1.0.1/dsh-agents-router.tgz
+https://github.com/BlindGazer/DSH/releases/download/versions-support-v1.0.1/dsh-agents-router.tgz
 ```
 
----
+Вставьте полный URL в **Название или адрес пакета**. Две последние ссылки показывают формат: копируйте фактический адрес архива из опубликованного выпуска или из журнала задания `preview` при проверке PR. `latest` не выбирает сборки из PR и не включает автоматическое обновление.
 
-Для установки плагинов в профиль **DSH Desktop** используйте CLI `dsh` или `pnpm`.
+Обе библиотеки тоже доступны в разделе **Assets** стабильного выпуска. Их подключают к проекту, а не устанавливают в DSH.
 
-### Вариант 1: Установка из GitHub через DSH CLI
+Подробнее: [версионирование и выпуск пакетов](docs/Versioning.md).
 
-```powershell
-dsh plugin --profile desktop add github:BlindGazer/DSH#path:packages/dsh-proxy-provider
-dsh plugin --profile desktop add github:BlindGazer/DSH#path:packages/dsh-agents-router
-dsh plugin --profile desktop add github:BlindGazer/DSH#path:packages/dsh-workspace-manager
-dsh plugin --profile desktop add github:BlindGazer/DSH#path:packages/dsh-openai-hub
-dsh plugin --profile desktop add github:BlindGazer/DSH#path:packages/dsh-logger
-```
+## Разработка
 
-### Вариант 2: Установка из GitHub через pnpm
+Для сборки используйте Node.js `26.13.1` и pnpm `12.29.0`, как в CI. Для запуска DSH через CLI нужна Node.js `^24.22.3 || >=26.13.1`. В Desktop среда уже есть.
 
-```powershell
-pnpm add github:BlindGazer/DSH#path:packages/dsh-proxy-provider
-pnpm add github:BlindGazer/DSH#path:packages/dsh-agents-router
-pnpm add github:BlindGazer/DSH#path:packages/dsh-workspace-manager
-pnpm add github:BlindGazer/DSH#path:packages/dsh-openai-hub
-```
+Запускайте команды из корня репозитория:
 
-### Вариант 3: Установка из локальной папки репозитория (рекомендуется для разработки)
+| Команда                   | Назначение                                                  |
+| ------------------------- | ----------------------------------------------------------- |
+| `pnpm install`            | Установить зависимости.                                     |
+| `pnpm build`              | Собрать пакеты.                                             |
+| `pnpm demo-core`          | Запустить демо Core (порт по умолчанию: 5180).              |
+| `pnpm demo-agents-router` | Запустить демо Agents Router (порт по умолчанию: 5181).     |
+| `pnpm demo-openai-hub`    | Запустить демо OpenAI Hub (порт по умолчанию: 5182).        |
+| `pnpm test`               | Запустить тесты.                                            |
+| `pnpm test:watch`         | Перезапускать тесты при изменениях.                         |
+| `pnpm typecheck`          | Проверить типы.                                             |
+| `pnpm check`              | Проверить типы, кодировку и правила линтера.                |
+| `pnpm fix`                | Отформатировать код и применить автоматические исправления. |
+| `pnpm verify`             | Проверить состав и структуру файлов для выпуска.            |
 
-Откройте **PowerShell** и выполните:
+Внутри репозитория пакеты используют TypeScript-исходники. Только библиотеки `dsh-core` и `dsh-logger-core` публикуют декларации `.d.ts` для внешних проектов. Плагины устанавливаются в DSH, а не импортируются как библиотеки.
 
-```powershell
-dsh plugin --profile desktop add C:\git\DSH\packages\dsh-proxy-provider
-dsh plugin --profile desktop add C:\git\DSH\packages\dsh-agents-router
-dsh plugin --profile desktop add C:\git\DSH\packages\dsh-workspace-manager
-```
-
-## 🏛 Архитектурные принципы
-
-Плагины разделяют код на общие, серверные и клиентские модули:
-
-1. `src/shared/`: Не зависящие от среды модели, константы, валидаторы и локализация.
-2. `src/host/`: Серверная/Node.js логика (API, файловые сервисы, шифрование, диспетчеризация). Не импортирует клиентские модули или React.
-3. `src/client/`: Клиентский интерфейс React с разделением на фичи (`app/`, `features/`, `utils/`, `theme/`).
-   тест
+README каждого пакета ведёт к инструкциям и примерам на русском и английском. См. [правила оформления документации](https://github.com/BlindGazer/DSH/blob/main/docs/DOCUMENTATION_SPEC.md).

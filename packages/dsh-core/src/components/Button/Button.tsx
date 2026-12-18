@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 
 import { TestId } from '../../constants/testId.ts';
+import styles from '../../theme/coreStyles.module.scss';
 import { cx } from '../../utils/classNames.ts';
 import { Tooltip } from '../Tooltip/Tooltip.tsx';
 
@@ -38,10 +39,10 @@ export function Button({
             disabled={disabled}
             onClick={onClick}
             className={cx(
-                'dsh-btn',
-                variant === 'primary' && 'dsh-btn-primary',
-                variant === 'danger' && 'dsh-btn-danger',
-                (size === 'sm' || size === 'small') && 'dsh-btn-sm ar-btn-sm',
+                styles['dsh-btn'],
+                variant === 'primary' && styles['dsh-btn-primary'],
+                variant === 'danger' && styles['dsh-btn-danger'],
+                (size === 'sm' || size === 'small') && styles['dsh-btn-sm'],
                 className
             )}>
             {children}

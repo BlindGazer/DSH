@@ -1,6 +1,7 @@
 import type { InvocationDescriptor, TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol';
 import { z } from 'zod';
-import { AccountLabelSchema, AuthMethodSchema, ModelChoiceSchema, ModelSettingsSchema } from './accounts.ts';
+import { AccountErrorsSchema } from './accountIdentity.ts';
+import { AccountLabelSchema, AuthMethodSchema, ModelChoiceSchema } from './accounts.ts';
 import { PackageId, RemoteNamespace, ServiceKey } from './constants/runtime.ts';
 
 export type { ModelChoice } from './accounts.ts';
@@ -29,6 +30,7 @@ const UsageLimitSchema = z
 export const AccountSnapshotSchema = z
     .object({
         accountLabel: AccountLabelSchema,
+        displayName: z.string().optional(),
         authMethod: AuthMethodSchema,
         autoRefreshLimits: z.boolean(),
         models: z.array(ModelChoiceSchema),
@@ -54,6 +56,9 @@ export const AccountSnapshotSchema = z
 export const SnapshotSchema = z
     .object({
         accounts: z.array(AccountSnapshotSchema),
+        accountErrors: AccountErrorsSchema.optional(),
+        duplicateModelIds: z.array(z.string()).optional(),
+        loginErrors: AccountErrorsSchema.optional(),
         status: z.enum(['idle', 'starting', 'waiting', 'done', 'error']),
         deviceCode: z.string(),
         verificationUri: z.string(),
@@ -62,15 +67,30 @@ export const SnapshotSchema = z
         error: z.string()
     })
     .strict();
+// Новые значения проверяет обработчик формы, чтобы вернуть все ошибки полей одним ответом.
 export const LoginRequestSchema = z
-    .object({ accountLabel: AccountLabelSchema, authMethod: AuthMethodSchema, reauthenticate: z.boolean().optional() })
-    .strict();
+    .object({
+        accountLabel: z.string(),
+        displayName: z.string().trim().optional(),
+        authMethod: AuthMethodSchema,
+        reauthenticate: z.boolean().optional()
+    })
+    .strict()
+    .refine(request => !request.reauthenticate || AccountLabelSchema.safeParse(request.accountLabel).success);
 export const SubmitCallbackUrlRequestSchema = z.object({ url: z.string().min(1).max(4096) }).strict();
 export const AccountRequestSchema = z.object({ accountLabel: AccountLabelSchema }).strict();
+export const CatalogRequestSchema = AccountRequestSchema.extend({ afterLogin: z.literal(true).optional() });
+export const UsageRequestSchema = AccountRequestSchema.extend({ automatic: z.literal(true).optional() });
 export const UpdateAccountRequestSchema = z
-    .object({ accountLabel: AccountLabelSchema, newLabel: AccountLabelSchema, autoRefreshLimits: z.boolean() })
+    .object({
+        accountLabel: AccountLabelSchema,
+        newLabel: z.string(),
+        displayName: z.string().trim().optional(),
+        autoRefreshLimits: z.boolean()
+    })
     .strict();
-export const SaveModelsRequestSchema = z.object({ accountLabel: AccountLabelSchema, models: ModelSettingsSchema }).strict();
+const ModelDraftSchema = ModelChoiceSchema.extend({ name: z.string().max(200) });
+export const SaveModelsRequestSchema = z.object({ accountLabel: AccountLabelSchema, models: z.array(ModelDraftSchema).max(100) }).strict();
 export type UiComponentId = z.infer<typeof UiComponentIdSchema>;
 export type UiRenderError = z.infer<typeof UiRenderErrorSchema>;
 export type ResetRequest = z.infer<typeof ResetRequestSchema>;
@@ -79,6 +99,8 @@ export type OpenAICodexSnapshot = z.infer<typeof SnapshotSchema>;
 export type LoginRequest = z.infer<typeof LoginRequestSchema>;
 export type SubmitCallbackUrlRequest = z.infer<typeof SubmitCallbackUrlRequestSchema>;
 export type AccountRequest = z.infer<typeof AccountRequestSchema>;
+export type CatalogRequest = z.infer<typeof CatalogRequestSchema>;
+export type UsageRequest = z.infer<typeof UsageRequestSchema>;
 export type UpdateAccountRequest = z.infer<typeof UpdateAccountRequestSchema>;
 export type SaveModelsRequest = z.infer<typeof SaveModelsRequestSchema>;
 export interface OpenAIHubRemote {
@@ -89,8 +111,8 @@ export interface OpenAIHubRemote {
     submitCallbackUrl(input: SubmitCallbackUrlRequest): Promise<OpenAICodexSnapshot>;
     updateAccount(input: UpdateAccountRequest): Promise<OpenAICodexSnapshot>;
     deleteAccount(input: AccountRequest): Promise<OpenAICodexSnapshot>;
-    refreshCatalog(input: AccountRequest): Promise<OpenAICodexSnapshot>;
-    refreshUsage(input: AccountRequest): Promise<OpenAICodexSnapshot>;
+    refreshCatalog(input: CatalogRequest): Promise<OpenAICodexSnapshot>;
+    refreshUsage(input: UsageRequest, signal?: AbortSignal): Promise<OpenAICodexSnapshot>;
     saveModels(input: SaveModelsRequest): Promise<OpenAICodexSnapshot>;
     consumeReset(input: ResetRequest): Promise<OpenAICodexSnapshot>;
     reportUiError(error: UiRenderError): Promise<true>;
@@ -113,8 +135,8 @@ const inputs = {
     submitCallbackUrl: codec('SubmitCallbackUrlRequest', SubmitCallbackUrlRequestSchema),
     updateAccount: codec('UpdateAccountRequest', UpdateAccountRequestSchema),
     deleteAccount: codec('AccountRequest', AccountRequestSchema),
-    refreshCatalog: codec('AccountRequest', AccountRequestSchema),
-    refreshUsage: codec('AccountRequest', AccountRequestSchema),
+    refreshCatalog: codec('CatalogRequest', CatalogRequestSchema),
+    refreshUsage: codec('UsageRequest', UsageRequestSchema),
     saveModels: codec('SaveModelsRequest', SaveModelsRequestSchema),
     consumeReset: codec('ResetRequest', ResetRequestSchema),
     reportUiError: codec('UiRenderError', UiRenderErrorSchema),
@@ -142,6 +164,7 @@ const descriptors = Object.freeze(
         namespace: RemoteNamespace,
         method,
         invocation: { kind: 'direct' },
+        ...(method === 'refreshUsage' ? { cancellation: { parameter: 'signal' } } : {}),
         parameters: inputs[method]
             ? [
                   {

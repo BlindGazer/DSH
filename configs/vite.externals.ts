@@ -1,4 +1,5 @@
-export const reactExternals = Object.freeze(['react', 'react-dom', 'react/jsx-runtime']);
+// RC1 предоставляет только эти четыре модуля. Помощник компилятора включаем в клиент, но не сам React.
+export const reactExternals = Object.freeze(['react', 'react-dom', 'react-dom/client', 'react/jsx-runtime']);
 
 const dshClientExternals = Object.freeze([
     ...reactExternals,
@@ -11,6 +12,6 @@ const dshClientExternals = Object.freeze([
     '@deepseek-ai/dsh-client-ui-slots'
 ]);
 
-export function getDshClientExternals(additional = []) {
+export function getDshClientExternals(additional: readonly (string | RegExp)[] = []) {
     return [...dshClientExternals, ...additional];
 }

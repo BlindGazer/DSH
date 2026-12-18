@@ -33,7 +33,7 @@ export interface ProfileActionsState {
     readonly deleteConfirmProfile: DeleteConfirmState | null;
     readonly setDeleteConfirmProfile: (next: DeleteConfirmState | null) => void;
     readonly saving: boolean;
-    readonly resetForOpen: () => void;
+    readonly resetForOpen: (denied: boolean) => void;
     readonly startAddProfile: () => void;
     readonly startEditProfile: (profile: SanitizedProxyProfile) => void;
     readonly cancelEditProfile: () => void;
@@ -63,7 +63,12 @@ export function useProfileActions(snap: ProxyClientSnapshot): ProfileActionsStat
     const providers: readonly DiscoveredProvider[] = Array.isArray(snap.providers) ? snap.providers : [];
     const conflicts: readonly HostConflict[] = Array.isArray(snap.conflicts) ? snap.conflicts : [];
 
-    const resetForOpen = useCallback((): void => {
+    const resetForOpen = useCallback((denied: boolean): void => {
+        if (denied) {
+            setEditingDraft(null);
+            setDeleteConfirmProfile(null);
+            setTestUrl(DEFAULT_TEST_URL);
+        }
         setFormError(null);
         setTestResult(null);
     }, []);
@@ -152,7 +157,7 @@ export function useProfileActions(snap: ProxyClientSnapshot): ProfileActionsStat
     const requestDeleteProfile = (profile: SanitizedProxyProfile): void => {
         const affectedProviders = Object.entries(bindings)
             .filter(([, profileId]) => profileId === profile.id)
-            .map(([providerId]) => providers.find(provider => provider.id === providerId)?.name || providerId);
+            .map(([providerId]) => providers.find(provider => (provider.bindingId ?? provider.id) === providerId)?.name || providerId);
         if (affectedProviders.length > 0) {
             setDeleteConfirmProfile({ profile, affectedProviders });
         } else {
@@ -168,7 +173,7 @@ export function useProfileActions(snap: ProxyClientSnapshot): ProfileActionsStat
                 ok: false,
                 tcpOk: false,
                 httpOk: false,
-                error: 'Please enter a valid Host and Port (1–65535) before testing.'
+                failureReason: 'testInvalidProxyAddress'
             });
             return;
         }
@@ -176,13 +181,12 @@ export function useProfileActions(snap: ProxyClientSnapshot): ProfileActionsStat
         setTestResult(null);
         try {
             setTestResult(await proxyStore.testConnection(candidate, testUrl));
-        } catch (err) {
-            const errorObj = err as { message?: string };
+        } catch {
             setTestResult({
                 ok: false,
                 tcpOk: false,
                 httpOk: false,
-                error: errorObj?.message || 'Connection test request failed'
+                failureReason: 'testRequestFailed'
             });
         } finally {
             setTesting(false);

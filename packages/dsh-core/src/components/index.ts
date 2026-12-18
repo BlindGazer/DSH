@@ -35,6 +35,7 @@ export {
     RadioCardGroup,
     type RadioCardGroupProps
 } from './RadioCardGroup/index.ts';
+export { StatusDot, type StatusDotProps } from './StatusDot/StatusDot.tsx';
 export {
     SwitchControl,
     type SwitchControlProps
@@ -43,3 +44,4 @@ export { Tabs, type TabsProps } from './Tabs/index.ts';
 export { TextField, type TextFieldProps } from './TextField/index.ts';
 export { ThemedSelect, type ThemedSelectProps } from './ThemedSelect/index.ts';
 export { Tooltip, type TooltipProps } from './Tooltip/index.ts';
+export { withDshTheme } from './withDshTheme.tsx';

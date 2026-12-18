@@ -1,4 +1,5 @@
 import { TestId } from '../../constants/testId.ts';
+import styles from '../../theme/coreStyles.module.scss';
 import { cx } from '../../utils/classNames.ts';
 
 /**
@@ -17,7 +18,7 @@ export function Spinner({ size = 'standard', markLoadingRoot = true, className }
     return (
         <span
             data-testid={markLoadingRoot ? TestId.Common.Loading : undefined}
-            className={cx('dsh-spinner', size === 'small' && 'dsh-spinner-sm', className)}
+            className={cx(styles['dsh-spinner'], size === 'small' && styles['dsh-spinner-sm'], className)}
             data-size={size}
         />
     );

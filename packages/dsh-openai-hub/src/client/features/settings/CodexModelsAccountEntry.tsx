@@ -9,6 +9,7 @@ import {
     SwitchControl,
     Tooltip
 } from '@kalex/dsh-core';
+import { accountName } from '../../../shared/accountIdentity.ts';
 import type { OpenAICodexText } from '../../../shared/constants/localizations/OpenAICodexLocalization.ts';
 import { TestId } from '../../../shared/constants/testId.ts';
 import type { AccountSnapshot } from '../../../shared/remote.ts';
@@ -32,6 +33,7 @@ export interface CodexModelsAccountEntryProps {
     readonly onDelete: () => void;
     readonly onCancelDelete: () => void;
     readonly onConfirmDelete: () => void;
+    readonly onRenamed: (previousLabel: string, newLabel: string) => void;
     readonly onOpen: () => void;
     readonly onClose: () => void;
 }
@@ -52,48 +54,34 @@ export function CodexModelsAccountEntry({
     onDelete,
     onCancelDelete,
     onConfirmDelete,
+    onRenamed,
     onOpen,
     onClose
 }: CodexModelsAccountEntryProps) {
+    const name = accountName(account);
     const enabled = account.models.filter(model => model.enabled).length;
     const number = new Intl.NumberFormat(locale);
     const percent = new Intl.NumberFormat(locale, { style: 'percent' });
     const summary = text('modelsEnabledSummary', { enabled: number.format(enabled), total: number.format(account.models.length) });
     const needsAttention = !account.loggedIn;
+    const fiveHour = account.usageLimits.find(limit => limit.windowSeconds === 18_000);
+    const weekly = account.usageLimits.find(limit => limit.windowSeconds === 604_800);
     const chartLimits = [
-        ...(account.usageStatus === 'error' || account.usageLimits.some(limit => limit.windowSeconds === 18_000)
-            ? [
-                  {
-                      id: 'five-hour',
-                      name: text('fiveHourLimit'),
-                      usedPercent:
-                          account.usageStatus === 'error'
-                              ? 100
-                              : (account.usageLimits.find(limit => limit.windowSeconds === 18_000)?.usedPercent ?? 100)
-                  }
-              ]
-            : []),
-        {
-            id: 'weekly',
-            name: text('weeklyLimit'),
-            usedPercent:
-                account.usageStatus === 'error'
-                    ? 100
-                    : (account.usageLimits.find(limit => limit.windowSeconds === 604_800)?.usedPercent ?? 100)
-        }
+        ...(fiveHour ? [{ id: 'five-hour', name: text('fiveHourLimit'), usedPercent: fiveHour.usedPercent }] : []),
+        { id: 'weekly', name: text('weeklyLimit'), usedPercent: weekly?.usedPercent }
     ];
     return (
         <>
             <section className={styles.container} data-testid={`${TestId.OpenAIHub.ModelsFooter}-${account.accountLabel}`}>
                 <div className={styles.row}>
+                    <div className={styles.accountName}>
+                        <strong>{name}</strong>
+                        {name !== account.accountLabel ? <small>{account.accountLabel}</small> : null}
+                    </div>
                     <div className={styles.quotaCharts}>
                         <div className={styles.modelsUsageGroup}>
                             <span className={styles.modelsUsageSummary}>{summary}</span>
-                            <span
-                                className={styles.modelsEnabledSegments}
-                                style={{
-                                    width: `${Math.max(52, account.models.length * 9 - 1)}px`
-                                }}>
+                            <span className={styles.modelsEnabledSegments}>
                                 {account.models.map(model => (
                                     <span key={model.id} className={styles.modelsEnabledSegment} data-enabled={model.enabled} />
                                 ))}
@@ -101,25 +89,28 @@ export function CodexModelsAccountEntry({
                         </div>
                         <div className={styles.modelsUsageIndicators}>
                             {chartLimits.map(limit => {
-                                const remainingPercent = Math.max(0, Math.min(100, Math.round(100 - limit.usedPercent)));
-                                const label = `${limit.name}: ${percent.format(remainingPercent / 100)}`;
+                                const remainingPercent =
+                                    limit.usedPercent === undefined
+                                        ? undefined
+                                        : Math.max(0, Math.min(100, Math.round(100 - limit.usedPercent)));
+                                const value = remainingPercent === undefined ? text('quotaNoData') : percent.format(remainingPercent / 100);
+                                const label = `${limit.name}: ${value}`;
                                 return (
-                                    <span key={limit.id} className={styles.quotaIndicator}>
-                                        <Tooltip content={label} triggerElement="span">
-                                            <CircularProgress value={remainingPercent} size="standard" />
-                                        </Tooltip>
-                                        <span>{percent.format(remainingPercent / 100)}</span>
-                                    </span>
+                                    <Tooltip key={limit.id} content={label} side="top">
+                                        <span className={styles.quotaIndicator}>
+                                            {remainingPercent !== undefined && (
+                                                <CircularProgress value={remainingPercent} size="standard" />
+                                            )}
+                                            <span>{value}</span>
+                                        </span>
+                                    </Tooltip>
                                 );
                             })}
                         </div>
                     </div>
                     <span className={styles.modelsUsageActions}>
                         {!needsAttention ? (
-                            <Tooltip
-                                content={text('autoRefreshTooltip')}
-                                triggerElement="span"
-                                {...(styles.autoRefreshTooltipTrigger ? { triggerClassName: styles.autoRefreshTooltipTrigger } : {})}>
+                            <Tooltip content={text('autoRefreshTooltip')} triggerElement="span" side="top">
                                 <SwitchControl
                                     checked={account.autoRefreshLimits}
                                     disabled={autoRefreshBusy}
@@ -127,7 +118,7 @@ export function CodexModelsAccountEntry({
                                 />
                             </Tooltip>
                         ) : undefined}
-                        <Button className={styles.openButton ?? ''} variant="secondary" size="sm" onClick={onOpen}>
+                        <Button variant="secondary" size="sm" tooltip={`${text('settingsAction')}: ${name}`} onClick={onOpen}>
                             <SettingsIcon />
                         </Button>
                     </span>
@@ -178,14 +169,17 @@ export function CodexModelsAccountEntry({
                     </Button>
                 </div>
             </Modal>
-            <Modal
-                open={open}
-                onClose={onClose}
-                title={`${text('title')}: ${account.accountLabel} (${text(account.authMethod === 'device-code' ? 'deviceCode' : 'browserOAuth')})`}
-                closeLabel={text('close')}
-                {...(styles.modalCard ? { cardClassName: styles.modalCard } : {})}>
-                <CodexAccountCard account={account} controller={controller} locale={locale} text={text} />
-            </Modal>
+            {open ? (
+                <CodexAccountCard
+                    account={account}
+                    controller={controller}
+                    locale={locale}
+                    text={text}
+                    title={`${text('title')}: ${name}`}
+                    onClose={onClose}
+                    onRenamed={onRenamed}
+                />
+            ) : null}
         </>
     );
 }

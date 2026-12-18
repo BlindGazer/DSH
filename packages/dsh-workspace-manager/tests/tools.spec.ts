@@ -3,16 +3,16 @@ import type { ToolRunContext, ToolExecutionToken } from '@deepseek-ai/dsh-tools'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { tmpdir } from 'node:os'
+import { testTempDir } from '../../test-temp.ts'
 import { createAddTool, createListTool, createRemoveTool } from '../src/host/tools/workspaceDirectoryTools.ts'
 import { WorkspaceDirectoriesServiceImpl } from '../src/host/services/WorkspaceDirectoriesService.ts'
+import { AddirStorage } from '../src/host/services/AddirStorage.ts'
 import { resolveConfig } from '../src/host/config.ts'
 
 type ToolJsonValue = string | number | boolean | ToolJsonValue[] | { readonly [key: string]: ToolJsonValue }
 
 describe('agent tools', () => {
-  const testRoot = join(tmpdir(), `dsh-test-tools-${Date.now()}`)
-  mkdirSync(testRoot, { recursive: true })
+  const testRoot = testTempDir()
   const mainDir = join(testRoot, 'main')
   const extDir = join(testRoot, 'ext')
   mkdirSync(mainDir, { recursive: true })
@@ -30,7 +30,7 @@ describe('agent tools', () => {
   }
 
   it('lists directories with createListTool', async () => {
-    const service = new WorkspaceDirectoriesServiceImpl(resolveConfig(), mainDir)
+    const service = new WorkspaceDirectoriesServiceImpl(resolveConfig(), mainDir, new AddirStorage(':memory:'))
     const listTool = createListTool(service)
     expect(listTool.name).toBe('addir_list')
 
@@ -47,7 +47,7 @@ describe('agent tools', () => {
   })
 
   it('adds and removes directories with tools', async () => {
-    const service = new WorkspaceDirectoriesServiceImpl(resolveConfig(), mainDir)
+    const service = new WorkspaceDirectoriesServiceImpl(resolveConfig(), mainDir, new AddirStorage(':memory:'))
     const addTool = createAddTool(service)
     const removeTool = createRemoveTool(service)
     expect(addTool.name).toBe('addir_add')

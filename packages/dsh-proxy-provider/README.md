@@ -1,45 +1,29 @@
 # [@kalex/dsh-proxy-provider](https://github.com/BlindGazer/DSH/tree/main/packages/dsh-proxy-provider)
 
-[![TypeScript](https://img.shields.io/badge/TypeScript-7-3178C6)](https://www.typescriptlang.org/)
-[![React](https://img.shields.io/badge/React-19-61DAFB)](https://react.dev/)
-[![undici](https://img.shields.io/badge/undici-8.13.1-3B7FE4)](https://undici.nodejs.org/)
-[![License](https://img.shields.io/badge/license-ISC-green)](https://github.com/BlindGazer/DSH/blob/main/packages/dsh-proxy-provider/package.json)
+[![DSH >=0.3.0-rc.2](https://img.shields.io/badge/DSH-%3E%3D0.3.0--rc.2-4B32C3)](https://github.com/deepseek-ai/deepseek-harness) [![TypeScript 7](https://img.shields.io/badge/TypeScript-7-3178C6)](https://www.typescriptlang.org/) [![React ^19.3.1](https://img.shields.io/badge/React-%5E19.3.1-61DAFB)](https://react.dev/) [![Vite 8](https://img.shields.io/badge/Vite-8-D97706)](https://vite.dev/) [![undici 8.14.1](https://img.shields.io/badge/undici-8.14.1-B93868)](https://undici.nodejs.org/) [![license ISC](https://img.shields.io/badge/license-ISC-568814)](https://github.com/BlindGazer/DSH/blob/main/LICENSE.md)
 
 > [GitHub BlindGazer/DSH](https://github.com/BlindGazer/DSH)
 
-Плагин **DeepSeek Harness (DSH)**, который управляет сетевыми запросами (проксирует) выбранных провайдеров моделей через заданные прокси.
+Плагин DeepSeek Harness (DSH) для подключения провайдеров моделей через прокси. В настройках моделей можно создать профили HTTP, HTTPS или SOCKS5, проверить соединение и назначить профиль провайдеру.
 
-Публичные декларации `.d.ts` не генерируются: пакет устанавливается как плагин DSH, а не используется как библиотека.
+Для обычного запроса плагин ищет маршрут сначала по точному адресу назначения (хост и порт), затем только по имени хоста. Разные порты одного хоста могут использовать разные маршруты. Конфликт возникает, когда у провайдеров совпадает ключ адреса, но различаются настройки подключения.
 
-## 🎯 Назначение
+## Исключение для OpenAI Hub
 
-Позволяет настраивать выборочную маршрутизацию запросов провайдеров через HTTP, HTTPS и SOCKS5 прокси, сохраняя прямое подключение для остальных запросов. Также позволяет выбирать разные прокси-серверы для разных провайдеров моделей.
+[OpenAI Hub](https://github.com/BlindGazer/DSH/tree/main/packages/dsh-openai-hub) работает и без этого плагина. Чтобы направить запросы Hub через прокси, назначьте профиль в строке **OpenAI Hub** (`openai-hub`). Без этой привязки Proxy не назначает прокси для Hub, даже если у другого провайдера есть маршрут к тому же хосту. Если назначенный прокси недоступен, Proxy не повторяет запрос напрямую. Привязка Hub не создаёт доменных маршрутов и не меняет сетевые настройки браузера.
 
-Язык интерфейса следует языку DSH. Старый выбор языка плагина игнорируется; профили и маршруты не меняются.
+## Установка
 
-## 🚀 Установка из GitHub
+Используйте ссылку ниже, только если последний стабильный релиз GitHub содержит архив `.tgz` этого плагина. В релизе `1.0.0` архива нет; установите плагин из [локальной сборки](https://github.com/BlindGazer/DSH/blob/main/packages/dsh-proxy-provider/docs/Setup.md#из-локальной-копии).
+
+**DSH Desktop:** откройте **Плагины** > **Добавить плагин**, вставьте `https://github.com/BlindGazer/DSH/releases/latest/download/dsh-proxy-provider.tgz`, затем нажмите **Установить** > **Включить сейчас**. Если DSH попросит, перезапустите приложение. Для локальной сборки вместо ссылки на архив введите в то же поле абсолютный путь к каталогу пакета.
+
+**Терминал:** вместо `web` укажите имя своего профиля CLI. Профилем `desktop` управляет приложение.
 
 ```powershell
-dsh plugin --profile desktop add github:BlindGazer/DSH#path:packages/dsh-proxy-provider
+dsh plugin --profile web add https://github.com/BlindGazer/DSH/releases/latest/download/dsh-proxy-provider.tgz
 ```
 
-## 🛠 Технологический стек
+Стек: TypeScript, React, Cordis, undici, Vite и Vitest.
 
-| Технология | Версия / особенности        |
-| ---------- | --------------------------- |
-| TypeScript | >= 7.0.2, строгая типизация |
-| React      | 19                          |
-| undici     | 8.13.1, сетевые запросы     |
-| Vite (Oxc) | 8                       |
-| Vitest     | 5                       |
-
-## 🔐 Безопасность
-
-Учетные данные прокси (логин и пароль) шифруются алгоритмом AES-256-GCM с локальным мастер-ключом. Подробнее в [Security](https://github.com/BlindGazer/DSH/tree/main/packages/dsh-proxy-provider/docs/Security.md).
-
-## 📸 Примеры в DSH
-
-Как плагин выглядит и работает внутри DSH, смотрите в [Examples](https://github.com/BlindGazer/DSH/tree/main/packages/dsh-proxy-provider/docs/Examples.md).
-
-- [Команды и установка](https://github.com/BlindGazer/DSH/tree/main/packages/dsh-proxy-provider/docs/Setup.md) | [Commands and installation](https://github.com/BlindGazer/DSH/tree/main/packages/dsh-proxy-provider/docs/Setup_EN.md)
-- [English](https://github.com/BlindGazer/DSH/tree/main/packages/dsh-proxy-provider/docs/README_EN.md)
+[Примеры в DSH](https://github.com/BlindGazer/DSH/tree/main/packages/dsh-proxy-provider/docs/Examples.md) | [Возможности](https://github.com/BlindGazer/DSH/tree/main/packages/dsh-proxy-provider/docs/Features.md) | [Установка и команды](https://github.com/BlindGazer/DSH/tree/main/packages/dsh-proxy-provider/docs/Setup.md) | [Безопасность](https://github.com/BlindGazer/DSH/tree/main/packages/dsh-proxy-provider/docs/Security.md) | [English](https://github.com/BlindGazer/DSH/tree/main/packages/dsh-proxy-provider/docs/README_EN.md)

@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 
 import { TestId } from '../../constants/testId.ts';
+import styles from '../../theme/coreStyles.module.scss';
 import { cx } from '../../utils/classNames.ts';
 import { Tooltip } from '../Tooltip/Tooltip.tsx';
 
@@ -29,10 +30,10 @@ export function IconButton({ children, size = 'standard', variant, tooltip, onCl
             disabled={disabled}
             onClick={onClick}
             className={cx(
-                'dsh-icon-btn',
-                size === 'small' && 'dsh-icon-btn-sm',
-                variant !== undefined && 'dsh-icon-btn-flat',
-                variant === 'danger' && 'dsh-icon-btn-danger',
+                styles['dsh-icon-btn'],
+                size === 'small' && styles['dsh-icon-btn-sm'],
+                variant !== undefined && styles['dsh-icon-btn-flat'],
+                variant === 'danger' && styles['dsh-icon-btn-danger'],
                 className
             )}>
             {children}

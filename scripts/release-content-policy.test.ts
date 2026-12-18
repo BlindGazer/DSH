@@ -1,5 +1,86 @@
 import { describe, expect, it } from 'vitest';
-import { getReleaseViolation } from './release-content-policy.ts';
+import { checkArchive, getReleaseViolation } from './release-content-policy.ts';
+
+function inspect(files: Record<string, string>, name = 'dsh-workspace-manager') {
+    return checkArchive(name, Object.keys(files), path => {
+        const content = files[path];
+        if (content === undefined) throw new Error(`Missing fixture: ${path}`);
+        return content;
+    });
+}
+
+function plugin(name = 'dsh-workspace-manager', entry = './lib/index.js') {
+    const main = name === 'dsh-logger' ? './lib/plugin.js' : './lib/index.js';
+    return {
+        'package.json': JSON.stringify({
+            name: `@kalex/${name}`,
+            main,
+            engines: { dsh: '>=0.3.0-rc.2' },
+            dsh: { bundle: { patch: './cordis.patch.yml' }, client: { platform: 'web' } },
+            exports: { '.': main, './client': { default: './lib/client.js' }, './cordis.patch.yml': './cordis.patch.yml' }
+        }),
+        'cordis.patch.yml': `- insert:\n    - id: ${name}\n      name: '${entry}'`,
+        [main.slice(2)]: 'export {};',
+        'lib/client.js': 'export {};'
+    };
+}
+
+describe('archive contract', () => {
+    it.each([
+        ['dsh-workspace-manager', './lib/index.js'],
+        ['dsh-openai-hub', '@kalex/dsh-openai-hub'],
+        ['dsh-logger', '@kalex/dsh-logger']
+    ])('resolves the published entry of %s', (name, entry) => {
+        expect(inspect(plugin(name, entry), name).name).toBe(`@kalex/${name}`);
+    });
+
+    it.each(['>=0.2.2-rc.5', '>=0.3.0-rc.1', '>=0.3.0', '*'])('rejects engine %s', range => {
+        const files = plugin();
+        expect(() => inspect({ ...files, 'package.json': files['package.json'].replace('>=0.3.0-rc.2', range) })).toThrow(
+            'invalid plugin manifest'
+        );
+    });
+
+    it.each(['{}', '{"platform":"desktop"}'])('rejects client metadata %s', client => {
+        const files = plugin();
+        expect(() => inspect({ ...files, 'package.json': files['package.json'].replace('{"platform":"web"}', client) })).toThrow(
+            'invalid plugin manifest'
+        );
+    });
+
+    it('rejects a client import that disagrees with the DSH entry', () => {
+        const files = plugin();
+        const manifest = files['package.json'].replace(
+            '"default":"./lib/client.js"',
+            '"import":"./lib/missing.js","default":"./lib/client.js"'
+        );
+        expect(() => inspect({ ...files, 'package.json': manifest })).toThrow('invalid client entry');
+    });
+
+    it.each(['../lib/index.js', './lib/client.js', '@kalex/dsh-logger'])('rejects wrong patch entry %s', entry => {
+        expect(() => inspect(plugin('dsh-workspace-manager', entry))).toThrow('invalid Cordis entry');
+    });
+
+    it.each(['lib/index.js', 'lib/client.js', 'cordis.patch.yml'])('rejects missing %s', path => {
+        const files = Object.fromEntries(Object.entries(plugin()).filter(([key]) => key !== path));
+        expect(() => inspect(files)).toThrow(`missing ${path}`);
+    });
+
+    it.each(['dsh-core', 'dsh-logger-core'])('requires public declarations from %s', name => {
+        const types = './lib/index.d.ts';
+        const main = './lib/index.js';
+        const files = {
+            'package.json': JSON.stringify({ name: `@kalex/${name}`, types, main, exports: { '.': { types, default: main } } }),
+            'lib/index.js': 'export {};'
+        };
+        expect(() => inspect(files, name)).toThrow('missing lib/index.d.ts');
+        expect(inspect({ ...files, 'lib/index.d.ts': 'export {};' }, name).types).toBe(types);
+    });
+
+    it('checks embedded source maps in the packed runtime', () => {
+        expect(() => inspect({ ...plugin(), 'lib/client.js': '//# sourceMappingURL=client.js.map' })).toThrow('embedded source map');
+    });
+});
 
 describe('release contents', () => {
     it.each([

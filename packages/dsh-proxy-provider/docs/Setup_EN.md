@@ -1,54 +1,38 @@
-# Installation and Commands
+# Installation and commands
 
-## Requirements
+Requires DSH `>=0.3.0-rc.2`. Before upgrading, check the [CLI requirements and upgrade steps](../../../docs/README_EN.md#upgrade-and-rollback). After activation, open **Settings** > **Models**. Select a proxy profile on the provider card. To create or edit a profile, click the gear on the card or choose **Proxy settings** at the bottom of the models list. The same button is available under **Plugins** > **Model Provider Proxy**.
 
-- Node.js and pnpm (to build from source).
-- Installed DSH Desktop (profile `desktop`).
+Bindings follow the provider ID, not the display name, position in the list, or API key. `deepseek` and `deepseek-official` have separate bindings. If they share an address, the [shared address rule](Features_EN.md#routing) applies.
 
-## Install from GitHub using the DSH CLI
+## From a GitHub release
 
-```powershell
-dsh plugin --profile desktop add github:BlindGazer/DSH#path:packages/dsh-proxy-provider
-```
+Use the URL below only if the latest stable GitHub release includes this plugin's `.tgz` archive. Release `1.0.0` has no such archive; install from a [local build](#from-a-local-checkout) instead.
 
-## Install using pnpm
+In DSH Desktop, open **Plugins** > **Add plugin**, paste `https://github.com/BlindGazer/DSH/releases/latest/download/dsh-proxy-provider.tgz`, then select **Install** > **Enable now**. Restart the app if DSH prompts you to. See the [repository README](../../../docs/README_EN.md) for shared installation instructions.
 
-Run from the DSH Desktop profile directory:
+For a separate CLI profile (for example, `web`):
 
 ```powershell
-Set-Location "$env:USERPROFILE/.dsh/profiles/desktop"
-pnpm add github:BlindGazer/DSH#path:packages/dsh-proxy-provider
+dsh plugin --profile web add https://github.com/BlindGazer/DSH/releases/latest/download/dsh-proxy-provider.tgz
 ```
 
-## Install from a local folder (recommended for development)
+## From a local checkout
+
+Install dependencies and build the package from the repository root:
 
 ```powershell
-dsh plugin --profile desktop add C:\git\DSH\packages\dsh-proxy-provider
+pnpm install
+pnpm --filter @kalex/dsh-proxy-provider build
 ```
 
-## Available Commands
+In DSH Desktop, open **Plugins** > **Add plugin**, enter the path to the built package in the same source field, for example `C:/git/DSH/packages/dsh-proxy-provider`, then select **Install** > **Enable now**. Restart the app if DSH prompts you to.
 
-Run commands from the `packages/dsh-proxy-provider` directory:
+For a separate CLI profile:
 
-```bash
-# Build the plugin (Host + Client)
-pnpm run build
-
-# Build only the client part
-pnpm run build:client
-
-# Build only the host part
-pnpm run build:host
-
-# Run unit tests
-pnpm run test
-
-# Run tests in watch mode
-pnpm run test:watch
-
-# Verify plugin artifacts
-pnpm run verify
-
-# Full check: build + tests + verify
-pnpm run check
+```powershell
+dsh plugin --profile web add C:/git/DSH/packages/dsh-proxy-provider
 ```
+
+## Package commands
+
+From the package directory, `pnpm run build` builds Host and Client; `pnpm run build:host` and `pnpm run build:client` build them separately. `pnpm run test` runs tests, `pnpm run test:watch` watches for changes, and `pnpm run verify` checks artifacts. `pnpm run check` builds, tests, and verifies artifacts.

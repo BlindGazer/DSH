@@ -1,0 +1,114 @@
+.page {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    width: 100%;
+    height: 100dvh;
+    min-width: 0;
+    background: var(--dsh-ui-bg-page);
+    color: var(--dsh-ui-text);
+    font-size: 14px;
+    color-scheme: light;
+
+    &[data-theme="dark"] {
+        color-scheme: dark;
+    }
+}
+
+.toolbar,
+.row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.toolbar {
+    padding: 10px 16px;
+    background: var(--dsh-ui-surface);
+    border-bottom: 1px solid var(--dsh-ui-border);
+
+    strong {
+        margin-right: auto;
+    }
+}
+
+.workspace,
+.slot {
+    min-width: 0;
+    overflow: auto;
+}
+
+.workspace:has(.control) {
+    overflow-y: scroll;
+}
+
+.page:has(.control[data-dialog="open"]) .toolbar {
+    visibility: hidden;
+}
+
+.fields fieldset {
+    margin: 0;
+    padding: 8px;
+    border: 1px solid var(--dsh-ui-border);
+    border-radius: 8px;
+}
+
+.toolbar > :not(strong) {
+    min-width: 0;
+}
+
+.mode,
+.example {
+    max-width: 100%;
+}
+
+.mode {
+    width: 185px;
+}
+
+.example {
+    width: 160px;
+}
+
+@media (max-width: 680px) {
+    .toolbar {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+
+        strong {
+            grid-column: 1 / -1;
+        }
+    }
+}
+
+.slot {
+    height: 100%;
+}
+
+// Оставляем одинаковый фон за подложкой: соседний слот начинается ниже первого экрана.
+.control,
+.settings {
+    box-sizing: border-box;
+    min-height: 100%;
+    padding: clamp(12px, 4vw, 48px);
+}
+
+.panel,
+.fields {
+    display: grid;
+    gap: 12px;
+    overflow-wrap: anywhere;
+}
+
+.panel {
+    margin: 0 auto;
+    max-width: 680px;
+    padding: 20px;
+    background: var(--dsh-ui-surface);
+    border: 1px solid var(--dsh-ui-border);
+    border-radius: 12px;
+}
+
+.row {
+    justify-content: space-between;
+}

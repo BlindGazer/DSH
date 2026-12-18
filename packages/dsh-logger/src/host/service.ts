@@ -1,6 +1,6 @@
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, rmdirSync, unlinkSync } from 'node:fs';
-import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { resolveDshHome } from '@deepseek-ai/dsh-home-paths';
 import { type DshLogger, NOOP_LOGGER } from '@kalex/dsh-logger-core';
 import type { LoggerConfig } from '../shared/index.ts';
 import { createLogger, type LoggerRuntimeOptions } from './logger.ts';
@@ -24,7 +24,7 @@ export class LoggerService {
 
     public constructor(options: LoggerServiceOptions = {}) {
         this.config = options.config ?? { enabled: false };
-        this.profilePath = options.profilePath ?? process.env.DSH_PROFILE_PATH ?? join(homedir(), '.dsh');
+        this.profilePath = options.profilePath ?? defaultProfilePath();
         this.directory = resolveLoggerPath(this.config, this.profilePath);
     }
 
@@ -81,8 +81,16 @@ export function isValidPackageName(value: string): boolean {
     return unscoped.test(value) || scoped.test(value);
 }
 
+function defaultProfilePath(): string {
+    const profile = process.env.DSH_PROFILE_PATH;
+    if (profile?.trim()) return profile;
+    // Ссылкой может быть корень DSH, но не выбранный каталог журналов.
+    const home = resolveDshHome();
+    return existsSync(home) ? realpathSync(home) : home;
+}
+
 export function resolveLoggerPath(config: LoggerConfig, profilePath?: string): string {
-    const profile = profilePath ?? process.env.DSH_PROFILE_PATH ?? join(homedir(), '.dsh');
+    const profile = profilePath ?? defaultProfilePath();
     const path = config.path ?? join(profile, 'dsh-logger');
     if (!isAbsolute(path)) throw new Error('Logger path must be absolute');
     return resolve(path);
@@ -93,7 +101,7 @@ export interface LoggerPathValidationOptions {
 }
 
 export function validateLoggerPath(path: string, profilePath?: string, options: LoggerPathValidationOptions = {}): string {
-    const profile = resolve(profilePath ?? process.env.DSH_PROFILE_PATH ?? join(homedir(), '.dsh'));
+    const profile = resolve(profilePath ?? defaultProfilePath());
     const resolved = resolveLoggerPath({ enabled: false, path }, profile);
     const profileReal = existingRealpath(profile);
     if (!options.allowOutsideProfile && !isContained(profileReal, resolved)) throw new Error('Logger path escapes profile');
@@ -131,7 +139,7 @@ export function cleanupLoggerDirectory(
     const directoryStat = lstatSync(resolved);
     if (!directoryStat.isDirectory() || directoryStat.isSymbolicLink()) return;
     const directoryReal = realpathSync(resolved);
-    const profileReal = existingRealpath(profilePath ?? process.env.DSH_PROFILE_PATH ?? join(homedir(), '.dsh'));
+    const profileReal = existingRealpath(profilePath ?? defaultProfilePath());
     if (!allowOutsideProfile && !isContained(profileReal, directoryReal)) throw new Error('Logger path escapes profile');
 
     if (protectedPath !== undefined && resolve(protectedPath) === resolved) return;
@@ -182,7 +190,9 @@ export function previewLoggerCleanup(
     const stat = lstatSync(path);
     if (!stat.isDirectory() || stat.isSymbolicLink()) return { ...result, unknown: 1, preserved: [path] };
     const controlledNames = packageNames?.map(name => `${name.replaceAll('/', '-')}.jsonl`);
-    const unchanged = protectedPath !== undefined && resolve(protectedPath) === resolve(path);
+    const directory = realpathSync(path);
+    const target = protectedPath === undefined ? undefined : canonicalTarget(protectedPath);
+    const unchanged = target !== undefined && relative(directory, target) === '';
     let controlled = 0;
     let foreign = 0;
     for (const name of readdirSync(path).toSorted()) {
@@ -198,12 +208,29 @@ export function previewLoggerCleanup(
         else foreign += 1;
         (owned && !unchanged ? result.deleted : result.preserved).push(file);
     }
-    const profile = resolve(profilePath ?? process.env.DSH_PROFILE_PATH ?? join(homedir(), '.dsh'));
-    const protectsDescendant = protectedPath !== undefined && isContained(resolve(path), resolve(protectedPath));
-    if (!unchanged && !protectsDescendant && foreign === 0 && resolve(path) !== profile && dirname(path) !== path) {
+    const profile = resolve(profilePath ?? defaultProfilePath());
+    const protectsDescendant =
+        (target !== undefined && isContained(directory, target)) ||
+        (protectedPath !== undefined && isContained(resolve(path), resolve(protectedPath)));
+    if (!protectsDescendant && foreign === 0 && resolve(path) !== profile && directory !== profile && dirname(directory) !== directory) {
         result.deleted.push(path);
     }
     return { ...result, controlled, unknown: foreign };
+}
+
+/** Новый каталог может ещё не существовать, а его родитель доступен через ссылку. */
+function canonicalTarget(path: string): string {
+    const target = resolve(path);
+    let current = target;
+    while (true) {
+        try {
+            return resolve(realpathSync(current), relative(current, target));
+        } catch (error) {
+            const parent = dirname(current);
+            if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT') || parent === current) throw error;
+            current = parent;
+        }
+    }
 }
 
 function existingRealpath(path: string): string {

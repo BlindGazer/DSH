@@ -24,10 +24,10 @@ function ProxyPluginSettingsActionContent({ t, active }: DshLocalizedSlotProps &
 
     return (
         <div className="dsh-core-root" data-theme={theme} style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <button type="button" className={proxyClasses('button')} onClick={() => proxyStore.publish({ modalOpen: true })}>
+            <button type="button" className={proxyClasses('button')} onClick={() => proxyStore.publish({ modalOpen: 'plugin' })}>
                 {t('Proxy settings')}
             </button>
-            {snap.modalOpen ? (
+            {snap.modalOpen === 'plugin' ? (
                 <ProxySettingsModal active={active} t={t} open onClose={() => proxyStore.publish({ modalOpen: false })} />
             ) : null}
         </div>

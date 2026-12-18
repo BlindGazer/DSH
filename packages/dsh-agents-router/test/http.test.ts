@@ -1,6 +1,5 @@
-import { createServer } from 'node:http';
 import { assert, test } from 'vitest';
-import { createRouterHandler } from '../src/host/api/httpRoutes.ts';
+import { routerRoutes } from '../src/host/api/httpRoutes.ts';
 
 interface ResponseBody {
     error?: string;
@@ -16,45 +15,52 @@ interface RequestOptions {
     headers?: Record<string, string>;
 }
 
-function makeHandler() {
+function makeHandler(reveal?: (signal: AbortSignal) => Promise<void>) {
     const calls: string[][] = [];
-    const handler = createRouterHandler({
-        state: async sessionId => ({ sessionId }),
-        globalSettings: async () => ({ settings: { theme: 'auto' } }),
-        saveGlobalSettings: async settings => ({ ok: true, settings }),
-        audit: async sessionId => ({ ok: true, text: `log:${sessionId}` }),
-        deleteAudit: async sessionId => ({ ok: true, sessionId }),
-        saveSettings: async (sessionId, settings) => ({ ok: true, sessionId, settings }),
-        refresh: async sessionId => ({ ok: true, sessionId }),
-        reinitialize: async sessionId => ({ ok: true, sessionId }),
-        reset: async sessionId => ({ ok: true, sessionId }),
-        diagnose: async (sessionId, filePath) => ({ ok: true, sessionId, filePath }),
-        openFile: async (sessionId, filePath) => ({ ok: true, sessionId, filePath }),
-        workset: async (...args) => {
-            calls.push(args);
-            return { ok: true };
-        }
-    });
-    return { handler, calls };
+    const lifetime = new AbortController();
+    const handler = routerRoutes(
+        {
+            state: async sessionId => ({ sessionId }),
+            globalSettings: async () => ({ settings: { theme: 'auto' } }),
+            saveGlobalSettings: async settings => ({ ok: true, settings }),
+            audit: async sessionId => ({ ok: true, text: `log:${sessionId}` }),
+            deleteAudit: async sessionId => ({ ok: true, sessionId }),
+            saveSettings: async (sessionId, settings) => ({ ok: true, sessionId, settings }),
+            refresh: async sessionId => ({ ok: true, sessionId }),
+            reinitialize: async sessionId => ({ ok: true, sessionId }),
+            reset: async sessionId => ({ ok: true, sessionId }),
+            diagnose: async (sessionId, filePath) => ({ ok: true, sessionId, filePath }),
+            openFile: async (sessionId, filePath, signal) => {
+                await reveal?.(signal);
+                return { ok: true, sessionId, filePath };
+            },
+            workset: async (...args) => {
+                calls.push(args);
+                return { ok: true };
+            }
+        },
+        lifetime.signal,
+        route => assert.fail(`Unexpected failure: ${route}`)
+    );
+    return { handler, calls, lifetime };
 }
 
-async function request(handler: ReturnType<typeof createRouterHandler>, url: string, options: RequestOptions = {}) {
-    const server = createServer(handler);
-    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-    const address = server.address();
-    if (!address || typeof address === 'string') throw new Error('test server did not bind a TCP address');
-    try {
-        const responseOptions: RequestInit = {
-            method: options.method ?? 'GET',
-            ...(options.headers ? { headers: options.headers } : {}),
+async function request(handler: ReturnType<typeof routerRoutes>, url: string, options: RequestOptions = {}) {
+    const target = new URL(`https://fixture.invalid/api${url}`);
+    const route = handler.find(item => item.path === target.pathname);
+    assert.isDefined(route);
+    const method = options.method ?? 'GET';
+    assert.include(route.methods, method);
+    const response = await route.fetch(
+        new Request(target, {
+            method,
+            headers: { host: target.host, ...options.headers },
             ...(options.body === undefined ? {} : { body: typeof options.body === 'string' ? options.body : JSON.stringify(options.body) })
-        };
-        const response = await fetch(`http://127.0.0.1:${address.port}${url}`, responseOptions);
-        const body: ResponseBody = JSON.parse(await response.text());
-        return { status: response.status, body };
-    } finally {
-        await new Promise<void>((resolve, reject) => server.close(error => (error ? reject(error) : resolve())));
-    }
+        })
+    );
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    const body: ResponseBody = JSON.parse(await response.text());
+    return { status: response.status, body };
 }
 
 test('serves state and validates mutating route bodies', async () => {
@@ -94,6 +100,31 @@ test('serves state and validates mutating route bodies', async () => {
     });
     assert.equal(added.status, 200);
     assert.deepEqual(calls, [['s-1', 'add', 'src/a.js']]);
+});
+
+test.each(['request', 'unload'])('cancels an in-flight reveal on %s cancellation', async source => {
+    const started = Promise.withResolvers<AbortSignal>();
+    const { handler, lifetime } = makeHandler(
+        signal =>
+            new Promise((_resolve, reject) => {
+                started.resolve(signal);
+                signal.addEventListener('abort', () => reject(new Error('cancelled')), { once: true });
+            })
+    );
+    const route = handler.find(item => item.path === '/api/agents-router/open-file');
+    assert.isDefined(route);
+    const client = new AbortController();
+    const pending = route.fetch(
+        new Request(`https://fixture.invalid${route.path}`, {
+            method: 'POST',
+            signal: client.signal,
+            body: JSON.stringify({ sessionId: 's-1', path: 'rule.md' })
+        })
+    );
+    const signal = await started.promise;
+    (source === 'request' ? client : lifetime).abort();
+    assert.isTrue(signal.aborted);
+    assert.equal((await pending).status, 499);
 });
 
 test('rejects cross-origin calls and oversized or malformed JSON', async () => {

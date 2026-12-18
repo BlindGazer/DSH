@@ -3,14 +3,7 @@ import { runInNewContext } from 'node:vm';
 import { assert, test } from 'vitest';
 
 type RuntimeValue =
-    | string
-    | boolean
-    | number
-    | symbol
-    | RuntimeObject
-    | RuntimeValue[]
-    | ((...args: never[]) => RuntimeValue | undefined)
-    | undefined;
+    string | boolean | number | symbol | RuntimeObject | RuntimeValue[] | ((...args: never[]) => RuntimeValue | undefined) | undefined;
 interface RuntimeObject {
     [key: string]: RuntimeValue;
 }
@@ -20,11 +13,12 @@ interface RuntimeClient {
 }
 interface ModuleRegistration {
     id: string;
+    meta(): { stylesheets: Record<string, { text(context: { asset(path: string): string }): string }> };
     factory(load: (id: string) => RuntimeObject): RuntimeClient;
 }
 interface PackageManifest {
     name: string;
-    dependencies: { react?: string; 'react-compiler-runtime'?: string };
+    peerDependencies?: Record<string, string>;
     dsh: { client: { inject: string[] } };
 }
 function mockReactComponent(): RuntimeValue {
@@ -54,6 +48,8 @@ const asElement = (value: RuntimeValue): RenderedElement => {
     throw new Error('expected a rendered element');
 };
 
+const useTheme = (select: (value: RuntimeObject) => RuntimeValue) => select({ active: { colorScheme: 'light' } });
+
 interface SlotRegistration {
     id?: string;
     name?: string;
@@ -67,19 +63,9 @@ test('client bundle registers under the package name expected by the host', asyn
     const root = new URL('../', import.meta.url);
     const pkg = JSON.parse(await readFile(new URL('package.json', root), 'utf8')) as PackageManifest;
     const source = await readFile(new URL('lib/client.js', root), 'utf8');
-    const styles = await readFile(new URL('lib/dsh-agents-router.css', root), 'utf8');
-    assert.equal(pkg.dependencies.react, '^18.0.0 || ^19.0.0', 'React 18 and 19 must be supported');
-    assert.equal(pkg.dependencies['react-compiler-runtime'], '^1.0.0', 'React Compiler runtime must be installed with the package');
-    assert.ok(source.includes('e("react")'), 'React must be resolved from the host runtime');
-    assert.ok(source.includes('e("react/jsx-runtime")'), 'React JSX runtime must be resolved from the host runtime');
-    assert.ok(source.includes('memo_cache_sentinel'), 'React Compiler optimization must remain enabled');
-    assert.match(styles, /\.ar-tabs\{[^}]*display:inline-flex/);
-    assert.match(styles, /\.ar-tabs\{[^}]*width:max-content/);
-    assert.match(styles, /\.ar-tabs\{[^}]*max-width:100%/);
-    assert.match(styles, /\.ar-tabs\{[^}]*padding:5px 6px/);
-    assert.match(styles, /\.ar-tabs button\.selected,[^}]*border-color:var\(--ar-border\)/);
-    assert.ok(source.includes('`ar-tabs`'));
-    assert.ok(source.includes('ar-tab-btn'));
+    const stylesheetPath = 'lib/dsh-agents-router.css';
+    assert.equal(pkg.peerDependencies?.react, undefined);
+    assert.equal(pkg.peerDependencies?.['react-dom'], undefined);
     assert.ok(!source.includes('"aria-selected"'));
     assert.ok(source.includes('rootInstructionFileNames'));
     assert.ok(source.includes('instructionDirectoryNames'));
@@ -90,6 +76,7 @@ test('client bundle registers under the package name expected by the host', asyn
     assert.ok(pkg.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-renderer'));
     assert.ok(pkg.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-plugin-manager'));
     assert.ok(pkg.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-slots'));
+    assert.ok(pkg.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-theme'));
     const registrations: ModuleRegistration[] = [];
     runInNewContext(source, {
         window: {
@@ -103,13 +90,22 @@ test('client bundle registers under the package name expected by the host', asyn
     const registration = registrations[0];
     assert.ok(registration);
     assert.equal(registration.id, pkg.name);
+    const { stylesheets } = registration.meta();
+    assert.deepEqual(Object.keys(stylesheets), [stylesheetPath]);
+    const stylesheet = stylesheets[stylesheetPath];
+    assert.ok(stylesheet);
+    const styles = stylesheet.text({ asset: path => path });
+    assert.equal(styles, await readFile(new URL(stylesheetPath, root), 'utf8'));
+    assert.match(styles, /--dsh-ui-accent\s*:/);
     const moduleRequests = new Set<string>();
-    const stateValues: RuntimeValue[] = [{ theme: 'auto', pollingIntervalMs: 3000, globalLogging: false }, '', '', false];
+    const stateValues: RuntimeValue[] = [{ theme: 'dark', pollingIntervalMs: 3000, globalLogging: false }, '', '', false];
     let stateIndex = 0;
+    let memoCalls = 0;
     const reactInternals = {
-        ReactCurrentDispatcher: {
-            current: {
-                useMemoCache: (size: number) => Array.from({ length: size }, () => Symbol.for('react.memo_cache_sentinel'))
+        H: {
+            useMemoCache(size: number) {
+                memoCalls++;
+                return Array.from({ length: size }, () => Symbol.for('react.memo_cache_sentinel'));
             }
         }
     };
@@ -124,11 +120,13 @@ test('client bundle registers under the package name expected by the host', asyn
         if (id === 'react-dom') return { createPortal: (children: RuntimeValue) => children };
         assert.equal(id, 'react');
         return {
-            __SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED: reactInternals,
+            __CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE: reactInternals,
             Component: mockReactComponent,
-            createContext: (value: RuntimeValue) => ({ Provider: 'context-provider', value }),
+            createContext: () => (props: RuntimeObject) => props.children,
+            useContext: () => 'light',
             useState: (initial?: RuntimeValue) => [initial === undefined ? stateValues[stateIndex++] : initial, () => {}],
             useEffect: () => {},
+            useLayoutEffect: () => {},
             useCallback: <Callback extends (...args: never[]) => RuntimeValue>(callback: Callback) => callback,
             useSyncExternalStore: (_subscribe: (callback: () => void) => () => void, getSnapshot: () => RuntimeValue) => getSnapshot(),
             useMemo: <Value>(fn: () => Value) => fn(),
@@ -196,32 +194,29 @@ test('client bundle registers under the package name expected by the host', asyn
     assert.equal(mainTab.label(), 'Маршрутизатор');
     language = 'en';
     assert.equal(actionTab.id, 'agents-router-settings-action');
-    assert.equal(Boolean(actionTab.component({ t: translate, subject: { kind: 'bundle', pkg: { name: '@other/plugin' } } })), false);
-    const rowAction = actionTab.component({ t: translate, subject: { kind: 'row', pkg: { name: pkg.name } } });
+    const renderAction = (kind: string, name: string) => {
+        const provider = actionTab.component({ t: translate, useTheme, subject: { kind, pkg: { name } } }) as RuntimeObject;
+        const child = (provider.props as RuntimeObject).children as RuntimeObject;
+        const render = child.tag as (props: RuntimeObject) => RuntimeValue;
+        return render(child.props as RuntimeObject);
+    };
+    assert.isUndefined(renderAction('bundle', '@other/plugin'));
+    const rowAction = renderAction('row', pkg.name);
     assert.ok(rowAction);
     const rowActionChildren = (rowAction as RuntimeObject).props as RuntimeObject;
-    const settingsAction = asElement((rowActionChildren.children as RuntimeValue[])[0]);
-    assert.equal(settingsAction.tag, 'button');
-    const actionChildren = settingsAction.props.children as RuntimeValue[];
-    assert.equal(actionChildren[1], 'Settings');
+    const action = (rowActionChildren.children as RuntimeValue[])[0];
     assert.equal(settingsTab.id, 'agents-router-global-settings');
     assert.equal(settingsTab.key, pkg.name);
-    const view = asElement(settingsTab.component({ t: translate }));
+    const view = asElement(settingsTab.component({ t: translate, useTheme }));
     assert.equal(view.tag, 'div');
+    assert.equal(view.props['data-theme'], 'dark', 'Router preference overrides the light shell');
     assert.match(String(view.props.className), /\bar-settings-root\b/);
-    const [styleValue, cardValue] = view.props.children as RuntimeValue[];
-    const style = asElement(styleValue);
-    const layout = asElement(cardValue);
+    const layout = asElement(view.props.children);
     assert.isUndefined(layout.props['data-theme']);
-    const card = asElement((layout.props.children as RuntimeValue[])[1]);
-    assert.equal(style.tag, 'style');
-    assert.match(style.props.children as string, /\.ar-settings-row\{/);
-    assert.match(style.props.children as string, /\.ar-settings-jump\{[^}]*height:28px/);
-    assert.match(style.props.children as string, /\.ar-settings-switch\{[^}]*width:36px;height:20px/);
-    assert.match(style.props.children as string, /\.ar-settings-modal-backdrop\{[^}]*position:fixed/);
-    assert.match(style.props.children as string, /--dsh-ui-accent/);
+    const card = asElement(layout.props.children);
     assert.equal(card.tag, 'section');
-    assert.equal(card.props.className, 'ar-settings-card');
+    assert.equal(card.props.id, 'agents-router-global-settings');
+    assert.include(styles, `.${String(card.props.className)}{`);
     const nodes: RenderedElement[] = [];
     const visit = (value: RuntimeValue): void => {
         if (Array.isArray(value)) {
@@ -235,7 +230,23 @@ test('client bundle registers under the package name expected by the host', asyn
         }
     };
     visit(card);
-    assert.equal(nodes.filter(node => node.props.className === 'ar-settings-row').length, 3);
+    const form = nodes.find(node => node.tag === 'form');
+    assert.ok(form);
+    const [row] = form.props.children as RenderedElement[];
+    assert.ok(row?.props.className);
+    assert.equal(nodes.filter(node => node.props.className === row.props.className).length, 3);
+    assert.include(styles, `.${String(row.props.className)}{`);
+    nodes.length = 0;
+    visit(asElement(action));
+    const gear = nodes.find(node => node.tag === 'button');
+    assert.ok(gear);
+    const small = String(gear.props.className)
+        .split(' ')
+        .find(name => name.includes('dsh-btn-sm'));
+    assert.ok(small && small !== 'dsh-btn-sm');
+    assert.equal(asElement(gear.props.children).tag, 'svg');
+    assert.include(styles, `.${small}{`);
+    assert.ok(memoCalls > 0, 'Compiled components must use the shared React dispatcher');
     for (const dispose of disposers) dispose();
     assert.equal(dictionaries.size, 0);
 });

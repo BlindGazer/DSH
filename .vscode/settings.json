@@ -1,0 +1,7 @@
+{
+    "biome.enabled": true,
+    "biome.configurationPath": "configs/biome.json",
+    "biome.inlineConfig": {
+        "root": true
+    }
+}

@@ -1,54 +1,36 @@
 # Установка и команды
 
-## Требования
+Требуется DSH `>=0.3.0-rc.2`. Перед обновлением проверьте [требования CLI и порядок обновления](../../../README.md#обновление-и-откат). После включения откройте **Плагины** и выберите карточку Workspace Manager. Для операций с worktree на машине DSH Host нужен Git и репозиторий с хотя бы одним коммитом.
 
-- Node.js и pnpm (для сборки из исходников).
-- Установленный DSH Desktop (профиль `desktop`), версия >= 0.2.2-rc.5.
+## Из релиза GitHub
 
-## Установка из GitHub через DSH CLI
+Используйте ссылку ниже, только если последний стабильный релиз GitHub содержит архив `.tgz` этого плагина. В релизе `1.0.0` архива нет; установите плагин из [локальной сборки](#из-локальной-копии).
 
-```powershell
-dsh plugin --profile desktop add github:BlindGazer/DSH#path:packages/dsh-workspace-manager
-```
+**DSH Desktop:** откройте **Плагины** > **Добавить плагин**, вставьте `https://github.com/BlindGazer/DSH/releases/latest/download/dsh-workspace-manager.tgz`, нажмите **Установить**, затем **Включить сейчас**. Если приложение попросит перезапустить DSH, сделайте это. См. также [общие инструкции](../../../README.md#установка).
 
-## Установка через pnpm
-
-Выполните из каталога профиля DSH Desktop:
+**Отдельный CLI-профиль** (например, `web`):
 
 ```powershell
-Set-Location "$env:USERPROFILE/.dsh/profiles/desktop"
-pnpm add github:BlindGazer/DSH#path:packages/dsh-workspace-manager
+dsh plugin --profile web add https://github.com/BlindGazer/DSH/releases/latest/download/dsh-workspace-manager.tgz
 ```
 
-## Установка из локальной папки (рекомендуется для разработки)
+## Из локальной копии
+
+Из корня репозитория установите зависимости и соберите пакет:
 
 ```powershell
-dsh plugin --profile desktop add C:\git\DSH\packages\dsh-workspace-manager
+pnpm install
+pnpm --filter @kalex/dsh-workspace-manager build
 ```
 
-## Доступные команды
+**DSH Desktop:** повторите шаги выше, но в то же поле вставьте абсолютный путь к каталогу собранного пакета, например `C:/git/DSH/packages/dsh-workspace-manager`.
 
-Выполняйте команды из каталога `packages/dsh-workspace-manager`:
+**Отдельный CLI-профиль:**
 
-```bash
-# Сборка плагина (Host + Client)
-pnpm run build
-
-# Сборка только клиентской части
-pnpm run build:client
-
-# Сборка только серверной части
-pnpm run build:host
-
-# Запуск модульных тестов
-pnpm run test
-
-# Проверка типов
-pnpm run typecheck
-
-# Проверка клиентского бандла
-pnpm run verify
-
-# Полная проверка: сборка + тесты + verify
-pnpm run check
+```powershell
+dsh plugin --profile web add C:/git/DSH/packages/dsh-workspace-manager
 ```
+
+## Команды пакета
+
+Из каталога пакета: `pnpm run build` собирает Host и Client, `pnpm run build:host` и `pnpm run build:client` собирают их по отдельности. `pnpm run test` запускает тесты, `pnpm run typecheck` проверяет типы, `pnpm run verify` проверяет клиентский бандл. `pnpm run check` выполняет сборку, тесты и проверку бандла.

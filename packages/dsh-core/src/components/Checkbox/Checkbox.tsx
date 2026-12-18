@@ -1,6 +1,7 @@
 import type { ChangeEvent } from 'react';
 
 import { TestId } from '../../constants/testId.ts';
+import styles from '../../theme/coreStyles.module.scss';
 import { cx } from '../../utils/classNames.ts';
 
 export interface CheckboxProps {
@@ -19,7 +20,7 @@ export function Checkbox({ checked, onChange, disabled = false, id, className }:
     return (
         <input
             type="checkbox"
-            className={cx('dsh-checkbox', className)}
+            className={cx(styles['dsh-checkbox'], className)}
             data-testid={TestId.Common.Checkbox}
             checked={checked}
             disabled={disabled}

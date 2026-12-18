@@ -1,9 +1,9 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { testTempDir } from '../../test-temp.ts';
 import { join, posix } from 'node:path';
 import { expect, onTestFinished, test, vi } from 'vitest';
-import { inspectWorktreeRepository, prepareWorktree } from '../src/host/services/WorktreeService.ts';
+import { deleteWorktree, inspectWorktreeRepository, prepareWorktree, worktreeFailureDetails } from '../src/host/services/WorktreeService.ts';
 
 function git(path: string, ...args: string[]): string {
     return execFileSync('git', ['-C', path, '-c', 'core.hooksPath=/dev/null', '-c', 'core.autocrlf=false', ...args], {
@@ -17,7 +17,7 @@ function git(path: string, ...args: string[]): string {
 }
 
 function fixture() {
-    const root = realpathSync(mkdtempSync(join(tmpdir(), 'dsh-worktree-')));
+    const root = realpathSync(mkdtempSync(join(testTempDir(), 'dsh-worktree-')));
     onTestFinished(() => rmSync(root, { recursive: true }));
     const repo = join(root, 'repo');
     mkdirSync(repo);
@@ -38,6 +38,119 @@ function commit(repo: string, content: string): string {
 }
 
 const writable = () => {};
+
+test('creates a worktree from a remote-tracking ref instead of a same-named local branch', async () => {
+    const { repo, basePath } = fixture();
+    const remoteTip = commit(repo, 'remote');
+    commit(repo, 'local');
+    git(repo, 'branch', 'origin/main');
+    git(repo, 'update-ref', 'refs/remotes/origin/main', remoteTip);
+    git(repo, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main');
+    git(repo, 'update-ref', 'refs/remotes/upstream/main', remoteTip);
+
+    expect((await inspectWorktreeRepository(repo)).remoteBranches).toStrictEqual(['origin/main', 'upstream/main']);
+    const target = await prepareWorktree(repo, {
+        mode: 'new', sourceBranch: 'origin/main', sourceRemote: true, branch: 'feature', basePath, folderName: 'feature'
+    }, writable);
+    expect(git(target, 'rev-parse', 'HEAD')).toBe(remoteTip);
+});
+
+test('creates a local tracking branch for an origin selection in existing mode', async () => {
+    const { repo, basePath } = fixture();
+    const tip = commit(repo, 'origin');
+    git(repo, 'remote', 'add', 'origin', '.');
+    git(repo, 'update-ref', 'refs/remotes/origin/topic/release', tip);
+    commit(repo, 'main');
+    const selection = { mode: 'existing', branch: 'topic/release', originBranch: 'origin/topic/release', basePath, folderName: 'release' } as const;
+
+    const target = await prepareWorktree(repo, selection, writable);
+
+    expect(git(target, 'symbolic-ref', '--short', 'HEAD')).toBe('topic/release');
+    expect(git(target, 'rev-parse', 'HEAD')).toBe(tip);
+    expect(git(target, 'rev-parse', '--symbolic-full-name', '@{upstream}')).toBe('refs/remotes/origin/topic/release');
+    await expect(prepareWorktree(repo, { ...selection, folderName: 'duplicate' }, writable)).rejects.toMatchObject({ code: 'branchExists' });
+});
+
+test('merges the source into main before deleting the linked worktree and branch', async () => {
+    const { repo, basePath } = fixture();
+    commit(repo, 'base');
+    const path = await prepareWorktree(repo, { mode: 'new', sourceBranch: 'main', branch: 'feature', basePath, folderName: 'feature' }, writable);
+    const tip = commit(path, 'feature');
+    git(repo, 'branch', 'stale');
+    git(repo, 'branch', '--set-upstream-to=stale', 'feature');
+
+    const sibling = join(basePath, 'sibling');
+    git(repo, 'worktree', 'add', '--detach', sibling, 'main');
+    const result = await deleteWorktree(repo, { worktreePath: path, expectedBranch: 'feature', mergeInto: 'main', deleteBranch: true }, writable);
+    expect((await inspectWorktreeRepository(repo)).deletableCheckouts).toStrictEqual([{ path: sibling, branch: null }]);
+
+    expect(result).toStrictEqual({ worktreeRemoved: true, branchDeleted: true, warnings: [] });
+    expect(existsSync(path)).toBe(false);
+    expect(git(repo, 'branch', '--list', 'feature')).toBe('');
+    expect(git(repo, 'rev-parse', 'HEAD')).toBe(tip);
+});
+
+test('reports branch deletion failure after removing the folder without forcing branch deletion', async () => {
+    const { repo, basePath } = fixture();
+    commit(repo, 'base');
+    const path = await prepareWorktree(repo, { mode: 'new', sourceBranch: 'main', branch: 'feature', basePath, folderName: 'feature' }, writable);
+    const tip = commit(path, 'feature');
+
+    const diagnostics: Record<string, string | number>[] = [];
+    const result = await deleteWorktree(path, { worktreePath: path, expectedBranch: 'feature', deleteBranch: true }, writable,
+        (code, error) => diagnostics.push({ code, ...worktreeFailureDetails(error) }));
+    expect(diagnostics).toStrictEqual([{ code: 'branchDeleteFailed', errorType: 'gitFailed', command: 'branch -d', status: 1, reason: 'branch-not-fully-merged' }]);
+
+    expect(result).toStrictEqual({ worktreeRemoved: true, branchDeleted: false, warnings: ['branchDeleteFailed'] });
+    expect(existsSync(path)).toBe(false);
+    expect(git(repo, 'rev-parse', 'feature')).toBe(tip);
+});
+
+test('aborts conflicting merges and keeps the source folder and branch', async () => {
+    const { repo, basePath } = fixture();
+    commit(repo, 'base');
+    const path = await prepareWorktree(repo, { mode: 'new', sourceBranch: 'main', branch: 'feature', basePath, folderName: 'feature' }, writable);
+    const tip = commit(path, 'feature');
+    const main = commit(repo, 'main');
+
+    await expect(deleteWorktree(path, { worktreePath: path, expectedBranch: 'feature', mergeInto: 'main', deleteBranch: true }, writable)).rejects.toMatchObject({ code: 'mergeConflict' });
+
+    expect(existsSync(path)).toBe(true);
+    expect(git(repo, 'rev-parse', 'feature')).toBe(tip);
+    expect(git(repo, 'rev-parse', 'HEAD')).toBe(main);
+    expect(git(repo, 'status', '--porcelain')).toBe('');
+});
+
+test('does not remove the primary, a changed attachment, or a dirty linked worktree', async () => {
+    const { repo, basePath } = fixture();
+    commit(repo, 'base');
+    const path = await prepareWorktree(repo, { mode: 'new', sourceBranch: 'main', branch: 'feature', basePath, folderName: 'feature' }, writable);
+    writeFileSync(join(path, 'untracked'), 'keep');
+
+    await expect(deleteWorktree(repo, { worktreePath: repo, expectedBranch: 'main' }, writable)).rejects.toMatchObject({ code: 'primaryWorktree' });
+    await expect(deleteWorktree(path, { worktreePath: path, expectedBranch: null }, writable)).rejects.toMatchObject({ code: 'worktreeChanged' });
+    await expect(deleteWorktree(path, { worktreePath: path, expectedBranch: 'feature' }, writable)).rejects.toMatchObject({ code: 'worktreeDirty' });
+    expect(readFileSync(join(path, 'untracked'), 'utf8')).toBe('keep');
+});
+
+test('merges into an unoccupied local branch without switching the primary checkout', async () => {
+    const { repo, basePath } = fixture();
+    const main = commit(repo, 'base');
+    git(repo, 'branch', 'destination');
+    const path = await prepareWorktree(repo, { mode: 'new', sourceBranch: 'main', branch: 'feature', basePath, folderName: 'feature' }, writable);
+    const tip = commit(path, 'feature');
+
+    const check = vi.fn<(directory: string) => void>();
+    await deleteWorktree(path, { worktreePath: path, expectedBranch: 'feature', mergeInto: 'destination', deleteBranch: true }, check);
+    const merge = check.mock.calls.flat().find(directory => directory.startsWith(join(testTempDir(), 'dsh-worktree-merge-')));
+    expect(merge).toBeDefined();
+    if (merge) expect(existsSync(merge)).toBe(false);
+
+    expect(existsSync(path)).toBe(false);
+    expect(git(repo, 'rev-parse', 'HEAD')).toBe(main);
+    expect(git(repo, 'rev-parse', 'destination')).toBe(tip);
+    expect((await inspectWorktreeRepository(repo)).checkouts).toStrictEqual([{ path: repo, branch: 'main' }]);
+});
 
 test('creates from an exact local branch even if its name collides with a tag', async () => {
     const { repo, basePath } = fixture();
@@ -68,8 +181,13 @@ test('checks out a local branch with a literal refs/heads prefix and opens it wi
     const target = await prepareWorktree(repo, { mode: 'existing', branch: 'refs/heads/ordinary', basePath, folderName: 'linked' }, writable);
 
     expect(git(target, 'symbolic-ref', 'HEAD')).toBe('refs/heads/refs/heads/ordinary');
+    expect((await inspectWorktreeRepository(repo)).deletableCheckouts).toStrictEqual([{ path: target, branch: 'refs/heads/ordinary' }]);
+    mkdirSync(join(repo, 'subdir'));
+    expect((await inspectWorktreeRepository(join(repo, 'subdir'))).deletableCheckouts).toBeUndefined();
     expect(await inspectWorktreeRepository(target)).toStrictEqual({
         currentBranch: 'refs/heads/ordinary',
+        isLinkedWorktree: true,
+        remoteBranches: [],
         defaultBasePath: join(target, '.worktrees'),
         branches: ['main', 'ordinary', 'refs/heads/ordinary'],
         occupiedBranches: ['main', 'refs/heads/ordinary'],
@@ -100,6 +218,8 @@ test('checks permissions on the separate Git directory of a linked source before
 
 test('recognizes detached, unborn, non-repository and stale checkout states', async () => {
     const { repo, root, basePath } = fixture();
+    // Git не должен продолжать поиск репозитория выше тестовой папки.
+    writeFileSync(join(root, '.git'), 'gitdir: ./missing\n');
     await expect(inspectWorktreeRepository(root)).rejects.toMatchObject({ code: 'notRepository' });
     await expect(inspectWorktreeRepository(repo)).rejects.toMatchObject({ code: 'noCommits' });
     commit(repo, 'main');

@@ -136,7 +136,7 @@
 .modalBackdrop {
     position: fixed;
     inset: 0;
-    z-index: 9999;
+    z-index: 1000;
     background: var(--dsh-ui-backdrop);
     display: flex;
     align-items: center;
@@ -214,6 +214,20 @@
     border: 1px solid var(--dsh-ui-border);
     background: var(--dsh-ui-elevated);
 }
+.providerDetails {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.providerTitle {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.providerName {
+    min-width: 0;
+    font-weight: 600;
+    font-size: 13px;
+}
 .form {
     display: flex;
     flex-direction: column;
@@ -222,6 +236,33 @@
     border-radius: 10px;
     border: 1px solid var(--dsh-ui-border-strong);
     background: var(--dsh-ui-surface);
+}
+.profileEditorTitle {
+    font-weight: 600;
+    font-size: 13px;
+    overflow-wrap: anywhere;
+}
+.profileTest {
+    padding-top: 8px;
+    border-top: 1px solid var(--dsh-ui-border);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+.profileTestRow,
+.profileEditorActions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+.profileTestInput {
+    flex: 1 1 12rem;
+    min-width: 0;
+}
+.profileEditorActions {
+    justify-content: flex-end;
+    margin-top: 4px;
 }
 .grid {
     display: grid;

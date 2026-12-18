@@ -107,6 +107,53 @@ describe('dsh-proxy-provider hostUtils', () => {
         expect(resources[1]?.destroy).toHaveBeenCalledOnce();
     });
 
+    it('releases a changed dispatcher even if no more requests arrive for that profile', async () => {
+        const resource = { destroy: vi.fn(async () => {}) };
+        const manager = new DispatcherManager(async () => resource);
+        const profile: ProxyProfile = {
+            id: 'work',
+            name: 'Work',
+            protocol: 'http',
+            host: 'proxy.test',
+            port: 8080,
+            ignoreSslErrors: false
+        };
+        await manager.getDispatcher(profile);
+        await manager.syncProfiles([{ ...profile, name: 'New label' }]);
+        expect(resource.destroy).not.toHaveBeenCalled();
+        await manager.syncProfiles([{ ...profile, port: 8081 }]);
+        expect(resource.destroy).toHaveBeenCalledOnce();
+        await manager.closeAll();
+        expect(resource.destroy).toHaveBeenCalledOnce();
+    });
+
+    it('does not destroy a newer dispatcher while an earlier change drains', async () => {
+        const started = Promise.withResolvers<void>();
+        const drain = Promise.withResolvers<void>();
+        const slow = () => {
+            started.resolve();
+            return drain.promise;
+        };
+        const old = { close: vi.fn(slow), destroy: vi.fn(slow) };
+        const next = { destroy: vi.fn(async () => {}) };
+        const manager = new DispatcherManager(async p => (p.id === 'old' ? old : next));
+        const profile: ProxyProfile = { id: 'old', name: 'Old', protocol: 'http', host: 'proxy.test', port: 8080, ignoreSslErrors: false };
+        const other = { ...profile, id: 'other' };
+        await manager.getDispatcher(profile);
+        const first = manager.syncProfiles([{ ...profile, port: 8081 }, other]);
+        await started.promise;
+        const changed = { ...other, port: 8082 };
+        await manager.syncProfiles([changed]);
+        await manager.getDispatcher(changed);
+        drain.resolve();
+        await first;
+        expect(next.destroy).not.toHaveBeenCalled();
+        expect(old.close).toHaveBeenCalledOnce();
+        expect(old.destroy).not.toHaveBeenCalled();
+        await manager.closeAll();
+        expect(next.destroy).toHaveBeenCalledOnce();
+    });
+
     it('coalesces concurrent dispatcher requests for one profile', async () => {
         const resource = { destroy: vi.fn(async () => {}) };
         let releaseCreation = (_resource: typeof resource) => {};

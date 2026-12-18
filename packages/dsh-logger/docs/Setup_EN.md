@@ -1,32 +1,36 @@
 # Setup and commands
 
-The plugin requires DSH `>=0.2.2-rc.5`. To install it in Desktop:
+Requires DSH `>=0.3.0-rc.2`. Before upgrading, check the [CLI requirements and upgrade steps](../../../docs/README_EN.md#upgrade-and-rollback).
+
+## From a GitHub release
+
+Use the URL below only if the latest stable GitHub release includes this plugin's `.tgz` archive. Release `1.0.0` has no such archive; install from a [local build](#from-a-local-checkout) instead.
+
+In DSH Desktop, open **Plugins**, select **Add plugin**, and enter `https://github.com/BlindGazer/DSH/releases/latest/download/dsh-logger.tgz` as the source. Click **Install**, then **Enable now**. Restart DSH if prompted. Enabling the plugin does not turn on logging automatically: turn it on separately in [DSH logger settings](Examples_EN.md).
+
+For a CLI-managed profile, use the command below. `web` is an example profile name, not the DSH Desktop profile.
 
 ```powershell
-dsh plugin --profile desktop add github:BlindGazer/DSH#path:packages/dsh-logger
+dsh plugin --profile web add https://github.com/BlindGazer/DSH/releases/latest/download/dsh-logger.tgz
 ```
 
-Alternatively, run pnpm from the Desktop profile directory:
+## From a local checkout
 
-```powershell
-pnpm add github:BlindGazer/DSH#path:packages/dsh-logger
-```
+Install dependencies and build the package from the checkout root. For local development, also run the tests and checks:
 
-For local development, install dependencies and build the package from the monorepo root:
-
-```powershell
+```sh
 pnpm install
 pnpm --filter @kalex/dsh-logger build
 pnpm --filter @kalex/dsh-logger test
 pnpm check
 ```
 
-Then point DSH to the built package in your checkout:
+The package tests read build artifacts, so run `build` before `test`. For a local build, enter the absolute path to the package directory in the same field instead of the archive URL and follow the same steps to enable the plugin. For the CLI, use the command below with the path to your checkout:
 
 ```powershell
-dsh plugin --profile desktop add C:\git\DSH\packages\dsh-logger
+dsh plugin --profile web add C:\git\DSH\packages\dsh-logger
 ```
 
-The package tests read build artifacts, so run `build` first. Restart DSH if it is still using the previous version after an update.
+Restart DSH if it still uses the previous version after an update.
 
-[Settings](Examples_EN.md) | [Russian](Setup.md)
+[Settings](Examples_EN.md) | [Русский](Setup.md)

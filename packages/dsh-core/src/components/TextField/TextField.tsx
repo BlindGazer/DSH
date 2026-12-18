@@ -1,5 +1,6 @@
 import type { ChangeEvent, InputHTMLAttributes } from 'react';
 
+import styles from '../../theme/coreStyles.module.scss';
 import { cx } from '../../utils/classNames.ts';
 import { FieldError } from '../FieldError/FieldError.tsx';
 
@@ -9,6 +10,7 @@ export interface TextFieldProps {
     readonly onChange: (value: string) => void;
     readonly placeholder?: string;
     readonly disabled?: boolean;
+    readonly required?: boolean;
     readonly type?: InputHTMLAttributes<HTMLInputElement>['type'];
     readonly className?: string;
     readonly id?: string;
@@ -38,13 +40,14 @@ export function TextField(props: TextFieldProps) {
     const input = (
         <input
             type={type}
-            className={cx('dsh-input', size === 'small' && 'dsh-input-sm', className)}
+            className={cx(styles['dsh-input'], size === 'small' && styles['dsh-input-sm'], className)}
             data-size={size}
             data-invalid={error ? true : undefined}
             value={value}
             onChange={handleChange}
             placeholder={placeholder}
             disabled={disabled}
+            required={props.required}
             id={id}
             maxLength={maxLength}
             autoComplete={autoComplete}
@@ -52,7 +55,7 @@ export function TextField(props: TextFieldProps) {
         />
     );
     return Object.hasOwn(props, 'error') ? (
-        <span className="dsh-text-field-validation">
+        <span className={styles['dsh-text-field-validation']}>
             {input}
             <FieldError error={error} />
         </span>

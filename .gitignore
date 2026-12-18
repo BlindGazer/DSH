@@ -1,9 +1,13 @@
 # build/packages
 **/node_modules/
+/packages/*/lib/
 coverage/
 .DS_Store
 .pnpm-store/
 Thumbs.db
+
+# Repository-local temporary files and test data
+/.temp/
 
 # logs
 *.log
@@ -19,4 +23,4 @@ artifacts/
 **/*.tsbuildinfo
 
 # git workflow
-.worktrees
+.worktrees/

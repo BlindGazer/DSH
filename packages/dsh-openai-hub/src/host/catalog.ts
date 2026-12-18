@@ -4,7 +4,8 @@ import type { CodexModel } from './provider.ts';
 import { createCodexProvider } from './provider.ts';
 import { readUsageJson } from './usage.ts';
 
-export const CATALOG_URL = 'https://chatgpt.com/backend-api/codex/models?client_version=0.116.0';
+export const CATALOG_URL = 'https://chatgpt.com/backend-api/codex/models';
+const CodexReleaseSchema = z.object({ version: z.string().regex(/^\d+\.\d+\.\d+$/) });
 const IdSchema = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._/-]{0,199}$/);
 const EntrySchema = z
     .object({
@@ -49,7 +50,17 @@ export async function requestCatalog(
     fetchImpl = globalThis.fetch,
     report?: (diagnostic: CatalogDiagnostic) => void
 ): Promise<CodexModel[]> {
-    const response = await fetchImpl(CATALOG_URL, {
+    const release = await fetchImpl('https://registry.npmjs.org/@openai%2fcodex/latest', {
+        credentials: 'omit',
+        redirect: 'error',
+        signal: AbortSignal.timeout(5000)
+    });
+    if (!release.ok) {
+        await release.body?.cancel().catch(() => undefined);
+        throw new Error('OpenAI Hub Codex version lookup failed');
+    }
+    const { version } = CodexReleaseSchema.parse(await readUsageJson(release));
+    const response = await fetchImpl(`${CATALOG_URL}?client_version=${version}`, {
         headers: { Authorization: `Bearer ${credential.access}`, 'chatgpt-account-id': credential.accountId, Accept: 'application/json' },
         redirect: 'error',
         signal: AbortSignal.timeout(10000)

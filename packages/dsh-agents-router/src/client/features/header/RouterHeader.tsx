@@ -1,6 +1,7 @@
-import { Tooltip } from '@kalex/dsh-core';
+import { cx, Tooltip } from '@kalex/dsh-core';
 import type React from 'react';
 import type { RouterPostBody, RouterStateResponse } from '../../../shared/models/RouterModels.ts';
+import styles from '../../app/routerStyles.module.scss';
 
 export interface RouterHeaderProps {
     data: RouterStateResponse;
@@ -26,33 +27,37 @@ export function RouterHeader({
     onSettings
 }: RouterHeaderProps): React.JSX.Element {
     return (
-        <header className="ar-header">
-            <div className="ar-header-title">
-                <Tooltip className="ar-muted ar-header-project" content={data.projectRoot} triggerElement="span">
+        <header className={styles.header}>
+            <div className={styles.headerTitle}>
+                <Tooltip className={cx(styles.muted, styles.headerProject)} content={data.projectRoot} triggerElement="span">
                     {data.projectRoot}
                 </Tooltip>
                 <h1>
-                    {t('router')} <span className="ar-muted">{data.sessionId}</span>
+                    {t('router')} <span className={styles.muted}>{data.sessionId}</span>
                 </h1>
-                <span className="ar-muted">{data.status === 'idle' ? t('idle') : t('running')}</span>
+                <span className={styles.muted}>{data.status === 'idle' ? t('idle') : t('running')}</span>
             </div>
-            <div className="ar-actions">
-                <span className={`ar-pill ar-sync-badge ${pollActive ? 'ar-live' : ''}`}>
+            <div className={styles.actions}>
+                <span className={cx(styles.pill, styles.syncBadge, pollActive && styles.live)}>
                     {pollActive
                         ? `${t('autoSync')}: ${slowPoll ? '10' : pollInterval / 1000}${t('seconds')}`
                         : `${t('autoSync')}: ${t('paused')}`}
                 </span>
-                <button className="ar-btn ar-btn-header" type="button" disabled={busy} onClick={() => void run(() => post('refresh'))}>
+                <button
+                    className={cx(styles.button, styles.buttonHeader)}
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void run(() => post('refresh'))}>
                     {t('refresh')}
                 </button>
                 <button
-                    className="ar-btn ar-btn-header"
+                    className={cx(styles.button, styles.buttonHeader)}
                     type="button"
                     disabled={busy || !data.canReset}
                     onClick={() => void run(() => post('reset'))}>
                     {t('reset')}
                 </button>
-                <button className="ar-btn ar-btn-header" type="button" onClick={onSettings}>
+                <button className={cx(styles.button, styles.buttonHeader)} type="button" onClick={onSettings}>
                     {t('pluginSettings')}
                 </button>
             </div>

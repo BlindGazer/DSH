@@ -58,9 +58,13 @@ export async function recordAudit(
     const evicted = [...previous].filter(([source]) => !current.has(source));
     const revised = [...current].filter(([source, rule]) => previous.has(source) && previous.get(source).hash !== rule.hash);
     const unchanged = [...current].filter(([source, rule]) => previous.has(source) && previous.get(source).hash === rule.hash);
-    const knownDiagnostics = state.lastLoggedDiagKeys ?? new Set<string>();
-    const newDiagnostics = (diagnostics ?? []).filter(item => !knownDiagnostics.has(diagnosticKey(item)));
-    for (const item of diagnostics ?? []) knownDiagnostics.add(diagnosticKey(item));
+    const knownDiagnostics = new Set(state.lastLoggedDiagKeys);
+    const newDiagnostics: RouterDiagnostic[] = [];
+    for (const item of diagnostics ?? []) {
+        if (knownDiagnostics.has(item.key)) continue;
+        knownDiagnostics.add(item.key);
+        newDiagnostics.push(item);
+    }
 
     if (event === 'prompt_assemble' && !added.length && !evicted.length && !revised.length && !newDiagnostics.length) return false;
 
@@ -107,8 +111,4 @@ export async function recordAudit(
         state.auditWarning = `audit log could not be written: ${error instanceof Error ? error.message : String(error)}`;
         return false;
     }
-}
-
-function diagnosticKey(item: RouterDiagnostic): string {
-    return item.key ?? `${item.code}:${item.path ?? ''}:${item.message}`;
 }

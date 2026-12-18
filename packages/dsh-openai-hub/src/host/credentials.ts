@@ -3,6 +3,7 @@ import { credentialRef } from '@deepseek-ai/dsh-credentials';
 import { z } from 'zod';
 import type { AccountConfig } from '../shared/accounts.ts';
 import { credentialRefForAccount } from '../shared/constants/runtime.ts';
+import { withHubNetwork } from './network.ts';
 import { createCodexProvider } from './provider.ts';
 
 export const OAuthCredentialSchema = z.object({
@@ -45,14 +46,20 @@ export class AccountCredentials {
             return undefined;
         }
     }
-    valid(account: AccountConfig, current: () => boolean): Promise<OAuthCredential> {
+    valid(account: AccountConfig, current: () => boolean, signal?: AbortSignal): Promise<OAuthCredential> {
         return this.serialize(async () => {
+            signal?.throwIfAborted();
             if (!current()) throw new Error('Stale OpenAI Hub account');
             let credential = await this.read(account);
+            // После начала ротации отмена опроса не должна помешать сохранить новый токен.
+            signal?.throwIfAborted();
             if (!credential) throw new Error('OpenAI Hub account requires sign-in');
             if (credential.expires < Date.now() + 60000) {
                 if (!oauth) throw new Error('OpenAI Hub OAuth is unavailable');
-                const refreshed = OAuthCredentialSchema.parse(await oauth.refresh(credential, new AbortController().signal));
+                const previous = credential;
+                const refreshed = OAuthCredentialSchema.parse(
+                    await withHubNetwork(() => oauth.refresh(previous, new AbortController().signal))
+                );
                 if (!current() || refreshed.accountId !== credential.accountId) throw new Error('Stale OpenAI Hub account');
                 await this.ctx.credentials.set(credentialRef(account.credentialKey), JSON.stringify(refreshed));
                 credential = refreshed;

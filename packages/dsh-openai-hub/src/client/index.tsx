@@ -1,19 +1,16 @@
-import { ensureCoreStyles } from '@kalex/dsh-core';
 import { openAICodexLocaleDictionaries } from '../shared/constants/localizations/OpenAICodexLocalization.ts';
 import { TYPERT_REMOTE } from '../shared/remote.ts';
-import { startAccountPolling } from './features/settings/accountPollingLifetime.ts';
 import { CodexModelsFooterEntry } from './features/settings/CodexModelsFooterEntry.tsx';
 import { CodexQuotaDock } from './features/settings/CodexQuotaDock.tsx';
-import { ensureCodexFooterStyles } from './features/settings/codexFooterStyles.ts';
+import { CodexUsageNotification } from './features/settings/CodexUsageNotification.tsx';
 import type { OpenAICodexClientContext } from './features/settings/openAICodexRuntime.ts';
 import { OpenAICodexController, registerCodexSlot } from './features/settings/openAICodexRuntime.ts';
+import { disposeQuotaPolling } from './features/settings/quotaPolling.ts';
 import { createOpenAIHubRemote } from './features/settings/remoteBoundary.ts';
 
 export const name = '@kalex/dsh-openai-hub';
-export const inject: readonly string[] = ['slots', 'locale', 'remote', 'modelDirectories'];
+export const inject: readonly string[] = ['slots', 'locale', 'theme', 'remote', 'modelDirectories'];
 export async function apply(context: OpenAICodexClientContext): Promise<() => Promise<void>> {
-    ensureCoreStyles();
-    ensureCodexFooterStyles();
     const disposeRemote = await context.remote.$mount(TYPERT_REMOTE);
     const wire = context.get('remote.openaiHub');
     if (!wire) {
@@ -27,7 +24,6 @@ export async function apply(context: OpenAICodexClientContext): Promise<() => Pr
     }
     const label = context.locale.bind(namespace);
     const controller = new OpenAICodexController(remote);
-    context.effect(() => startAccountPolling(controller), 'openai-hub: persistent account quota timers');
     registerCodexSlot(
         context,
         { name: 'settings.models.footer', id: 'openai-hub-models', order: 60, locale: namespace, label: () => label('title') },
@@ -44,7 +40,16 @@ export async function apply(context: OpenAICodexClientContext): Promise<() => Pr
         error => remote.reportUiError(error),
         componentId => remote.reportUiReady(componentId)
     );
+    registerCodexSlot(
+        context,
+        { name: 'shell.overlay', id: 'openai-hub-usage-error', locale: namespace },
+        CodexUsageNotification,
+        { controller },
+        error => remote.reportUiError(error),
+        componentId => remote.reportUiReady(componentId)
+    );
     return async () => {
+        disposeQuotaPolling(controller);
         await disposeRemote();
     };
 }

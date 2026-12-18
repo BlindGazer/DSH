@@ -1,5 +1,5 @@
-import type { DshLocaleSnapshot, DshLocalizedSlotProps, DshSlotRegistrationOptions } from '@kalex/dsh-core';
-import { createElement, type JSX } from 'react';
+import type { DshLocaleSnapshot, DshLocalizedSlotProps, DshSlotRegistrationOptions, DshThemeProps } from '@kalex/dsh-core';
+import { createElement, type FunctionComponent } from 'react';
 import { renderToString } from 'react-dom/server';
 import { afterEach, expect, it, vi } from 'vitest';
 import { apply } from '../src/client/app/index.tsx';
@@ -20,11 +20,22 @@ it('follows the shell instead of the former plugin setting without touching prof
     const removeItem = vi.fn((key: string) => stored.delete(key));
     vi.stubGlobal('localStorage', { getItem, setItem, removeItem });
 
-    const profiles = [{ id: 'test-proxy', name: 'Test Proxy', type: 'http', host: 'example.test', port: 8080 }];
+    const profiles = [
+        {
+            id: 'test-proxy',
+            name: 'Test Proxy',
+            protocol: 'http',
+            host: 'example.test',
+            port: 8080,
+            ignoreSslErrors: false,
+            auth: { enabled: false, hasCredentials: false, usernameMask: '' }
+        }
+    ];
     const providerBindings = { deepseek: 'test-proxy' };
     const routes = { 'api.deepseek.com': 'test-proxy' };
+    const config = { ...originalSnapshot.config, profiles, providerBindings };
     const fetchState = vi.fn(async (url: string) =>
-        Response.json(url.endsWith('/state') ? { ok: true, config: { profiles, providerBindings }, routes } : { ok: false })
+        Response.json(url.endsWith('/state') ? { ok: true, config, providers: [], conflicts: [], routes } : { ok: false })
     );
     vi.stubGlobal('fetch', fetchState);
 
@@ -34,14 +45,16 @@ it('follows the shell instead of the former plugin setting without touching prof
     const dictionaries = new Map<string, Readonly<Record<string, string>>>();
     const slots: DshSlotRegistrationOptions[] = [];
     const translate = (key: string) => dictionaries.get(snapshot.active)?.[key] ?? key;
-    interface ActionProps extends DshLocalizedSlotProps {
+    interface ActionProps extends DshLocalizedSlotProps, DshThemeProps {
         subject: { pkg: { name: string } };
     }
-    let Action: ((props: ActionProps) => JSX.Element | undefined) | undefined;
+    let Action: FunctionComponent<ActionProps> | undefined;
 
     try {
         apply({
             effect: setup => effects.push(setup()),
+            remote: { $on: () => () => {} },
+            on: () => () => {},
             locale: {
                 register: (_namespace, locale, dictionary) => {
                     dictionaries.set(locale, dictionary);
@@ -57,10 +70,11 @@ it('follows the shell instead of the former plugin setting without touching prof
             },
             slots: {
                 inject: (_name, register) => {
-                    const dispose = register();
-                    if (typeof dispose === 'function') effects.push(dispose);
+                    const cleanup = register();
+                    effects.push(cleanup);
+                    return cleanup;
                 },
-                register: <Props,>(options: DshSlotRegistrationOptions, component: (props: Props) => JSX.Element | undefined) => {
+                register: <Props,>(options: DshSlotRegistrationOptions, component: FunctionComponent<Props>) => {
                     slots.push(options);
                     if (options.name === 'plugins.detail.actions') Action = component as typeof Action;
                     return () => {};
@@ -72,9 +86,16 @@ it('follows the shell instead of the former plugin setting without touching prof
         if (!SettingsAction) throw new Error('Missing Proxy settings action');
         const renderAction = () =>
             renderToString(
-                createElement(SettingsAction, { subject: { pkg: { name: '@kalex/dsh-proxy-provider' } }, t: key => translate(key) })
+                createElement(SettingsAction, {
+                    useTheme: select => select({ active: { colorScheme: 'light' } }),
+                    subject: { pkg: { name: '@kalex/dsh-proxy-provider' } },
+                    t: key => translate(key)
+                })
             );
 
+        const registered = [...slots];
+        expect(slots.filter(slot => slot.name === 'plugins.detail.actions')).toHaveLength(1);
+        expect(slots.filter(slot => slot.name === 'settings.models.footer')).toHaveLength(1);
         const footerLabel = slots.find(slot => slot.name === 'settings.models.footer')?.label;
         if (typeof footerLabel !== 'function') throw new Error('Missing localized footer label');
         expect(listeners.size).toBe(0);
@@ -92,10 +113,13 @@ it('follows the shell instead of the former plugin setting without touching prof
         snapshot = { active: 'en', revision: 2 };
         for (const listener of listeners) listener();
         expect(renderAction()).toContain('Proxy settings');
+        expect(slots).toEqual(registered);
         expect(proxyStore.snapshot.config.profiles).toEqual(profiles);
         expect(proxyStore.snapshot.config.providerBindings).toEqual(providerBindings);
         expect(proxyStore.snapshot.routes).toEqual(routes);
-        expect(fetchState.mock.calls.map(([url]) => url.split('/').at(-1))).toEqual(['session', 'state']);
+        expect(fetchState.mock.calls.map(([url]) => new URL(url, 'https://shell.test/nested/').pathname)).toEqual([
+            '/nested/api/dsh-proxy-provider/state'
+        ]);
         expect(getItem).not.toHaveBeenCalled();
         expect(setItem).not.toHaveBeenCalled();
         expect(removeItem).not.toHaveBeenCalled();

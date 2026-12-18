@@ -1,47 +1,21 @@
 # Examples in DSH
 
-## Plugin settings
+## Project settings
 
-The plugin description and its settings open on the "Plugins" page in DeepSeek Harness.
+In the session, open **Router** > **Log and Project**. The options are under **Current project settings**. The **Plugin settings** button in the Router header opens global settings, not project settings.
 
-![Plugin settings](../assets/examples/plugin-settings.png)
+## Active rules in a session
 
-_Plugin settings on the "Plugins" page (the block below the description)._
+Open **Router** > **Memory and Workset**. **Connected rules** lists the instructions for the current workset and the unconditional global rules.
 
-## Router panel in a session
+## Project instructions
 
-In a session window, the plugin shows which rules and skills are loaded into the context, plus the token budget.
+Open the [demo project](../examples/demo-project/README.md) as a DSH working directory. Add files from different areas to the workset to see how the active rules change.
 
-![Router panel in a session](../assets/examples/router_tab_rules.png)
+## Token estimates
 
-_Router panel in a session window: loaded rules and skills, token budget._
+The **Memory and Workset** tab shows the estimated instruction token count and indicates when it exceeds the budget.
 
-## Project catalog
+The screenshot below shows an earlier version of the interface.
 
-The plugin brings project instructions into a single `agents/` structure with responsibility areas:
-
-```text
-agents/
-├─ rules/      global rules
-├─ skills/     global skills
-├─ agents.md   main rules file
-├─ front/
-│  ├─ rules/   front-end rules
-│  └─ skills/  front-end skills
-├─ back/
-│  ├─ rules/   back-end rules
-│  └─ skills/  back-end skills
-└─ openspec/
-   ├─ rules/   OpenSpec rules
-   └─ skills/  OpenSpec skills
-```
-
-_Single project instruction structure with responsibility areas._
-
-## Memory and metrics
-
-The "Memory" tab shows context metrics: how many tokens rules and skills take, the budget, and charts.
-
-![Memory and metrics](../assets/examples/router_tab_memory.png)
-
-_Context metrics in the "Memory" tab._
+![Example token estimates and budget](../assets/examples/router_tab_memory.png)

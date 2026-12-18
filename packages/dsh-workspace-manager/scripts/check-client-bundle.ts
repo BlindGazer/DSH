@@ -12,8 +12,13 @@ interface ClientExports {
     readonly inject: readonly string[];
 }
 
+interface ClientStylesheet {
+    readonly text: (context: { asset: (path: string) => string }) => string;
+}
+
 interface PluginRegistration {
     readonly id: string;
+    readonly meta: () => { stylesheets: Record<string, ClientStylesheet> };
     readonly factory: (loadModule: (specifier: string) => object) => ClientExports;
 }
 
@@ -49,9 +54,24 @@ const sandbox: TestSandbox = {
 runInNewContext(source, sandbox, { filename: 'client.js' });
 
 assert.equal(registrations.length, 1);
-const [{ id, factory }] = registrations;
+const [registration] = registrations;
+assert.ok(registration);
+const { id, factory, meta } = registration;
 assert.equal(id, '@kalex/dsh-workspace-manager');
 assert.equal(typeof factory, 'function');
+
+const { stylesheets } = meta();
+const stylesheetPath = 'lib/dsh-workspace-manager.css';
+assert.deepEqual(Object.keys(stylesheets), [stylesheetPath]);
+const stylesheet = stylesheets[stylesheetPath];
+assert.ok(stylesheet);
+const css = stylesheet.text({ asset: path => path });
+assert.match(css, /--dsh-ui-bg-modal:/);
+assert.doesNotMatch(css, /\.dsh-modal-card\b/);
+for (const local of ['dsh-modal-card', 'folderList', 'workspaceEditors', 'pendingCard', 'creationDialog']) {
+    assert.match(css, new RegExp(`\\.[\\w-]*${local}[\\w-]*\\b`));
+}
+assert.doesNotMatch(css, /\.(?:addir-|workspace-manager-vscode-|workspace-manager-features\b)/);
 
 const sharedModules = new Map<string, object>([
     ['react', React],

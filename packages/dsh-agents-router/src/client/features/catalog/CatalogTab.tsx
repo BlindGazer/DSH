@@ -1,7 +1,8 @@
-import { type DshActiveLocale, Tooltip } from '@kalex/dsh-core';
+import { cx, type DshActiveLocale, Tooltip } from '@kalex/dsh-core';
 import type React from 'react';
 import { useState } from 'react';
 import type { DiscoveredRuleWithState, RouterStateResponse } from '../../../shared/models/RouterModels.ts';
+import styles from '../../app/routerStyles.module.scss';
 import { RuleRow } from '../../components/common/RuleRow.tsx';
 
 export interface CatalogTabProps {
@@ -29,14 +30,14 @@ export function CatalogTab({ data, t, locale = 'en', filter, setFilter, openFile
     });
 
     return (
-        <section className="ar-panel">
-            <article className="ar-card">
-                <div className="ar-card-heading ar-catalog-heading">
+        <section className={styles.panel}>
+            <article className={styles.card}>
+                <div className={cx(styles.cardHeading, styles.catalogHeading)}>
                     <h2>
-                        {t('allRules')} <span className="ar-rules-total">{data.rules.length.toLocaleString(locale)}</span>
+                        {t('allRules')} <span className={styles.rulesTotal}>{data.rules.length.toLocaleString(locale)}</span>
                     </h2>
-                    <div className="ar-catalog-controls">
-                        <div className="ar-rule-search">
+                    <div className={styles.catalogControls}>
+                        <div className={styles.ruleSearch}>
                             <svg viewBox="0 0 24 24" fill="none">
                                 <path
                                     d="M21 21l-4.35-4.35M16.65 10.85a5.8 5.8 0 11-11.6 0 5.8 5.8 0 0111.6 0z"
@@ -47,15 +48,15 @@ export function CatalogTab({ data, t, locale = 'en', filter, setFilter, openFile
                                 />
                             </svg>
                             <input
-                                className="ar-rule-filter"
+                                className={styles.ruleFilter}
                                 type="text"
                                 placeholder={t('filterRules')}
                                 value={search}
                                 onChange={event => setSearch(event.currentTarget.value)}
                             />
                             {search ? (
-                                <Tooltip className="ar-rule-search-tip" content={t('clearFilter')} triggerElement="span">
-                                    <button className="ar-rule-search-clear" type="button" onClick={() => setSearch('')}>
+                                <Tooltip className={cx(styles.ruleSearchTip)} content={t('clearFilter')} triggerElement="span">
+                                    <button className={styles.ruleSearchClear} type="button" onClick={() => setSearch('')}>
                                         <svg viewBox="0 0 24 24" fill="none">
                                             <path d="M6 18L18 6M6 6l12 12" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
                                         </svg>
@@ -63,12 +64,12 @@ export function CatalogTab({ data, t, locale = 'en', filter, setFilter, openFile
                                 </Tooltip>
                             ) : null}
                         </div>
-                        <fieldset className="ar-segments">
+                        <fieldset className={styles.segments}>
                             {(['all', 'active', 'skipped'] as const).map(value => (
                                 <button
                                     key={value}
                                     type="button"
-                                    className={`ar-segment-btn${filter === value ? ' selected' : ''}`}
+                                    className={cx(styles.segmentButton, filter === value && styles.selected)}
                                     onClick={() => setFilter(value)}>
                                     {t(value)} ({counts[value]})
                                 </button>
@@ -77,22 +78,22 @@ export function CatalogTab({ data, t, locale = 'en', filter, setFilter, openFile
                     </div>
                 </div>
                 {filteredRules.length ? (
-                    <div className="ar-list">
+                    <div className={styles.list}>
                         {filteredRules.map((rule: DiscoveredRuleWithState) => (
                             <RuleRow key={rule.source} rule={rule} sessionId={data.sessionId} openFile={openFile} t={t} locale={locale} />
                         ))}
                     </div>
                 ) : (
-                    <p className="ar-muted">{data.rules.length ? t('noMatchingRules') : t('noRules')}</p>
+                    <p className={styles.muted}>{data.rules.length ? t('noMatchingRules') : t('noRules')}</p>
                 )}
             </article>
-            <div className="ar-grid">
-                <article className="ar-card">
+            <div className={styles.grid}>
+                <article className={styles.card}>
                     <details>
                         <summary>
                             {t('areas')} ({data.areas.length})
                         </summary>
-                        <ul className="ar-list">
+                        <ul className={styles.list}>
                             {data.areas.map((area: { name: string; path: readonly string[]; reason: string }) => (
                                 <li key={area.name}>
                                     <code>{area.name}</code>
@@ -104,12 +105,12 @@ export function CatalogTab({ data, t, locale = 'en', filter, setFilter, openFile
                         </ul>
                     </details>
                 </article>
-                <article className="ar-card">
+                <article className={styles.card}>
                     <details>
                         <summary>
                             {t('registeredSkills')} ({data.skills.length})
                         </summary>
-                        <ul className="ar-list">
+                        <ul className={styles.list}>
                             {data.skills.map(skill => (
                                 <li key={skill.name}>
                                     <code>{skill.invocation?.userInvocable ? `/${skill.name}` : skill.name}</code>
@@ -120,7 +121,7 @@ export function CatalogTab({ data, t, locale = 'en', filter, setFilter, openFile
                                 </li>
                             ))}
                         </ul>
-                        {!data.skills.length ? <p className="ar-muted">{t('noSkills')}</p> : null}
+                        {!data.skills.length ? <p className={styles.muted}>{t('noSkills')}</p> : null}
                     </details>
                 </article>
             </div>

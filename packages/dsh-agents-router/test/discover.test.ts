@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assert, test } from 'vitest';
+import { testTempDir } from '../../test-temp.ts';
 import { discoverProject, loadSkillDefinition } from '../src/host/services/discovery.ts';
 import { diagnosePath, selectRules } from '../src/host/services/ruleSelector.ts';
 import { DEFAULT_PROJECT_SETTINGS } from '../src/shared/index.ts';
@@ -41,7 +41,7 @@ test('discovers global, nested area and native skill metadata', async () => {
 });
 
 test('requires an existing valid area config before instruction redirection is enabled', async () => {
-    const project = await mkdtemp(path.join(tmpdir(), `dsh-router-area-config-${randomUUID()}-`));
+    const project = await mkdtemp(path.join(testTempDir(), `dsh-router-area-config-${randomUUID()}-`));
     const config = path.join(project, 'agents', 'dsh', 'agents-router.json');
     try {
         await mkdir(path.dirname(config), { recursive: true });
@@ -103,7 +103,7 @@ test('loads only the rules matching each file and the full area-parent chain', a
 });
 
 test('routes paths through positive and negative area filters with precise diagnostics', async () => {
-    const project = await mkdtemp(path.join(tmpdir(), `dsh-router-negation-${randomUUID()}-`));
+    const project = await mkdtemp(path.join(testTempDir(), `dsh-router-negation-${randomUUID()}-`));
     try {
         const agents = path.join(project, 'agents');
         await mkdir(path.join(agents, 'dsh'), { recursive: true });
@@ -174,7 +174,7 @@ Frontend shared rules`,
 });
 
 test('skips one malformed rule while keeping the remaining project rules available', async () => {
-    const project = await mkdtemp(path.join(tmpdir(), `dsh-router-discovery-${randomUUID()}-`));
+    const project = await mkdtemp(path.join(testTempDir(), `dsh-router-discovery-${randomUUID()}-`));
     try {
         const rules = path.join(project, 'agents', 'rules');
         await mkdir(rules, { recursive: true });
@@ -198,14 +198,14 @@ test('loads the full skill body only on native provider request', async () => {
     assert.ok(skill);
     assert.equal(Object.hasOwn(skill, 'content'), false);
     const settings: ProjectSettings = DEFAULT_PROJECT_SETTINGS;
-    const definition = await loadSkillDefinition(demo, settings, { name: skill.name, sourcePath: skill.sourcePath });
+    const definition = await loadSkillDefinition(snapshot, settings, { name: skill.name, sourcePath: skill.sourcePath });
     assert.ok(definition);
     assert.ok(definition.content);
     assert.match(definition.content, /Review the supplied diff/);
 });
 
 test('scans Markdown and MDC rule extensions case-insensitively', async () => {
-    const project = await mkdtemp(path.join(tmpdir(), `dsh-router-extensions-${randomUUID()}-`));
+    const project = await mkdtemp(path.join(testTempDir(), `dsh-router-extensions-${randomUUID()}-`));
     try {
         const rules = path.join(project, 'agents', 'rules');
         await mkdir(rules, { recursive: true });
@@ -226,7 +226,7 @@ test('scans Markdown and MDC rule extensions case-insensitively', async () => {
 });
 
 test('falls back to root, Cursor, Claude, and Codex instructions and skills', async () => {
-    const project = await mkdtemp(path.join(tmpdir(), `dsh-router-workspace-discovery-${randomUUID()}-`));
+    const project = await mkdtemp(path.join(testTempDir(), `dsh-router-workspace-discovery-${randomUUID()}-`));
     try {
         const fixtures = [
             ['AGENTS.md', 'Root agents'],
@@ -274,7 +274,7 @@ test('falls back to root, Cursor, Claude, and Codex instructions and skills', as
 });
 
 test('default merge discovers .agents, root AGENTS.md and Cursor rules together', async () => {
-    const project = await mkdtemp(path.join(tmpdir(), `dsh-router-default-merge-${randomUUID()}-`));
+    const project = await mkdtemp(path.join(testTempDir(), `dsh-router-default-merge-${randomUUID()}-`));
     try {
         const fixtures = [
             ['.agents/agents.md', 'Legacy project instructions'],
@@ -307,7 +307,7 @@ test('default merge discovers .agents, root AGENTS.md and Cursor rules together'
 });
 
 test('uses configured discovery mode to choose fallback versus merged sources', async () => {
-    const project = await mkdtemp(path.join(tmpdir(), `dsh-router-discovery-mode-${randomUUID()}-`));
+    const project = await mkdtemp(path.join(testTempDir(), `dsh-router-discovery-mode-${randomUUID()}-`));
     try {
         const internalRule = path.join(project, 'agents', 'rules', 'internal.md');
         const cursorRule = path.join(project, '.cursor', 'rules', 'cursor.mdc');
@@ -342,7 +342,7 @@ test('uses configured discovery mode to choose fallback versus merged sources', 
         assert.equal(deduplicated.rules.length, 1);
         assert.equal(deduplicated.skills.length, 1);
 
-        const strictProject = await mkdtemp(path.join(tmpdir(), `dsh-router-strict-discovery-${randomUUID()}-`));
+        const strictProject = await mkdtemp(path.join(testTempDir(), `dsh-router-strict-discovery-${randomUUID()}-`));
         try {
             const strictRule = path.join(strictProject, '.cursor', 'rules', 'cursor.md');
             await mkdir(path.dirname(strictRule), { recursive: true });
@@ -361,7 +361,7 @@ test('uses configured discovery mode to choose fallback versus merged sources', 
 });
 
 test('preserves skill metadata license, compatibility and allowed-tools', async () => {
-    const project = await mkdtemp(path.join(tmpdir(), `dsh-router-metadata-${randomUUID()}-`));
+    const project = await mkdtemp(path.join(testTempDir(), `dsh-router-metadata-${randomUUID()}-`));
     try {
         const skills = path.join(project, 'agents', 'skills', 'test-skill');
         await mkdir(skills, { recursive: true });

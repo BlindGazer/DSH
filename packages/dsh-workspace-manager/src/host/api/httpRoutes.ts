@@ -1,285 +1,170 @@
-/**
- * HTTP / REST API routes for Addir directory management.
- * Consumed by the workspace editor and profile-wide settings.
- *
- * @module dsh-workspace-manager/api
- */
-
 import { existsSync, statSync } from 'node:fs';
-import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Context } from '@deepseek-ai/cordis';
+import type { ConnectionFetchRoute } from '@deepseek-ai/dsh-client-connection';
 import type { ConfigEditor } from '@deepseek-ai/dsh-config-editor';
-import type { WebRoute } from '@deepseek-ai/dsh-host-webserver';
+import { type DshLogger, NOOP_LOGGER } from '@kalex/dsh-logger-core';
 import type { AddDirectoryOptions, WorkspaceDirectoriesService } from '../../shared/models/WorkspaceDirectories.ts';
 import { type ResolvedConfig, resolveConfig } from '../config.ts';
 import { canonicalizePath } from '../services/pathUtils.ts';
 
-function writeJson(res: ServerResponse, status: number, body: object): void {
-    const json = JSON.stringify(body);
-    res.writeHead(status, {
-        'Content-Type': 'application/json; charset=utf-8',
-        'Content-Length': Buffer.byteLength(json),
-        'Access-Control-Allow-Origin': '*',
-        'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-        'Access-Control-Allow-Headers': 'Content-Type, Authorization'
-    });
-    res.end(json);
+const actions = ['config', 'list', 'replace', 'add', 'remove', 'validate'] as const;
+type Action = (typeof actions)[number];
+type Json = null | string | number | boolean | Json[] | Fields;
+interface Fields {
+    readonly [key: string]: Json;
 }
 
-function readJsonBody<T extends object>(req: IncomingMessage): Promise<T> {
-    return new Promise((resolve, reject) => {
-        const chunks: Buffer[] = [];
-        req.on('data', chunk => chunks.push(Buffer.from(chunk)));
-        req.on('end', () => {
+function fields(value: Json | undefined): value is Fields {
+    return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function directory(value: Json): AddDirectoryOptions | undefined {
+    if (!fields(value)) return undefined;
+    const { path, alias, description, readOnly } = value;
+    if (
+        typeof path !== 'string' ||
+        !path.trim() ||
+        path.includes('\0') ||
+        (alias !== undefined && typeof alias !== 'string') ||
+        (description !== undefined && typeof description !== 'string') ||
+        (readOnly !== undefined && typeof readOnly !== 'boolean')
+    )
+        return undefined;
+    return { path, alias, description, readOnly };
+}
+
+function response(data: object, status = 200) {
+    return Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } });
+}
+
+function failure(error: string, status = 400) {
+    return response({ ok: false, error }, status);
+}
+
+export function registerAddirRoutes(
+    ctx: Context,
+    service: WorkspaceDirectoriesService,
+    config: ResolvedConfig = resolveConfig(),
+    onVscodeChanged?: (enabled: boolean) => void,
+    logger: DshLogger = NOOP_LOGGER
+) {
+    const configEntry = ctx.fiber.entry;
+    let vscodeEnabled = config.vscodeEnabled;
+    const saveConfig = async (body: Fields) => {
+        const keys = ['enableTools', 'enableContextInjection', 'enforceReadOnly', 'vscodeEnabled'] as const;
+        const updates = keys.filter(key => Object.hasOwn(body, key));
+        if (!updates.length || updates.some(key => typeof body[key] !== 'boolean'))
+            return failure('Configuration switches must be booleans');
+        const editor: ConfigEditor | undefined = ctx.get('configEditor');
+        if (!editor || !configEntry) {
+            logger.record({
+                event: 'workspace-config-save-failed',
+                level: 'error',
+                operation: 'config',
+                data: { code: 'editorUnavailable' }
+            });
+            return failure('Profile configuration editor is unavailable', 409);
+        }
+        try {
+            await editor.edit(configEntry, current => ({ ...current, ...Object.fromEntries(updates.map(key => [key, body[key]])) }));
+        } catch {
+            logger.record({ event: 'workspace-config-save-failed', level: 'error', operation: 'config', data: { code: 'editRejected' } });
+            return failure('Profile configuration could not be saved', 500);
+        }
+        if (typeof body.vscodeEnabled === 'boolean') {
+            vscodeEnabled = body.vscodeEnabled;
+            onVscodeChanged?.(vscodeEnabled);
+        }
+        return response({ ok: true });
+    };
+
+    const route = (action: Action): ConnectionFetchRoute => ({
+        path: `/api/dsh-workspace-manager/${action}`,
+        methods: action === 'config' || action === 'list' ? ['GET', 'POST'] : ['POST'],
+        requestBody: 'buffered',
+        fetch: async request => {
             try {
-                const raw = Buffer.concat(chunks).toString('utf-8');
-                if (!raw.trim()) {
-                    resolve({} as T);
-                    return;
+                if (request.method === 'GET' && action === 'config') return response({ ok: true, config: { ...config, vscodeEnabled } });
+                if (
+                    request.method === 'POST' &&
+                    request.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() !== 'application/json'
+                ) {
+                    return failure('Expected application/json', 415);
                 }
-                resolve(JSON.parse(raw) as T);
-            } catch (err) {
-                reject(err);
+                const body: Json | undefined = request.method === 'GET' ? {} : await request.json().catch(() => undefined);
+                if (!fields(body)) return failure('Invalid request body');
+                if (action === 'config') return await saveConfig(body);
+                const query = action === 'list' ? new URL(request.url).searchParams : undefined;
+                const {
+                    workspacePath = query?.get('workspacePath') ?? undefined,
+                    sessionId = query?.get('sessionId') ?? undefined,
+                    pathOrAlias,
+                    path
+                } = body;
+                if (
+                    workspacePath !== undefined &&
+                    (typeof workspacePath !== 'string' || !workspacePath.trim() || workspacePath.includes('\0'))
+                )
+                    return failure('Invalid workspace path');
+                if (sessionId !== undefined && typeof sessionId !== 'string') return failure('Invalid session id');
+                switch (action) {
+                    case 'list': {
+                        const directories = workspacePath ? service.getDirectoriesForWorkspace(workspacePath) : service.list(sessionId);
+                        return response({
+                            ok: true,
+                            directories,
+                            ...(workspacePath && { workspacePath: canonicalizePath(workspacePath) })
+                        });
+                    }
+                    case 'replace': {
+                        if (!workspacePath || !Array.isArray(body.directories))
+                            return failure('Workspace path and directories are required');
+                        const directories: AddDirectoryOptions[] = [];
+                        for (const item of body.directories) {
+                            const options = directory(item);
+                            if (options?.readOnly === undefined) return failure('Invalid directory fields');
+                            directories.push(options);
+                        }
+                        try {
+                            return response({ ok: true, directories: service.replaceWorkspaceDirectories(workspacePath, directories) });
+                        } catch (error) {
+                            return failure(error instanceof Error ? error.message : 'Invalid directory');
+                        }
+                    }
+                    case 'add': {
+                        const options = directory(body);
+                        if (!options) return failure('Invalid directory fields');
+                        const entry = workspacePath
+                            ? await service.addDirectoryToWorkspace(workspacePath, options)
+                            : await service.add(options, sessionId);
+                        return response({ ok: true, entry });
+                    }
+                    case 'remove': {
+                        if (typeof pathOrAlias !== 'string' || !pathOrAlias.trim()) return failure('Path or alias is required');
+                        const removed = workspacePath
+                            ? await service.removeDirectoryFromWorkspace(workspacePath, pathOrAlias)
+                            : await service.remove(pathOrAlias, sessionId);
+                        return response({ ok: true, removed });
+                    }
+                    case 'validate': {
+                        if (typeof path !== 'string' || !path.trim() || path.includes('\0')) return failure('Path is required');
+                        const exists = existsSync(path);
+                        return response({
+                            ok: true,
+                            exists,
+                            isDirectory: exists && statSync(path).isDirectory(),
+                            canonicalPath: exists ? canonicalizePath(path) : undefined
+                        });
+                    }
+                }
+            } catch (error) {
+                logger.record({ event: 'workspace-api-failed', level: 'error', operation: action });
+                return failure(error instanceof Error ? error.message : 'Workspace operation failed', 500);
             }
-        });
-        req.on('error', reject);
+        }
     });
-}
-
-export function registerAddirRoutes(ctx: Context, service: WorkspaceDirectoriesService, config: ResolvedConfig = resolveConfig()) {
-    return ctx.inject(['webServer'], webCtx => {
-        webCtx.effect(() =>
-            webCtx.webServer.register({
-                kind: 'prefix',
-                path: '/api/dsh-workspace-manager',
-                handler: async (req, res) => {
-                    if (req.method === 'OPTIONS') {
-                        res.writeHead(204, {
-                            'Access-Control-Allow-Origin': '*',
-                            'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-                            'Access-Control-Allow-Headers': 'Content-Type, Authorization'
-                        });
-                        res.end();
-                        return;
-                    }
-
-                    const url = new URL(req.url ?? '/', 'http://dsh.internal');
-                    const action = url.pathname.replace(/^\/api\/dsh-workspace-manager\/?/, '');
-
-                    try {
-                        if (action === 'config') {
-                            if (req.method === 'GET') {
-                                writeJson(res, 200, { ok: true, config });
-                                return;
-                            }
-                            if (req.method !== 'POST') {
-                                writeJson(res, 405, { ok: false, error: 'Method not allowed' });
-                                return;
-                            }
-                            const body = await readJsonBody<{
-                                enableTools?: boolean;
-                                enableContextInjection?: boolean;
-                                enforceReadOnly?: boolean;
-                            }>(req);
-                            const keys = ['enableTools', 'enableContextInjection', 'enforceReadOnly'] as const;
-                            if (!body || keys.some(key => typeof body[key] !== 'boolean')) {
-                                writeJson(res, 400, {
-                                    ok: false,
-                                    error: 'Configuration switches must be booleans'
-                                });
-                                return;
-                            }
-                            const editor: ConfigEditor | undefined = ctx.get('configEditor');
-                            const entry = editor?.entries().find(row => row.options.name === 'dsh-workspace-manager');
-                            if (!editor || !entry) {
-                                writeJson(res, 409, {
-                                    ok: false,
-                                    error: 'Profile configuration editor is unavailable'
-                                });
-                                return;
-                            }
-                            await editor.edit(entry, current => ({
-                                ...current,
-                                ...Object.fromEntries(keys.map(key => [key, body[key]]))
-                            }));
-                            writeJson(res, 200, { ok: true });
-                            return;
-                        }
-
-                        if (action === 'replace') {
-                            if (req.method !== 'POST') {
-                                writeJson(res, 405, { ok: false, error: 'Method not allowed' });
-                                return;
-                            }
-                            const body = await readJsonBody<{
-                                workspacePath?: string;
-                                directories?: AddDirectoryOptions[];
-                            }>(req);
-                            if (!body || typeof body.workspacePath !== 'string' || !Array.isArray(body.directories)) {
-                                writeJson(res, 400, {
-                                    ok: false,
-                                    error: 'Workspace path and directories are required'
-                                });
-                                return;
-                            }
-                            const directories: AddDirectoryOptions[] = [];
-                            for (const item of body.directories) {
-                                if (
-                                    !item ||
-                                    typeof item !== 'object' ||
-                                    typeof item.path !== 'string' ||
-                                    (item.alias !== undefined && typeof item.alias !== 'string') ||
-                                    (item.description !== undefined && typeof item.description !== 'string') ||
-                                    typeof item.readOnly !== 'boolean'
-                                ) {
-                                    writeJson(res, 400, {
-                                        ok: false,
-                                        error: 'Invalid directory fields'
-                                    });
-                                    return;
-                                }
-                                directories.push({
-                                    path: item.path,
-                                    alias: item.alias,
-                                    description: item.description,
-                                    readOnly: item.readOnly
-                                });
-                            }
-                            try {
-                                writeJson(res, 200, {
-                                    ok: true,
-                                    directories: service.replaceWorkspaceDirectories(body.workspacePath, directories)
-                                });
-                            } catch (error) {
-                                writeJson(res, 400, {
-                                    ok: false,
-                                    error: error instanceof Error ? error.message : String(error)
-                                });
-                            }
-                            return;
-                        }
-                        if (action === 'list') {
-                            let workspacePath = url.searchParams.get('workspacePath');
-                            let sessionId = url.searchParams.get('sessionId') ?? undefined;
-
-                            if (req.method === 'POST') {
-                                const body = await readJsonBody<{
-                                    workspacePath?: string;
-                                    sessionId?: string;
-                                }>(req);
-                                if (body.workspacePath) workspacePath = body.workspacePath;
-                                if (body.sessionId) sessionId = body.sessionId;
-                            }
-
-                            if (workspacePath) {
-                                const dirs = service.getDirectoriesForWorkspace(workspacePath);
-                                writeJson(res, 200, {
-                                    ok: true,
-                                    workspacePath: canonicalizePath(workspacePath),
-                                    directories: dirs
-                                });
-                                return;
-                            }
-
-                            const dirs = service.list(sessionId);
-                            writeJson(res, 200, {
-                                ok: true,
-                                directories: dirs
-                            });
-                            return;
-                        }
-
-                        if (action === 'add') {
-                            if (req.method !== 'POST') {
-                                writeJson(res, 405, { ok: false, error: 'Method not allowed' });
-                                return;
-                            }
-                            const body = await readJsonBody<{
-                                workspacePath?: string;
-                                sessionId?: string;
-                                path: string;
-                                alias?: string;
-                                readOnly?: boolean;
-                                description?: string;
-                            }>(req);
-
-                            if (!body.path) {
-                                writeJson(res, 400, { ok: false, error: 'Path is required' });
-                                return;
-                            }
-
-                            const options: AddDirectoryOptions = {
-                                path: body.path,
-                                alias: body.alias,
-                                readOnly: body.readOnly,
-                                description: body.description
-                            };
-
-                            const entry = body.workspacePath
-                                ? await service.addDirectoryToWorkspace(body.workspacePath, options)
-                                : await service.add(options, body.sessionId);
-
-                            writeJson(res, 200, { ok: true, entry });
-                            return;
-                        }
-
-                        if (action === 'remove') {
-                            if (req.method !== 'POST') {
-                                writeJson(res, 405, { ok: false, error: 'Method not allowed' });
-                                return;
-                            }
-                            const body = await readJsonBody<{
-                                workspacePath?: string;
-                                sessionId?: string;
-                                pathOrAlias: string;
-                            }>(req);
-
-                            if (!body.pathOrAlias) {
-                                writeJson(res, 400, {
-                                    ok: false,
-                                    error: 'pathOrAlias is required'
-                                });
-                                return;
-                            }
-
-                            let success: boolean;
-                            if (body.workspacePath) {
-                                success = await service.removeDirectoryFromWorkspace(body.workspacePath, body.pathOrAlias);
-                            } else {
-                                success = await service.remove(body.pathOrAlias, body.sessionId);
-                            }
-
-                            writeJson(res, 200, { ok: true, removed: success });
-                            return;
-                        }
-
-                        if (action === 'validate') {
-                            const body = await readJsonBody<{ path: string }>(req);
-                            if (!body.path) {
-                                writeJson(res, 400, { ok: false, error: 'Path is required' });
-                                return;
-                            }
-                            const exists = existsSync(body.path);
-                            const isDir = exists && statSync(body.path).isDirectory();
-                            writeJson(res, 200, {
-                                ok: true,
-                                exists,
-                                isDirectory: isDir,
-                                canonicalPath: exists ? canonicalizePath(body.path) : undefined
-                            });
-                            return;
-                        }
-
-                        writeJson(res, 404, {
-                            ok: false,
-                            error: `Unknown endpoint "${action}"`
-                        });
-                    } catch (err) {
-                        const message = err instanceof Error ? err.message : String(err);
-                        writeJson(res, 500, { ok: false, error: message });
-                    }
-                }
-            } satisfies WebRoute)
-        );
+    // В RC1 только точный маршрут Connection проверяет роль владельца до вызова обработчика.
+    return ctx.inject(['connection'], scope => {
+        for (const action of actions) scope.connection.fetch.register(route(action));
     });
 }

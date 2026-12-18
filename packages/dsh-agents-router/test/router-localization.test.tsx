@@ -4,11 +4,14 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { expect, test, vi } from 'vitest';
 import { RouterView } from '../src/client/app/RouterView.tsx';
+import styles from '../src/client/app/routerStyles.module.scss';
 import { DEFAULT_GLOBAL_SETTINGS, DEFAULT_PROJECT_SETTINGS } from '../src/shared/constants/constants.ts';
 import { locales } from '../src/shared/constants/localizations/RouterUiLocalization.ts';
 
 function selectTab(container: HTMLElement, title: string): HTMLButtonElement {
-    const button = [...container.querySelectorAll<HTMLButtonElement>('.ar-tab-btn')].find(node => node.textContent?.startsWith(title));
+    const button = [...container.querySelectorAll<HTMLButtonElement>(`.${styles.tabButton}`)].find(node =>
+        node.textContent?.startsWith(title)
+    );
     if (!button) throw new Error(`Missing tab: ${title}`);
     return button;
 }
@@ -41,30 +44,39 @@ test('mounted Router keeps its tab, query, and historical point when DSH changes
         });
     try {
         await render('en');
-        const point = container.querySelector('.ar-chart-point');
+        const point = container.querySelector(`.${styles.chartPoint}`);
         expect(point).not.toBeNull();
-        expect(container.querySelector('.ar-chart-labels span')?.textContent).toBe(now.toLocaleTimeString('en'));
-        expect(container.querySelector<HTMLElement>('.ar-stack')?.style.gridTemplateColumns).toBe('1234fr 0fr 0fr 0fr');
+        expect(container.querySelector(`.${styles.chartLabels} span`)?.textContent).toBe(now.toLocaleTimeString('en'));
+        expect(container.querySelector<HTMLElement>(`.${styles.stack}`)?.style.gridTemplateColumns).toBe('1234fr 0fr 0fr 0fr');
         const requests = fetchState.mock.calls.length;
         await render('ru');
-        expect(container.querySelectorAll('.ar-chart-point')).toHaveLength(1);
-        expect(container.querySelector('.ar-chart-point')).toBe(point);
-        expect(container.querySelector('.ar-chart-labels span')?.textContent).toBe(now.toLocaleTimeString('ru'));
+        expect(container.querySelectorAll(`.${styles.chartPoint}`)).toHaveLength(1);
+        expect(container.querySelector(`.${styles.chartPoint}`)).toBe(point);
+        expect(container.querySelector(`.${styles.chartLabels} span`)?.textContent).toBe(now.toLocaleTimeString('ru'));
         expect(fetchState).toHaveBeenCalledTimes(requests);
 
         const tab = selectTab(container, 'Правила и Skills');
+        const tabs = tab.parentElement;
+        if (!tabs) throw new Error('Missing navigation');
+        const active = () => [...tabs.querySelectorAll(`button.${styles.selected}`)];
+        expect(active()).toEqual([tabs.firstElementChild]);
         await act(async () => tab.click());
-        const input = container.querySelector<HTMLInputElement>('.ar-rule-filter');
+        expect(active()).toEqual([tab]);
+        await act(async () => tabs.click());
+        expect(active()).toEqual([tab]);
+        const input = container.querySelector<HTMLInputElement>(`.${styles.ruleFilter}`);
         const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
         if (!input || !setValue) throw new Error('Missing rule filter');
         await act(async () => {
+            input.focus();
             setValue.call(input, 'keep this query');
             input.dispatchEvent(new Event('input', { bubbles: true }));
         });
         await render('en');
         expect(selectTab(container, 'Rules and Skills')).toBe(tab);
-        expect(tab.classList.contains('selected')).toBe(true);
-        expect(container.querySelector('.ar-rule-filter')).toBe(input);
+        expect(active()).toEqual([tab]);
+        expect(document.activeElement).toBe(input);
+        expect(container.querySelector(`.${styles.ruleFilter}`)).toBe(input);
         expect(input.placeholder).toBe('Filter by filename or description...');
         expect(input.value).toBe('keep this query');
         expect(fetchState).toHaveBeenCalledTimes(requests);

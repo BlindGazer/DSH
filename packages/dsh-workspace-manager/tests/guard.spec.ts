@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { checkWritePermission, getWritableWorkspaceRoots } from '../src/host/security/workspaceAccessGuard.ts'
 import { canonicalizePath, WorkspaceDirectoriesServiceImpl } from '../src/host/services/WorkspaceDirectoriesService.ts'
+import { AddirStorage } from '../src/host/services/AddirStorage.ts'
 import { resolveConfig } from '../src/host/config.ts'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { tmpdir } from 'node:os'
+import { testTempDir } from '../../test-temp.ts'
 
 describe('guard and sandbox integration', () => {
-  const testRoot = canonicalizePath(join(tmpdir(), `dsh-test-guard-${Date.now()}`))
-  mkdirSync(testRoot, { recursive: true })
+  const testRoot = testTempDir()
 
   const mainDir = canonicalizePath(join(testRoot, 'main'))
   const extWritableDir = canonicalizePath(join(testRoot, 'ext-writable'))
@@ -18,7 +18,7 @@ describe('guard and sandbox integration', () => {
   mkdirSync(extReadOnlyDir, { recursive: true })
 
   it('allows write in writable directories and blocks in read-only directories', async () => {
-    const service = new WorkspaceDirectoriesServiceImpl(resolveConfig(), mainDir)
+    const service = new WorkspaceDirectoriesServiceImpl(resolveConfig(), mainDir, new AddirStorage(':memory:'))
     await service.add({ path: extWritableDir, alias: 'ext-w', readOnly: false })
     await service.add({ path: extReadOnlyDir, alias: 'ext-ro', readOnly: true })
 
@@ -33,7 +33,7 @@ describe('guard and sandbox integration', () => {
   })
 
   it('aggregates writable workspace roots for sandbox policy', async () => {
-    const service = new WorkspaceDirectoriesServiceImpl(resolveConfig(), mainDir)
+    const service = new WorkspaceDirectoriesServiceImpl(resolveConfig(), mainDir, new AddirStorage(':memory:'))
     await service.add({ path: extWritableDir, alias: 'ext-w', readOnly: false })
     await service.add({ path: extReadOnlyDir, alias: 'ext-ro', readOnly: true })
 

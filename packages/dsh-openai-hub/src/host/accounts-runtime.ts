@@ -1,40 +1,56 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import type { Context } from '@deepseek-ai/cordis';
 import type { ConfigEditor } from '@deepseek-ai/dsh-config-editor';
 import type { ProviderAuthInteraction } from '@earendil-works/pi-ai';
 import type { z } from 'zod';
-import { type AccountConfig, type AuthMethod, Config, reconcileModels } from '../shared/accounts.ts';
+import { type AccountErrors, accountErrors } from '../shared/accountIdentity.ts';
+import {
+    type AccountConfig,
+    AccountConfigSchema,
+    type AuthMethod,
+    Config,
+    duplicateModelIds,
+    modelName,
+    reconcileModels
+} from '../shared/accounts.ts';
+import { DuplicateAccountLoginError } from '../shared/constants/oauth-errors.ts';
 import { credentialRefForAccount, PackageId } from '../shared/constants/runtime.ts';
 import type { OpenAIHubLogEvent } from '../shared/logging.ts';
 import type {
     AccountRequest,
     AccountSnapshot,
+    CatalogRequest,
     LoginRequest,
     OpenAICodexSnapshot,
     ResetRequest,
     SaveModelsRequest,
     SubmitCallbackUrlRequest,
-    UpdateAccountRequest
+    UpdateAccountRequest,
+    UsageRequest
 } from '../shared/remote.ts';
 import {
     AccountRequestSchema,
+    CatalogRequestSchema,
     LoginRequestSchema,
     ResetRequestSchema,
     SaveModelsRequestSchema,
     SnapshotSchema,
     SubmitCallbackUrlRequestSchema,
-    UpdateAccountRequestSchema
+    UpdateAccountRequestSchema,
+    UsageRequestSchema
 } from '../shared/remote.ts';
 import { loginBrowser } from './browser-login.ts';
 import { BrowserLoginError } from './browser-login-error.ts';
 import { catalogForIds, localCatalog, mergeCatalog, requestCatalog } from './catalog.ts';
 import { AccountCredentials, type OAuthCredential, OAuthCredentialSchema } from './credentials.ts';
 import type { HubLogger } from './logging.ts';
+import { hubFetch, withHubNetwork } from './network.ts';
 import { withOAuthNetworkDiagnostics } from './oauth-network-diagnostics.ts';
 import { oauthNetworkFailure } from './oauth-network-error.ts';
 import { type CodexModel, createCodexProvider } from './provider.ts';
 import { createResetRedeemer, requestResetCredits } from './reset-credits.ts';
-import { requestCodexUsage } from './usage.ts';
+import { requestCodexUsage, UsageRequestError } from './usage.ts';
 import { UsageCache } from './usage-cache.ts';
 
 interface LoginStatus {
@@ -43,6 +59,7 @@ interface LoginStatus {
     verificationUri: string;
     callbackUrlRequested: boolean;
     retryAvailable?: boolean;
+    loginErrors?: AccountErrors;
     error: string;
 }
 interface LoginAttempt {
@@ -52,21 +69,43 @@ interface LoginAttempt {
     cancelled: boolean;
     committing: boolean;
 }
+// При смене конфигурации Loader создает новый экземпляр внутри транзакции HMR.
+interface ConfigEdit {
+    current: AccountsRuntime;
+    readonly finished: Promise<void>;
+    readonly settled: Promise<void>;
+}
+const configEdit = new AsyncLocalStorage<ConfigEdit>();
 const loginAttempts = new WeakMap<Context, LoginAttempt>();
 const loginStatuses = new WeakMap<Context, LoginStatus>();
+interface UsageFlight {
+    owner: AccountsRuntime;
+    account: AccountRuntime;
+    readonly controller: AbortController;
+    readonly consumers: Map<() => void, boolean>;
+}
+
 export interface AccountRuntime {
     config: AccountConfig;
     catalog: CodexModel[];
     view: AccountSnapshot;
     active: boolean;
     redeem: ReturnType<typeof createResetRedeemer>;
-    usageFlight?: Promise<void> | undefined;
+    usageFlight?: UsageFlight | undefined;
     catalogFlight?: Promise<void> | undefined;
 }
+function cancelUsage(account: AccountRuntime): void {
+    const flight = account.usageFlight;
+    if (!flight) return;
+    account.usageFlight = undefined;
+    flight.controller.abort();
+    for (const release of flight.consumers.keys()) release();
+}
+
 function initialUsage(cache: UsageCache, key: string) {
     const cached = cache.read(key);
     return {
-        usageStatus: cached ? ('ready' as const) : ('idle' as const),
+        usageStatus: cached?.usageUpdatedAt ? ('ready' as const) : ('idle' as const),
         usageLimited: false,
         usageLimits: [],
         usageCredits: '',
@@ -107,10 +146,19 @@ function runtime(config: AccountConfig, cache: UsageCache): AccountRuntime {
         }
     };
 }
+function profileDirectory(ctx: Context): string | undefined {
+    if (!('profileContext' in ctx)) return undefined;
+    const profile = ctx.profileContext;
+    return profile && typeof profile === 'object' && 'dir' in profile && typeof profile.dir === 'string' ? profile.dir : undefined;
+}
+
 export class AccountsRuntime {
     readonly credentials: AccountCredentials;
     accounts: AccountRuntime[];
     private disposed = false;
+    private replacement?: AccountsRuntime;
+    private remounting: Promise<void> | undefined;
+    private pendingMutation?: Promise<void>;
     private mutation = Promise.resolve();
     private loginGeneration = 0;
     private loginController?: AbortController;
@@ -120,8 +168,8 @@ export class AccountsRuntime {
     constructor(
         private readonly ctx: Context,
         config: z.infer<typeof Config>,
-        private readonly logging: HubLogger,
-        private readonly usageCache = new UsageCache()
+        private readonly localLogger: HubLogger,
+        private readonly usageCache = new UsageCache(profileDirectory(ctx))
     ) {
         this.credentials = new AccountCredentials(ctx);
         this.login = loginStatuses.get(ctx) ?? {
@@ -137,6 +185,12 @@ export class AccountsRuntime {
         ctx.effect(
             () => () => {
                 this.disposed = true;
+                // При собственной записи настройки новый экземпляр заберет незавершенные запросы до выхода из persist.
+                const edit = configEdit.getStore();
+                if (edit?.current === this) this.remounting = edit.finished;
+                if (!this.remounting) {
+                    for (const account of this.accounts) cancelUsage(account);
+                }
                 this.loginGeneration++;
                 this.loginController?.abort();
                 this.retryOAuthTokenExchange = undefined;
@@ -157,12 +211,19 @@ export class AccountsRuntime {
             'openai-hub: cancel stale operations'
         );
     }
+    // При откате редактор может заменить Host повторно до завершения исходного вызова.
+    get logging(): HubLogger {
+        return this.replacement?.logging ?? this.localLogger;
+    }
     current(account: AccountRuntime, label = account.config.accountLabel): boolean {
         return !this.disposed && account.active && this.accounts.includes(account) && account.config.accountLabel === label;
     }
+    private activeAccount(label: string): AccountRuntime | undefined {
+        return this.disposed ? undefined : this.accounts.find(item => item.config.accountLabel === label && item.active);
+    }
     find(label: string): AccountRuntime {
-        const account = this.accounts.find(item => item.config.accountLabel === label && item.active);
-        if (!account || this.disposed) throw new Error('Stale OpenAI Hub account; select a current model');
+        const account = this.activeAccount(label);
+        if (!account) throw new Error('Stale OpenAI Hub account; select a current model');
         return account;
     }
     private serialized<T>(operation: () => Promise<T>): Promise<T> {
@@ -173,12 +234,58 @@ export class AccountsRuntime {
         );
         return result;
     }
-    private async persist(accounts: readonly AccountConfig[]): Promise<void> {
+    private async persist(accounts: readonly AccountConfig[]): Promise<AccountsRuntime> {
         const config = Config.parse({ accounts });
         const editor: ConfigEditor | undefined = this.ctx.get('configEditor');
         const entry = editor?.entries().find(row => row.options.name === PackageId);
         if (!editor || !entry) throw new Error('OpenAI Hub configuration cannot be saved');
-        await editor.edit(entry, () => config);
+        const finished = Promise.withResolvers<void>();
+        const edit: ConfigEdit = { current: this, finished: finished.promise, settled: this.mutation };
+        try {
+            await configEdit.run(edit, () => editor.edit(entry, () => config));
+        } finally {
+            edit.current.finishHandoff();
+            finished.resolve();
+        }
+        // Только продолжение исходного вызова находится вне HMR, включая его асинхронный контекст.
+        if (edit.current !== this) edit.current.refreshMissingCatalogs();
+        return edit.current;
+    }
+    // Передача состояния при HMR обращается к экземпляру предыдущей версии класса.
+    finishHandoff(): void {
+        this.remounting = undefined;
+        if (this.disposed) {
+            for (const account of this.accounts) cancelUsage(account);
+        }
+    }
+    initializeCatalogs(): void {
+        const edit = configEdit.getStore();
+        if (!edit) {
+            this.refreshMissingCatalogs();
+            return;
+        }
+        const source = edit.current;
+        this.pendingMutation = edit.settled;
+        source.replacement = this;
+        edit.current = this;
+        for (const previous of source.accounts) {
+            const flight = previous.usageFlight;
+            if (!flight || !previous.active) continue;
+            const account = this.activeAccount(previous.config.accountLabel);
+            if (!account || account.config.credentialKey !== previous.config.credentialKey) continue;
+            previous.usageFlight = undefined;
+            account.usageFlight = flight;
+            flight.owner = this;
+            flight.account = account;
+        }
+        source.finishHandoff();
+    }
+    private refreshMissingCatalogs(): void {
+        if (this.disposed) return;
+        for (const account of this.accounts) {
+            if (!account.config.catalogLoaded && !account.catalogFlight)
+                void this.refreshCatalog({ accountLabel: account.config.accountLabel, afterLogin: true }).catch(() => undefined);
+        }
     }
     private removeCachedUsage(key: string): void {
         try {
@@ -219,19 +326,25 @@ export class AccountsRuntime {
     }
     async snapshot(): Promise<OpenAICodexSnapshot> {
         for (const account of this.accounts) {
+            if (this.replacement) break;
             const credential = await this.credentials.read(account.config);
             if (account.active) {
                 account.view.loggedIn = Boolean(credential);
                 account.view.expiresAt = credential?.expires ?? 0;
             }
         }
+        return this.replacement ? this.replacement.snapshot() : this.currentSnapshot();
+    }
+    private currentSnapshot(): OpenAICodexSnapshot {
         return SnapshotSchema.parse({
             ...this.login,
             accounts: this.accounts
                 .filter(account => account.active)
                 .map(account => ({
                     ...account.view,
+                    usageStatus: account.usageFlight ? 'loading' : account.view.usageStatus,
                     accountLabel: account.config.accountLabel,
+                    ...(account.config.displayName ? { displayName: account.config.displayName } : {}),
                     autoRefreshLimits: account.config.autoRefreshLimits,
                     models: account.config.models
                 }))
@@ -240,7 +353,13 @@ export class AccountsRuntime {
     async startLogin(input: LoginRequest): Promise<OpenAICodexSnapshot> {
         const request = LoginRequestSchema.parse(input);
         const existingAccount = this.accounts.find(account => account.config.accountLabel === request.accountLabel);
-        if (existingAccount && !request.reauthenticate) throw new Error('Duplicate OpenAI Hub account label');
+        if (!request.reauthenticate) {
+            const loginErrors = accountErrors(
+                request,
+                this.accounts.map(account => account.config)
+            );
+            if (loginErrors) return { ...(await this.snapshot()), loginErrors, status: 'error', error: '' };
+        }
         if (request.reauthenticate && !existingAccount) throw new Error('OpenAI Hub account no longer exists');
         if (existingAccount && existingAccount.config.authMethod !== request.authMethod)
             throw new Error('OpenAI Hub account authentication method cannot be changed during sign-in');
@@ -261,6 +380,7 @@ export class AccountsRuntime {
         };
         loginAttempts.set(this.ctx, attempt);
         this.loginController = controller;
+        delete this.login.loginErrors;
         this.retryOAuthTokenExchange = undefined;
         Object.assign(this.login, {
             status: 'starting',
@@ -274,6 +394,7 @@ export class AccountsRuntime {
         if (!oauth) throw new Error('OpenAI Hub OAuth unavailable');
         const loginAttemptId = randomUUID();
         let observedFailure: OpenAIHubLogEvent | undefined;
+        let accountStage: OpenAIHubLogEvent['loginStage'];
         const report = (event: OpenAIHubLogEvent) => {
             if (event.phase === 'failed') observedFailure = event;
             else if (event.phase === 'started' && event.loginStage === 'token_exchange') observedFailure = undefined;
@@ -282,9 +403,10 @@ export class AccountsRuntime {
         const invokeLogin =
             request.authMethod === 'browser-oauth'
                 ? (interaction: ProviderAuthInteraction) =>
-                      loginBrowser(interaction, fetch, report, (error, signal) => this.waitForOAuthRetry(error, signal))
+                      loginBrowser(interaction, hubFetch, report, (error, signal) => this.waitForOAuthRetry(error, signal))
                 : oauth.login;
-        const login = (interaction: ProviderAuthInteraction) => withOAuthNetworkDiagnostics(() => invokeLogin(interaction), report);
+        const login = (interaction: ProviderAuthInteraction) =>
+            withOAuthNetworkDiagnostics(() => withHubNetwork(() => invokeLogin(interaction)), report);
         report({ event: 'login', phase: 'started', diagnosticVersion: 3 });
         let notifyReady: (() => void) | undefined;
         const ready = new Promise<void>(resolve => {
@@ -362,21 +484,58 @@ export class AccountsRuntime {
                 );
                 await this.serialized(async () => {
                     if (!current()) return;
+                    if (existingAccount && !this.current(existingAccount, request.accountLabel)) throw new Error('Stale account');
+                    // Пока пользователь подтверждал вход, имя или метку могла занять другая запись.
+                    const loginErrors = accountErrors(
+                        existingAccount?.config ?? request,
+                        this.accounts.map(account => account.config),
+                        existingAccount?.config.accountLabel
+                    );
+                    if (loginErrors) {
+                        Object.assign(this.login, {
+                            status: 'error',
+                            loginErrors,
+                            deviceCode: '',
+                            verificationUri: '',
+                            callbackUrlRequested: false,
+                            error: ''
+                        });
+                        return;
+                    }
                     const previousConfig = existingAccount?.config;
-                    const previousCredential = previousConfig ? await this.credentials.read(previousConfig) : undefined;
                     const config: AccountConfig = existingAccount
                         ? { ...existingAccount.config, credentialKey: credentialRefForAccount(request.authMethod, credential.accountId) }
-                        : {
+                        : AccountConfigSchema.parse({
+                              ...(request.displayName ? { displayName: request.displayName } : {}),
                               accountLabel: request.accountLabel,
                               authMethod: request.authMethod,
-                              credentialKey: credentialRefForAccount(request.authMethod, credential.accountId),
-                              autoRefreshLimits: false,
-                              models: [],
-                              catalogLoaded: false,
-                              catalogMetadata: []
-                          };
-                    if (this.accounts.some(account => account !== existingAccount && account.config.credentialKey === config.credentialKey))
-                        throw new Error('OpenAI Hub credential belongs to another account');
+                              credentialKey: credentialRefForAccount(request.authMethod, credential.accountId)
+                          });
+                    if (
+                        this.accounts.some(account => account !== existingAccount && account.config.credentialKey === config.credentialKey)
+                    ) {
+                        Object.assign(this.login, {
+                            status: 'error',
+                            deviceCode: '',
+                            verificationUri: '',
+                            callbackUrlRequested: false,
+                            retryAvailable: false,
+                            error: DuplicateAccountLoginError
+                        });
+                        await this.logging({
+                            event: 'login',
+                            phase: 'failed',
+                            state: 'error',
+                            loginStage: 'account_conflict',
+                            errorCode: 'validation_failed',
+                            loginAttemptId,
+                            accountLabel: request.accountLabel,
+                            authMethod: request.authMethod
+                        });
+                        return;
+                    }
+                    accountStage = 'credential_store';
+                    const previousCredential = previousConfig ? await this.credentials.read(previousConfig) : undefined;
                     const previousTargetCredential =
                         config.credentialKey === previousConfig?.credentialKey ? previousCredential : await this.credentials.read(config);
                     await this.credentials.store(
@@ -385,8 +544,11 @@ export class AccountsRuntime {
                         current,
                         Boolean(existingAccount && previousConfig?.credentialKey === config.credentialKey)
                     );
+                    // Новая авторизация может сохранить прежний ключ, но ответ старого запроса уже неактуален.
+                    if (existingAccount) cancelUsage(existingAccount);
                     const previousAccounts = this.accounts.map(account => account.config);
                     attempt.committing = true;
+                    accountStage = 'account_config';
                     try {
                         await this.persist(
                             this.accounts
@@ -412,7 +574,7 @@ export class AccountsRuntime {
                         let configRestored = true;
                         let credentialRestored = true;
                         try {
-                            await this.persist(previousAccounts);
+                            await (this.replacement ?? this).persist(previousAccounts);
                         } catch {
                             configRestored = false;
                             this.diagnostic('Unable to restore account configuration after cancelled sign-in');
@@ -448,7 +610,11 @@ export class AccountsRuntime {
                         existingAccount.config = config;
                         existingAccount.view.loggedIn = true;
                         existingAccount.view.expiresAt = credential.expires;
+                        existingAccount.catalogFlight = undefined;
+                        existingAccount.view.catalogStatus = 'fallback';
+                        existingAccount.view.catalogError = '';
                         if (previousConfig && previousConfig.credentialKey !== config.credentialKey) {
+                            cancelUsage(existingAccount);
                             delete existingAccount.view.usageResetCredits;
                             delete existingAccount.view.resetResult;
                             Object.assign(existingAccount.view, initialUsage(this.usageCache, config.credentialKey), {
@@ -485,7 +651,7 @@ export class AccountsRuntime {
                         authMethod: config.authMethod
                     });
                     if (!this.disposed) {
-                        void this.refreshCatalog({ accountLabel: config.accountLabel }).catch(() => undefined);
+                        void this.refreshCatalog({ accountLabel: config.accountLabel, afterLogin: true }).catch(() => undefined);
                         if (existingAccount) void this.refreshUsage({ accountLabel: config.accountLabel }).catch(() => undefined);
                     }
                 });
@@ -505,6 +671,7 @@ export class AccountsRuntime {
                     });
                     await this.logging({
                         ...failure,
+                        ...(accountStage && failure.errorCode === 'oauth_internal_failed' ? { loginStage: accountStage } : {}),
                         event: 'login',
                         phase: 'failed',
                         state: 'error',
@@ -574,7 +741,8 @@ export class AccountsRuntime {
         };
         const parsed = SubmitCallbackUrlRequestSchema.safeParse(input);
         if (!parsed.success) return reject('invalid_url');
-        const rawUrl = parsed.data.url.trim();
+        const pastedUrl = parsed.data.url.trim();
+        const rawUrl = pastedUrl.startsWith('localhost:1455/auth/callback?') ? `http://${pastedUrl}` : pastedUrl;
         let url: URL;
         try {
             url = new URL(rawUrl);
@@ -610,34 +778,53 @@ export class AccountsRuntime {
     }
     async updateAccount(input: UpdateAccountRequest): Promise<OpenAICodexSnapshot> {
         const request = UpdateAccountRequestSchema.parse(input);
-        await this.serialized(async () => {
+        const errors = await this.serialized(async () => {
             const account = this.find(request.accountLabel);
-            if (this.accounts.some(other => other !== account && other.config.accountLabel === request.newLabel))
-                throw new Error('Duplicate OpenAI Hub account label');
             const next = { ...account.config, accountLabel: request.newLabel, autoRefreshLimits: request.autoRefreshLimits };
-            await this.persist(this.accounts.map(other => (other === account ? next : other.config)));
+            if (request.displayName) next.displayName = request.displayName;
+            else if (request.displayName === '') delete next.displayName;
+            const issues = accountErrors(
+                next,
+                this.accounts.map(other => other.config),
+                request.accountLabel
+            );
+            if (issues) return issues;
+            const owner = await this.persist(this.accounts.map(other => (other === account ? next : other.config)));
             account.config = next;
+            const flight = owner.activeAccount(request.accountLabel)?.usageFlight;
+            if (request.newLabel !== request.accountLabel) cancelUsage(account);
+            else if (!next.autoRefreshLimits && flight) {
+                for (const [release, automatic] of flight.consumers) {
+                    if (automatic) release();
+                }
+            }
+            return undefined;
         });
-        return this.snapshot();
+        const snapshot = await this.snapshot();
+        return errors ? { ...snapshot, accountErrors: errors } : snapshot;
     }
     async saveModels(input: SaveModelsRequest): Promise<OpenAICodexSnapshot> {
         const request = SaveModelsRequestSchema.parse(input);
-        await this.serialized(async () => {
+        const conflicts = await this.serialized(async () => {
             const account = this.find(request.accountLabel);
             const ids = new Set(account.catalog.map(model => model.id));
             const unique = new Set(request.models.map(model => model.id));
             if (
                 request.models.length !== ids.size ||
                 unique.size !== ids.size ||
-                request.models.some(model => !ids.has(model.id) || !model.name.trim()) ||
+                request.models.some(model => !ids.has(model.id)) ||
                 (ids.size && !request.models.some(model => model.enabled))
             )
                 throw new Error('Invalid OpenAI Hub model settings');
-            const next = { ...account.config, models: request.models.map(model => ({ ...model, name: model.name.trim() })) };
+            const duplicates = duplicateModelIds(request.models);
+            if (duplicates.size) return [...duplicates];
+            const next = { ...account.config, models: request.models.map(model => ({ ...model, name: modelName(model) })) };
             await this.persist(this.accounts.map(other => (other === account ? next : other.config)));
             account.config = next;
+            return undefined;
         });
-        return this.snapshot();
+        const snapshot = await this.snapshot();
+        return conflicts ? { ...snapshot, duplicateModelIds: conflicts } : snapshot;
     }
     async deleteAccount(input: AccountRequest): Promise<OpenAICodexSnapshot> {
         const request = AccountRequestSchema.parse(input);
@@ -654,6 +841,7 @@ export class AccountsRuntime {
             try {
                 credential = await this.credentials.take(account.config, () => {
                     account.active = false;
+                    cancelUsage(account);
                 });
                 await this.persist(this.accounts.filter(other => other !== account).map(other => other.config));
                 this.accounts = this.accounts.filter(other => other !== account);
@@ -667,18 +855,22 @@ export class AccountsRuntime {
         });
         return this.snapshot();
     }
-    async refreshCatalog(input: AccountRequest): Promise<OpenAICodexSnapshot> {
-        const { accountLabel } = AccountRequestSchema.parse(input);
+    async refreshCatalog(input: CatalogRequest): Promise<OpenAICodexSnapshot> {
+        const { accountLabel, afterLogin } = CatalogRequestSchema.parse(input);
         const account = this.find(accountLabel);
         if (!account.catalogFlight) {
+            // Первый запрос мог завершиться между получением снимка входа и подключением клиента.
+            if (afterLogin && account.view.catalogStatus !== 'fallback') return this.snapshot();
             void this.logging({ event: 'catalog_refresh', phase: 'started', accountLabel });
-            account.catalogFlight = (async () => {
+            const flight = Promise.resolve().then(async () => {
+                const current = (): boolean => this.current(account, accountLabel) && account.catalogFlight === flight;
+                let errorCode: 'catalog_failed' | 'storage_failed' = 'catalog_failed';
                 try {
-                    const credential = await this.credentials.valid(account.config, () => this.current(account, accountLabel));
-                    const remoteCatalog = await requestCatalog(credential, globalThis.fetch, diagnostic => {
+                    const credential = await this.credentials.valid(account.config, current);
+                    const remoteCatalog = await requestCatalog(credential, hubFetch, diagnostic => {
                         void this.logging({
                             event: 'catalog_refresh',
-                            phase: 'completed',
+                            phase: 'response_received',
                             operation: 'refreshCatalog',
                             endpoint: diagnostic.endpoint,
                             httpStatus: diagnostic.httpStatus,
@@ -690,7 +882,7 @@ export class AccountsRuntime {
                     });
                     const catalog = mergeCatalog(remoteCatalog);
                     await this.serialized(async () => {
-                        if (!this.current(account, accountLabel)) return;
+                        if (!current()) return;
                         const next = {
                             ...account.config,
                             models: reconcileModels(
@@ -704,6 +896,7 @@ export class AccountsRuntime {
                                 maxTokens: model.maxTokens
                             }))
                         };
+                        errorCode = 'storage_failed';
                         await this.persist(this.accounts.map(other => (other === account ? next : other.config)));
                         account.config = next;
                         account.catalog = catalog;
@@ -712,38 +905,58 @@ export class AccountsRuntime {
                     });
                     await this.logging({ event: 'catalog_refresh', phase: 'completed', accountLabel });
                 } catch {
-                    if (this.current(account, accountLabel)) {
+                    if (current()) {
                         account.view.catalogStatus = 'error';
                         account.view.catalogError = 'OpenAI Hub catalog refresh failed; retained previous models';
                         await this.logging({
                             event: 'catalog_refresh',
                             phase: 'failed',
-                            errorCode: 'catalog_failed',
+                            errorCode,
                             accountLabel
                         });
-                        this.diagnostic('Catalog refresh failed');
                     }
                 } finally {
-                    account.catalogFlight = undefined;
+                    if (account.catalogFlight === flight) account.catalogFlight = undefined;
                 }
-            })();
+            });
+            account.catalogFlight = flight;
         }
         await account.catalogFlight;
         return this.snapshot();
     }
-    async refreshUsage(input: AccountRequest): Promise<OpenAICodexSnapshot> {
-        const { accountLabel } = AccountRequestSchema.parse(input);
-        const account = this.find(accountLabel);
-        if (!account.usageFlight) {
+    async refreshUsage(input: UsageRequest, signal?: AbortSignal): Promise<OpenAICodexSnapshot> {
+        if (signal?.aborted) return this.currentSnapshot();
+        const { accountLabel, automatic } = UsageRequestSchema.parse(input);
+        // Gateway передает сигнал отмены и для ручного запроса. Настройка ограничивает только фоновый опрос.
+        const initial = automatic ? this.activeAccount(accountLabel) : this.find(accountLabel);
+        if (!initial || (automatic && !initial.config.autoRefreshLimits)) {
+            // При откате удаленной записи исходный экземпляр возвращает авторизацию уже после выхода из редактора.
+            await this.pendingMutation;
+            return this.serialized(() => this.snapshot());
+        }
+        if (!initial.usageFlight) {
             void this.logging({ event: 'usage_refresh', phase: 'started', accountLabel });
-            account.usageFlight = (async () => {
-                const key = account.config.credentialKey;
-                const current = () => this.current(account, accountLabel) && account.config.credentialKey === key;
-                account.view.usageStatus = 'loading';
+            const key = initial.config.credentialKey;
+            const flight: UsageFlight = { owner: this, account: initial, controller: new AbortController(), consumers: new Map() };
+            initial.usageFlight = flight;
+            const fetchUsage: typeof fetch = (url, init) =>
+                hubFetch(url, {
+                    ...init,
+                    signal: init?.signal ? AbortSignal.any([flight.controller.signal, init.signal]) : flight.controller.signal
+                });
+            // Уже начатая ротация должна сохранить токен даже в промежутке между экземплярами.
+            const sameAccount = () =>
+                (flight.owner.remounting || flight.owner.current(flight.account, accountLabel)) &&
+                flight.account.config.credentialKey === key;
+            const current = () => sameAccount() && flight.account.usageFlight === flight;
+            void Promise.resolve().then(async () => {
                 try {
-                    const credential = await this.credentials.valid(account.config, current);
+                    const credential = await flight.owner.credentials.valid(flight.account.config, sameAccount, flight.controller.signal);
+                    if (flight.owner.remounting) await flight.owner.remounting;
+                    if (!current()) return;
                     const [usage, cards] = await Promise.allSettled([
-                        requestCodexUsage(credential, globalThis.fetch, Date.now(), diagnostic => {
+                        requestCodexUsage(credential, fetchUsage, Date.now(), diagnostic => {
+                            if (!current()) return;
                             void this.logging({
                                 event: 'usage_refresh',
                                 phase: 'completed',
@@ -753,61 +966,87 @@ export class AccountsRuntime {
                                 responseJson: diagnostic.responseJson
                             });
                         }),
-                        requestResetCredits(credential)
+                        requestResetCredits(credential, fetchUsage)
                     ]);
+                    // Ответ мог прийти между выгрузкой старого экземпляра и регистрацией нового.
+                    if (flight.owner.remounting) await flight.owner.remounting;
                     if (!current()) return;
-                    if (cards.status === 'fulfilled') {
-                        account.view.resetCards = cards.value.cards;
-                        account.view.usageResetCredits = cards.value.availableCount;
-                        account.view.resetCardsStatus = 'ready';
-                    } else {
-                        account.view.resetCards = [];
-                        account.view.resetCardsStatus = 'error';
+                    const { account } = flight;
+                    const summary = usage.status === 'fulfilled' ? usage.value : undefined;
+                    const details = cards.status === 'fulfilled' ? cards.value : undefined;
+                    const count = details?.availableCount ?? summary?.resetCredits;
+                    account.view.resetCards = details?.cards ?? [];
+                    account.view.resetCardsStatus = details ? 'ready' : 'error';
+                    if (count !== undefined) account.view.usageResetCredits = count;
+                    if (summary?.limits.length) {
+                        account.view.usageLimited = summary.limited;
+                        account.view.usageLimits = summary.limits;
                     }
-                    if (usage.status !== 'fulfilled') throw new Error('Usage unavailable');
-                    account.view.usageStatus = 'ready';
-                    account.view.usageError = '';
-                    if (usage.value.limits.length || !account.view.usageLimits.length) {
-                        Object.assign(account.view, {
-                            usageLimited: usage.value.limited,
-                            usageLimits: usage.value.limits,
-                            usageCredits: usage.value.credits.hasCredits ? usage.value.credits.balance : '',
-                            usageCreditsUnlimited: usage.value.credits.unlimited,
-                            usageUpdatedAt: Date.now()
-                        });
+                    if (summary?.credits) {
+                        account.view.usageCredits = summary.credits.balance;
+                        account.view.usageCreditsUnlimited = summary.credits.unlimited;
+                    }
+                    // Счетчик карт не меняет время последней загрузки лимитов и баланса.
+                    const usageUpdated = Boolean(summary?.limits.length || summary?.credits);
+                    if (usageUpdated) account.view.usageUpdatedAt = Date.now();
+                    if (usageUpdated || count !== undefined) {
                         try {
                             this.usageCache.write(key, account.view);
                         } catch {
                             this.diagnostic('Unable to save cached usage');
                         }
                     }
+                    if (usage.status === 'rejected') {
+                        throw usage.reason instanceof UsageRequestError ? usage.reason : new UsageRequestError('Usage request failed');
+                    }
+                    if (!summary?.credits) throw new UsageRequestError('Usage response has missing or incomplete credit data');
+                    account.view.usageStatus = 'ready';
+                    account.view.usageError = '';
                     await this.logging({ event: 'usage_refresh', phase: 'completed', accountLabel });
-                } catch {
+                } catch (error) {
                     if (current()) {
-                        account.view.usageStatus = 'error';
-                        account.view.usageError = 'OpenAI Hub usage refresh failed';
+                        flight.account.view.usageStatus = 'error';
+                        flight.account.view.usageError = error instanceof UsageRequestError ? error.message : 'Usage authentication failed';
                         await this.logging({ event: 'usage_refresh', phase: 'failed', errorCode: 'usage_failed', accountLabel });
                         this.diagnostic('Usage refresh failed');
                     }
                 } finally {
-                    account.usageFlight = undefined;
+                    if (flight.account.usageFlight === flight) flight.account.usageFlight = undefined;
+                    for (const release of flight.consumers.keys()) release();
                 }
-            })();
+            });
         }
-        await account.usageFlight;
-        return this.snapshot();
+        const flight = initial.usageFlight;
+        await new Promise<void>(resolve => {
+            const release = () => {
+                signal?.removeEventListener('abort', release);
+                flight.consumers.delete(release);
+                if (!flight.consumers.size && flight.account.usageFlight === flight) cancelUsage(flight.account);
+                resolve();
+            };
+            flight.consumers.set(release, Boolean(automatic));
+            signal?.addEventListener('abort', release, { once: true });
+        });
+        // Откат удаления возвращает учетные данные. Не выдаем временное отсутствие за окончательное удаление.
+        if (automatic && !signal?.aborted) return flight.owner.serialized(() => flight.owner.snapshot());
+        return signal?.aborted || flight.controller.signal.aborted ? flight.owner.currentSnapshot() : flight.owner.snapshot();
     }
     async consumeReset(input: ResetRequest): Promise<OpenAICodexSnapshot> {
         const request = ResetRequestSchema.parse(input);
         const account = this.find(request.accountLabel);
-        const credential = await this.credentials.valid(account.config, () => this.current(account, request.accountLabel));
-        account.view.resetResult = await account.redeem(
+        const key = account.config.credentialKey;
+        const current = () => this.current(account, request.accountLabel) && account.config.credentialKey === key;
+        const credential = await this.credentials.valid(account.config, current);
+        const result = await account.redeem(
             credential,
             { creditId: request.creditId, idempotencyKey: request.idempotencyKey, confirmed: true },
-            globalThis.fetch,
-            () => this.current(account, request.accountLabel)
+            hubFetch,
+            current
         );
-        if (this.current(account, request.accountLabel)) return this.refreshUsage({ accountLabel: request.accountLabel });
-        return this.snapshot();
+        if (!current()) return this.snapshot();
+        account.view.resetResult = result;
+        // Запрос, начатый до сброса, может вернуть уже использованную карту.
+        if (result === 'reset') cancelUsage(account);
+        return this.refreshUsage({ accountLabel: request.accountLabel });
     }
 }

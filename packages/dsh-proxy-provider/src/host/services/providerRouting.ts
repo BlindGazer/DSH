@@ -29,7 +29,8 @@ function profileSettingsSignature(profile: ProxyProfile | null): string {
  */
 export function compileRoutingTable(
     providers: readonly DiscoveredProvider[],
-    config: KalexProviderProxyConfig
+    config: KalexProviderProxyConfig,
+    standalone = true
 ): {
     readonly hostToProfile: Map<string, ProxyProfile>;
     readonly routes: Record<string, string>;
@@ -42,19 +43,13 @@ export function compileRoutingTable(
         }
     }
 
-    const rawBindings = config?.providerBindings || {};
-    const bindings: Record<string, string | null> = { ...rawBindings };
-    if (bindings.deepseek && !bindings['deepseek-official']) {
-        bindings['deepseek-official'] = bindings.deepseek;
-    }
-
     const hostEntries = new Map<string, HostRoutingEntry[]>();
-    const allProviders: DiscoveredProvider[] = [...(providers || [])];
+    const allProviders = [...providers];
     const seenIds = new Set(allProviders.map(p => p.id));
-
-    for (const rawBoundId of Object.keys(bindings)) {
-        const boundProviderId = rawBoundId === 'deepseek' ? 'deepseek-official' : rawBoundId;
-        if (!seenIds.has(boundProviderId) && bindings[rawBoundId]) {
+    const bindings = config.providerBindings;
+    for (const id of standalone ? Object.keys(bindings) : []) {
+        const boundProviderId = id === 'deepseek' ? 'deepseek-official' : id;
+        if (!seenIds.has(id) && !seenIds.has(boundProviderId) && bindings[id]) {
             const hosts = resolveProviderHosts(boundProviderId);
             if (hosts.length > 0) {
                 allProviders.push({
@@ -68,7 +63,11 @@ export function compileRoutingTable(
     }
 
     for (const provider of allProviders) {
-        const rawProfileId = bindings[provider.id] ?? null;
+        // Hub помечает свои запросы: его привязка не должна становиться правилом для всего домена.
+        if (provider.id === 'openai-hub') continue;
+        const legacy =
+            standalone && provider.id === 'deepseek-official' && !seenIds.has('deepseek') && !Object.hasOwn(bindings, provider.id);
+        const rawProfileId = bindings[provider.bindingId ?? (legacy ? 'deepseek' : provider.id)] ?? null;
         const validProfile = rawProfileId && profilesById.has(rawProfileId) ? (profilesById.get(rawProfileId) ?? null) : null;
         const effectiveProfileId = validProfile ? validProfile.id : null;
         const effectiveProfileName = validProfile ? validProfile.name : 'Direct';

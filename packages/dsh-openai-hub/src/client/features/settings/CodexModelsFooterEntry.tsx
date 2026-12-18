@@ -35,6 +35,7 @@ export function CodexModelsFooterEntry({ controller, locale, text }: CodexModels
                     onDelete={() => panel.requestDeleteAccount(account.accountLabel)}
                     onCancelDelete={panel.cancelDeleteAccount}
                     onConfirmDelete={() => void panel.confirmDeleteAccount(account.accountLabel)}
+                    onRenamed={panel.onAccountRenamed}
                     onOpen={() => panel.setOpenAccountLabel(account.accountLabel)}
                     onClose={() => panel.setOpenAccountLabel('')}
                 />

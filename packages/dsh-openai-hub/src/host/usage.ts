@@ -4,6 +4,8 @@ export const CODEX_USAGE_URL = 'https://chatgpt.com/backend-api/wham/usage';
 const REQUEST_TIMEOUT_MS = 10000;
 const MAX_RESPONSE_BYTES = 1024 * 1024;
 
+export class UsageRequestError extends Error {}
+
 interface UsageWindowInput {
     used_percent?: number | string;
     limit_window_seconds?: number | string;
@@ -34,7 +36,7 @@ interface CodexUsage {
     limits: UsageLimit[];
     limited: boolean;
     resetCredits: number | undefined;
-    credits: { hasCredits: boolean; unlimited: boolean; balance: string };
+    credits: { hasCredits: boolean; unlimited: boolean; balance: string } | undefined;
 }
 interface UsageDiagnostic {
     requestJson: NonNullable<OpenAIHubLogEvent['requestJson']>;
@@ -116,7 +118,10 @@ export function parseCodexUsage(payload: UsagePayload, now = Date.now()): CodexU
         limits,
         limited: rateLimit?.limit_reached === true || rateLimit?.allowed === false,
         resetCredits: Number.isSafeInteger(available) && available !== undefined && available >= 0 ? available : undefined,
-        credits: { hasCredits, unlimited: hasCredits && credits?.unlimited === true, balance }
+        credits:
+            credits?.has_credits === false || (hasCredits && (credits?.unlimited === true || balance !== ''))
+                ? { hasCredits, unlimited: hasCredits && credits?.unlimited === true, balance }
+                : undefined
     };
 }
 
@@ -157,11 +162,11 @@ export async function requestCodexUsage(
     if (!response.ok) {
         reportResponse(response.status, 'invalid', []);
         await response.body?.cancel().catch(() => undefined);
-        throw new Error(`OpenAI Codex usage request failed (${response.status})`);
+        throw new UsageRequestError(`OpenAI Codex usage request failed (${response.status})`);
     }
     const payload = await readUsageJson<UsagePayload>(response).catch(() => {
         reportResponse(response.status, 'invalid', []);
-        throw new Error('OpenAI Codex usage response was invalid');
+        throw new UsageRequestError('OpenAI Codex usage response was invalid');
     });
     const fields: NonNullable<OpenAIHubLogEvent['responseJson']>['fields'] = [
         ...(payload.rate_limit ? (['rate_limit'] as const) : []),

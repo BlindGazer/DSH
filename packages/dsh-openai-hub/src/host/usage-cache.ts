@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { lstatSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { resolveDshHome } from '@deepseek-ai/dsh-home-paths';
 import { z } from 'zod';
 import { type AccountSnapshot, AccountSnapshotSchema } from '../shared/remote.ts';
 
@@ -25,18 +26,31 @@ const summary = AccountSnapshotSchema.pick({
             .max(18),
         usageCredits: z.string().regex(/^(?:-?\d+(?:\.\d+)?(?:e[+-]?\d+)?)?$/iu),
         usageResetCredits: z.number().int().nonnegative().optional(),
-        usageUpdatedAt: z.number().int().positive()
+        usageUpdatedAt: z.number().int().nonnegative()
     })
-    .strip();
+    .strip()
+    .refine(value => value.usageUpdatedAt > 0 || value.usageResetCredits !== undefined);
 const record = z.strictObject({ version: z.literal(1), summary });
 
 export class UsageCache {
+    private readonly home = resolveDshHome();
+
     constructor(private readonly profilePath = process.env.DSH_PROFILE_DIR?.trim() || process.env.DSH_PROFILE_PATH?.trim()) {}
 
-    private path(key: string): string | undefined {
+    private path(key: string, create = false): string | undefined {
         if (!this.profilePath) return undefined;
-        const digest = createHash('sha256').update(key).digest('hex');
-        return join(realpathSync(this.profilePath), `dsh-openai-hub-quota-${digest}.json`);
+        const digest = createHash('sha256')
+            .update(JSON.stringify([realpathSync(this.profilePath), key]))
+            .digest('hex');
+        const directory = join(this.home, 'openai-hub');
+        if (!lstatSync(directory, { throwIfNoEntry: false })) {
+            if (!create) return undefined;
+            mkdirSync(directory, { recursive: true, mode: 0o700 });
+        }
+        // Сам DSH_HOME может быть ссылкой, но кеш не должен вести за его пределы.
+        const canonical = realpathSync(directory);
+        if (canonical !== join(realpathSync(this.home), 'openai-hub')) throw new Error('Invalid OpenAI Hub cache directory');
+        return join(canonical, `dsh-openai-hub-quota-${digest}.json`);
     }
 
     read(key: string) {
@@ -53,7 +67,7 @@ export class UsageCache {
     }
 
     write(key: string, view: AccountSnapshot): void {
-        const path = this.path(key);
+        const path = this.path(key, true);
         if (!path) return;
         const payload = record.parse({ version: 1, summary: view });
         const temp = `${path}.${randomUUID()}.tmp`;
