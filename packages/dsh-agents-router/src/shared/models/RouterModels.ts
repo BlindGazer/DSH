@@ -39,6 +39,7 @@ export interface DiscoveredRule extends Partial<NormalizedRuleMetadata> {
     readonly area: string;
     readonly sourcePath: string;
     readonly filePath: string;
+    readonly canonicalPath?: string;
     readonly appliesTo?: readonly string[];
     readonly enabled: boolean;
     readonly description?: string;
@@ -71,16 +72,16 @@ export interface DiscoveredSkill {
     readonly 'allowed-tools'?: readonly string[];
 }
 
-/**
- * Диагностическое сообщение маршрутизатора.
- */
-export interface RouterDiagnostic {
+interface DiagnosticDetails {
+    readonly key: string;
     readonly code: string;
-    readonly target?: string;
     readonly message: string;
     readonly level?: 'warning' | 'error' | 'info';
-    readonly key?: string;
-    readonly path?: string;
+}
+
+/** Источник внутри маршрутизатора может быть абсолютным, например при ошибке открытия проекта. */
+export interface RouterDiagnostic extends DiagnosticDetails {
+    readonly target: string;
 }
 
 /**
@@ -190,12 +191,10 @@ export interface RouterMetrics {
     readonly visibleKnownPluginCharacters?: number;
 }
 
-/**
- * Расширенное диагностическое сообщение.
- */
-export interface RouterDiagnosticExtended extends RouterDiagnostic {
-    readonly key: string;
+/** В API путь всегда абсолютный. Только сообщения обнаружения также содержат исходный target. */
+export interface RouterDiagnosticExtended extends DiagnosticDetails {
     readonly path: string;
+    readonly target?: string;
 }
 
 /**

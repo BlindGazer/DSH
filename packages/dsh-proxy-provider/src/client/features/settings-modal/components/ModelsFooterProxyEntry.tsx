@@ -1,8 +1,7 @@
 import type { DshLocalizedSlotProps } from '@kalex/dsh-core';
 import { useEffectiveTheme } from '@kalex/dsh-core';
-import { useEffect } from 'react';
 import { proxyStore, useProxyStore } from '../../../app/proxyStore.ts';
-import { ensureProxyStyles, proxyClasses } from '../../../app/proxyStyles.ts';
+import { proxyClasses } from '../../../app/proxyStyles.ts';
 import { ProxySettingsModal } from './ProxySettingsModal.tsx';
 
 /**
@@ -12,11 +11,6 @@ export function ModelsFooterProxyEntry({ t, active }: DshLocalizedSlotProps & { 
     const effectiveTheme = useEffectiveTheme();
     const format = new Intl.NumberFormat(active);
     const snap = useProxyStore();
-
-    useEffect(() => {
-        ensureProxyStyles();
-        proxyStore.refresh().catch(() => {});
-    }, []);
 
     const profilesCount = snap.config?.profiles?.length || 0;
     const activeCount = Object.values(snap.config?.providerBindings || {}).filter(Boolean).length;
@@ -32,11 +26,13 @@ export function ModelsFooterProxyEntry({ t, active }: DshLocalizedSlotProps & { 
                         gap: '8px',
                         flexWrap: 'wrap'
                     }}>
-                    <button type="button" className={proxyClasses('button')} onClick={() => proxyStore.publish({ modalOpen: true })}>
+                    <button type="button" className={proxyClasses('button')} onClick={() => proxyStore.publish({ modalOpen: 'models' })}>
                         {t('Proxy settings')}
                     </button>
                     <span className={proxyClasses('hostSub')}>
-                        {t('summary', { profiles: format.format(profilesCount), providers: format.format(activeCount) })}
+                        {snap.error === 'proxyOwnerRequired'
+                            ? t('proxyOwnerRequired')
+                            : t('summary', { profiles: format.format(profilesCount), providers: format.format(activeCount) })}
                     </span>
                     {conflictsCount > 0 ? (
                         <span className={proxyClasses('badge', 'badgeWarn')}>
@@ -45,7 +41,12 @@ export function ModelsFooterProxyEntry({ t, active }: DshLocalizedSlotProps & { 
                     ) : undefined}
                 </div>
             </div>
-            <ProxySettingsModal active={active} t={t} open={snap.modalOpen} onClose={() => proxyStore.publish({ modalOpen: false })} />
+            <ProxySettingsModal
+                active={active}
+                t={t}
+                open={snap.modalOpen === 'models'}
+                onClose={() => proxyStore.publish({ modalOpen: false })}
+            />
         </div>
     );
 }

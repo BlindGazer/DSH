@@ -1,4 +1,4 @@
-import { buildCoreThemeStyles, type DshActiveLocale, type DshLocalizedSlotProps, Spinner, useDshThemeRevision } from '@kalex/dsh-core';
+import { cx, type DshActiveLocale, type DshLocalizedSlotProps, Spinner } from '@kalex/dsh-core';
 import type React from 'react';
 import { useRef, useState } from 'react';
 import { AuditProjectTab } from '../features/audit-project/AuditProjectTab.tsx';
@@ -15,7 +15,6 @@ import { useRouterPolling } from '../features/router/hooks/useRouterPolling.ts';
 import { useRouterVisibility } from '../features/router/hooks/useRouterVisibility.ts';
 import { useEffectiveTheme } from '../theme/useEffectiveTheme.ts';
 import styles from './routerStyles.module.scss';
-import routerStyleText from './routerStyles.module.scss?inline';
 
 const TAB_KEYS = ['memory', 'catalog', 'diagnostics', 'auditProject'] as const;
 
@@ -47,14 +46,12 @@ export function RouterView({ sessionId, t, locale }: RouterViewProps): React.JSX
     const pollInterval = data?.globalSettings?.pollingIntervalMs ?? 3000;
     const pollActive = tab === 'memory' && hostVisible;
     const effectiveTheme = useEffectiveTheme(data?.globalSettings?.theme ?? 'auto', rootRef);
-    const themeRevision = useDshThemeRevision();
     useRouterPolling(pollActive, pollInterval, reload);
 
     if (!data || !settings) {
         const inactiveSession = error.includes('session is not active in this DSH process');
         return (
-            <main ref={rootRef} className={`ar-root ${styles.scope}`} data-theme={effectiveTheme}>
-                <style data-theme-revision={themeRevision}>{`${buildCoreThemeStyles()}\n${routerStyleText}`}</style>
+            <main ref={rootRef} className={cx('ar-root', styles.root)} data-theme={effectiveTheme}>
                 <h2>{t('router')}</h2>
                 {error ? (
                     <>
@@ -62,7 +59,7 @@ export function RouterView({ sessionId, t, locale }: RouterViewProps): React.JSX
                         {inactiveSession ? (
                             <button
                                 type="button"
-                                className="ar-btn"
+                                className={styles.button}
                                 disabled={busy}
                                 onClick={() =>
                                     void run(async () => {
@@ -87,8 +84,7 @@ export function RouterView({ sessionId, t, locale }: RouterViewProps): React.JSX
     const percent = data.metrics.tokenBudget ? (lastPoint / data.metrics.tokenBudget) * 100 : 0;
 
     return (
-        <main ref={rootRef} className={`ar-root ${styles.scope}`} data-theme={effectiveTheme}>
-            <style data-theme-revision={themeRevision}>{`${buildCoreThemeStyles()}\n${routerStyleText}`}</style>
+        <main ref={rootRef} className={cx('ar-root', styles.root)} data-theme={effectiveTheme}>
             <RouterHeader
                 data={data}
                 t={t}
@@ -100,12 +96,16 @@ export function RouterView({ sessionId, t, locale }: RouterViewProps): React.JSX
                 post={post}
                 onSettings={() => setShowGlobalSettings(true)}
             />
-            {error ? <p className="ar-error">{error}</p> : null}
-            {data.auditWarning ? <p className="ar-warning">{data.auditWarning}</p> : null}
+            {error ? <p className={styles.error}>{error}</p> : null}
+            {data.auditWarning ? <p className={styles.warning}>{data.auditWarning}</p> : null}
             <KpiStrip data={data} t={t} lastPoint={lastPoint} percent={percent} locale={locale} />
-            <div className="ar-tabs">
+            <div className={styles.tabs}>
                 {TAB_KEYS.map((key, index) => (
-                    <button key={key} type="button" className={`ar-tab-btn${tab === key ? ' selected' : ''}`} onClick={() => setTab(key)}>
+                    <button
+                        key={key}
+                        type="button"
+                        className={cx(styles.tabButton, tab === key && styles.selected)}
+                        onClick={() => setTab(key)}>
                         {t(key)}
                         {index === 1
                             ? ` (${data.rules.length.toLocaleString(locale)})`
@@ -169,7 +169,7 @@ export function RouterView({ sessionId, t, locale }: RouterViewProps): React.JSX
             ) : null}
 
             {showGlobalSettings ? (
-                <div className="ar-modal">
+                <div className={styles.modal}>
                     <GlobalSettingsCard t={t} isModal onClose={() => setShowGlobalSettings(false)} />
                 </div>
             ) : null}

@@ -1,6 +1,7 @@
 import { CollectionAddButton, IconButton, TextField, TrashIcon } from '@kalex/dsh-core';
 import type { SanitizerRules } from '../shared/index.ts';
 import type { LoggerText } from '../shared/localization.ts';
+import { BASE_KEYS } from '../shared/redaction.ts';
 import styles from './LoggerManagementPanel.module.css';
 import { useLoggerSanitizerRules } from './useLoggerSanitizerRules.ts';
 
@@ -16,6 +17,13 @@ export function LoggerSanitizerRules(props: LoggerSanitizerRulesProps): React.JS
     const { rowIds, update, add, remove } = useLoggerSanitizerRules(props);
     return (
         <div className={styles.rules}>
+            {isGlobal ? (
+                <div className={styles.field}>
+                    <h3>{text('sanitizerRequired')}</h3>
+                    <code>{BASE_KEYS.join(', ')}</code>
+                    <small>{text('sanitizerRequiredHelp')}</small>
+                </div>
+            ) : null}
             <h3>{text('sanitizer')}</h3>
             <p className={styles.muted}>{text(isGlobal ? 'sanitizerGlobal' : 'sanitizerInherited')}</p>
             <div className={styles.grid}>

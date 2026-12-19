@@ -22,6 +22,17 @@ describe('Codex usage', () => {
         expect(result.credits).toEqual({ hasCredits: true, unlimited: false, balance: '12.50' });
     });
 
+    it.each([{}, { credits: {} }, { credits: { has_credits: true } }, { credits: { has_credits: true, balance: 'invalid' } }])(
+        'distinguishes incomplete credits from an explicit absence',
+        payload => {
+            expect(parseCodexUsage(payload).credits).toBeUndefined();
+        }
+    );
+
+    it('accepts explicitly absent credits', () => {
+        expect(parseCodexUsage({ credits: { has_credits: false } }).credits).toEqual({ hasCredits: false, unlimited: false, balance: '' });
+    });
+
     it('uses mocked fetch with OAuth headers and strict redirect handling', async () => {
         let calledUrl = '';
         const diagnostics: Array<{ requestJson: object; responseJson: object }> = [];

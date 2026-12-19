@@ -2,11 +2,13 @@
 description: General recommendations for working with code
 ---
 
-# Dont write unnecessary code
+# Avoid unnecessary code and actions
 
-The best code is the code never written. You solve the whole problem with the least new code
+Remove code and configuration that have no effect within the scope of the task. Skip actions that change neither the result nor its verification.
 
 ## Before you write
+
+Work directly with the current working tree, including local changes, regardless of branch or Git status. Preserve unrelated edits. Re-read affected files as needed instead of requiring a clean tree, a specific commit or matching hashes.
 
 Read the task and the code it touches. List every place your change must reach: callers, tests, fixtures, config, exports. Check what your change could break for users: data it would destroy or expose, callers that stop working. That is scope. Extra features are not.
 

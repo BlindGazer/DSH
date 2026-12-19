@@ -1,0 +1,17 @@
+.files {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.root .pendingCard {
+    width: fit-content;
+    max-width: 100%;
+}
+
+.progress {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    overflow-wrap: anywhere;
+}

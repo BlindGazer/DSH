@@ -35,11 +35,15 @@ export function selectRules(snapshot: ProjectDiscoverySnapshot, activePaths: rea
     return [...selected.values()];
 }
 
+export function ruleRevision(rule: DiscoveredRule): string {
+    return `Source: ${rule.sourcePath}${rule.area === 'global' ? '' : ` (area ${rule.area})`}\nRevision: ${rule.hash}\n`;
+}
+
 export function renderRules(rules: readonly SelectedRule[]): string {
     return rules
         .map(rule => {
             const applies = rule.appliesTo.includes('always') ? 'always' : rule.appliesTo.map(file => `\`${file}\``).join(', ');
-            return `## ${rule.description || rule.sourcePath.split('/').at(-1)}\nSource: ${rule.sourcePath}${rule.area === 'global' ? '' : ` (area ${rule.area})`}\nRevision: ${rule.hash}\nApplies to: ${applies}\n\n${rule.content.trim()}`;
+            return `## ${rule.description || rule.sourcePath.split('/').at(-1)}\n${ruleRevision(rule)}Applies to: ${applies}\n\n${rule.content.trim()}`;
         })
         .join('\n\n---\n\n');
 }

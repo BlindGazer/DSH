@@ -57,4 +57,5 @@ test('shows discovery mode and detected project sources for verification', () =>
     assert.match(markup, /discoveryMode/);
     assert.match(markup, /dsh-select-trigger/);
     assert.match(markup, /discoveryMerge/);
+    assert.match(markup, /instructionRedirectionHint.*redirectRootInstructionFiles.*redirectInstructionDirectories/);
 });

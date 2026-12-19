@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 
 const rootDir = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const packageManager = process.platform === 'win32' ? (process.env.npm_execpath ?? 'pnpm.exe') : 'pnpm';
-const commands = [
+const commands: [string, string[]][] = [
     [
         'Oxlint',
         [

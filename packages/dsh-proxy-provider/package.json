@@ -1,6 +1,6 @@
 {
   "name": "@kalex/dsh-proxy-provider",
-  "version": "2.0.0",
+  "version": "1.1.2",
   "description": "Selective HTTP/HTTPS/SOCKS5 proxy routing per model provider for DeepSeek Harness",
   "icon": "assets/icon.svg",
   "type": "module",
@@ -49,8 +49,11 @@
     "client": {
       "platform": "web",
       "inject": [
+        "@deepseek-ai/dsh-api-gateway",
         "@deepseek-ai/dsh-client-ui-settings-models",
         "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-client-ui-theme",
+        "@deepseek-ai/dsh-client-ui-renderer",
         "@deepseek-ai/dsh-client-ui-slots",
         "@deepseek-ai/dsh-client-locale",
         "@deepseek-ai/dsh-client-ui-plugin-manager"
@@ -58,14 +61,14 @@
     }
   },
   "engines": {
-    "dsh": ">=0.2.2-rc.5"
+    "dsh": ">=0.3.0-rc.2"
   },
   "scripts": {
     "build": "node scripts/build.ts",
     "build:client": "vite build --config ../../configs/packages/dsh-proxy-provider/vite.config.ts",
     "build:host": "vite build --config ../../configs/packages/dsh-proxy-provider/vite.config.host.ts",
-    "test": "vitest run --config ../../configs/packages/dsh-proxy-provider/vitest.config.ts",
-    "test:watch": "vitest --config ../../configs/packages/dsh-proxy-provider/vitest.config.ts",
+    "test": "node ../../scripts/run-vitest.ts run --config ../../configs/packages/dsh-proxy-provider/vitest.config.ts",
+    "test:watch": "node ../../scripts/run-vitest.ts --config ../../configs/packages/dsh-proxy-provider/vitest.config.ts",
     "verify": "node scripts/verify-release.ts",
     "check": "pnpm run build && pnpm run test && pnpm run verify"
   },
@@ -78,10 +81,8 @@
   ],
   "author": "kalex.developer@gmail.com",
   "license": "ISC",
-  "packageManager": "pnpm@12.16.1",
+  "packageManager": "pnpm@12.29.0",
   "dependencies": {
-    "undici": "8.13.1",
-    "react": "^18.0.0 || ^19.0.0",
-    "react-compiler-runtime": "^1.0.0"
+    "undici": "8.14.1"
   }
 }

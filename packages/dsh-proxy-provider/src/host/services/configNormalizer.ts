@@ -7,7 +7,7 @@ import type {
     ProxyStateSnapshot,
     SanitizedProxyConfig
 } from '../../shared/models/ProxyModels.ts';
-import type { RawConfigCandidate, RawProfileCandidate } from '../models/ProxyServiceContracts.ts';
+import { ProxyInputError, type RawConfigCandidate, type RawProfileCandidate } from '../models/ProxyServiceContracts.ts';
 
 export type { RawConfigCandidate, RawProfileCandidate } from '../models/ProxyServiceContracts.ts';
 
@@ -150,7 +150,7 @@ export function exportConfig(
     const includeCredentials = Boolean(options?.includeCredentials);
     const password = typeof options?.password === 'string' ? options.password : '';
     if (includeCredentials && !password) {
-        throw new Error('Encryption password is required when exporting credentials');
+        throw new ProxyInputError('Encryption password is required when exporting credentials');
     }
 
     const baseSanitized = sanitizeConfigForClient(currentConfig);
@@ -207,7 +207,7 @@ export async function importConfig(
     }
 ): Promise<ProxyStateSnapshot> {
     if (!rawInput || typeof rawInput !== 'object') {
-        throw new Error('Invalid import file: expected a JSON object');
+        throw new ProxyInputError('Invalid import file: expected a JSON object');
     }
     const rawPayload = rawInput.payload && typeof rawInput.payload === 'object' ? rawInput.payload : rawInput;
     const password =
@@ -215,14 +215,16 @@ export async function importConfig(
     const skipCredentials = Boolean(rawInput.skipCredentials);
     const candidate = rawPayload.config && typeof rawPayload.config === 'object' ? rawPayload.config : rawPayload;
     if (!Array.isArray(candidate.profiles)) {
-        throw new Error('Invalid import file: "profiles" array is required');
+        throw new ProxyInputError('Invalid import file: "profiles" array is required');
     }
 
     const hasExportCipher = candidate.profiles.some(
         profile => typeof profile?.auth?.exportCipher === 'string' && profile.auth.exportCipher.length > 0
     );
     if (hasExportCipher && !skipCredentials && !password) {
-        throw new Error('PASSWORD_REQUIRED: This export file contains encrypted credentials. Please enter the decryption password.');
+        throw new ProxyInputError(
+            'PASSWORD_REQUIRED: This export file contains encrypted credentials. Please enter the decryption password.'
+        );
     }
 
     const hydratedProfiles: RawProfileCandidate[] = candidate.profiles.map(profile => {

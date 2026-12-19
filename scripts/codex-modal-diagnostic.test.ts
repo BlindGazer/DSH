@@ -7,19 +7,33 @@ import { describe, expect, it } from 'vitest';
 const scriptPath = resolve(dirname(fileURLToPath(import.meta.url)), 'codex-modal-diagnostic.ts');
 const script = await readFile(scriptPath, 'utf8');
 
-function createElement({ tagName, className = '', textContent = '', attributes = {}, parentElement }) {
+interface TestElement extends Pick<Element, 'tagName' | 'className' | 'textContent' | 'getAttribute'> {
+    parentElement: TestElement | null;
+    matches(selector: string): boolean;
+    getBoundingClientRect(): Pick<DOMRect, 'width' | 'height' | 'x' | 'y'>;
+}
+
+interface ElementOptions {
+    tagName: string;
+    className?: string;
+    textContent?: string;
+    attributes?: Record<string, string>;
+    parentElement?: TestElement | null;
+}
+
+function createElement({ tagName, className = '', textContent = '', attributes = {}, parentElement = null }: ElementOptions): TestElement {
     return {
         tagName: tagName.toUpperCase(),
         className,
         textContent,
         parentElement,
-        getAttribute(name) {
+        getAttribute(name: string) {
             return attributes[name] || '';
         },
         getBoundingClientRect() {
             return { width: 760, height: 600, x: 120, y: 80 };
         },
-        matches(selector) {
+        matches(selector: string) {
             return selector === `.${className}`;
         }
     };
@@ -27,7 +41,7 @@ function createElement({ tagName, className = '', textContent = '', attributes =
 
 function runDiagnostic({ titleText = 'OpenAI Codex' } = {}) {
     const html = createElement({ tagName: 'html' });
-    const body = createElement({ tagName: 'body', parentElement: html });
+    const body = createElement({ tagName: 'body', textContent: titleText, parentElement: html });
     const modal = createElement({
         tagName: 'div',
         className: 'codex-modal',
@@ -38,21 +52,26 @@ function runDiagnostic({ titleText = 'OpenAI Codex' } = {}) {
     const declarations = { 0: 'width', 1: 'max-width', length: 2 };
     const style = {
         ...declarations,
-        getPropertyValue(property) {
+        getPropertyValue(property: string) {
             return property === 'width' ? '420px' : '760px';
         },
         getPropertyPriority() {
             return '';
         }
     };
-    const messages = [];
+    class CSSStyleRule {
+        readonly selectorText = '.codex-modal';
+        readonly style = style;
+        readonly cssRules: CSSStyleRule[] = [];
+    }
+    const messages: string[] = [];
     const document = {
-        body: { textContent: titleText },
+        body,
         documentElement: html,
         styleSheets: [
             {
                 href: 'http://dsh.test/plugin.css?v=1',
-                cssRules: [{ selectorText: '.codex-modal', style }]
+                cssRules: [{ cssRules: [new CSSStyleRule()] }]
             }
         ],
         querySelectorAll() {
@@ -62,6 +81,8 @@ function runDiagnostic({ titleText = 'OpenAI Codex' } = {}) {
 
     runInNewContext(script, {
         document,
+        CSSRuleList: Array,
+        CSSStyleRule,
         location: { href: 'http://dsh.test/' },
         innerWidth: 1669,
         innerHeight: 1368,
@@ -84,7 +105,7 @@ function runDiagnostic({ titleText = 'OpenAI Codex' } = {}) {
                 zoom: '1'
             };
         },
-        console: { log: value => messages.push(value) }
+        console: { log: (value: string) => messages.push(value) }
     });
 
     return messages;

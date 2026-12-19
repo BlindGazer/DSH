@@ -1,10 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
+import { apply, type LoggerClientContext } from '../src/client/index.tsx';
 import { createLoggerRemote, type LoggerWireRemote } from '../src/client/remote.ts';
 import { LoggerConfigSchema, TYPERT_REMOTE } from '../src/shared/remote.ts';
-
-vi.mock('@kalex/dsh-core', () => ({ ensureCoreStyles: vi.fn(), useEffectiveTheme: () => 'dark', Spinner: () => null }));
-
-import { apply, type LoggerClientContext } from '../src/client/index.tsx';
 
 const getSnapshot = () => ({ active: 'en', revision: 0 });
 

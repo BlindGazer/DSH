@@ -1,4 +1,5 @@
-import type { JSX } from 'react/jsx-runtime';
+import type { FunctionComponent } from 'react';
+import type { DshLocaleService } from './DshLocalization.ts';
 
 /**
  * Языки локальных словарей Core, а не полный набор доступных локалей DSH.
@@ -25,6 +26,15 @@ export type DshThemeId = DshThemeMode | string;
  */
 export type DshThemePreference = 'auto' | DshThemeId;
 
+export interface DshThemeProps {
+    useTheme<Selected>(selector: (snapshot: { readonly active: { readonly colorScheme: DshThemeMode } }) => Selected): Selected;
+}
+
+export interface DshResponsiveProps {
+    useMobile(): boolean;
+    useMediaQuery(query: string): boolean;
+}
+
 /**
  * Параметры регистрации UI-компонента в слоте оболочки DSH.
  */
@@ -34,26 +44,21 @@ export interface DshSlotRegistrationOptions {
     readonly key?: string;
     readonly order?: number;
     readonly label?: string | (() => string);
-    readonly inject?: (sessionId: string) => Record<string, string | undefined>;
+    readonly inject?: (...args: never[]) => object;
 }
 
 /**
  * Контракт сервиса слотов клиентского интерфейса DSH.
  */
 export interface DshSlotsService {
-    inject(slotName: string, callback: () => void): void;
-    register<TProps = Record<string, string | undefined>>(
+    inject(slotName: string, callback: () => () => void): () => void;
+    register<Props extends object = Record<never, never>>(
         options: DshSlotRegistrationOptions,
-        component: (props: TProps) => JSX.Element | undefined
+        component: FunctionComponent<Props>
     ): () => void;
 }
 
-/**
- * Контракт сервиса локализации клиентского интерфейса DSH.
- */
-export interface DshLocaleService {
-    readonly preference?: string;
-}
+export type { DshLocaleService } from './DshLocalization.ts';
 
 /**
  * Контекст клиентского плагина DSH, передаваемый в функцию apply(ctx).

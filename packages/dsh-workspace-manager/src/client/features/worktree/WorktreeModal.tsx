@@ -45,7 +45,7 @@ export function WorktreeModal({ target, t, ...actions }: WorktreeModalProps) {
     return (
         <div className="dsh-core-root" data-theme={theme}>
             <Modal
-                open
+                open={dialog.action !== 'pick'}
                 title={t('worktreeTitle')}
                 closeLabel={t('close')}
                 onClose={dialog.close}

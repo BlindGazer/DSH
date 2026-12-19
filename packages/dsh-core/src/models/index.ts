@@ -3,11 +3,13 @@ export type {
     DshLocaleCode,
     DshLocalePreference,
     DshLocaleService,
+    DshResponsiveProps,
     DshSlotRegistrationOptions,
     DshSlotsService,
     DshThemeId,
     DshThemeMode,
-    DshThemePreference
+    DshThemePreference,
+    DshThemeProps
 } from './DshContext.ts';
 export type {
     DshActiveLocale,

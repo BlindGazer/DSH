@@ -13,7 +13,7 @@ export function resolveProviderHosts(providerId: string, customBaseUrl?: string)
         const customHost = extractHost(customBaseUrl);
         if (customHost) hosts.add(customHost);
     }
-    const builtin = BUILTIN_PROVIDER_ENDPOINTS[providerId];
+    const builtin = Object.hasOwn(BUILTIN_PROVIDER_ENDPOINTS, providerId) ? BUILTIN_PROVIDER_ENDPOINTS[providerId] : undefined;
     if (hosts.size === 0 && builtin) {
         for (const url of builtin.urls) {
             const host = extractHost(url);

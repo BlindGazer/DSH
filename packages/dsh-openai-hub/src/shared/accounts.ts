@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { accountName } from './accountIdentity.ts';
 
 export const AccountLabelSchema = z.string().regex(/^[a-z][a-z0-9-]{0,31}$/);
 export const AuthMethodSchema = z.enum(['device-code', 'browser-oauth']);
@@ -9,6 +10,7 @@ export const ModelSettingsSchema = z.array(ModelChoiceSchema).max(100);
 export const AccountConfigSchema = z
     .object({
         accountLabel: AccountLabelSchema,
+        displayName: z.string().trim().optional(),
         authMethod: AuthMethodSchema,
         credentialKey: z.string().regex(/^openai_hub_(device_code|browser_oauth)_[0-9a-f]{8}$/),
         autoRefreshLimits: z.boolean().default(true),
@@ -33,7 +35,11 @@ export const Config = z
     .superRefine((value, ctx) => {
         const labels = new Set<string>();
         const keys = new Set<string>();
+        const names = new Set<string>();
         for (const account of value.accounts) {
+            const name = accountName(account);
+            if (names.has(name)) ctx.addIssue({ code: 'custom', message: 'Duplicate account name', path: ['accounts'] });
+            names.add(name);
             if (labels.has(account.accountLabel) || keys.has(account.credentialKey))
                 ctx.addIssue({ code: 'custom', message: 'Duplicate account', path: ['accounts'] });
             labels.add(account.accountLabel);
@@ -45,6 +51,23 @@ export type AccountConfig = z.infer<typeof AccountConfigSchema>;
 export type ModelChoice = z.infer<typeof ModelChoiceSchema>;
 export type ModelSettings = readonly ModelChoice[];
 export type AuthMethod = z.infer<typeof AuthMethodSchema>;
+
+// Исходная подпись Hub совпадает с ID из каталога, а не с последним сохраненным псевдонимом.
+export function modelName(model: ModelChoice): string {
+    return model.name.trim() || model.id;
+}
+
+export function duplicateModelIds(models: readonly ModelChoice[], restored?: ReadonlySet<string>): Set<string> {
+    const first = new Map<string, string>();
+    const duplicates = new Set<string>();
+    for (const model of models) {
+        const name = restored?.has(model.id) ? model.id : modelName(model);
+        const previous = first.get(name);
+        if (previous === undefined) first.set(name, model.id);
+        else if (previous !== model.id) duplicates.add(previous).add(model.id);
+    }
+    return duplicates;
+}
 
 export function reconcileModels(saved: readonly ModelChoice[], ids: readonly string[]): ModelChoice[] {
     const available = new Set(ids);

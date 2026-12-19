@@ -39,5 +39,12 @@
     "editor.tabSize": 4,
     "editor.insertSpaces": true,
     "editor.formatOnSave": true,
+    "biome.enabled": false,
+    "[typescript]": {
+      "editor.defaultFormatter": "biomejs.biome",
+    },
+    "[typescriptreact]": {
+      "editor.defaultFormatter": "biomejs.biome",
+    },
   },
 }

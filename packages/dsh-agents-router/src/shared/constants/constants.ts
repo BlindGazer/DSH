@@ -2,7 +2,7 @@ import type { GlobalSettings, ProjectSettings } from '../models/RouterModels.ts'
 
 export const PLUGIN_ID = 'dsh-agents-router';
 export const PACKAGE_ID = '@kalex/dsh-agents-router';
-export const PREFIX = '/agents-router';
+export const PREFIX = '/api/agents-router';
 export const CLIENT_PLUGIN_ID = `${PLUGIN_ID}-client`;
 export const AREA_CONTEXT = `${PLUGIN_ID}:areas`;
 export const ROOTS_CONTEXT = `${PLUGIN_ID}:roots`;

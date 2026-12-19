@@ -7,7 +7,14 @@ const packageRoot = resolve(import.meta.dirname, '../../../packages/dsh-openai-h
 export default defineConfig({
     ...createDshHostViteConfig({
         packageRoot,
-        external: ['@deepseek-ai/dsh-config-editor', /^@earendil-works\/pi-ai(?:\/|$)/]
+        external: [
+            '@deepseek-ai/dsh-config-editor',
+            '@deepseek-ai/dsh-credentials',
+            '@deepseek-ai/dsh-llm',
+            '@deepseek-ai/dsh-llm-pi-ai',
+            '@deepseek-ai/dsh-typert-protocol',
+            '@earendil-works/pi-ai/providers/openai-codex'
+        ]
     }),
     plugins: [
         {

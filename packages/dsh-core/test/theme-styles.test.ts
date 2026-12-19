@@ -28,7 +28,8 @@ describe('@kalex/dsh-core injected theme styles', () => {
         expect(styles).toContain('var(--dsw-alias-label-tertiary)');
         expect(styles).toContain('var(--dsw-alias-border-l3)');
         expect(styles).toMatch(/\.dsh-input\s*\{[^}]*box-sizing: border-box/);
-        expect(styles).toContain('.dsh-core-root input[type="checkbox"]');
+        expect(styles).toContain('.dsh-checkbox:focus-visible');
+        expect(styles).not.toContain('.dsh-core-root input[type="checkbox"]');
         expect(styles).toContain('accent-color: var(--dsw-alias-brand-primary)');
         expect(styles).toContain('position-try-fallbacks');
         expect(styles).not.toContain('.dsh-tooltip-content::after');
@@ -38,7 +39,7 @@ describe('@kalex/dsh-core injected theme styles', () => {
         const styles = readFileSync(new URL('../src/theme/coreStyles.module.scss', import.meta.url), 'utf8');
         expect(styles).toContain('.dsh-switch[data-checked="true"]');
         expect(styles).toContain('.dsh-switch[data-checked="true"] span');
-        expect(styles).toContain('.ar-settings-switch[data-checked="true"]');
+        expect(styles).not.toContain('.ar-settings-switch');
     });
 
     it('styles collection add actions with native DSH tokens and interaction states', () => {
@@ -78,13 +79,22 @@ describe('@kalex/dsh-core injected theme styles', () => {
         expect(spinner).toContain('animation: dsh-spin 0.8s linear infinite');
     });
 
-    it('keeps global animation references bound to existing compiled keyframes', async () => {
+    it('scopes component selectors and binds animations to their local keyframes', async () => {
         const source = readFileSync(new URL('../src/theme/coreStyles.module.scss', import.meta.url), 'utf8');
         const config = await resolveConfig({ configFile: false }, 'build');
-        const { code: css } = await preprocessCSS(source, 'spinner-regression.module.scss', config);
+        const { code: css, modules } = await preprocessCSS(source, 'coreStyles.module.scss', config);
+        for (const name of ['dsh-btn', 'dsh-modal-card', 'dsh-select-trigger', 'dsh-checkbox', 'dsh-notification']) {
+            const local = modules?.[name];
+            expect(local).toBeTruthy();
+            expect(css).toContain(`.${local}`);
+        }
+        expect(css).not.toMatch(/\.(?:dsh-|ar-|active\b)/);
         for (const name of ['dsh-spin', 'dsh-pulse']) {
-            expect(css).toMatch(new RegExp(`@keyframes\\s+${name}\\s*\\{`));
-            expect(css).toMatch(new RegExp(`animation:[^;}]*\\b${name}\\b`));
+            const local = modules?.[name];
+            expect(local).toBeTruthy();
+            expect(local).not.toBe(name);
+            expect(css).toContain(`@keyframes ${local}`);
+            expect(css).toContain(`animation: ${local} `);
         }
     });
 

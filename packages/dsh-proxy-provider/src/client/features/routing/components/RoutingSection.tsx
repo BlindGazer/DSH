@@ -1,5 +1,5 @@
 import type { DshLocalizedSlotProps } from '@kalex/dsh-core';
-import { ThemedSelect, Tooltip } from '@kalex/dsh-core';
+import { StatusDot, ThemedSelect, Tooltip } from '@kalex/dsh-core';
 
 import type {
     DiscoveredProvider,
@@ -9,6 +9,7 @@ import type {
 } from '../../../../shared/models/ProxyModels.ts';
 import { proxyStore } from '../../../app/proxyStore.ts';
 import { proxyClasses } from '../../../app/proxyStyles.ts';
+import { getRoutingRows } from '../getRoutingRows.ts';
 
 export interface RoutingSectionProps extends DshLocalizedSlotProps {
     readonly active: string;
@@ -45,22 +46,14 @@ export function RoutingSection({
         }))
     ];
 
-    const searchNeedle = providerSearch.trim().toLowerCase();
-    const filteredProviders = searchNeedle
-        ? providerList.filter(provider => {
-              const nameMatch = (provider.name || '').toLowerCase().includes(searchNeedle);
-              const idMatch = (provider.id || '').toLowerCase().includes(searchNeedle);
-              const hostMatch = (provider.hosts || []).some((host: string) => host.toLowerCase().includes(searchNeedle));
-              return nameMatch || idMatch || hostMatch;
-          })
-        : providerList;
+    const rows = getRoutingRows(providerList, profileList, bindings, providerSearch);
 
     return (
         <div className={proxyClasses('section')}>
             <div className={proxyClasses('sectionHead')}>
                 <h3 className={proxyClasses('sectionTitle')}>
                     {t('routingCount', {
-                        shown: new Intl.NumberFormat(active).format(filteredProviders.length),
+                        shown: new Intl.NumberFormat(active).format(rows.length),
                         total: new Intl.NumberFormat(active).format(providerList.length)
                     })}
                 </h3>
@@ -106,43 +99,34 @@ export function RoutingSection({
                 </div>
             ) : undefined}
 
-            {filteredProviders.length === 0 ? (
+            {rows.length === 0 ? (
                 <div className={proxyClasses('hostSub')}>{t('noMatchingProviders', { query: providerSearch.trim() })}</div>
             ) : (
                 <div className={proxyClasses('list')}>
-                    {filteredProviders.map(prov => {
-                        const boundId = bindings[prov.id] || '';
-                        return (
-                            <div key={prov.id} className={proxyClasses('row')}>
-                                <div>
-                                    <div
-                                        style={{
-                                            display: 'flex',
-                                            alignItems: 'center',
-                                            gap: '6px'
-                                        }}>
-                                        <span style={{ fontWeight: 600, fontSize: '13px' }}>{prov.name}</span>
-                                        {prov.custom ? (
-                                            <span className={proxyClasses('badge', 'badgeDirect')}>{t('Custom')}</span>
-                                        ) : undefined}
-                                    </div>
-                                    <div className={proxyClasses('hostSub')}>
-                                        {prov.hosts && prov.hosts.length > 0
-                                            ? t('hosts', { hosts: prov.hosts.join(', ') })
-                                            : t('providerId', { id: prov.id })}
-                                    </div>
+                    {rows.map(({ provider: prov, boundId }) => (
+                        <div key={prov.id} className={proxyClasses('row')}>
+                            <div className={proxyClasses('providerDetails')}>
+                                <div className={proxyClasses('providerTitle')}>
+                                    <strong className={proxyClasses('providerName')}>{prov.name}</strong>
+                                    {prov.custom ? <span className={proxyClasses('badge', 'badgeDirect')}>{t('Custom')}</span> : undefined}
+                                    {boundId ? <StatusDot title={t('Proxy profile assigned')} /> : undefined}
                                 </div>
-                                <ThemedSelect
-                                    value={boundId}
-                                    options={routingOptions}
-                                    onChange={nextVal => {
-                                        proxyStore.bindProvider(prov.id, nextVal || null).catch(() => {});
-                                    }}
-                                    showCheckmark={true}
-                                />
+                                <div className={proxyClasses('hostSub')}>
+                                    {prov.hosts && prov.hosts.length > 0
+                                        ? t('hosts', { hosts: prov.hosts.join(', ') })
+                                        : t('providerId', { id: prov.id })}
+                                </div>
                             </div>
-                        );
-                    })}
+                            <ThemedSelect
+                                value={boundId}
+                                options={routingOptions}
+                                onChange={nextVal => {
+                                    proxyStore.bindProvider(prov.id, nextVal || null).catch(() => {});
+                                }}
+                                showCheckmark={true}
+                            />
+                        </div>
+                    ))}
                 </div>
             )}
         </div>

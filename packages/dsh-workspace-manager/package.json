@@ -1,6 +1,6 @@
 {
   "name": "@kalex/dsh-workspace-manager",
-  "version": "2.0.0",
+  "version": "1.1.2",
   "description": "Multi-directory workspaces for DeepSeek Harness",
   "icon": "assets/icon.svg",
   "repository": {
@@ -60,22 +60,25 @@
         "@deepseek-ai/dsh-api-session-controller",
         "@deepseek-ai/dsh-api-remote-access",
         "@deepseek-ai/dsh-client-ui-context-menu",
+        "@deepseek-ai/dsh-client-ui-plugin-manager",
         "@deepseek-ai/dsh-client-ui-settings",
         "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-theme",
+        "@deepseek-ai/dsh-client-ui-responsive",
         "@deepseek-ai/dsh-client-ui-renderer",
         "@deepseek-ai/dsh-client-ui-slots"
       ]
     }
   },
   "engines": {
-    "dsh": ">=0.2.2-rc.5"
+    "dsh": ">=0.3.0-rc.2"
   },
   "scripts": {
     "build": "node scripts/build.ts",
     "build:client": "vite build --config ../../configs/packages/dsh-workspace-manager/vite.config.ts",
     "build:host": "vite build --config ../../configs/packages/dsh-workspace-manager/vite.config.host.ts",
-    "test": "vitest run --config ../../configs/packages/dsh-workspace-manager/vitest.config.ts",
-    "typecheck": "tsc --noEmit --pretty false -p ../../configs/packages/dsh-workspace-manager/tsconfig.json",
+    "test": "node ../../scripts/run-vitest.ts run --config ../../configs/packages/dsh-workspace-manager/vitest.config.ts",
+    "typecheck": "node ../../scripts/typecheck.ts dsh-workspace-manager",
     "verify": "node scripts/check-client-bundle.ts",
     "check": "pnpm run build && pnpm run test && pnpm run verify"
   },
@@ -87,35 +90,34 @@
   ],
   "license": "ISC",
   "dependencies": {
-    "ignore": "^7.0.16",
-    "react": "^18.0.0 || ^19.0.0",
-    "react-compiler-runtime": "^1.0.0"
+    "@deepseek-ai/dsh-fs-exec-host": "0.3.0-rc.2",
+    "ignore": "7.0.17"
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "^4.0.1",
-    "@deepseek-ai/dsh-agent": "^0.2.2-rc.5",
-    "@deepseek-ai/dsh-config-editor": "^0.2.2-rc.5",
-    "@deepseek-ai/dsh-host-webserver": "^0.2.2-rc.5",
-    "@deepseek-ai/dsh-llm": "^0.2.2-rc.5",
-    "@deepseek-ai/dsh-tools": "^0.2.2-rc.5",
-    "@deepseek-ai/schemastery": "^3.18.1"
+    "@deepseek-ai/cordis": "~4.2.0",
+    "@deepseek-ai/dsh-llm": "^0.3.0-rc.2",
+    "@deepseek-ai/dsh-tools": "^0.3.0-rc.2",
+    "@deepseek-ai/schemastery": "~3.20.0"
   },
   "devDependencies": {
-    "@deepseek-ai/cordis": "^4.0.4",
-    "@deepseek-ai/dsh-agent": "^0.2.2-rc.5",
-    "@deepseek-ai/dsh-config-editor": "^0.2.2-rc.5",
-    "@deepseek-ai/dsh-host-webserver": "^0.2.2-rc.5",
-    "@deepseek-ai/dsh-llm": "^0.2.2-rc.5",
-    "@deepseek-ai/dsh-tools": "^0.2.2-rc.5",
-    "@deepseek-ai/schemastery": "^3.18.1",
+    "@deepseek-ai/cordis": "~4.2.0",
+    "@deepseek-ai/dsh-agent": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-config-editor": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-exec-host": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-fs": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-fs-local": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-fs-patch": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-working-directory": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-client-connection": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-llm": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-tools": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-typert-protocol": "0.3.0-rc.2",
+    "@deepseek-ai/schemastery": "~3.20.0",
     "@testing-library/react": "^16.3.3",
-    "@types/node": "^26.6.6",
-    "@types/react": "^19.0.0",
-    "@types/react-dom": "^19.0.0",
-    "jsdom": "^31.0.1",
-    "react": "19.3.1",
-    "react-compiler-runtime": "1.0.0",
-    "react-dom": "19.3.1",
-    "vitest": "^5.1.1"
+    "@types/node": "^26.6.12",
+    "@types/react": "~19.3.4",
+    "@types/react-dom": "~19.3.0",
+    "jsdom": "^31.3.0",
+    "vitest": "^5.1.2"
   }
 }

@@ -1,4 +1,4 @@
-import { ensureCoreStyles, type FieldValidator } from '@kalex/dsh-core';
+import type { FieldValidator } from '@kalex/dsh-core';
 import { useEffect, useId, useState } from 'react';
 import type { LoggerConfig } from '../shared/index.ts';
 import type { LoggerManagementPanelProps } from './LoggerManagementPanel.tsx';
@@ -7,9 +7,6 @@ const validateLimit: FieldValidator<number | undefined> = value =>
     value !== undefined && (!Number.isSafeInteger(value) || value < 1024) ? 'limitError' : undefined;
 
 export function useLoggerPanel(props: LoggerManagementPanelProps) {
-    useEffect(() => {
-        ensureCoreStyles();
-    }, []);
     const [reloadConfirming, setReloadConfirming] = useState(false);
     const [original] = useState(props.config);
     const baseline = props.savedConfig ?? original;

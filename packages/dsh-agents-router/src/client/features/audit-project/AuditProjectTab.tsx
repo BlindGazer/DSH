@@ -1,6 +1,7 @@
-import { Button, ThemedSelect } from '@kalex/dsh-core';
+import { cx, ThemedSelect } from '@kalex/dsh-core';
 import type React from 'react';
 import type { ProjectSettings, RouterStateResponse } from '../../../shared/models/RouterModels.ts';
+import styles from '../../app/routerStyles.module.scss';
 import { parseNameList } from '../../utils/name-list.ts';
 
 const CATEGORIES = ['events', 'workset', 'rulesDiff', 'preflight'] as const;
@@ -35,23 +36,23 @@ export function AuditProjectTab({
     busy
 }: AuditProjectTabProps): React.JSX.Element {
     return (
-        <section className="ar-panel ar-audit-grid">
-            <article className="ar-card">
-                <div className="ar-card-heading">
+        <section className={cx(styles.panel, styles.auditGrid)}>
+            <article className={styles.card}>
+                <div className={styles.cardHeading}>
                     <div>
                         <h2>{t('log')}</h2>
-                        <code className="ar-muted">~/.dsh/agents-router/logs/&lt;project-hash&gt;-&lt;session-hash&gt;.log.md</code>
+                        <code className={styles.muted}>~/.dsh/agents-router/logs/&lt;project-hash&gt;-&lt;session-hash&gt;.log.md</code>
                     </div>
-                    <div className="ar-actions">
-                        <button className="ar-btn" type="button" onClick={() => void copyLog()} disabled={!auditText}>
+                    <div className={styles.actions}>
+                        <button className={styles.button} type="button" onClick={() => void copyLog()} disabled={!auditText}>
                             {t('copyLog')}
                         </button>
-                        <button className="ar-btn danger" type="button" onClick={clearLog}>
+                        <button className={cx(styles.button, styles.dangerButton)} type="button" onClick={clearLog}>
                             {t('deleteLog')}
                         </button>
                     </div>
                 </div>
-                <fieldset className="ar-categories">
+                <fieldset className={styles.categories}>
                     <legend>{t('logCategories')}</legend>
                     {CATEGORIES.map(category => (
                         <label key={category}>
@@ -65,11 +66,11 @@ export function AuditProjectTab({
                         </label>
                     ))}
                 </fieldset>
-                <pre className="ar-log">{auditText || t('emptyLog')}</pre>
+                <pre className={styles.log}>{auditText || t('emptyLog')}</pre>
             </article>
-            <article className="ar-card">
+            <article className={styles.card}>
                 <h2>{t('projectSettings')}</h2>
-                <div className="ar-root-status ar-muted">
+                <div className={cx(styles.rootStatus, styles.muted)}>
                     <p>
                         {t('projectRoot')}: <code>{data.workspaceRoot}</code>
                     </p>
@@ -83,11 +84,11 @@ export function AuditProjectTab({
                         {t('resolvedInstructionsRoot')}: <code>{data.resolvedInstructionsRoot ?? t('unknownProjectRoot')}</code>
                     </p>
                 </div>
-                <p className="ar-muted">
+                <p className={styles.muted}>
                     {t('discoveredRules')}: {data.rules.length}; {t('activeRules')}: {data.rules.filter(rule => rule.selected).length}
                 </p>
-                <form className="ar-form" onSubmit={saveProject}>
-                    <div className="ar-form-field">
+                <form className={styles.form} onSubmit={saveProject}>
+                    <div className={styles.formField}>
                         <span>{t('resolverMode')}</span>
                         <ThemedSelect
                             fullWidth
@@ -100,7 +101,7 @@ export function AuditProjectTab({
                             ]}
                         />
                     </div>
-                    <div className="ar-form-field">
+                    <div className={styles.formField}>
                         <span>{t('discoveryMode')}</span>
                         <small>{t('discoveryModeHint')}</small>
                         <ThemedSelect
@@ -127,7 +128,7 @@ export function AuditProjectTab({
                     </label>
                     <small>{t(settings.resolverMode === 'absolute' ? 'absoluteRootHint' : 'relativeRootHint')}</small>
                     <small>{t('rootMappingHint')}</small>
-                    <div className="ar-grid">
+                    <div className={styles.grid}>
                         <label>
                             {t('rulesFolder')}
                             <input
@@ -145,7 +146,7 @@ export function AuditProjectTab({
                             />
                         </label>
                     </div>
-                    <div className="ar-grid">
+                    <div className={styles.grid}>
                         <label>
                             {t('mainFile')}
                             <input
@@ -166,7 +167,7 @@ export function AuditProjectTab({
                             />
                         </label>
                     </div>
-                    <label className="ar-check">
+                    <label className={styles.check}>
                         <input
                             type="checkbox"
                             checked={settings.projectLogging}
@@ -175,10 +176,10 @@ export function AuditProjectTab({
                         />
                         {t('projectLogging')}
                     </label>
-                    <fieldset className="ar-categories ar-instruction-isolation" disabled={busy}>
+                    <fieldset className={styles.categories} disabled={busy}>
                         <legend>{t('instructionRedirection')}</legend>
-                        <p className="ar-muted">{t('instructionRedirectionHint')}</p>
-                        <label className="ar-check">
+                        <p className={styles.muted}>{t('instructionRedirectionHint')}</p>
+                        <label className={styles.check}>
                             <input
                                 type="checkbox"
                                 checked={settings.redirectRootInstructionFiles}
@@ -194,7 +195,7 @@ export function AuditProjectTab({
                                 onChange={event => updateProject('rootInstructionFileNames', parseNameList(event.target.value))}
                             />
                         </label>
-                        <label className="ar-check">
+                        <label className={styles.check}>
                             <input
                                 type="checkbox"
                                 checked={settings.redirectInstructionDirectories}
@@ -211,17 +212,21 @@ export function AuditProjectTab({
                             />
                         </label>
                     </fieldset>
-                    <p className="ar-muted">{data.globalSettings.globalLogging ? t('loggingEnabled') : t('globalDisabled')}</p>
-                    <div className="ar-actions">
-                        <Button variant="primary" disabled={busy} type="submit">
+                    <p className={styles.muted}>{data.globalSettings.globalLogging ? t('loggingEnabled') : t('globalDisabled')}</p>
+                    <div className={styles.actions}>
+                        <button className={styles.button} disabled={busy} type="submit">
                             {t('saveProject')}
-                        </Button>
-                        <Button disabled={busy || JSON.stringify(settings) === JSON.stringify(data.settings)} onClick={cancelProject}>
+                        </button>
+                        <button
+                            className={styles.button}
+                            type="button"
+                            disabled={busy || JSON.stringify(settings) === JSON.stringify(data.settings)}
+                            onClick={cancelProject}>
                             {t('cancelProject')}
-                        </Button>
+                        </button>
                     </div>
                 </form>
-                {notice ? <p className="ar-success">{notice}</p> : null}
+                {notice ? <p className={styles.success}>{notice}</p> : null}
             </article>
         </section>
     );

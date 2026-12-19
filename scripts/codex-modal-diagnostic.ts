@@ -14,22 +14,18 @@
             return;
         }
 
-        let modal = title;
-        for (let element = title; element && element !== document.body; element = element.parentElement) {
+        const ancestors = [title];
+        for (let element = title.parentElement; element && element !== document.documentElement; element = element.parentElement) {
+            ancestors.push(element);
+            if (element === document.body) break;
+        }
+        const modalIndex = ancestors.findIndex(element => {
             const classes = typeof element.className === 'string' ? element.className : '';
             const role = element.getAttribute('role') || '';
             const ariaModal = element.getAttribute('aria-modal') || '';
-            if (/modal|dialog/i.test(`${classes} ${role} ${ariaModal}`)) {
-                modal = element;
-                break;
-            }
-        }
-
-        const chain = [];
-        for (let element = modal; element && element !== document.documentElement; element = element.parentElement) {
-            chain.push(element);
-            if (element === document.body) break;
-        }
+            return element !== document.body && /modal|dialog/i.test(`${classes} ${role} ${ariaModal}`);
+        });
+        const chain = ancestors.slice(Math.max(0, modalIndex));
 
         const elementRows = chain.map((element, depth) => {
             const style = getComputedStyle(element);
@@ -79,43 +75,44 @@
         ]);
         const matchingRules = [];
 
-        const scanRules = (rules, source) => {
-            for (const rule of rules) {
-                if (rule.cssRules) {
-                    scanRules(rule.cssRules, source);
-                    continue;
-                }
-                if (!rule.selectorText || !rule.style) continue;
-
-                const declarations = [];
-                for (let index = 0; index < rule.style.length; index++) {
-                    const property = rule.style[index];
-                    if (!geometryProperties.has(property)) continue;
-                    const priority = rule.style.getPropertyPriority(property);
-                    declarations.push(`${property}: ${rule.style.getPropertyValue(property).trim()}${priority ? ' !important' : ''}`);
-                }
-                if (!declarations.length) continue;
-
-                const depths = [];
-                chain.forEach((element, depth) => {
-                    try {
-                        if (element.matches(rule.selectorText)) depths.push(depth);
-                    } catch {}
-                });
-                if (depths.length) {
-                    matchingRules.push(`${source} | ${rule.selectorText} | ancestors=${depths.join(',')} | ${declarations.join('; ')}`);
-                }
-            }
-        };
-
         for (const sheet of document.styleSheets) {
+            const owner = sheet.ownerNode && 'getAttribute' in sheet.ownerNode ? sheet.ownerNode : null;
             const source = sheet.href
-                ? sheet.href.split('?')[0].split('#')[0]
-                : sheet.ownerNode?.getAttribute('data-plugin-css') || sheet.ownerNode?.getAttribute('data-plugin') || '<inline style>';
+                ? sheet.href.replace(/[?#].*$/, '')
+                : owner?.getAttribute('data-plugin-css') || owner?.getAttribute('data-plugin') || '<inline style>';
+
+            // Скрипт вставляют в консоль браузера без компиляции TypeScript.
+            const scanRules = (rules = sheet.cssRules) => {
+                for (const rule of rules) {
+                    if ('cssRules' in rule && rule.cssRules instanceof CSSRuleList && rule.cssRules.length) scanRules(rule.cssRules);
+                    if (!(rule instanceof CSSStyleRule)) continue;
+
+                    const declarations = [];
+                    for (let index = 0; index < rule.style.length; index++) {
+                        const property = rule.style[index];
+                        if (!property || !geometryProperties.has(property)) continue;
+                        const priority = rule.style.getPropertyPriority(property);
+                        declarations.push(`${property}: ${rule.style.getPropertyValue(property).trim()}${priority ? ' !important' : ''}`);
+                    }
+                    if (!declarations.length) continue;
+
+                    const depths = chain.flatMap((element, depth) => {
+                        try {
+                            return element.matches(rule.selectorText) ? [depth] : [];
+                        } catch {
+                            return [];
+                        }
+                    });
+                    if (depths.length) {
+                        matchingRules.push(`${source} | ${rule.selectorText} | ancestors=${depths.join(',')} | ${declarations.join('; ')}`);
+                    }
+                }
+            };
+
             try {
-                scanRules(sheet.cssRules, source);
+                scanRules();
             } catch (error) {
-                matchingRules.push(`${source} | таблица недоступна: ${error.name}`);
+                matchingRules.push(`${source} | таблица недоступна: ${error instanceof Error ? error.name : String(error)}`);
             }
         }
 

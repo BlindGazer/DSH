@@ -7,7 +7,7 @@ import { reactExternals } from '../../vite.externals.ts';
 export default defineConfig({
     root: resolve(import.meta.dirname, '../../../packages/dsh-core'),
     resolve: { alias: getInternalSourceAliases(resolve(import.meta.dirname, '../../..')) },
-    plugins: [react({ compiler: { target: '18' } })],
+    plugins: [react({ compiler: { target: '19' } })],
     build: {
         outDir: 'lib',
         emptyOutDir: true,
@@ -19,7 +19,7 @@ export default defineConfig({
             fileName: () => 'index.js'
         },
         rollupOptions: {
-            external: [...reactExternals, 'react-compiler-runtime']
+            external: [...reactExternals, 'react/compiler-runtime']
         }
     }
 });

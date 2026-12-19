@@ -19,6 +19,7 @@ import {
     Tooltip,
     TrashIcon
 } from '../src/index.ts';
+import styles from '../src/theme/coreStyles.module.scss';
 
 describe('@kalex/dsh-core UI Components', () => {
     it('renders radio cards as one named native group with descriptions and disabled state', () => {
@@ -35,8 +36,8 @@ describe('@kalex/dsh-core UI Components', () => {
                 onChange={() => undefined}
             />
         );
-        expect(html).toContain('<fieldset class="dsh-radio-card-group" disabled="">');
-        expect(html).toContain('<legend class="dsh-radio-card-legend">Sign-in method</legend>');
+        expect(html).toContain(`<fieldset class="${styles['dsh-radio-card-group']}" disabled="">`);
+        expect(html).toContain(`<legend class="${styles['dsh-radio-card-legend']}">Sign-in method</legend>`);
         expect(html.match(/type="radio"/g)).toHaveLength(2);
         expect(html.match(/name="method"/g)).toHaveLength(2);
         expect(html.match(/checked=""/g)).toHaveLength(1);
@@ -55,7 +56,7 @@ describe('@kalex/dsh-core UI Components', () => {
                 onChange={() => undefined}
             />
         );
-        expect(html).toContain('dsh-select');
+        expect(html).toContain(styles['dsh-select']);
         expect(html).not.toContain('kpp-');
     });
 
@@ -71,12 +72,11 @@ describe('@kalex/dsh-core UI Components', () => {
                 Save
             </Button>
         );
-        expect(btnHtml).toContain('dsh-btn-primary');
-        expect(btnHtml).toContain('dsh-btn-sm');
+        expect(btnHtml).toContain(`class="${styles['dsh-btn']} ${styles['dsh-btn-primary']} ${styles['dsh-btn-sm']}"`);
 
         const iconBtnHtml = renderToString(<IconButton tooltip="Proxy settings">gear</IconButton>);
         expect(iconBtnHtml).not.toContain('title="Proxy settings"');
-        expect(iconBtnHtml).toContain('class="dsh-icon-btn"');
+        expect(iconBtnHtml).toContain(`class="${styles['dsh-icon-btn']}"`);
     });
 
     it.each(['neutral', 'danger'] as const)('renders the flat %s IconButton as a native button', variant => {
@@ -86,8 +86,10 @@ describe('@kalex/dsh-core UI Components', () => {
             </IconButton>
         );
 
-        const dangerClass = variant === 'danger' ? ' dsh-icon-btn-danger' : '';
-        expect(html).toContain(`class="dsh-icon-btn dsh-icon-btn-sm dsh-icon-btn-flat${dangerClass} custom-icon"`);
+        const dangerClass = variant === 'danger' ? ` ${styles['dsh-icon-btn-danger']}` : '';
+        expect(html).toContain(
+            `class="${styles['dsh-icon-btn']} ${styles['dsh-icon-btn-sm']} ${styles['dsh-icon-btn-flat']}${dangerClass} custom-icon"`
+        );
         expect(html).toContain('type="button"');
         expect(html).not.toContain('title="Delete account"');
         expect(html).toContain('disabled=""');
@@ -108,7 +110,7 @@ describe('@kalex/dsh-core UI Components', () => {
                 Add account
             </CollectionAddButton>
         );
-        expect(html).toContain('dsh-collection-add-btn custom-add');
+        expect(html).toContain(`${styles['dsh-collection-add-btn']} custom-add`);
         expect(html).toContain('type="button"');
         expect(html).toContain('disabled=""');
         expect(html).toContain('focusable="false"');
@@ -145,7 +147,7 @@ describe('@kalex/dsh-core UI Components', () => {
             </Modal>
         );
         expect(openHtml).not.toContain('data-theme=');
-        expect(openHtml).toContain('class="dsh-modal-backdrop-control"');
+        expect(openHtml).toContain(`class="${styles['dsh-modal-backdrop-control']}"`);
         expect(openHtml).toContain('Settings');
         expect(openHtml).toContain('Body');
         expect(openHtml).not.toContain('kpp-');
@@ -169,7 +171,7 @@ describe('@kalex/dsh-core UI Components', () => {
                 Usage
             </Tooltip>
         );
-        expect(html).toContain('class="dsh-tooltip"');
+        expect(html).toContain(`class="${styles['dsh-tooltip']}"`);
         expect(html).toContain('data-testid="usage-tooltip"');
         expect(html).toContain('Usage');
         expect(html).toContain('type="button"');

@@ -1,4 +1,5 @@
 import { TestId } from '../../constants/testId.ts';
+import styles from '../../theme/coreStyles.module.scss';
 import { cx } from '../../utils/classNames.ts';
 
 /**
@@ -19,7 +20,7 @@ export function Skeleton({ width = '100%', height = 32, markLoadingRoot = true, 
         <div
             data-testid={markLoadingRoot ? TestId.Common.Loading : undefined}
             style={{ width, height }}
-            className={cx('dsh-skeleton', className)}
+            className={cx(styles['dsh-skeleton'], className)}
         />
     );
 }

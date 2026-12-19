@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useState } from 'react';
 import type { DshThemeId, DshThemeMode, DshThemePreference } from '../models/DshContext.ts';
 import { getDshTheme } from '../theme/palettes.ts';
 
@@ -70,16 +70,16 @@ export function detectHostTheme(anchorEl?: Element, ignoredSelector = DEFAULT_IG
     return typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: light)')?.matches ? 'light' : 'dark';
 }
 
-/**
- * Реактивный хук получения активной темы ('dark', 'light' или зарегистрированной пользовательской темы)
- * с подпиской на изменения темы оболочки DSH.
- */
+export const ShellTheme = createContext<DshThemeMode | undefined>(undefined);
+
+// Внутри DSH схема известна до первого рендера. Наблюдение за DOM нужно только автономным приложениям.
 export function useEffectiveTheme(preference: DshThemePreference = 'auto', rootRef?: RefLike): DshThemeId {
-    const explicit = preference !== 'auto' && preference.trim() !== '' ? getDshTheme(preference).id : undefined;
-    const [theme, setTheme] = useState<DshThemeId>(() => explicit ?? detectHostTheme());
+    const shell = useContext(ShellTheme);
+    const resolved = preference !== 'auto' && preference.trim() !== '' ? getDshTheme(preference).id : shell;
+    const [theme, setTheme] = useState<DshThemeId>(() => resolved ?? detectHostTheme());
 
     useEffect(() => {
-        if (explicit) return undefined;
+        if (resolved) return undefined;
         const update = (): void => {
             setTheme(detectHostTheme(rootRef?.current ?? undefined));
         };
@@ -99,7 +99,7 @@ export function useEffectiveTheme(preference: DshThemePreference = 'auto', rootR
             observer?.disconnect();
             media?.removeEventListener?.('change', update);
         };
-    }, [explicit, rootRef]);
+    }, [resolved, rootRef]);
 
-    return explicit ?? theme;
+    return resolved ?? theme;
 }

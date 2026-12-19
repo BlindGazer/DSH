@@ -1,13 +1,19 @@
 # Установка и команды
 
-Требуется DSH `>=0.2.2-rc.5`. Для сборки из исходников нужны Node.js и pnpm.
+Требуется DSH `>=0.3.0-rc.2`. Перед обновлением проверьте [требования CLI и порядок обновления](../../../README.md#обновление-и-откат). После включения откройте **Настройки** > **Модели**. В карточке провайдера выберите профиль прокси. Чтобы создать или изменить профиль, нажмите шестеренку в карточке или **Настройки прокси** внизу списка моделей. Та же кнопка есть на странице **Плагины** > **Прокси для провайдеров моделей**.
 
-## Из GitHub
+Привязка сохраняется по идентификатору провайдера, а не по названию, месту в списке или ключу API. У `deepseek` и `deepseek-official` разные привязки. Если они используют один адрес, действует [правило общего адреса](Features.md#маршрутизация).
 
-В DSH Desktop откройте менеджер плагинов и добавьте источник `github:BlindGazer/DSH#path:packages/dsh-proxy-provider`. Для отдельного CLI-профиля (например, `web`):
+## Из релиза GitHub
+
+Используйте ссылку ниже, только если последний стабильный релиз GitHub содержит архив `.tgz` этого плагина. В релизе `1.0.0` архива нет; установите плагин из [локальной сборки](#из-локальной-копии).
+
+В DSH Desktop откройте **Плагины** > **Добавить плагин**, вставьте `https://github.com/BlindGazer/DSH/releases/latest/download/dsh-proxy-provider.tgz`, затем нажмите **Установить** > **Включить сейчас**. Если DSH попросит, перезапустите приложение. Общие шаги установки описаны в [README репозитория](../../../README.md).
+
+Для отдельного CLI-профиля (например, `web`):
 
 ```powershell
-dsh plugin --profile web add github:BlindGazer/DSH#path:packages/dsh-proxy-provider
+dsh plugin --profile web add https://github.com/BlindGazer/DSH/releases/latest/download/dsh-proxy-provider.tgz
 ```
 
 ## Из локальной копии
@@ -17,10 +23,15 @@ dsh plugin --profile web add github:BlindGazer/DSH#path:packages/dsh-proxy-provi
 ```powershell
 pnpm install
 pnpm --filter @kalex/dsh-proxy-provider build
-dsh plugin --profile web add C:/git/DSH/packages/dsh-proxy-provider
 ```
 
-Для Desktop выберите собранный локальный пакет в менеджере плагинов вместо последней команды.
+В DSH Desktop откройте **Плагины** > **Добавить плагин**, в то же поле источника введите путь к собранному пакету, например `C:/git/DSH/packages/dsh-proxy-provider`, и нажмите **Установить** > **Включить сейчас**. Если DSH попросит, перезапустите приложение.
+
+Для отдельного CLI-профиля:
+
+```powershell
+dsh plugin --profile web add C:/git/DSH/packages/dsh-proxy-provider
+```
 
 ## Команды пакета
 

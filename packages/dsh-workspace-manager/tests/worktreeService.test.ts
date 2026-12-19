@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { testTempDir } from '../../test-temp.ts';
 import { join, posix } from 'node:path';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { deleteWorktree, inspectWorktreeRepository, prepareWorktree, worktreeFailureDetails } from '../src/host/services/WorktreeService.ts';
@@ -17,7 +17,7 @@ function git(path: string, ...args: string[]): string {
 }
 
 function fixture() {
-    const root = realpathSync(mkdtempSync(join(tmpdir(), 'dsh-worktree-')));
+    const root = realpathSync(mkdtempSync(join(testTempDir(), 'dsh-worktree-')));
     onTestFinished(() => rmSync(root, { recursive: true }));
     const repo = join(root, 'repo');
     mkdirSync(repo);
@@ -140,7 +140,11 @@ test('merges into an unoccupied local branch without switching the primary check
     const path = await prepareWorktree(repo, { mode: 'new', sourceBranch: 'main', branch: 'feature', basePath, folderName: 'feature' }, writable);
     const tip = commit(path, 'feature');
 
-    await deleteWorktree(path, { worktreePath: path, expectedBranch: 'feature', mergeInto: 'destination', deleteBranch: true }, writable);
+    const check = vi.fn<(directory: string) => void>();
+    await deleteWorktree(path, { worktreePath: path, expectedBranch: 'feature', mergeInto: 'destination', deleteBranch: true }, check);
+    const merge = check.mock.calls.flat().find(directory => directory.startsWith(join(testTempDir(), 'dsh-worktree-merge-')));
+    expect(merge).toBeDefined();
+    if (merge) expect(existsSync(merge)).toBe(false);
 
     expect(existsSync(path)).toBe(false);
     expect(git(repo, 'rev-parse', 'HEAD')).toBe(main);
@@ -214,6 +218,8 @@ test('checks permissions on the separate Git directory of a linked source before
 
 test('recognizes detached, unborn, non-repository and stale checkout states', async () => {
     const { repo, root, basePath } = fixture();
+    // Git не должен продолжать поиск репозитория выше тестовой папки.
+    writeFileSync(join(root, '.git'), 'gitdir: ./missing\n');
     await expect(inspectWorktreeRepository(root)).rejects.toMatchObject({ code: 'notRepository' });
     await expect(inspectWorktreeRepository(repo)).rejects.toMatchObject({ code: 'noCommits' });
     commit(repo, 'main');

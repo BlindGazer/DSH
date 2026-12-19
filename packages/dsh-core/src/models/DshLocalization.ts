@@ -1,10 +1,16 @@
 import type { LocaleId } from '@deepseek-ai/dsh-client-locale';
-import type { JSX } from 'react/jsx-runtime';
-import type { DshSlotRegistrationOptions, DshSlotsService } from './DshContext.ts';
+import type { FunctionComponent } from 'react';
+import type { DshClientContext, DshSlotRegistrationOptions, DshSlotsService, DshThemeProps } from './DshContext.ts';
+
+export interface DshLocaleService {
+    getLocale(): DshLocaleSnapshot;
+    getSnapshot(): DshLocaleSnapshot;
+    subscribe(listener: () => void): () => void;
+}
 
 export type DshActiveLocale = LocaleId;
 
-// Публичные браузерные декларации DSH 0.2.2-rc.5 ссылаются на незаявленные зависимости.
+// В RC1 импорт locale/client требует пакеты оболочки из devDependencies, поэтому Core описывает только используемые методы.
 export type DshTranslate<Key extends string = string> = (key: Key, params?: Readonly<Record<string, string | number>>) => string;
 
 export interface DshLocaleSnapshot {
@@ -12,12 +18,9 @@ export interface DshLocaleSnapshot {
     readonly revision: number;
 }
 
-export interface DshLocalizationService {
-    register(namespace: string, locale: string, dictionary: Readonly<Record<string, string>>): () => void;
+export interface DshLocalizationService extends DshLocaleService {
+    register(namespace: string, locale: DshActiveLocale, dictionary: Readonly<Record<string, string>>): () => void;
     bind(namespace: string): DshTranslate;
-    getLocale(): DshLocaleSnapshot;
-    getSnapshot(): DshLocaleSnapshot;
-    subscribe(listener: () => void): () => void;
 }
 
 export interface DshLocalizedSlotRegistrationOptions extends DshSlotRegistrationOptions {
@@ -31,15 +34,15 @@ export interface DshLocalizedSlotProps {
 export interface DshLocalizedSlotsService extends DshSlotsService {
     register<Props extends object = Record<never, never>>(
         options: DshLocalizedSlotRegistrationOptions,
-        component: (props: Props & DshLocalizedSlotProps) => JSX.Element | undefined
+        component: FunctionComponent<Props & DshLocalizedSlotProps & DshThemeProps>
     ): () => void;
-    register<Props = Record<string, string | undefined>>(
+    register<Props extends object = Record<never, never>>(
         options: DshSlotRegistrationOptions,
-        component: (props: Props) => JSX.Element | undefined
+        component: FunctionComponent<Props>
     ): () => void;
 }
 
-export interface DshLocalizedClientContext {
+export interface DshLocalizedClientContext extends DshClientContext {
     readonly locale: DshLocalizationService;
     readonly slots: DshLocalizedSlotsService;
 }

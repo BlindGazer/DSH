@@ -1,18 +1,18 @@
 # Plugins and libraries for DeepSeek Harness
 
-[![DSH >=0.2.2-rc.5](https://img.shields.io/badge/DSH-%3E%3D0.2.2--rc.5-4B32C3)](https://github.com/deepseek-ai/deepseek-harness) [![TypeScript 7](https://img.shields.io/badge/TypeScript-7-3178C6)](https://www.typescriptlang.org/) [![React 18 / 19](https://img.shields.io/badge/React-18_%2F_19-61DAFB)](https://react.dev/) [![Vite 8](https://img.shields.io/badge/Vite-8-D97706)](https://vite.dev/) [![license ISC](https://img.shields.io/badge/license-ISC-568814)](../LICENSE.md)
+[![DSH >=0.3.0-rc.2](https://img.shields.io/badge/DSH-%3E%3D0.3.0--rc.2-4B32C3)](https://github.com/deepseek-ai/deepseek-harness) [![TypeScript 7](https://img.shields.io/badge/TypeScript-7-3178C6)](https://www.typescriptlang.org/) [![React ^19.3.1](https://img.shields.io/badge/React-%5E19.3.1-61DAFB)](https://react.dev/) [![Vite 8](https://img.shields.io/badge/Vite-8-D97706)](https://vite.dev/) [![license ISC](https://img.shields.io/badge/license-ISC-568814)](../LICENSE.md)
 
 [Русский](../README.md)
 
-This repository contains five plugins and two libraries for DeepSeek Harness (DSH). The plugins require DSH `0.2.2-rc.5` or later.
+This repository contains five plugins and two libraries for DeepSeek Harness (DSH). The plugins require DSH `0.3.0-rc.2` or later.
 
 ## Packages
 
 | Package | What it does |
 | --- | --- |
-| [@kalex/dsh-agents-router](../packages/dsh-agents-router/docs/README_EN.md) | Loads project rules and skills based on routing settings, file paths, and keywords. |
+| [@kalex/dsh-agents-router](../packages/dsh-agents-router/docs/README_EN.md) | Selects project rules by path and configured conditions. Skills can be invoked through DSH; keywords are hints. |
 | [@kalex/dsh-proxy-provider](../packages/dsh-proxy-provider/docs/README_EN.md) | Configures an HTTP, HTTPS, or SOCKS5 proxy per model provider and tests the connection. |
-| [@kalex/dsh-workspace-manager](../packages/dsh-workspace-manager/docs/Readme_EN.md) | Links additional directories to a workspace, with optional read-only access. Creates, opens, and removes Git worktrees. |
+| [@kalex/dsh-workspace-manager](../packages/dsh-workspace-manager/docs/README_EN.md) | Links additional directories to a workspace, with optional read-only access. Creates, opens, and removes Git worktrees. |
 | [@kalex/dsh-openai-hub](../packages/dsh-openai-hub/docs/README_EN.md) | Connects ChatGPT accounts to use Codex models, controls which models are listed, and shows account limits. |
 | [@kalex/dsh-logger](../packages/dsh-logger/docs/README_EN.md) | Configures and collects logs from plugins that use `dsh-logger-core`. |
 | [@kalex/dsh-core](../packages/dsh-core/docs/README_EN.md) | Library of React components, themes, and localization utilities. |
@@ -20,27 +20,68 @@ This repository contains five plugins and two libraries for DeepSeek Harness (DS
 
 ## Installation
 
-In DSH Desktop, open **Plugins**, select **Add plugin**, and paste one of these package references:
+### Upgrade and rollback
+
+When setting `DSH_HOME` for the first time, use an absolute path. Keep its exact value during upgrades. If it is `~` or starts with `~/` or `~\`, also start DSH from the same working directory: Workspace Manager, Proxy Provider and Agents Router may look for data relative to it. Back up both locations before changing the path. Verify read-only links before allowing writes.
+
+If your proxy requires authentication, [export the credentials with a password](../packages/dsh-proxy-provider/docs/Examples_EN.md) before stopping DSH. The encryption key is stored [outside the profile](../packages/dsh-proxy-provider/docs/Security_EN.md). Without it, a copy of the settings alone cannot restore the username and password.
+
+1. Stop DSH. Back up the profile and plugin data, and record your DSH and package versions. The CLI requires Node.js `^24.22.3 || >=26.13.1`. Desktop includes its own runtime.
+2. Upgrade DSH to `0.3.0-rc.2` or later. If you stay on an older DSH version, keep the previous compatible releases instead of using `latest`. Do not bypass version checks.
+3. Install compatible archives in the same profile using the CLI, or start Web or Desktop and open **Plugins**. Reusing the same URL or path may return `already-installed`. Use the archive URL from a specific release or a different path to the new archive. Restarting alone does not update the package.
+4. Restart DSH. On **Plugins**, check plugin versions and status. Check Workspace Manager settings and the global Agents Router settings on their plugin cards. To check project rules, open a session in that project and select **Router** > **Log and Project** > **Current project settings**. For DSH logger, open **Settings** > **DSH logger**. For Proxy Provider and OpenAI Hub, open **Settings** > **Models**.
+
+To roll back, stop DSH and restore the previous DSH and plugin versions together with the original profile and data backup. Do not open an upgraded store with an older DSH unless backward compatibility is confirmed.
+
+### DSH Desktop
+
+In DSH Desktop, open **Plugins** > **Add plugin**. In **Package name or address**, paste the archive URL for the plugin you want.
+
+The `latest` URLs point to the [latest stable release](https://github.com/BlindGazer/DSH/releases/latest), not the current branch. Check compatibility with your DSH version before installing.
 
 ![Adding a plugin in DSH Desktop](https://github.com/user-attachments/assets/fe3f5650-f18e-43dc-a613-dc05d3b38c5a)
 
 ```text
-github:BlindGazer/DSH#path:packages/dsh-agents-router
-github:BlindGazer/DSH#path:packages/dsh-proxy-provider
-github:BlindGazer/DSH#path:packages/dsh-workspace-manager
-github:BlindGazer/DSH#path:packages/dsh-openai-hub
-github:BlindGazer/DSH#path:packages/dsh-logger
+https://github.com/BlindGazer/DSH/releases/latest/download/dsh-agents-router.tgz
+https://github.com/BlindGazer/DSH/releases/latest/download/dsh-proxy-provider.tgz
+https://github.com/BlindGazer/DSH/releases/latest/download/dsh-workspace-manager.tgz
+https://github.com/BlindGazer/DSH/releases/latest/download/dsh-openai-hub.tgz
+https://github.com/BlindGazer/DSH/releases/latest/download/dsh-logger.tgz
 ```
 
-For a CLI-managed profile, use `dsh plugin`. In this example, `web` is the profile name:
+Select **Install**. When installation finishes, select **Enable now**. If DSH asks you to restart to apply the change, restart the app.
+
+To install from a local checkout, first run `pnpm install` and `pnpm build` from the repository root. In the same **Package name or address** field, enter the absolute path to the package directory instead of the archive URL, for example `C:\git\DSH\packages\dsh-proxy-provider`. Select **Install**, then **Enable now**. If DSH asks you to restart, restart the app.
+
+### CLI
+
+For a separate CLI-managed profile, use `dsh plugin`. In this example, `web` is the profile name:
 
 ```powershell
-dsh plugin --profile web add github:BlindGazer/DSH#path:packages/dsh-proxy-provider
+dsh plugin --profile web add 'https://github.com/BlindGazer/DSH/releases/latest/download/dsh-proxy-provider.tgz'
 ```
 
-The Desktop app manages the `desktop` profile; do not pass it to `dsh plugin`. To install from a local checkout, first run `pnpm install` and `pnpm build` from the repository root. Then use the absolute path to the package directory instead of the `github:...` reference, for example `C:\git\DSH\packages\dsh-proxy-provider`.
+The Desktop app manages the `desktop` profile; do not pass it to `dsh plugin`.
+
+### Versions from GitHub
+
+For Router, the first URL selects the latest stable release, the second selects stable release `1.0.1`, and the third selects the latest successfully published build from the `feature/versions-support` PR for version `1.0.1`.
+
+```text
+https://github.com/BlindGazer/DSH/releases/latest/download/dsh-agents-router.tgz
+https://github.com/BlindGazer/DSH/releases/download/1.0.1/dsh-agents-router.tgz
+https://github.com/BlindGazer/DSH/releases/download/versions-support-v1.0.1/dsh-agents-router.tgz
+```
+
+Paste the full URL into **Package name or address**. The last two URLs illustrate the format: copy the actual archive URL from the published release or the `preview` job log for the PR. `latest` does not select PR builds or enable automatic updates.
+
+Both libraries are also available under **Assets** in the stable release. Add them to a project, not to DSH.
+
+For details, see [Versioning and releasing DSH packages](Versioning_EN.md).
 
 ## Development
+
+Use Node.js `26.13.1` and pnpm `12.29.0` to match CI builds. Running DSH from the CLI requires Node.js `^24.22.3 || >=26.13.1`. Desktop includes its own runtime.
 
 Run these commands from the repository root:
 
@@ -48,6 +89,9 @@ Run these commands from the repository root:
 | --- | --- |
 | `pnpm install` | Install dependencies. |
 | `pnpm build` | Build the packages. |
+| `pnpm demo-core` | Start the Core demo (default port: 5180). |
+| `pnpm demo-agents-router` | Start the Agents Router demo (default port: 5181). |
+| `pnpm demo-openai-hub` | Start the OpenAI Hub demo (default port: 5182). |
 | `pnpm test` | Run tests. |
 | `pnpm test:watch` | Rerun tests when files change. |
 | `pnpm typecheck` | Check types. |

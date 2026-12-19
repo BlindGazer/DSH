@@ -27,7 +27,7 @@ export async function loginBrowser(
 ): Promise<OAuthCredential> {
     const fail = (
         message: string,
-        details: Pick<OpenAIHubLogEvent, 'loginStage' | 'httpStatus' | 'durationMs' | 'oauthServerError'>,
+        details: Pick<OpenAIHubLogEvent, 'loginStage' | 'httpStatus' | 'durationMs' | 'oauthServerError' | 'oauthResponseKind'>,
         failure?: OAuthFailureDiagnostic
     ) => {
         const code =
@@ -126,9 +126,19 @@ export async function loginBrowser(
         }
     }
     if (!response.ok) {
+        const payload = await response.json().catch(() => undefined);
+        const mime = response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase();
+        const oauthResponseKind =
+            response.headers.get('cf-mitigated') === 'challenge'
+                ? 'challenge'
+                : payload !== undefined
+                  ? 'json'
+                  : mime === 'text/html'
+                    ? 'html'
+                    : 'other';
         const envelope = z
             .object({ error: z.union([OpenAIHubOAuthServerErrorSchema, z.object({ code: OpenAIHubOAuthServerErrorSchema })]) })
-            .safeParse(await response.json().catch(() => undefined));
+            .safeParse(payload);
         interaction.signal?.throwIfAborted();
         const oauthServerError = envelope.success
             ? typeof envelope.data.error === 'string'
@@ -139,6 +149,7 @@ export async function loginBrowser(
             loginStage: 'token_exchange',
             httpStatus: response.status,
             oauthServerError,
+            oauthResponseKind,
             durationMs: Date.now() - startedAt
         });
     }

@@ -1,10 +1,11 @@
-import { useEffect, useId, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useId, useState, useSyncExternalStore } from 'react';
+import { accountName } from '../../../../shared/accountIdentity.ts';
 import type { AuthMethod } from '../../../../shared/accounts.ts';
-import { AccountLabelSchema } from '../../../../shared/accounts.ts';
 import type { OpenAICodexText } from '../../../../shared/constants/localizations/OpenAICodexLocalization.ts';
 import { DuplicateAccountLoginError } from '../../../../shared/constants/oauth-errors.ts';
-import type { AccountSnapshot } from '../../../../shared/remote.ts';
+import type { AccountSnapshot, OpenAICodexSnapshot } from '../../../../shared/remote.ts';
 import type { OpenAICodexController } from '../openAICodexRuntime.ts';
+import { useAccountIdentity } from './useAccountIdentity.ts';
 export function useCodexSettingsPanel(
     controller: OpenAICodexController,
     text: (key: OpenAICodexText) => string,
@@ -13,8 +14,8 @@ export function useCodexSettingsPanel(
 ) {
     const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
     const snapshot = state.snapshot;
+    const identity = useAccountIdentity(snapshot?.accounts ?? []);
     const [addLoginOpen, setAddLoginOpen] = useState(false),
-        [label, setLabel] = useState(''),
         [authMethod, setAuthMethod] = useState<AuthMethod>('device-code'),
         [error, setError] = useState<{ detail: string; key: OpenAICodexText } | null>(),
         [busy, setBusy] = useState(false),
@@ -25,8 +26,9 @@ export function useCodexSettingsPanel(
         [copyFeedback, setCopyFeedback] = useState<OpenAICodexText>();
     const isReauthentication = Boolean(reauthenticateAccount);
     const loginOpen = addLoginOpen || isReauthentication;
-    const activeLabel = reauthenticateAccount?.accountLabel ?? label;
+    const activeLabel = reauthenticateAccount?.accountLabel ?? identity.label;
     const activeAuthMethod = reauthenticateAccount?.authMethod ?? authMethod;
+    const retryAvailable = snapshot?.retryAvailable && !snapshot.loginErrors;
     const labelId = useId();
     const copyVerificationLink = async () => {
         const verificationUri = snapshot?.verificationUri;
@@ -41,49 +43,47 @@ export function useCodexSettingsPanel(
     useEffect(() => {
         if (state.status === 'loading') void controller.load();
     }, [controller, state.status]);
-    useEffect(() => {
-        if (!loginOpen || !loginPending) return undefined;
-        let active = true;
-        const poll = async () => {
-            await controller.load(true);
-            if (!active) return;
-            const current = controller.getSnapshot().snapshot;
-            if (current?.status === 'done') {
+    const { reset, reject } = identity;
+    const finishLogin = useCallback(() => {
+        setAddLoginOpen(false);
+        setLoginStarted(false);
+        setLoginPending(false);
+        setCallbackInFlight(false);
+        setCallbackUrl('');
+        reset();
+        if (isReauthentication) onReauthenticationClose?.();
+    }, [isReauthentication, onReauthenticationClose, reset]);
+    const handleLoginResult = useCallback(
+        (result: OpenAICodexSnapshot) => {
+            if (result.loginErrors) {
+                reject(result.loginErrors);
                 setLoginPending(false);
                 setLoginStarted(false);
-                setCallbackUrl('');
-                setLabel('');
-                setAddLoginOpen(false);
-                if (isReauthentication) onReauthenticationClose?.();
-            } else if (current?.status === 'error') {
+                setError(undefined);
+            } else if (result.status === 'done') {
+                finishLogin();
+            } else if (result.status === 'error') {
                 setLoginPending(false);
-                setError({ detail: current.error, key: 'loginFailed' });
+                setError({ detail: result.error, key: 'loginFailed' });
+            } else if (result.status === 'waiting' || result.status === 'starting') {
+                setLoginStarted(true);
+                setLoginPending(true);
             }
-        };
-        const timer = window.setInterval(() => void poll(), 1000);
-        void poll();
-        return () => {
-            active = false;
-            window.clearInterval(timer);
-        };
-    }, [controller, isReauthentication, loginOpen, loginPending, onReauthenticationClose]);
+        },
+        [finishLogin, reject]
+    );
+    useEffect(() => {
+        if (!loginOpen || !loginPending) return;
+        const poll = () => void controller.load(true);
+        const timer = window.setInterval(poll, 1000);
+        poll();
+        return () => window.clearInterval(timer);
+    }, [controller, loginOpen, loginPending]);
     useEffect(() => {
         if (!loginOpen || !loginPending || (snapshot?.status !== 'done' && snapshot?.status !== 'error')) return;
-        const timer = window.setTimeout(() => {
-            if (snapshot.status === 'done') {
-                setLoginPending(false);
-                setLoginStarted(false);
-                setCallbackUrl('');
-                setLabel('');
-                setAddLoginOpen(false);
-                if (isReauthentication) onReauthenticationClose?.();
-            } else {
-                setLoginPending(false);
-                setError({ detail: snapshot.error, key: 'loginFailed' });
-            }
-        }, 0);
+        const timer = window.setTimeout(() => handleLoginResult(snapshot), 0);
         return () => window.clearTimeout(timer);
-    }, [isReauthentication, loginOpen, loginPending, onReauthenticationClose, snapshot]);
+    }, [handleLoginResult, loginOpen, loginPending, snapshot]);
     const openLogin = () => {
         const pending = snapshot?.status === 'starting' || snapshot?.status === 'waiting';
         setLoginPending(pending);
@@ -95,14 +95,9 @@ export function useCodexSettingsPanel(
         setAddLoginOpen(true);
     };
     const closeLogin = () => {
-        if (loginStarted || loginPending || snapshot?.status === 'starting' || snapshot?.status === 'waiting' || snapshot?.retryAvailable)
+        if (loginStarted || loginPending || snapshot?.status === 'starting' || snapshot?.status === 'waiting' || retryAvailable)
             void controller.cancelLogin().catch(() => undefined);
-        setAddLoginOpen(false);
-        setLoginStarted(false);
-        setLoginPending(false);
-        setCallbackInFlight(false);
-        if (isReauthentication) onReauthenticationClose?.();
-        setCallbackUrl('');
+        finishLogin();
     };
     const submitCallbackUrl = async () => {
         const url = callbackUrl.trim();
@@ -116,17 +111,7 @@ export function useCodexSettingsPanel(
         try {
             const result = await controller.submitCallbackUrl(url);
             setCallbackUrl('');
-            if (result.status === 'done') {
-                setLoginPending(false);
-                setLoginStarted(false);
-                setLabel('');
-                closeLogin();
-            } else if (result.status === 'error') {
-                setLoginPending(false);
-                setError({ detail: result.error, key: 'loginFailed' });
-            } else {
-                setLoginPending(true);
-            }
+            handleLoginResult(result);
         } catch {
             setError({ detail: '', key: 'callbackFailed' });
         } finally {
@@ -138,11 +123,7 @@ export function useCodexSettingsPanel(
         setBusy(true);
         setError(undefined);
         try {
-            const result = await controller.retryLogin();
-            if (result.status === 'starting') {
-                setLoginStarted(true);
-                setLoginPending(true);
-            }
+            handleLoginResult(await controller.retryLogin());
         } catch {
             setError({ detail: '', key: 'loginFailed' });
         } finally {
@@ -150,24 +131,16 @@ export function useCodexSettingsPanel(
         }
     };
     const startLogin = async () => {
-        const parsed = AccountLabelSchema.safeParse(activeLabel);
-        if (!parsed.success || (!isReauthentication && snapshot?.accounts.some(account => account.accountLabel === activeLabel))) {
-            setError({ detail: '', key: 'labelInvalid' });
-            return;
-        }
+        const displayName = isReauthentication ? undefined : identity.displayName.trim() || undefined;
+        if (busy || (!isReauthentication && !identity.validate())) return;
         setBusy(true);
         setError(undefined);
         setLoginStarted(true);
         try {
-            const result = await controller.startLogin(parsed.data, activeAuthMethod, isReauthentication);
-            if (result.status === 'done') {
-                setLabel('');
-                setCallbackUrl('');
-                setLoginPending(false);
-                closeLogin();
-            } else if (result.status === 'waiting' || result.status === 'starting') setLoginPending(true);
-            if (result.status === 'error') setError({ detail: result.error, key: 'loginFailed' });
+            handleLoginResult(await controller.startLogin(activeLabel, activeAuthMethod, isReauthentication, displayName));
         } catch {
+            setLoginPending(false);
+            setLoginStarted(false);
             setError({ detail: '', key: 'loginFailed' });
         } finally {
             setBusy(false);
@@ -181,12 +154,15 @@ export function useCodexSettingsPanel(
         snapshotLoginError: localizedLoginError,
         snapshot,
         loginOpen,
-        label: activeLabel,
+        accountName: reauthenticateAccount
+            ? accountName(snapshot?.accounts.find(account => account.accountLabel === activeLabel) ?? reauthenticateAccount)
+            : identity.displayName,
         authMethod: activeAuthMethod,
-        labelError: error?.key === 'labelInvalid' ? text(error.key) : undefined,
+        identity,
+        retryAvailable,
         callbackError: error?.key === 'callbackFailed' ? text(error.key) : undefined,
         loginError:
-            error?.key === 'loginFailed' || (error === undefined && snapshot?.status === 'error' && snapshot.retryAvailable)
+            error?.key === 'loginFailed' || (error === undefined && snapshot?.status === 'error' && retryAvailable)
                 ? localizedLoginError
                 : undefined,
         dismissError: () => setError(null),
@@ -201,7 +177,6 @@ export function useCodexSettingsPanel(
         copyVerificationLink,
         closeLogin,
         openLogin,
-        setLabel,
         setAuthMethod,
         startLogin,
         submitCallbackUrl,

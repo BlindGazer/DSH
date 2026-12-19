@@ -1,4 +1,10 @@
-import type { DshActiveLocale, DshLocalizedClientContext, DshSlotRegistrationOptions, DshTranslate } from '@kalex/dsh-core';
+import {
+    type DshActiveLocale,
+    type DshLocalizedClientContext,
+    type DshSlotRegistrationOptions,
+    type DshTranslate,
+    withDshTheme
+} from '@kalex/dsh-core';
 import { createClientLogger } from '@kalex/dsh-logger-core';
 import type { ReactElement } from 'react';
 import { createElement, useSyncExternalStore } from 'react';
@@ -25,18 +31,70 @@ export interface OpenAICodexClientContext extends DshLocalizedClientContext {
     get(name: string): OpenAIHubWireRemote | undefined;
     effect(callback: () => undefined | (() => void), label?: string): void;
 }
+interface CatalogNotice {
+    readonly accountLabel: string;
+    readonly reason: 'catalogRequestFailed' | 'catalogResponseFailed';
+}
+interface CatalogFlight {
+    readonly request: Promise<OpenAICodexSnapshot>;
+    notify: boolean;
+}
 export interface CodexClientState {
     readonly status: 'loading' | 'ready' | 'error';
     readonly snapshot?: OpenAICodexSnapshot;
     readonly error?: string;
+    readonly catalogNotices?: readonly CatalogNotice[];
+}
+
+function withUsage(account: AccountSnapshot, updated: AccountSnapshot): AccountSnapshot {
+    return {
+        ...account,
+        usageStatus: updated.usageStatus,
+        usageError: updated.usageError,
+        usageUpdatedAt: updated.usageUpdatedAt,
+        usageLimits: updated.usageLimits,
+        usageLimited: updated.usageLimited,
+        usageCredits: updated.usageCredits,
+        usageCreditsUnlimited: updated.usageCreditsUnlimited,
+        usageResetCredits: updated.usageResetCredits,
+        resetCards: updated.resetCards,
+        resetCardsStatus: updated.resetCardsStatus
+    };
+}
+
+// Время лимитов не определяет свежесть настроек. При противоречии нужен новый снимок.
+function mergePolls(snapshot: OpenAICodexSnapshot, initial?: OpenAICodexSnapshot, current?: OpenAICodexSnapshot) {
+    if (!initial || !current || current === initial) return snapshot;
+    const accounts: AccountSnapshot[] = [];
+    for (const account of snapshot.accounts) {
+        const before = initial.accounts.find(item => item.accountLabel === account.accountLabel);
+        const latest = current.accounts.find(item => item.accountLabel === account.accountLabel);
+        if (
+            !before ||
+            before === latest ||
+            !account.loggedIn ||
+            before.authMethod !== account.authMethod ||
+            before.expiresAt !== account.expiresAt
+        ) {
+            accounts.push(account);
+            continue;
+        }
+        if (!latest?.loggedIn || (account.autoRefreshLimits && !latest.autoRefreshLimits)) return undefined;
+        accounts.push(latest.usageUpdatedAt < account.usageUpdatedAt ? account : withUsage(account, latest));
+    }
+    return { ...snapshot, accounts };
 }
 
 export class OpenAICodexController {
     private state: CodexClientState = { status: 'loading' };
     private readonly listeners = new Set<() => void>();
     private generation = 0;
+    private appliedGeneration = 0;
     private inFlight: Promise<void> | undefined;
+    private snapshotStarted = false;
     private reconcileAfterFlight = false;
+    private pendingLogin: string | undefined;
+    private readonly catalogFlights = new Map<string, CatalogFlight>();
     constructor(private readonly remote: OpenAIHubRemote) {}
     subscribe = (listener: () => void): (() => void) => {
         this.listeners.add(listener);
@@ -44,7 +102,11 @@ export class OpenAICodexController {
     };
     getSnapshot = (): CodexClientState => this.state;
     private publish(state: CodexClientState): void {
-        this.state = state;
+        const notices = state.catalogNotices ?? this.state.catalogNotices;
+        const catalogNotices = notices?.filter(
+            notice => !state.snapshot || state.snapshot.accounts.some(account => account.accountLabel === notice.accountLabel)
+        );
+        this.state = catalogNotices ? { ...state, catalogNotices } : state;
         for (const listener of this.listeners) listener();
     }
     private readonly logger = createClientLogger();
@@ -57,14 +119,34 @@ export class OpenAICodexController {
             ...(input.errorCode ? { errorCode: input.errorCode } : {})
         });
     }
+    // Запрос, отправленный до перехода, не подтверждает настройки нового чата.
+    get pendingSnapshot(): Promise<void> | undefined {
+        return this.snapshotStarted ? this.inFlight : undefined;
+    }
+    // Успешная запись также возвращает полный снимок, а опрос лимитов его не заменяет.
+    get snapshotRevision(): number {
+        return this.appliedGeneration;
+    }
     async load(background = false): Promise<void> {
         if (this.inFlight) return this.inFlight;
         const generation = ++this.generation;
         if (!background && !this.state.snapshot) this.publish({ status: 'loading' });
         this.inFlight = (async () => {
             try {
-                const snapshot = await this.remote.snapshot();
-                if (generation === this.generation) this.publish({ status: 'ready', snapshot });
+                // Окно и чаты, открытые вместе, присоединяются до отправки общего запроса.
+                await Promise.resolve();
+                this.snapshotStarted = true;
+                for (let attempt = 0; attempt < 2; attempt++) {
+                    const initial = this.state.snapshot;
+                    const result = await this.remote.snapshot();
+                    if (generation !== this.generation || this.reconcileAfterFlight) return;
+                    const snapshot = mergePolls(result, initial, this.state.snapshot);
+                    if (!snapshot) continue;
+                    this.appliedGeneration = generation;
+                    this.publish({ status: 'ready', snapshot });
+                    await this.afterLogin(snapshot);
+                    return;
+                }
             } catch {
                 this.log({ event: 'snapshot', phase: 'failed', operation: 'snapshot', errorCode: 'request_failed' });
                 if (generation === this.generation)
@@ -74,6 +156,7 @@ export class OpenAICodexController {
                         ...(this.state.snapshot ? { snapshot: this.state.snapshot } : {})
                     });
             } finally {
+                this.snapshotStarted = false;
                 this.inFlight = undefined;
                 if (this.reconcileAfterFlight) {
                     this.reconcileAfterFlight = false;
@@ -98,8 +181,11 @@ export class OpenAICodexController {
         try {
             const snapshot = await action();
             beforePublish?.(snapshot);
-            if (generation === this.generation) this.publish({ status: 'ready', snapshot });
-            else this.reconcile();
+            if (generation === this.generation) {
+                this.appliedGeneration = generation;
+                this.publish({ status: 'ready', snapshot });
+                if (details.event !== 'login') void this.afterLogin(snapshot);
+            } else this.reconcile();
             this.log({ ...details, phase: 'completed', durationMs: Date.now() - startedAt });
             return snapshot;
         } catch {
@@ -113,34 +199,65 @@ export class OpenAICodexController {
             throw new Error('OpenAI Hub request failed');
         }
     }
-    async startLogin(accountLabel: string, authMethod: AuthMethod, reauthenticate = false): Promise<OpenAICodexSnapshot> {
+    async startLogin(
+        accountLabel: string,
+        authMethod: AuthMethod,
+        reauthenticate = false,
+        displayName?: string
+    ): Promise<OpenAICodexSnapshot> {
+        this.pendingLogin = undefined;
         const snapshot = await this.act({ event: 'login', operation: 'startLogin', accountLabel, authMethod }, () =>
-            this.remote.startLogin({ accountLabel, authMethod, ...(reauthenticate ? { reauthenticate: true } : {}) })
+            this.remote.startLogin({
+                accountLabel,
+                authMethod,
+                ...(reauthenticate ? { reauthenticate: true } : displayName ? { displayName } : {})
+            })
         );
+        this.pendingLogin = accountLabel;
+        return this.afterLogin(snapshot);
+    }
+    private async afterLogin(snapshot: OpenAICodexSnapshot): Promise<OpenAICodexSnapshot> {
+        const accountLabel = this.pendingLogin;
+        if (!accountLabel || snapshot.status === 'starting' || snapshot.status === 'waiting' || snapshot.retryAvailable) return snapshot;
+        this.pendingLogin = undefined;
+        if (snapshot.status !== 'done' || snapshot.loginErrors) return snapshot;
         const account = snapshot.accounts.find(candidate => candidate.accountLabel === accountLabel);
-        return snapshot.status === 'done' && account && account.catalogStatus !== 'ready' ? this.refreshCatalog(accountLabel) : snapshot;
+        if (!account?.loggedIn) return snapshot;
+        // Хост мог закончить загрузку до первого опроса. Ее сбой не отменяет успешный вход.
+        if (account.catalogStatus === 'fallback') return this.refreshCatalog(accountLabel, 'login').catch(() => snapshot);
+        if (account.catalogStatus === 'error') this.catalogFailure(accountLabel, 'catalogResponseFailed');
+        return snapshot;
     }
     cancelLogin(): Promise<OpenAICodexSnapshot> {
+        this.pendingLogin = undefined;
         return this.act({ event: 'login', operation: 'cancelLogin' }, () => this.remote.cancelLogin());
     }
-    retryLogin(): Promise<OpenAICodexSnapshot> {
-        return this.act({ event: 'login', operation: 'retryLogin' }, () => this.remote.retryLogin());
+    async retryLogin(): Promise<OpenAICodexSnapshot> {
+        return this.afterLogin(await this.act({ event: 'login', operation: 'retryLogin' }, () => this.remote.retryLogin()));
     }
-    submitCallbackUrl(url: string): Promise<OpenAICodexSnapshot> {
-        return this.act({ event: 'login', operation: 'submitCallbackUrl' }, () => this.remote.submitCallbackUrl({ url }));
+    async submitCallbackUrl(url: string): Promise<OpenAICodexSnapshot> {
+        return this.afterLogin(
+            await this.act({ event: 'login', operation: 'submitCallbackUrl' }, () => this.remote.submitCallbackUrl({ url }))
+        );
     }
     updateAccount(
         accountLabel: string,
         newLabel: string,
         autoRefreshLimits: boolean,
-        beforePublish?: (snapshot: OpenAICodexSnapshot) => void
+        beforePublish?: (snapshot: OpenAICodexSnapshot) => void,
+        displayName?: string
     ): Promise<OpenAICodexSnapshot> {
         const previous = this.state.snapshot?.accounts.find(account => account.accountLabel === accountLabel);
         return this.act(
             { event: 'account_update', operation: 'updateAccount', accountLabel },
             async () => {
-                const snapshot = await this.remote.updateAccount({ accountLabel, newLabel, autoRefreshLimits });
-                if (!previous || previous.autoRefreshLimits === autoRefreshLimits) return snapshot;
+                const snapshot = await this.remote.updateAccount({
+                    accountLabel,
+                    newLabel,
+                    autoRefreshLimits,
+                    ...(displayName !== undefined ? { displayName } : {})
+                });
+                if (snapshot.accountErrors || !previous || previous.autoRefreshLimits === autoRefreshLimits) return snapshot;
                 return {
                     ...snapshot,
                     accounts: snapshot.accounts.map(account =>
@@ -152,9 +269,7 @@ export class OpenAICodexController {
                                   usageLimits: previous.usageLimits,
                                   usageCredits: previous.usageCredits,
                                   usageCreditsUnlimited: previous.usageCreditsUnlimited,
-                                  usageResetCredits: previous.usageResetCredits,
-                                  resetCards: previous.resetCards,
-                                  resetCardsStatus: previous.resetCardsStatus,
+                                  usageResetCredits: account.usageResetCredits ?? previous.usageResetCredits,
                                   usageUpdatedAt: previous.usageUpdatedAt,
                                   usageError: previous.usageError
                               }
@@ -170,10 +285,70 @@ export class OpenAICodexController {
             this.remote.deleteAccount({ accountLabel })
         );
     }
-    refreshCatalog(accountLabel: string): Promise<OpenAICodexSnapshot> {
-        return this.act({ event: 'catalog_refresh', operation: 'refreshCatalog', accountLabel }, () =>
-            this.remote.refreshCatalog({ accountLabel })
+    refreshCatalog(accountLabel: string, source: 'background' | 'login' | 'manual' = 'background'): Promise<OpenAICodexSnapshot> {
+        const notify = source !== 'background';
+        const current = this.catalogFlights.get(accountLabel);
+        if (current) {
+            current.notify ||= notify;
+            return current.request;
+        }
+        const request = this.act({ event: 'catalog_refresh', operation: 'refreshCatalog', accountLabel }, () =>
+            this.remote.refreshCatalog(source === 'login' ? { accountLabel, afterLogin: true } : { accountLabel })
+        ).then(
+            snapshot => {
+                const account = snapshot.accounts.find(candidate => candidate.accountLabel === accountLabel);
+                this.finishCatalog(accountLabel, account?.catalogStatus === 'error' ? 'catalogResponseFailed' : undefined);
+                return snapshot;
+            },
+            error => {
+                this.finishCatalog(accountLabel, 'catalogRequestFailed');
+                throw error;
+            }
         );
+        this.catalogFlights.set(accountLabel, { request, notify });
+        return request;
+    }
+    private finishCatalog(accountLabel: string, reason?: CatalogNotice['reason']): void {
+        const flight = this.catalogFlights.get(accountLabel);
+        this.catalogFlights.delete(accountLabel);
+        if (reason && flight?.notify) this.catalogFailure(accountLabel, reason);
+    }
+    private catalogFailure(accountLabel: string, reason: CatalogNotice['reason']): void {
+        const others = this.state.catalogNotices?.filter(notice => notice.accountLabel !== accountLabel) ?? [];
+        this.publish({ ...this.state, catalogNotices: [...others, { accountLabel, reason }] });
+    }
+    dismissCatalogNotice = (): void => this.publish({ ...this.state, catalogNotices: this.state.catalogNotices?.slice(1) ?? [] });
+    async pollUsage(accountLabel: string, signal: AbortSignal): Promise<void> {
+        // Фоновый ответ одной записи не должен отменять действия пользователя и обновления других записей.
+        const initial = this.state.snapshot?.accounts.find(item => item.accountLabel === accountLabel);
+        try {
+            const result = await this.remote.refreshUsage({ accountLabel, automatic: true }, signal);
+            const snapshot = this.state.snapshot;
+            if (signal.aborted || !snapshot || !initial) return;
+            const current = snapshot.accounts.find(item => item.accountLabel === accountLabel);
+            if (!current?.autoRefreshLimits || !current.loggedIn || current.authMethod !== initial.authMethod) return;
+            const updated = result.accounts.find(item => item.accountLabel === accountLabel);
+            // Новый снимок мог уже вернуть запись с прежней меткой или продленным сроком авторизации.
+            if (current !== initial && (!updated?.loggedIn || !updated.autoRefreshLimits)) return;
+            if (current.expiresAt !== initial.expiresAt && current.expiresAt !== updated?.expiresAt) return;
+            if (current.usageUpdatedAt !== initial.usageUpdatedAt || current.usageResetCredits !== initial.usageResetCredits) return;
+            const accounts = snapshot.accounts.flatMap(item => {
+                if (item !== current) return item;
+                if (!updated) return [];
+                const account = {
+                    ...item,
+                    loggedIn: updated.loggedIn,
+                    expiresAt: updated.expiresAt,
+                    autoRefreshLimits: updated.autoRefreshLimits
+                };
+                if (item.usageUpdatedAt > updated.usageUpdatedAt) return account;
+                return withUsage(account, updated);
+            });
+            this.publish({ ...this.state, snapshot: { ...snapshot, accounts } });
+        } catch {
+            if (!signal.aborted)
+                this.log({ event: 'usage_refresh', operation: 'refreshUsage', phase: 'failed', errorCode: 'request_failed' });
+        }
     }
     refreshUsage(accountLabel: string): Promise<OpenAICodexSnapshot> {
         return this.act({ event: 'usage_refresh', operation: 'refreshUsage', accountLabel }, () =>
@@ -205,11 +380,14 @@ export function registerCodexSlot<TProps extends object>(
 ): void {
     const componentId = options.id ?? options.name;
     context.slots.inject(options.name, () =>
-        context.slots.register<{ sessionId?: string }>(options, ({ t, ...slotProps }) =>
-            createElement(
-                CodexRenderErrorBoundary,
-                { fallbackText: t('renderFailure'), componentId, onError, onReady },
-                createElement(component, { ...slotProps, ...props, locale: context.locale.getSnapshot().active, text: t })
+        context.slots.register<{ sessionId?: string }>(
+            options,
+            withDshTheme(({ t, ...slotProps }) =>
+                createElement(
+                    CodexRenderErrorBoundary,
+                    { fallbackText: t('renderFailure'), componentId, onError, onReady },
+                    createElement(component, { ...slotProps, ...props, locale: context.locale.getSnapshot().active, text: t })
+                )
             )
         )
     );

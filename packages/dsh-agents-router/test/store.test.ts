@@ -1,16 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import { link, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assert, expect, test } from 'vitest';
+import { testTempDir } from '../../test-temp.ts';
 import { RouterStore } from '../src/host/services/store.ts';
 
 const sessionId = 'session_test_123';
 const projectRoot = fileURLToPath(new URL('../examples/demo-project', import.meta.url));
 
 test('ignores legacy locale without resetting or persisting it in global settings', async () => {
-    const home = await mkdtemp(path.join(await realpath(tmpdir()), 'dsh-router-test-legacy-'));
+    const home = await mkdtemp(path.join(await realpath(testTempDir()), 'dsh-router-test-legacy-'));
     try {
         const store = new RouterStore(home);
         const settings = { theme: 'dark', pollingIntervalMs: 5000, globalLogging: true };
@@ -29,7 +29,7 @@ test('ignores legacy locale without resetting or persisting it in global setting
 });
 
 test('stores global settings and isolates bounded audit logs under DSH home', async () => {
-    const home = path.join(tmpdir(), `dsh-router-test-${randomUUID()}`);
+    const home = path.join(testTempDir(), `dsh-router-test-${randomUUID()}`);
     await mkdir(home);
     try {
         const store = new RouterStore(home);
@@ -61,18 +61,18 @@ test('stores global settings and isolates bounded audit logs under DSH home', as
         assert.equal((await store.saveGlobalSettings({ pollingIntervalMs: 2500 })).saved, false);
 
         const target = await realpath(home);
-        assert.equal(path.dirname(target), await realpath(tmpdir()));
+        assert.equal(path.dirname(target), await realpath(testTempDir()));
         assert.ok(path.basename(target).startsWith('dsh-router-test-'));
     } finally {
         const target = await realpath(home);
-        assert.equal(path.dirname(target), await realpath(tmpdir()));
+        assert.equal(path.dirname(target), await realpath(testTempDir()));
         assert.ok(path.basename(target).startsWith('dsh-router-test-'));
         await rm(target, { recursive: true });
     }
 });
 
 test('rejects audit files that have hard links outside the DSH home', async () => {
-    const root = path.join(tmpdir(), `dsh-router-test-hardlink-${randomUUID()}`);
+    const root = path.join(testTempDir(), `dsh-router-test-hardlink-${randomUUID()}`);
     const home = path.join(root, 'home');
     const linkedFile = path.join(root, 'linked.log');
     await mkdir(home, { recursive: true });
@@ -86,14 +86,14 @@ test('rejects audit files that have hard links outside the DSH home', async () =
         await expect(store.appendAuditLog(projectRoot, sessionId, 'event: blocked')).rejects.toThrow(/private regular file/);
     } finally {
         const target = await realpath(root);
-        assert.equal(path.dirname(target), await realpath(tmpdir()));
+        assert.equal(path.dirname(target), await realpath(testTempDir()));
         assert.ok(path.basename(target).startsWith('dsh-router-test-hardlink-'));
         await rm(target, { recursive: true });
     }
 });
 
 test('loads legacy project settings as relative without resetting other fields', async () => {
-    const root = await mkdtemp(path.join(tmpdir(), 'dsh-router-legacy-project-'));
+    const root = await mkdtemp(path.join(testTempDir(), 'dsh-router-legacy-project-'));
     try {
         const store = new RouterStore(path.join(root, 'home'));
         const workspace = path.join(root, 'workspace');
@@ -112,7 +112,7 @@ test('loads legacy project settings as relative without resetting other fields',
 });
 
 test('persists an absent absolute source without local agents and protects saved settings on invalid input', async () => {
-    const root = await mkdtemp(path.join(tmpdir(), 'dsh-router-absolute-project-'));
+    const root = await mkdtemp(path.join(testTempDir(), 'dsh-router-absolute-project-'));
     try {
         const home = path.join(root, 'home');
         const store = new RouterStore(home);
@@ -140,7 +140,7 @@ test('persists an absent absolute source without local agents and protects saved
 });
 
 test('stores project settings and per-session worksets outside the project root', async () => {
-    const home = path.join(tmpdir(), `dsh-router-test-${randomUUID()}`);
+    const home = path.join(testTempDir(), `dsh-router-test-${randomUUID()}`);
     await mkdir(home);
     try {
         const store = new RouterStore(home);
@@ -174,7 +174,7 @@ test('stores project settings and per-session worksets outside the project root'
         assert.match(invalidName.errors.join('; '), /single path segments/);
     } finally {
         const target = await realpath(home);
-        assert.equal(path.dirname(target), await realpath(tmpdir()));
+        assert.equal(path.dirname(target), await realpath(testTempDir()));
         assert.ok(path.basename(target).startsWith('dsh-router-test-'));
         await rm(target, { recursive: true });
     }

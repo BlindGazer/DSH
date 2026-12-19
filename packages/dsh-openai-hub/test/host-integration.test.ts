@@ -1,27 +1,37 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Context } from '@deepseek-ai/cordis';
+import {
+    AttachmentError,
+    AttachmentId,
+    type AttachmentStore,
+    type ImageAttachmentRef,
+    ImageVariantId,
+    isAttachmentError
+} from '@deepseek-ai/dsh-attachment';
 import type { CredentialRef } from '@deepseek-ai/dsh-credentials';
 import { credentialRef } from '@deepseek-ai/dsh-credentials';
-import type { LlmAdapter, StreamChunk } from '@deepseek-ai/dsh-llm';
+import { type LlmAdapter, LlmError, type StreamChunk } from '@deepseek-ai/dsh-llm';
+import { PiAiAdapter } from '@deepseek-ai/dsh-llm-pi-ai';
 import type { AssistantMessage, AuthInteraction, Provider } from '@earendil-works/pi-ai';
 import { createAssistantMessageEventStream } from '@earendil-works/pi-ai';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { estimateTextAndImageContentTokens } from '@earendil-works/pi-ai/utils/estimate';
+import type { DshLogRecord } from '@kalex/dsh-logger-core';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { currentNetworkProvider } from '../../dsh-proxy-provider/src/host/services/providerNetwork.ts';
+import { testTempDir } from '../../test-temp.ts';
 import { BrowserLoginError } from '../src/host/browser-login-error.ts';
 import type * as CatalogModule from '../src/host/catalog.ts';
 import type { OAuthCredential } from '../src/host/credentials.ts';
+import { hubFetch } from '../src/host/network.ts';
 import type { CodexModel } from '../src/host/provider.ts';
+import type * as ResetModule from '../src/host/reset-credits.ts';
+import type * as UsageModule from '../src/host/usage.ts';
 import type { AccountConfig } from '../src/shared/accounts.ts';
 import { credentialRefForAccount, PackageId, ProviderRoute, ServiceKey } from '../src/shared/constants/runtime.ts';
 import type { OpenAIHubLogEvent } from '../src/shared/logging.ts';
 import type { OpenAIHubRemote } from '../src/shared/remote.ts';
-
-const { homedir } = vi.hoisted(() => ({ homedir: vi.fn<() => string>() }));
-vi.mock(import('node:os'), async importOriginal => {
-    const os = await importOriginal();
-    return { ...os, homedir: () => homedir() || os.homedir() };
-});
 
 const mocks = vi.hoisted(() => ({
     oauthLogin: vi.fn(),
@@ -29,7 +39,7 @@ const mocks = vi.hoisted(() => ({
     oauthRefresh: vi.fn(),
     usage: vi.fn(),
     resetCards: vi.fn(),
-    catalog: vi.fn(),
+    catalog: vi.fn<typeof CatalogModule.requestCatalog>(),
     providerStream: vi.fn<Provider<'openai-codex-responses'>['stream']>(),
     remote: { current: undefined as OpenAIHubRemote | undefined }
 }));
@@ -45,18 +55,23 @@ const model = (id: string, name = id, provider = 'openai-codex'): CodexModel => 
     contextWindow: 128000,
     maxTokens: 8192
 });
+vi.mock('@earendil-works/pi-ai/providers/openai-codex.models', () => ({
+    get OPENAI_CODEX_MODELS() {
+        return { 'gpt-alpha': model('gpt-alpha'), 'gpt-beta': model('gpt-beta') };
+    }
+}));
 vi.mock('@earendil-works/pi-ai/providers/openai-codex', () => ({
     openaiCodexProvider: () => ({
         id: 'openai-codex',
         name: 'OpenAI Codex',
         auth: { oauth: { login: mocks.oauthLogin, refresh: mocks.oauthRefresh } },
-        getModels: () => [model('gpt-alpha'), model('gpt-beta')],
+        getModels: () => [model('gpt-alpha')],
         stream: mocks.providerStream,
         streamSimple: mocks.providerStream
     })
 }));
 vi.mock('../src/host/browser-login.ts', () => ({ loginBrowser: mocks.oauthLogin }));
-vi.mock('../src/host/usage.ts', () => ({ requestCodexUsage: mocks.usage }));
+vi.mock(import('../src/host/usage.ts'), async original => ({ ...(await original()), requestCodexUsage: mocks.usage }));
 vi.mock('../src/host/reset-credits.ts', () => ({
     createResetRedeemer: () => vi.fn(async () => 'reset'),
     requestResetCredits: mocks.resetCards
@@ -65,12 +80,18 @@ vi.mock('../src/host/catalog.ts', async importOriginal => {
     const original = await importOriginal<typeof CatalogModule>();
     return { ...original, requestCatalog: mocks.catalog };
 });
-vi.mock('../src/host/logging.ts', () => ({
-    createHubLogger: () => async (event: OpenAIHubLogEvent) => {
-        mocks.hostLog(event);
-        return false;
-    }
-}));
+vi.mock(import('../src/host/logging.ts'), async original => {
+    const { createHubLogger } = await original();
+    return {
+        createHubLogger(logger) {
+            const log = createHubLogger(logger);
+            return event => {
+                mocks.hostLog(event);
+                return log(event);
+            };
+        }
+    };
+});
 vi.mock('../src/host/remote-service.ts', () => ({
     OpenAICodexRemoteService: class {
         readonly handlers: OpenAIHubRemote;
@@ -143,23 +164,29 @@ interface TestHost {
     readonly remountAfterConfigEdit: (handler: EditRemount) => void;
     readonly rejectNextConfigEdit: () => void;
 }
-function harness(seed: Record<string, string> = {}, profileDir?: string): TestHost {
+function harness(
+    seed: Record<string, string> = {},
+    profileDir?: string,
+    attachments?: Pick<AttachmentStore, 'readImageRequest' | 'isAttachmentError'>
+): TestHost {
     const values = new Map(Object.entries(seed));
     const calls = { resolved: [] as string[], set: [] as string[], unset: [] as string[] };
     const profileEntry = { options: { name: PackageId }, config: {} as { accounts: AccountConfig[] } };
     const updates: PluginConfig[] = [];
     let remountAfterEdit: EditRemount | undefined;
     let rejectEdit = false;
+    const editing = new AsyncLocalStorage<boolean>();
     const configEditor = {
         entries: () => [profileEntry],
         edit: async (_entry: typeof profileEntry, change: (current: PluginConfig, inherited: PluginConfig) => PluginConfig) => {
+            if (editing.getStore()) throw new Error('HMR transactions cannot be nested');
             if (rejectEdit) {
                 rejectEdit = false;
                 throw new Error('Synthetic configuration write failure');
             }
             profileEntry.config = change(profileEntry.config, { accounts: [] });
             updates.push(structuredClone(profileEntry.config));
-            await remountAfterEdit?.(profileEntry.config);
+            await editing.run(true, () => remountAfterEdit?.(profileEntry.config));
         }
     };
     const adapters: LlmAdapter[] = [];
@@ -200,7 +227,7 @@ function harness(seed: Record<string, string> = {}, profileDir?: string): TestHo
                 return () => undefined;
             }
         },
-        get: { value: (key: string) => (key === 'configEditor' ? configEditor : undefined) }
+        get: { value: (key: string) => (key === 'configEditor' ? configEditor : key === 'attachments' ? attachments : undefined) }
     });
     return {
         ctx,
@@ -224,12 +251,66 @@ function remote(): OpenAIHubRemote {
     if (!handlers) throw new Error('OpenAI Hub remote handlers were not registered');
     return handlers;
 }
+async function mountWithLogger(host: TestHost, initial: PluginConfig) {
+    const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+    const root = new Context();
+    root.provide('llm', host.ctx.llm);
+    root.provide('credentials', host.ctx.credentials);
+    root.provide('configEditor', host.ctx.get('configEditor'));
+    const bindings: DshLogRecord[][] = [];
+    root.provide('dshLoggerService', {
+        getLogger() {
+            const received: DshLogRecord[] = [];
+            bindings.push(received);
+            return { record: (record: DshLogRecord) => received.push(record) };
+        }
+    });
+    const fiber = await root.plugin(OpenAICodexAuthService, initial);
+    onTestFinished(() => fiber.dispose());
+    const reload = async (next: PluginConfig) => {
+        await fiber.update(next, true);
+    };
+    host.remountAfterConfigEdit(reload);
+    return { bindings, reload };
+}
 function registeredAdapter(host: TestHost): LlmAdapter {
     const adapter = host.adapters[0];
     if (!adapter) throw new Error('OpenAI Hub adapter was not registered');
     return adapter;
 }
+async function pendingUsageRequests(behavior: 'reject' | 'ignore' = 'reject') {
+    const usage = await vi.importActual<typeof UsageModule>('../src/host/usage.ts');
+    const resets = await vi.importActual<typeof ResetModule>('../src/host/reset-credits.ts');
+    const summary = deferred<Response>();
+    const cards = deferred<Response>();
+    const signals: AbortSignal[] = [];
+    const transport: typeof fetch = (url, init) => {
+        const signal = init?.signal;
+        if (!signal) throw new Error('Missing request signal');
+        signals.push(signal);
+        const pending = url === usage.CODEX_USAGE_URL ? summary : url === resets.RESET_CREDITS_URL ? cards : undefined;
+        if (!pending) throw new Error('Unexpected URL');
+        if (behavior === 'reject') signal.addEventListener('abort', () => pending.reject(signal.reason), { once: true });
+        return pending.promise;
+    };
+    vi.stubGlobal('fetch', transport);
+    onTestFinished(() => {
+        vi.unstubAllGlobals();
+    });
+    mocks.usage.mockImplementationOnce(usage.requestCodexUsage);
+    mocks.resetCards.mockImplementationOnce(resets.requestResetCredits);
+    return {
+        signals,
+        complete() {
+            summary.resolve(Response.json({ credits: { has_credits: true, balance: '42' } }));
+            cards.resolve(Response.json({ available_count: 3, credits: [] }));
+        }
+    };
+}
+let testHome: string;
 beforeEach(() => {
+    testHome = mkdtempSync(join(testTempDir(), 'dsh-hub-host-'));
+    vi.stubEnv('DSH_HOME', join(testHome, 'data'));
     vi.stubEnv('DSH_PROFILE_DIR', '');
     vi.stubEnv('DSH_PROFILE_PATH', '');
     vi.clearAllMocks();
@@ -246,7 +327,10 @@ beforeEach(() => {
     mocks.catalog.mockResolvedValue([model('gpt-alpha'), model('gpt-beta')]);
 });
 
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+    vi.unstubAllEnvs();
+    rmSync(testHome, { recursive: true, force: true });
+});
 
 describe('OpenAI Hub host integration', () => {
     it('starts without dsh-logger and never reads the uninjected property', async () => {
@@ -275,7 +359,11 @@ describe('OpenAI Hub host integration', () => {
         const fresh: OAuthCredential = { ...expired, access: 'new-access', refresh: 'new-refresh', expires: Date.now() + 3600000 };
         const host = harness({ [account.credentialKey]: JSON.stringify(expired) });
         const refresh = deferred<OAuthCredential>();
-        mocks.oauthRefresh.mockReturnValueOnce(refresh.promise);
+        mocks.oauthRefresh.mockImplementationOnce(async () => {
+            await Promise.resolve();
+            expect(currentNetworkProvider()).toBe(ProviderRoute);
+            return refresh.promise;
+        });
         const { OpenAICodexAuthService } = await import('../src/host/index.ts');
         void new OpenAICodexAuthService(host.ctx, { accounts: [account] });
         const usage = remote().refreshUsage({ accountLabel: 'work' });
@@ -315,6 +403,119 @@ describe('OpenAI Hub host integration', () => {
         expect(host.ctx.get(ServiceKey)).toBeUndefined();
     });
 
+    describe('RC1 image requests', () => {
+        const route = 'work/gpt-alpha';
+        const image: ImageAttachmentRef = {
+            attachmentId: AttachmentId(`sha256:${'a'.repeat(64)}`),
+            width: 4096,
+            height: 2048,
+            bytes: 3000000,
+            mediaType: 'image/png'
+        };
+        const block = { type: 'image', attachment: image } as const;
+        async function setupImages(maxBytes?: number) {
+            const work = config('work', 'account-work');
+            const readImageRequest = vi.fn<AttachmentStore['readImageRequest']>(async (attachment, target) => {
+                const data = new Uint8Array(Math.min(attachment.bytes, target.maxImageBytes));
+                return {
+                    attachment,
+                    variantId: ImageVariantId('preview'),
+                    width: target.width,
+                    height: target.height,
+                    mediaType: 'image/png',
+                    depth: 'uchar',
+                    space: 'srgb',
+                    hasAlpha: false,
+                    bytes: data.byteLength,
+                    data
+                };
+            });
+            const host = harness({ [work.credentialKey]: oauth('account-work') }, undefined, { readImageRequest, isAttachmentError });
+            const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+            void new OpenAICodexAuthService(host.ctx, { accounts: [work] });
+            onTestFinished(host.dispose);
+            const selected: CodexModel = {
+                ...model('gpt-alpha'),
+                input: ['text', 'image'],
+                ...(maxBytes !== undefined && { inputLimits: { images: { resize: { maxWidth: 1024, maxHeight: 320, maxBytes } } } })
+            };
+            mocks.catalog.mockResolvedValueOnce([selected]);
+            await remote().refreshCatalog({ accountLabel: 'work' });
+            const adapter = registeredAdapter(host);
+            const send = async (count: number, attachment = image, extra?: ImageAttachmentRef) => {
+                const content = Array.from({ length: count }, () => ({ ...block, attachment }));
+                if (extra) content.push({ ...block, attachment: extra });
+                const chunks: StreamChunk[] = [];
+                for await (const chunk of adapter.stream({ provider: ProviderRoute, model: route, messages: [{ role: 'user', content }] }))
+                    chunks.push(chunk);
+                return chunks;
+            };
+            return { adapter, readImageRequest, send };
+        }
+
+        it('inherits stricter catalog limits, floors base64 groups and prices retained occurrences without reading files', async () => {
+            const { adapter, readImageRequest, send } = await setupImages(400003);
+            const target = adapter.imageRequestTarget(ProviderRoute, route, image);
+            expect(target).toEqual({ width: 640, height: 320, maxImageBytes: 300000, imageTargetBytes: 300000 });
+            const prices = adapter.imageRequestPricing(ProviderRoute, route)?.priceImages([block, block, { ...block, offloaded: true }]);
+            expect(prices).toHaveLength(3);
+            const perImage = estimateTextAndImageContentTokens([{ type: 'image', mimeType: 'image/png', data: '' }]);
+            expect(prices?.reduce((total, item) => total + item.visualTokens, 0)).toBe(2 * perImage);
+            expect(prices?.[0]?.text).toContain('640x320px');
+            expect(prices?.[1]).toEqual(prices?.[0]);
+            expect(prices?.[2]).toMatchObject({ visualTokens: 0, text: expect.stringContaining('omitted') });
+            expect(adapter.imageRequestPricing(ProviderRoute, 'work/gpt-beta')?.priceImages([block])).toMatchObject([
+                { visualTokens: 0, text: expect.stringContaining('text only') }
+            ]);
+            for (const retired of ['work/old', 'removed/gpt-alpha', 'legacy'])
+                expect(adapter.imageRequestPricing(ProviderRoute, retired)).toBeUndefined();
+            expect(readImageRequest).not.toHaveBeenCalled();
+            const extra = { ...image, attachmentId: AttachmentId(`sha256:${'b'.repeat(64)}`), bytes: 7 };
+            await send(2, image, extra);
+            expect(readImageRequest).toHaveBeenCalledTimes(2);
+            expect(readImageRequest).toHaveBeenCalledWith(image, target, expect.any(AbortSignal));
+            expect(readImageRequest).toHaveBeenCalledWith(extra, target, expect.any(AbortSignal));
+            const message = mocks.providerStream.mock.calls[0]?.[1].messages[0];
+            if (message?.role !== 'user' || !Array.isArray(message.content)) throw new Error('Missing user images');
+            expect(message.content.flatMap(item => (item.type === 'image' ? [item.data.length] : []))).toEqual([400000, 400000, 12]);
+        });
+
+        it('fits 20 MiB after encoding but rejects the next occurrence before transport', async () => {
+            const { adapter, readImageRequest, send } = await setupImages();
+            expect(adapter.imageRequestTarget(ProviderRoute, route, image)).toMatchObject({
+                maxImageBytes: 786432,
+                imageTargetBytes: 786432
+            });
+            await send(20);
+            expect(readImageRequest).toHaveBeenCalledOnce();
+            const message = mocks.providerStream.mock.calls[0]?.[1].messages[0];
+            if (message?.role !== 'user' || !Array.isArray(message.content)) throw new Error('Missing user images');
+            expect(message.content.reduce((sum, item) => (item.type === 'image' ? sum + item.data.length : sum), 0)).toBe(20 * 1024 * 1024);
+            await expect(send(21)).rejects.toMatchObject({
+                failure: {
+                    code: 'IMAGE_OFFLOAD_REQUIRED',
+                    offloadImages: 1,
+                    message: expect.stringContaining('OpenAI Hub: pi-ai request images exceed the route image budget')
+                }
+            });
+            await expect(send(51, { ...image, bytes: 7 })).rejects.toMatchObject({
+                failure: { code: 'IMAGE_OFFLOAD_REQUIRED', offloadImages: 10 }
+            });
+            expect(mocks.providerStream).toHaveBeenCalledOnce();
+        });
+
+        it('passes the original image size diagnostic to chat and the optional receiver', async () => {
+            const { readImageRequest, send } = await setupImages(4);
+            readImageRequest.mockRejectedValueOnce(new AttachmentError('Too large: apiKey=omit', 'IMAGE_REQUEST_TOO_LARGE'));
+            await expect(send(1)).rejects.toMatchObject({
+                code: 'IMAGE_REQUEST_TOO_LARGE',
+                message: 'OpenAI Hub: Too large: apiKey=omit'
+            });
+            expect(mocks.providerStream).not.toHaveBeenCalled();
+            expect(mocks.hostLog.mock.calls.at(-1)?.[0]).toMatchObject({ message: 'Too large: apiKey=omit', error: expect.any(Error) });
+        });
+    });
+
     it('keeps per-account credentials isolated and routes resolve/prepare/stream to the upstream model', async () => {
         const work = config('work', 'account-work');
         const personal = config('personal', 'account-personal', 'browser-oauth', [choice('gpt-beta', 'Personal beta')]);
@@ -332,7 +533,7 @@ describe('OpenAI Hub host integration', () => {
         expect(await adapter.listModels(ProviderRoute)).toEqual([
             { provider: ProviderRoute, id: 'work/gpt-alpha', name: 'work/gpt-alpha' },
             { provider: ProviderRoute, id: 'work/gpt-beta', name: 'work/gpt-beta' },
-            { provider: ProviderRoute, id: 'personal/gpt-beta', name: 'personal/gpt-beta' },
+            { provider: ProviderRoute, id: 'personal/gpt-beta', name: 'personal/Personal beta' },
             { provider: ProviderRoute, id: 'personal/gpt-alpha', name: 'personal/gpt-alpha' }
         ]);
         await expect(adapter.resolveModel(ProviderRoute, 'personal/gpt-beta')).resolves.toMatchObject({
@@ -352,7 +553,117 @@ describe('OpenAI Hub host integration', () => {
             expect(chunkType).toBeDefined();
         }
         expect(mocks.providerStream.mock.calls.at(-1)?.[0]).toMatchObject({ id: 'gpt-beta', provider: ProviderRoute });
+        expect(mocks.providerStream.mock.calls.at(-1)?.[2]).toMatchObject({ transport: 'sse', fetch: hubFetch });
+        expect(currentNetworkProvider()).toBeUndefined();
         expect(host.calls.resolved).toContain(personal.credentialKey);
+    });
+
+    it.each([
+        ['503 Upstream unavailable', 'SERVER'],
+        ['Failed to extract accountId from token', 'PI_AI_ERROR'],
+        ['Unsupported model for this plan', 'PI_AI_ERROR'],
+        ['Rejected accountId=omit; token=omit', 'PI_AI_ERROR']
+    ])('passes the original provider failure through (%s)', async (errorMessage, code) => {
+        const work = config('work', 'account-work');
+        const host = harness({ [work.credentialKey]: oauth('account-work') });
+        const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+        void new OpenAICodexAuthService(host.ctx, { accounts: [work] });
+        mocks.providerStream.mockImplementationOnce(() => {
+            const stream = createAssistantMessageEventStream();
+            const error = { ...assistantMessage, stopReason: 'error' as const, errorMessage };
+            stream.push({ type: 'error', reason: 'error', error });
+            stream.end(error);
+            return stream;
+        });
+
+        const chunks: StreamChunk[] = [];
+        for await (const chunk of registeredAdapter(host).stream({ provider: ProviderRoute, model: 'work/gpt-alpha', messages: [] })) {
+            chunks.push(chunk);
+        }
+
+        expect(chunks.at(-1)).toMatchObject({
+            type: 'finish',
+            reason: { kind: 'error', failure: { code, message: `OpenAI Hub: ${errorMessage}` } }
+        });
+        const failure = mocks.hostLog.mock.calls.at(-1)?.[0];
+        expect(failure).toMatchObject({
+            event: 'provider_request',
+            phase: 'failed',
+            failureSource: 'finish',
+            failureCode: code,
+            message: errorMessage
+        });
+        if (code === 'SERVER') expect(failure?.httpStatus).toBe(503);
+    });
+
+    it.each([
+        ['INVALID_TOOL_ARGUMENTS', true, 'model returned invalid tool arguments'],
+        ['MALFORMED_RESPONSE', false, 'model returned an invalid response']
+    ] as const)('preserves %s and the DSH retry decision without raw data', async (code, retry, description) => {
+        const work = config('work', 'account-work');
+        const host = harness({ [work.credentialKey]: oauth('account-work') });
+        onTestFinished(host.dispose);
+        const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+        void new OpenAICodexAuthService(host.ctx, { accounts: [work] });
+        const adapter = registeredAdapter(host);
+        const policy = adapter.providerRetryPolicy(ProviderRoute);
+        if (policy?.mode !== 'normal') throw new Error('Expected the default DSH retry policy');
+        expect(policy.retryableCodes.includes(code)).toBe(retry);
+        const original = PiAiAdapter.prototype.prepareCall;
+        const spy = vi.spyOn(PiAiAdapter.prototype, 'prepareCall').mockImplementationOnce(async function (this: PiAiAdapter, ...args) {
+            const prepared = await original.apply(this, args);
+            return {
+                ...prepared,
+                async *stream() {
+                    yield { type: 'finish', reason: { kind: 'error', failure: { code, message: 'private provider diagnostic' } } };
+                }
+            };
+        });
+        onTestFinished(() => spy.mockRestore());
+        const chunks: StreamChunk[] = [];
+        for await (const chunk of adapter.stream({ provider: ProviderRoute, model: 'work/gpt-alpha', messages: [] })) chunks.push(chunk);
+        expect(chunks).toEqual([{ type: 'finish', reason: { kind: 'error', failure: { code, message: `OpenAI Hub: ${description}` } } }]);
+        expect(mocks.hostLog.mock.calls.at(-1)?.[0].message).toBe(description);
+        expect(spy).toHaveBeenCalledOnce();
+    });
+
+    it('retains the transport cause and code when replacing a protocol exception', async () => {
+        const work = config('work', 'account-work');
+        const host = harness({ [work.credentialKey]: oauth('account-work') });
+        onTestFinished(host.dispose);
+        const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+        void new OpenAICodexAuthService(host.ctx, { accounts: [work] });
+        const cause = Object.assign(new Error('connection lost'), { code: 'ECONNRESET' });
+        const failure = new LlmError('body-only', 'MALFORMED_RESPONSE', { cause });
+        const spy = vi.spyOn(PiAiAdapter.prototype, 'prepareCall').mockResolvedValueOnce({
+            model: { provider: ProviderRoute, id: 'gpt-alpha', name: 'Alpha' },
+            stream: () => {
+                throw failure;
+            }
+        });
+        onTestFinished(() => spy.mockRestore());
+        const stream = registeredAdapter(host).stream({ provider: ProviderRoute, model: 'work/gpt-alpha', messages: [] });
+        await expect(stream[Symbol.asyncIterator]().next()).rejects.toMatchObject({
+            code: 'MALFORMED_RESPONSE',
+            message: 'OpenAI Hub: model returned an invalid response'
+        });
+        const error = mocks.hostLog.mock.calls.at(-1)?.[0].error;
+        expect(error).toMatchObject({ code: 'MALFORMED_RESPONSE', cause, message: 'model returned an invalid response' });
+        expect(error?.stack).not.toContain('body-only');
+    });
+
+    it('keeps the sign-in error when credential resolution fails before streaming', async () => {
+        const work = config('work', 'account-work');
+        const host = harness();
+        const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+        void new OpenAICodexAuthService(host.ctx, { accounts: [work] });
+
+        const stream = registeredAdapter(host).stream({ provider: ProviderRoute, model: 'work/gpt-alpha', messages: [] });
+
+        await expect(stream[Symbol.asyncIterator]().next()).rejects.toMatchObject({
+            code: 'MISSING_CREDENTIAL',
+            message: 'OpenAI Hub: account requires sign-in'
+        });
     });
 
     it('persists renames without changing credential identity and removes only the selected account', async () => {
@@ -371,16 +682,41 @@ describe('OpenAI Hub host integration', () => {
         await expect(registeredAdapter(host).resolveModel(ProviderRoute, 'renamed/gpt-alpha')).rejects.toThrow('Stale OpenAI Hub account');
     });
 
-    it('returns renamed and remaining-account views when config edits synchronously remount Host', async () => {
+    it.each(['commit', 'rollback', 'reject'])('delivers one saveModels outcome to the active Cordis binding after %s', async mode => {
+        const account = config('work', 'account-work', 'device-code', [choice('gpt-alpha'), choice('gpt-beta')]);
+        const initial = { accounts: [account] };
+        const host = harness();
+        const { bindings, reload } = await mountWithLogger(host, initial);
+        const saves = () => bindings.map(records => records.filter(record => record.event === 'models_save').map(record => record.data));
+        const started = { phase: 'started', operation: 'saveModels', accountLabel: 'work' };
+        let duringEdit: ReturnType<typeof saves> = [];
+        host.remountAfterConfigEdit(async next => {
+            await reload(next);
+            duringEdit = saves();
+            if (mode === 'rollback') {
+                await reload(initial);
+                throw new Error('Rejected reconciliation');
+            }
+        });
+        if (mode === 'reject') host.rejectNextConfigEdit();
+        const models = [choice('gpt-alpha', 'Friendly'), choice('gpt-beta')];
+        const result = remote().saveModels({ accountLabel: 'work', models });
+        if (mode === 'commit') await expect(result).resolves.toMatchObject({ accounts: [{ models }] });
+        else await expect(result).rejects.toThrow('OpenAI Hub operation failed');
+        expect((await remote().snapshot()).accounts[0]?.models).toEqual(mode === 'commit' ? models : account.models);
+        if (mode !== 'reject') expect(duringEdit).toMatchObject([[started], []]);
+        const outcome = { ...started, phase: mode === 'commit' ? 'completed' : 'failed' };
+        expect(mocks.hostLog.mock.calls.flat().filter(event => event.event === 'models_save')).toMatchObject([started, outcome]);
+        expect(saves()).toMatchObject(
+            mode === 'reject' ? [[started, outcome]] : mode === 'rollback' ? [[started], [], [outcome]] : [[started], [outcome]]
+        );
+    });
+
+    it('returns renamed and remaining-account views when config edits remount Host', async () => {
         const first = config('work', 'account-work');
         const neighbor = config('neighbor', 'neighbor-account');
         const host = harness({ [first.credentialKey]: oauth('account-work'), [neighbor.credentialKey]: oauth('neighbor-account') });
-        const { OpenAICodexAuthService } = await import('../src/host/index.ts');
-        void new OpenAICodexAuthService(host.ctx, { accounts: [first, neighbor] });
-        host.remountAfterConfigEdit(nextConfig => {
-            host.dispose();
-            void new OpenAICodexAuthService(host.ctx, nextConfig);
-        });
+        const { bindings } = await mountWithLogger(host, { accounts: [first, neighbor] });
 
         const renamed = await remote().updateAccount({ accountLabel: 'work', newLabel: 'renamed', autoRefreshLimits: true });
         expect(renamed.accounts.map(account => account.accountLabel)).toEqual(['renamed', 'neighbor']);
@@ -389,24 +725,116 @@ describe('OpenAI Hub host integration', () => {
         const afterDelete = await remote().deleteAccount({ accountLabel: 'renamed' });
         expect(afterDelete.accounts.map(account => account.accountLabel)).toEqual(['neighbor']);
         expect((await remote().snapshot()).accounts.map(account => account.accountLabel)).toEqual(['neighbor']);
+        expect(bindings.map(rows => rows.filter(row => row.event.startsWith('account_')).map(row => row.data))).toMatchObject([
+            [{ operation: 'updateAccount', phase: 'started' }],
+            [
+                { operation: 'updateAccount', phase: 'completed' },
+                { operation: 'deleteAccount', phase: 'started' }
+            ],
+            [{ operation: 'deleteAccount', phase: 'completed' }]
+        ]);
     });
 
     it('returns committed catalog results when config edit remounts Host', async () => {
         const account = config('work', 'account-work', 'device-code', [choice('gpt-alpha', 'Friendly')]);
         const host = harness({ [account.credentialKey]: oauth('account-work') });
-        mocks.catalog.mockResolvedValueOnce([model('gpt-beta')]);
-        const { OpenAICodexAuthService } = await import('../src/host/index.ts');
-        void new OpenAICodexAuthService(host.ctx, { accounts: [account] });
-        host.remountAfterConfigEdit(nextConfig => {
-            host.dispose();
-            void new OpenAICodexAuthService(host.ctx, nextConfig);
-        });
+        const { requestCatalog } = await vi.importActual<typeof CatalogModule>('../src/host/catalog.ts');
+        const transport = vi
+            .fn<typeof fetch>()
+            .mockResolvedValueOnce(Response.json({ version: '1.2.3' }))
+            .mockResolvedValueOnce(Response.json({ models: [{ slug: 'gpt-beta' }] }));
+        mocks.catalog.mockImplementationOnce((credential, _fetch, report) => requestCatalog(credential, transport, report));
+        const { bindings } = await mountWithLogger(host, { accounts: [account] });
 
         const refreshed = await remote().refreshCatalog({ accountLabel: 'work' });
         expect(refreshed.accounts).toHaveLength(1);
         expect(refreshed.accounts[0]).toMatchObject({ accountLabel: 'work', catalogStatus: 'ready' });
         expect(refreshed.accounts[0]?.models).toEqual([choice('gpt-alpha', 'Friendly'), choice('gpt-beta')]);
         expect((await remote().snapshot()).accounts[0]?.models).toEqual([choice('gpt-alpha', 'Friendly'), choice('gpt-beta')]);
+        expect(bindings.map(rows => rows.filter(row => row.event === 'catalog_refresh').map(row => row.data))).toMatchObject([
+            [
+                { operation: 'refreshCatalog', phase: 'started' },
+                { phase: 'started' },
+                { operation: 'refreshCatalog', phase: 'response_received', httpStatus: 200 }
+            ],
+            [{ phase: 'completed' }, { operation: 'refreshCatalog', phase: 'completed' }]
+        ]);
+        expect(
+            mocks.hostLog.mock.calls.flat().filter(event => event.operation === 'refreshCatalog' && event.phase === 'completed')
+        ).toHaveLength(1);
+    });
+
+    it.each([
+        ['', 'requiredLabel'],
+        ['a'.repeat(33), 'longLabel'],
+        ['2work', 'labelStart'],
+        ['a_b', 'labelCharacters'],
+        ['home', 'duplicateLabel']
+    ])('rejects provider ID %s and a duplicate name together before any write', async (label, reason) => {
+        const host = harness();
+        const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+        void new OpenAICodexAuthService(host.ctx, { accounts: [config('work', 'work'), config('home', 'home')] });
+        const before = await remote().snapshot();
+        const expected = { accountLabel: reason, displayName: 'duplicateName' };
+        const login = await remote().startLogin({ accountLabel: label, displayName: ' home ', authMethod: 'device-code' });
+        expect(login.loginErrors).toEqual(expected);
+        const update = await remote().updateAccount({
+            accountLabel: 'work',
+            newLabel: label,
+            displayName: 'home',
+            autoRefreshLimits: true
+        });
+        expect(update.accountErrors).toEqual(expected);
+        expect(await remote().snapshot()).toEqual(before);
+        expect(host.updates).toHaveLength(0);
+        expect(host.calls.set).toHaveLength(0);
+        expect(mocks.oauthLogin).not.toHaveBeenCalled();
+    });
+
+    it('rejects conflicting names and labels before login or update, including fallback names', async () => {
+        const host = harness();
+        const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+        const work = { ...config('work', 'work'), displayName: 'team' };
+        void new OpenAICodexAuthService(host.ctx, { accounts: [work, config('home', 'home')] });
+        const before = await remote().snapshot();
+        expect(host.updates).toHaveLength(0);
+        const login = await remote().startLogin({ accountLabel: 'team', authMethod: 'device-code' });
+        expect(login.loginErrors).toEqual({ displayName: 'duplicateName' });
+        expect(mocks.oauthLogin).not.toHaveBeenCalled();
+        const rejected = await remote().updateAccount({
+            accountLabel: 'work',
+            newLabel: 'home',
+            displayName: ' home ',
+            autoRefreshLimits: true
+        });
+        expect(rejected.accountErrors).toEqual({ displayName: 'duplicateName', accountLabel: 'duplicateLabel' });
+        expect(await remote().snapshot()).toEqual(before);
+        expect(host.updates).toHaveLength(0);
+        expect(host.calls.set).toHaveLength(0);
+
+        const change = { accountLabel: 'work', newLabel: 'work', autoRefreshLimits: true };
+        await remote().updateAccount(change);
+        expect(host.updates[0]?.accounts[0]).toMatchObject({ displayName: 'team', credentialKey: work.credentialKey });
+        await remote().updateAccount({ ...change, displayName: '  ' });
+        expect(host.updates[1]?.accounts[0]).not.toHaveProperty('displayName');
+    });
+
+    it('rechecks the name after OAuth before writing credentials', async () => {
+        const host = harness();
+        const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+        void new OpenAICodexAuthService(host.ctx, { accounts: [config('work', 'work')] });
+        const grant = deferred<OAuthCredential>();
+        mocks.oauthLogin.mockImplementationOnce(async interaction => {
+            interaction.notify({ type: 'device_code', userCode: 'TEST-CODE', verificationUri: 'https://auth.openai.com/codex/device' });
+            return grant.promise;
+        });
+        await remote().startLogin({ accountLabel: 'home', displayName: 'Office', authMethod: 'device-code' });
+        await remote().updateAccount({ accountLabel: 'work', newLabel: 'work', displayName: ' Office ', autoRefreshLimits: false });
+        grant.resolve({ type: 'oauth', access: 'test', refresh: 'test', expires: Date.now() + 3600000, accountId: 'home' });
+        await vi.waitFor(async () => expect((await remote().snapshot()).loginErrors).toEqual({ displayName: 'duplicateName' }));
+        expect(host.calls.set).toHaveLength(0);
+        expect(host.updates).toHaveLength(1);
+        expect(host.updates[0]?.accounts[0]?.displayName).toBe('Office');
     });
 
     it('returns the newly saved account from OAuth login across config remount', async () => {
@@ -419,11 +847,13 @@ describe('OpenAI Hub host integration', () => {
         });
         const pendingGrant = deferred<OAuthCredential>();
         mocks.oauthLogin.mockImplementationOnce(async interaction => {
+            await Promise.resolve();
+            expect(currentNetworkProvider()).toBe(ProviderRoute);
             interaction.notify({ type: 'device_code', userCode: 'TEST-CODE', verificationUri: 'https://auth.openai.com/codex/device' });
             return pendingGrant.promise;
         });
 
-        const waiting = await remote().startLogin({ accountLabel: 'new-account', authMethod: 'device-code' });
+        const waiting = await remote().startLogin({ accountLabel: 'new-account', displayName: ' Home Office ', authMethod: 'device-code' });
         expect(waiting.status).toBe('waiting');
         pendingGrant.resolve({
             type: 'oauth',
@@ -435,7 +865,12 @@ describe('OpenAI Hub host integration', () => {
         await vi.waitFor(async () => expect((await remote().snapshot()).status).toBe('done'));
         const result = await remote().snapshot();
         expect(result.accounts).toHaveLength(1);
-        expect(result.accounts[0]).toMatchObject({ accountLabel: 'new-account', loggedIn: true, autoRefreshLimits: true });
+        expect(result.accounts[0]).toMatchObject({
+            accountLabel: 'new-account',
+            displayName: 'Home Office',
+            loggedIn: true,
+            autoRefreshLimits: true
+        });
         expect(result.accounts.map(account => account.accountLabel)).toEqual(['new-account']);
     });
 
@@ -465,16 +900,16 @@ describe('OpenAI Hub host integration', () => {
 
     it('reauthenticates an existing account without resetting its settings', async () => {
         const savedChoices = [choice('gpt-alpha', 'Preferred model', false), choice('retired-model', 'Retired'), choice('gpt-beta')];
-        const account = config('work', 'old-account', 'device-code', savedChoices);
+        const account = { ...config('work', 'old-account', 'device-code', savedChoices), displayName: 'Office' };
         account.autoRefreshLimits = true;
         account.catalogMetadata = [{ id: 'gpt-alpha', contextWindow: 128000, maxTokens: 8192 }];
         mocks.catalog.mockRejectedValue(new Error('synthetic catalog failure'));
         const host = harness({ [account.credentialKey]: oauth('old-account') });
         const { OpenAICodexAuthService } = await import('../src/host/index.ts');
         void new OpenAICodexAuthService(host.ctx, { accounts: [account] });
-        await expect(remote().startLogin({ accountLabel: 'work', authMethod: 'device-code' })).rejects.toThrow(
-            'OpenAI Hub operation failed'
-        );
+        await expect(remote().startLogin({ accountLabel: 'work', authMethod: 'device-code' })).resolves.toMatchObject({
+            loginErrors: { accountLabel: 'duplicateLabel' }
+        });
         expect(mocks.oauthLogin).not.toHaveBeenCalled();
         mocks.oauthLogin.mockResolvedValueOnce({
             type: 'oauth',
@@ -492,6 +927,8 @@ describe('OpenAI Hub host integration', () => {
             loggedIn: true,
             autoRefreshLimits: true
         });
+        expect(result.accounts[0]?.displayName).toBe('Office');
+        expect(saved?.displayName).toBe('Office');
         expect(result.accounts[0]?.models).toEqual(expect.arrayContaining(savedChoices));
         expect(saved).toMatchObject({
             accountLabel: 'work',
@@ -543,11 +980,16 @@ describe('OpenAI Hub host integration', () => {
         const oldCredential = oauth('old-account');
         const targetKey = credentialRefForAccount('device-code', 'new-account');
         const targetCredential = oauth('new-account');
-        const host = harness({ [account.credentialKey]: oldCredential, [targetKey]: targetCredential });
+        const other = config('other', 'other-id');
+        const host = harness({
+            [account.credentialKey]: oldCredential,
+            [targetKey]: targetCredential,
+            [other.credentialKey]: oauth('other-id')
+        });
         const persistGate = deferred<void>();
         let editCount = 0;
         const { OpenAICodexAuthService } = await import('../src/host/index.ts');
-        void new OpenAICodexAuthService(host.ctx, { accounts: [account] });
+        void new OpenAICodexAuthService(host.ctx, { accounts: [account, other] });
         host.remountAfterConfigEdit(async nextConfig => {
             host.dispose();
             void new OpenAICodexAuthService(host.ctx, nextConfig);
@@ -561,6 +1003,9 @@ describe('OpenAI Hub host integration', () => {
             accountId: 'new-account'
         });
 
+        const pending = await pendingUsageRequests();
+        const refresh = remote().refreshUsage({ accountLabel: 'other' });
+        await tick();
         const signIn = remote().startLogin({ accountLabel: 'work', authMethod: 'device-code', reauthenticate: true });
         await vi.waitFor(() => expect(host.updates).toHaveLength(1));
         await remote().cancelLogin();
@@ -572,6 +1017,8 @@ describe('OpenAI Hub host integration', () => {
         expect(host.updates[1]?.accounts[0]).toMatchObject({ accountLabel: 'work', credentialKey: account.credentialKey });
         expect(host.values.get(account.credentialKey)).toBe(oldCredential);
         expect(host.values.get(targetKey)).toBe(targetCredential);
+        pending.complete();
+        expect((await refresh).accounts[1]?.usageCredits).toBe('42');
     });
 
     it('preserves the committed credential when cancellation config rollback fails', async () => {
@@ -613,6 +1060,49 @@ describe('OpenAI Hub host integration', () => {
         expect((await remote().snapshot()).accounts[0]).toMatchObject({ accountLabel: 'work', loggedIn: true });
     });
 
+    it('persists the first remote catalog outside the login HMR transaction and shares a concurrent refresh', async () => {
+        const host = harness();
+        const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+        void new OpenAICodexAuthService(host.ctx);
+        host.remountAfterConfigEdit(next => {
+            host.dispose();
+            void new OpenAICodexAuthService(host.ctx, next);
+        });
+        const catalog = deferred<CodexModel[]>();
+        mocks.catalog.mockReturnValueOnce(catalog.promise);
+        mocks.oauthLogin.mockResolvedValueOnce({
+            type: 'oauth',
+            access: 'test',
+            refresh: 'test',
+            expires: Date.now() + 3600000,
+            accountId: 'work'
+        });
+        await remote().startLogin({ accountLabel: 'work', authMethod: 'device-code' });
+        await vi.waitFor(() => expect(mocks.catalog).toHaveBeenCalledTimes(1));
+        const refresh = remote().refreshCatalog({ accountLabel: 'work' });
+        catalog.resolve([model('gpt-6.3-astra')]);
+        expect((await refresh).accounts[0]?.catalogStatus).toBe('ready');
+        expect(mocks.catalog).toHaveBeenCalledTimes(1);
+        expect(host.updates).toHaveLength(2);
+        expect(host.updates[1]?.accounts[0]?.catalogLoaded).toBe(true);
+        expect((await remote().snapshot()).accounts[0]?.models).toContainEqual(choice('gpt-6.3-astra'));
+    });
+
+    it('distinguishes a catalog storage failure and keeps the previous models', async () => {
+        const account = config('work', 'work');
+        const host = harness({ [account.credentialKey]: oauth('work') });
+        const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+        void new OpenAICodexAuthService(host.ctx, { accounts: [account] });
+        host.rejectNextConfigEdit();
+        mocks.catalog.mockResolvedValueOnce([model('gpt-6.3-astra')]);
+        const previous = await remote().snapshot();
+        const result = await remote().refreshCatalog({ accountLabel: 'work' });
+        expect(result.accounts[0]).toMatchObject({ catalogStatus: 'error', models: previous.accounts[0]?.models });
+        expect(mocks.hostLog).toHaveBeenCalledWith(
+            expect.objectContaining({ event: 'catalog_refresh', phase: 'failed', errorCode: 'storage_failed' })
+        );
+    });
+
     it('retains fallback models until first success; then retains the last successful set on errors and reconciles fresh catalog', async () => {
         const account = config('work', 'account-work', 'device-code', [
             choice('gpt-alpha', 'Friendly', false),
@@ -627,16 +1117,128 @@ describe('OpenAI Hub host integration', () => {
         void new OpenAICodexAuthService(host.ctx, { accounts: [account] });
         const initial = await remote().snapshot();
         expect(initial.accounts[0]?.catalogStatus).toBe('fallback');
-        expect(initial.accounts[0]?.models.length).toBeGreaterThan(0);
+        expect(initial.accounts[0]?.models).toEqual([choice('gpt-alpha', 'Friendly', false), choice('gpt-beta')]);
         const failed = await remote().refreshCatalog({ accountLabel: 'work' });
         expect(failed.accounts[0]).toMatchObject({
             catalogStatus: 'error',
             catalogError: expect.stringContaining('retained previous models')
         });
         expect(JSON.stringify(failed)).not.toContain('private catalog response secret');
+        const joined = await remote().refreshCatalog({ accountLabel: 'work', afterLogin: true });
+        expect(joined.accounts[0]?.catalogStatus).toBe('error');
+        expect(mocks.catalog).toHaveBeenCalledTimes(1);
         const fresh = await remote().refreshCatalog({ accountLabel: 'work' });
         expect(fresh.accounts[0]).toMatchObject({ catalogStatus: 'ready', catalogError: '' });
         expect(fresh.accounts[0]?.models).toEqual([choice('gpt-alpha', 'Friendly', false), choice('gpt-beta')]);
+    });
+
+    it('never substitutes another account or a different upstream ID for a retired model with the same name', async () => {
+        const id = 'vendor/shared';
+        const work = config('work', 'first', 'device-code', [choice(id, 'Custom')]);
+        const home = config('home', 'second', 'browser-oauth', [choice(id, 'Custom')]);
+        const host = harness({ [work.credentialKey]: oauth('first'), [home.credentialKey]: oauth('second') });
+        onTestFinished(host.dispose);
+        const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+        void new OpenAICodexAuthService(host.ctx, { accounts: [work, home] });
+        const adapter = registeredAdapter(host);
+        for (const [accountLabel, contextWindow] of [
+            ['work', 64000],
+            ['home', 32000]
+        ] as const) {
+            mocks.catalog.mockResolvedValueOnce([{ ...model(id), contextWindow }]);
+            await remote().refreshCatalog({ accountLabel });
+            const route = `${accountLabel}/${id}`;
+            expect(await adapter.resolveModel(ProviderRoute, route)).toMatchObject({
+                id: route,
+                name: `${accountLabel}/Custom`,
+                context: { contextWindow }
+            });
+        }
+        mocks.catalog.mockResolvedValueOnce([model('replacement', 'Custom')]);
+        await remote().refreshCatalog({ accountLabel: 'work' });
+        const stale = adapter.stream({ provider: ProviderRoute, model: `work/${id}`, messages: [] });
+        await expect(stale[Symbol.asyncIterator]().next()).rejects.toMatchObject({ code: 'MODEL_UNSUPPORTED' });
+        expect(mocks.providerStream).not.toHaveBeenCalled();
+        const survivor = `home/${id}`;
+        expect(await adapter.listModels(ProviderRoute)).toContainEqual({ provider: ProviderRoute, id: survivor, name: 'home/Custom' });
+        const stream = adapter.stream({ provider: ProviderRoute, model: survivor, messages: [] });
+        for await (const chunk of stream) expect(chunk.type).toBeDefined();
+        expect(mocks.providerStream).toHaveBeenCalledOnce();
+        expect(mocks.providerStream.mock.calls[0]?.[0].id).toBe(id);
+        expect(mocks.providerStream.mock.calls[0]?.[2]?.apiKey === 'access-second').toBe(true);
+    });
+
+    it('keeps the selected route through rename, refresh, restart and clearing a model name', async () => {
+        const accountLabel = 'openai-home';
+        const upstream = 'gpt-6.3-astra';
+        const selected = `${accountLabel}/${upstream}`;
+        const account = { ...config(accountLabel, 'original'), displayName: 'home' };
+        const seed = { [account.credentialKey]: oauth('original') };
+        const host = harness(seed);
+        const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+        void new OpenAICodexAuthService(host.ctx, { accounts: [account] });
+        mocks.catalog.mockResolvedValue([model(upstream)]);
+        await remote().refreshCatalog({ accountLabel });
+        const disabled = [choice('gpt-beta', 'Beta', false), choice('gpt-alpha', 'Alpha', false)];
+        await remote().saveModels({ accountLabel, models: [choice(upstream, ' Astra '), ...disabled] });
+        const expected = { id: selected, name: 'home/Astra', provider: ProviderRoute };
+        expect(await registeredAdapter(host).listModels(ProviderRoute)).toEqual([expected]);
+        await remote().refreshCatalog({ accountLabel });
+        const saved = host.updates.at(-1);
+        expect(saved?.accounts[0]?.models).toEqual([choice(upstream, 'Astra'), ...disabled]);
+        if (!saved) throw new Error('Missing saved catalog');
+        host.dispose();
+        const restarted = harness(seed);
+        void new OpenAICodexAuthService(restarted.ctx, saved);
+        const adapter = registeredAdapter(restarted);
+        expect(await adapter.listModels(ProviderRoute)).toEqual([expected]);
+        expect(await adapter.resolveModel(ProviderRoute, selected)).toMatchObject(expected);
+        expect((await adapter.prepareCall(ProviderRoute, selected)).model).toMatchObject(expected);
+        await expect(adapter.resolveModel(ProviderRoute, 'home/Astra')).rejects.toThrow();
+        for await (const chunk of adapter.stream({ provider: ProviderRoute, model: selected, messages: [] }))
+            expect(chunk.type).toBeDefined();
+        expect(mocks.providerStream.mock.calls.at(-1)?.[0]).toMatchObject({ id: upstream, provider: ProviderRoute });
+        expect(restarted.calls.resolved).toContain(account.credentialKey);
+        for (const blank of ['', '   ']) {
+            await remote().saveModels({ accountLabel, models: [choice(upstream, blank), ...disabled] });
+            expect(await adapter.listModels(ProviderRoute)).toEqual([{ ...expected, name: `home/${upstream}` }]);
+            expect(await adapter.resolveModel(ProviderRoute, selected)).toMatchObject({ id: selected, name: `home/${upstream}` });
+            expect(restarted.updates.at(-1)?.accounts[0]?.models[0]).toEqual(choice(upstream));
+        }
+        expect(mocks.catalog).toHaveBeenCalledTimes(2);
+    });
+
+    it('keeps legacy duplicate aliases editable and restores unambiguous labels without changing other accounts', async () => {
+        const models = [choice('gpt-alpha', ' Shared '), choice('gpt-beta', 'Shared', false), choice('third', 'gpt-alpha')];
+        const work = config('work', 'account-work', 'device-code', models);
+        const home = config('home', 'account-home', 'device-code', [choice('gpt-alpha', 'Shared')]);
+        const host = harness({ [work.credentialKey]: oauth('account-work'), [home.credentialKey]: oauth('account-home') });
+        const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+        void new OpenAICodexAuthService(host.ctx, { accounts: [work, home] });
+        const adapter = registeredAdapter(host);
+        expect((await adapter.listModels(ProviderRoute)).map(item => item.name)).toEqual([
+            'work/gpt-alpha',
+            'work/third',
+            'home/Shared',
+            'home/gpt-beta'
+        ]);
+        expect(await adapter.resolveModel(ProviderRoute, 'work/third')).toMatchObject({ name: 'work/third' });
+        const save = (rows: typeof models) => remote().saveModels({ accountLabel: 'work', models: rows });
+        for (const rows of [models, [choice('gpt-beta', 'gpt-alpha', false), choice('gpt-alpha', '  '), choice('third')]]) {
+            const rejected = await save(rows);
+            expect(rejected.duplicateModelIds?.toSorted()).toEqual(['gpt-alpha', 'gpt-beta']);
+            expect(rejected.accounts[0]?.models).toEqual(models);
+            expect(host.updates).toHaveLength(0);
+        }
+        const fixed = [choice('gpt-beta', 'shared', false), choice('third'), choice('gpt-alpha', 'Shared')];
+        expect((await save(fixed)).accounts[0]?.models).toEqual(fixed);
+        expect(host.updates).toHaveLength(1);
+        expect((await adapter.listModels(ProviderRoute)).map(item => item.name)).toEqual([
+            'work/third',
+            'work/Shared',
+            'home/Shared',
+            'home/gpt-beta'
+        ]);
     });
 
     it('saves only complete catalogs and rejects stale or disabled model requests', async () => {
@@ -817,6 +1419,33 @@ describe('OpenAI Hub host integration', () => {
         if (cancel) expect((await remote().snapshot()).accounts).toEqual([]);
     });
 
+    it('uses the current Hub transport after a proxy reload during browser login', async () => {
+        const host = harness();
+        const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+        void new OpenAICodexAuthService(host.ctx);
+        const previous = vi.fn(async () => new Response());
+        const routes: (string | undefined)[] = [];
+        vi.stubGlobal('fetch', previous);
+        onTestFinished(() => {
+            vi.unstubAllGlobals();
+        });
+        mocks.oauthLogin.mockImplementationOnce(async (interaction: AuthInteraction, request: typeof fetch) => {
+            interaction.notify({ type: 'auth_url', url: 'https://auth.openai.com/oauth/authorize' });
+            await interaction.prompt({ type: 'manual_code', message: 'Complete browser sign-in' });
+            await request('https://example.invalid/');
+            throw new BrowserLoginError('Synthetic exchange failure');
+        });
+        await remote().startLogin({ accountLabel: 'work', authMethod: 'browser-oauth' });
+        vi.stubGlobal('fetch', async () => {
+            routes.push(currentNetworkProvider());
+            return new Response();
+        });
+        await remote().submitCallbackUrl({ url: 'http://localhost:1455/auth/callback?code=test&state=test' });
+        await vi.waitFor(async () => expect((await remote().snapshot()).status).toBe('error'));
+        expect(previous).not.toHaveBeenCalled();
+        expect(routes).toEqual([ProviderRoute]);
+    });
+
     it('keeps the browser login alive after a token timeout and retries without another callback prompt', async () => {
         const host = harness();
         const retryWaiting = deferred<void>();
@@ -858,9 +1487,13 @@ describe('OpenAI Hub host integration', () => {
         expect(JSON.stringify(await remote().snapshot())).not.toContain('test');
     });
 
-    it.each(['', '&scope=openid+profile+email+offline_access', '&scope=openid&iss=https%3A%2F%2Fauth.openai.com'])(
-        'passes a validated localhost callback URL with metadata %s through the browser OAuth prompt',
-        async metadata => {
+    it.each([
+        ['http://', ''],
+        ['http://', '&scope=openid+profile+email+offline_access'],
+        ['', '&scope=openid+profile+email+offline_access&iss=https%3A%2F%2Fauth.openai.com']
+    ])(
+        'passes a validated localhost callback with prefix %j and metadata %s through the browser OAuth prompt',
+        async (prefix, metadata) => {
             const host = harness();
             let sdkReceived = '';
             mocks.oauthLogin.mockImplementation(async interaction => {
@@ -909,10 +1542,10 @@ describe('OpenAI Hub host integration', () => {
             } finally {
                 vi.useRealTimers();
             }
-            const callbackUrl = `http://localhost:1455/auth/callback?code=sample&state=state-sample${metadata}`;
-            await remote().submitCallbackUrl({ url: callbackUrl });
+            const callback = `localhost:1455/auth/callback?code=sample&state=state-sample${metadata}`;
+            await remote().submitCallbackUrl({ url: `${prefix}${callback}` });
             await vi.waitFor(async () => expect((await remote().snapshot()).status).toBe('done'));
-            expect(sdkReceived).toBe(callbackUrl);
+            expect(sdkReceived).toBe(`http://${callback}`);
             expect(JSON.stringify(await remote().snapshot())).not.toContain('sample');
         }
     );
@@ -986,28 +1619,506 @@ describe('OpenAI Hub host integration', () => {
         expect(JSON.stringify(result)).not.toContain('new-refresh-secret');
     });
 
-    it('restores only the last successful quota after a Host restart and rename', async () => {
-        const home = mkdtempSync(join(tmpdir(), 'dsh-quota-'));
-        const profile = join(home, 'profile');
-        const cache = join(home, 'dsh', 'openai-hub');
-        homedir.mockReturnValue(home);
+    it.each([
+        { balance: '12.50', unlimited: false },
+        { balance: '', unlimited: true }
+    ])('updates credits without limit windows (unlimited: $unlimited)', async ({ balance, unlimited }) => {
+        const work = config('work', 'work-id');
+        const host = harness({ [work.credentialKey]: oauth('work-id') });
+        const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+        void new OpenAICodexAuthService(host.ctx, { accounts: [work] });
         try {
-            mkdirSync(profile);
-            const work = config('work', 'quota-work');
-            const neighbor = config('neighbor', 'quota-neighbor');
-            const seed = { [work.credentialKey]: oauth('quota-work'), [neighbor.credentialKey]: oauth('quota-neighbor') };
+            mocks.usage.mockResolvedValueOnce({ limited: false, limits: [], credits: { hasCredits: true, unlimited, balance } });
+            const available = await remote().refreshUsage({ accountLabel: 'work' });
+            expect(available.accounts[0]).toMatchObject({
+                usageStatus: 'ready',
+                usageLimits: [],
+                usageCredits: balance,
+                usageCreditsUnlimited: unlimited
+            });
+
+            const missing = await remote().refreshUsage({ accountLabel: 'work' });
+            expect(missing.accounts[0]).toMatchObject({ usageLimits: [], usageCredits: '', usageCreditsUnlimited: false });
+        } finally {
+            host.dispose();
+        }
+    });
+
+    it('restores independent reset counts without inventing usage or fetching cards on snapshots', async () => {
+        const work = config('work', 'quota-work');
+        const other = config('other', 'quota-other');
+        const host = harness({ [work.credentialKey]: oauth('quota-work'), [other.credentialKey]: oauth('quota-other') }, testHome);
+        try {
             const { OpenAICodexAuthService } = await import('../src/host/index.ts');
-            const first = harness(seed, profile);
+            const mount = () => new OpenAICodexAuthService(host.ctx, { accounts: [work, other] });
+            mount();
+            mocks.resetCards.mockRejectedValueOnce(new Error('No card details'));
+            const missing = await remote().refreshUsage({ accountLabel: 'work' });
+            expect(missing.accounts[0]?.usageResetCredits).toBeUndefined();
+            expect(missing.accounts[0]?.resetCardsStatus).toBe('error');
+
+            mocks.usage.mockRejectedValueOnce(new Error('Usage unavailable'));
+            mocks.resetCards.mockResolvedValueOnce({ availableCount: 3, cards: [{ id: 'temporary-card' }] });
+            const countOnly = await remote().refreshUsage({ accountLabel: 'other' });
+            expect(countOnly.accounts[1]).toMatchObject({ usageStatus: 'error', usageUpdatedAt: 0, usageResetCredits: 3 });
+            mocks.usage.mockResolvedValueOnce({ limits: [], resetCredits: 0 });
+            mocks.resetCards.mockRejectedValueOnce(new Error('No card details'));
+            const fallback = await remote().refreshUsage({ accountLabel: 'work' });
+            expect(fallback.accounts[0]).toMatchObject({
+                usageUpdatedAt: missing.accounts[0]?.usageUpdatedAt,
+                usageResetCredits: 0,
+                resetCardsStatus: 'error',
+                resetCards: []
+            });
+            host.dispose();
+            mount();
+            const restored = await remote().snapshot();
+            expect(restored.accounts).toMatchObject([
+                { accountLabel: 'work', usageResetCredits: 0, usageUpdatedAt: missing.accounts[0]?.usageUpdatedAt },
+                {
+                    accountLabel: 'other',
+                    usageResetCredits: 3,
+                    usageStatus: 'idle',
+                    usageUpdatedAt: 0,
+                    resetCards: [],
+                    resetCardsStatus: 'idle'
+                }
+            ]);
+            expect((await remote().snapshot()).accounts).toEqual(restored.accounts);
+            expect(mocks.usage).toHaveBeenCalledTimes(3);
+            expect(mocks.resetCards).toHaveBeenCalledTimes(3);
+
+            mocks.resetCards.mockRejectedValueOnce(new Error('No card details'));
+            const usageOnly = await remote().refreshUsage({ accountLabel: 'other' });
+            expect(usageOnly.accounts[1]).toMatchObject({ usageStatus: 'ready', usageResetCredits: 3, resetCardsStatus: 'error' });
+            await remote().deleteAccount({ accountLabel: 'work' });
+            host.dispose();
+            mount();
+            const afterDelete = await remote().snapshot();
+            expect(afterDelete.accounts[0]?.usageResetCredits).toBeUndefined();
+            expect(afterDelete.accounts[1]?.usageResetCredits).toBe(3);
+        } finally {
+            host.dispose();
+        }
+    });
+
+    describe('cancellable usage refresh', () => {
+        const request = { accountLabel: 'work' };
+        const work = config('work', 'work-id');
+        async function mount() {
+            const host = harness({ [work.credentialKey]: oauth('work-id') }, testHome);
+            onTestFinished(host.dispose);
+            const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+            void new OpenAICodexAuthService(host.ctx, { accounts: [work] });
+            return host;
+        }
+
+        it('returns current accounts without starting a stale poll after disabling or removing an account', async () => {
+            await mount();
+            const signal = new AbortController().signal;
+            const poll = { ...request, automatic: true } as const;
+            const disabled = await remote().refreshUsage(poll, signal);
+            expect(disabled.accounts[0]).toMatchObject({ loggedIn: true, autoRefreshLimits: false });
+            expect(mocks.usage).not.toHaveBeenCalled();
+            expect(mocks.resetCards).not.toHaveBeenCalled();
+            await remote().updateAccount({ ...request, newLabel: 'work', autoRefreshLimits: true });
+            await remote().refreshUsage(poll, signal);
+            expect(mocks.usage).toHaveBeenCalledOnce();
+            await remote().deleteAccount(request);
+            expect((await remote().refreshUsage(poll, signal)).accounts).toEqual([]);
+            expect(mocks.usage).toHaveBeenCalledOnce();
+            expect(mocks.resetCards).toHaveBeenCalledOnce();
+            await expect(remote().refreshUsage(request, signal)).rejects.toThrow('OpenAI Hub operation failed');
+        });
+
+        it.each([
+            { manual: true, remount: true },
+            { manual: false, remount: true },
+            { manual: true, remount: false },
+            { manual: false, remount: false }
+        ])('detaches automatic callers after disabling refresh ($manual, remount: $remount)', async ({ manual, remount }) => {
+            const host = await mount();
+            const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+            if (remount) {
+                host.remountAfterConfigEdit(next => {
+                    host.dispose();
+                    void new OpenAICodexAuthService(host.ctx, next);
+                });
+            }
+            const update = { ...request, newLabel: 'work' };
+            await remote().updateAccount({ ...update, autoRefreshLimits: true });
+            const pending = await pendingUsageRequests();
+            const automatic = remote().refreshUsage({ ...request, automatic: true });
+            const shared = manual ? remote().refreshUsage(request, new AbortController().signal) : undefined;
+            await tick();
+            await remote().updateAccount({ ...update, autoRefreshLimits: false });
+            expect(pending.signals.map(signal => signal.aborted)).toEqual([!manual, !manual]);
+            expect((await automatic).accounts[0]).toMatchObject({ autoRefreshLimits: false, loggedIn: true });
+            pending.complete();
+            if (shared) {
+                expect((await shared).accounts[0]).toMatchObject({ usageCredits: '42', autoRefreshLimits: false });
+                expect((await remote().snapshot()).accounts[0]).toMatchObject({ usageCredits: '42', usageStatus: 'ready' });
+            }
+        });
+
+        it('shares a pending poll with the new host after another account is edited', async () => {
+            const other = config('other', 'other-id');
+            const host = harness({ [work.credentialKey]: oauth('work-id'), [other.credentialKey]: oauth('other-id') }, testHome);
+            onTestFinished(host.dispose);
+            const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+            void new OpenAICodexAuthService(host.ctx, { accounts: [{ ...work, autoRefreshLimits: true }, other] });
+            const mounted = deferred<void>();
+            const commit = deferred<void>();
+            host.remountAfterConfigEdit(async next => {
+                host.dispose();
+                void new OpenAICodexAuthService(host.ctx, next);
+                mounted.resolve();
+                await commit.promise;
+            });
+            const pending = await pendingUsageRequests();
+            const poll = remote().refreshUsage({ ...request, automatic: true });
+            await tick();
+            const read = deferred<void>();
+            const resolve = host.ctx.credentials.resolve.bind(host.ctx.credentials);
+            vi.spyOn(host.ctx.credentials, 'resolve').mockImplementationOnce(async ref => {
+                await read.promise;
+                return resolve(ref);
+            });
+            const startedBeforeEdit = remote().snapshot();
+            const update = remote().updateAccount({ accountLabel: 'other', newLabel: 'renamed', autoRefreshLimits: false });
+            await mounted.promise;
+            const joined = remote().refreshUsage(request);
+            await tick();
+            expect(pending.signals.map(signal => signal.aborted)).toEqual([false, false]);
+            pending.complete();
+            const replies = await Promise.all([poll, joined]);
+            commit.resolve();
+            read.resolve();
+            for (const result of [...replies, await update, await startedBeforeEdit, await remote().snapshot()]) {
+                expect(result.accounts).toMatchObject([{ usageCredits: '42' }, { accountLabel: 'renamed', usageCredits: '' }]);
+            }
+            expect(mocks.usage).toHaveBeenCalledOnce();
+            expect(mocks.resetCards).toHaveBeenCalledOnce();
+        });
+
+        it('keeps a manual result that arrives between disposal and the replacement host', async () => {
+            const host = await mount();
+            const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+            const pending = await pendingUsageRequests();
+            host.remountAfterConfigEdit(async next => {
+                host.dispose();
+                pending.complete();
+                await tick();
+                void new OpenAICodexAuthService(host.ctx, next);
+            });
+            const refresh = remote().refreshUsage(request);
+            await tick();
+            await remote().updateAccount({ ...request, newLabel: 'work', autoRefreshLimits: true });
+            expect((await refresh).accounts[0]).toMatchObject({ usageCredits: '42', autoRefreshLimits: true });
+            expect((await remote().snapshot()).accounts[0]).toMatchObject({ usageCredits: '42', usageStatus: 'ready' });
+        });
+
+        it('preserves a token rotated during a configuration remount and completes the manual refresh', async () => {
+            const host = await mount();
+            const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+            const expired: OAuthCredential = { type: 'oauth', access: 'old', refresh: 'old', expires: 0, accountId: 'work-id' };
+            const fresh = { ...expired, access: 'new', refresh: 'new', expires: Date.now() + 3600000 };
+            host.values.set(work.credentialKey, JSON.stringify(expired));
+            const rotation = deferred<OAuthCredential>();
+            mocks.oauthRefresh.mockReturnValueOnce(rotation.promise);
+            host.remountAfterConfigEdit(async next => {
+                host.dispose();
+                rotation.resolve(fresh);
+                await tick();
+                void new OpenAICodexAuthService(host.ctx, next);
+            });
+            const refresh = remote().refreshUsage(request);
+            await tick();
+            expect(mocks.oauthRefresh).toHaveBeenCalledOnce();
+            await remote().updateAccount({ ...request, newLabel: 'work', autoRefreshLimits: true });
+            expect(host.values.get(work.credentialKey)).toBe(JSON.stringify(fresh));
+            expect((await refresh).accounts[0]).toMatchObject({ usageStatus: 'ready', expiresAt: fresh.expires });
+            expect(mocks.usage).toHaveBeenCalledOnce();
+        });
+
+        it('does not transfer requests across a new sign-in with the same credential key', async () => {
+            const host = await mount();
+            const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+            host.remountAfterConfigEdit(next => {
+                host.dispose();
+                void new OpenAICodexAuthService(host.ctx, next);
+            });
+            const pending = await pendingUsageRequests('ignore');
+            const refresh = remote().refreshUsage(request);
+            await tick();
+            mocks.oauthLogin.mockResolvedValueOnce(JSON.parse(oauth('work-id', 'replacement')));
+            await remote().startLogin({ ...request, authMethod: 'device-code', reauthenticate: true });
+            pending.complete();
+            await refresh;
+            expect(pending.signals.map(signal => signal.aborted)).toEqual([true, true]);
+            expect((await remote().snapshot()).accounts[0]?.usageCredits).toBe('');
+        });
+
+        it('keeps a pending request through a failed edit that remounts the original configuration', async () => {
+            const host = await mount();
+            const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+            host.remountAfterConfigEdit(next => {
+                host.dispose();
+                void new OpenAICodexAuthService(host.ctx, next);
+                host.dispose();
+                void new OpenAICodexAuthService(host.ctx, { accounts: [work] });
+                throw new Error('Synthetic configuration write failure');
+            });
+            const pending = await pendingUsageRequests();
+            const refresh = remote().refreshUsage(request);
+            await tick();
+            await expect(remote().updateAccount({ ...request, newLabel: 'work', autoRefreshLimits: true })).rejects.toThrow(
+                'OpenAI Hub operation failed'
+            );
+            pending.complete();
+            expect((await refresh).accounts[0]).toMatchObject({ usageCredits: '42', autoRefreshLimits: false });
+            expect((await remote().snapshot()).accounts[0]?.usageCredits).toBe('42');
+        });
+
+        it.each([true, false])('does not report a pending deletion as final (remount: %s)', async remount => {
+            const host = await mount();
+            const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+            await remote().updateAccount({ ...request, newLabel: 'work', autoRefreshLimits: true });
+            const gate = deferred<void>();
+            const editing = deferred<void>();
+            host.remountAfterConfigEdit(async next => {
+                if (remount) {
+                    host.dispose();
+                    void new OpenAICodexAuthService(host.ctx, next);
+                }
+                editing.resolve();
+                await gate.promise;
+                if (remount) {
+                    host.dispose();
+                    void new OpenAICodexAuthService(host.ctx, { accounts: [{ ...work, autoRefreshLimits: true }] });
+                }
+                throw new Error('Synthetic configuration write failure');
+            });
+            const pending = await pendingUsageRequests();
+            const poll = { ...request, automatic: true } as const;
+            const before = remote().refreshUsage(poll);
+            await tick();
+            const deletion = expect(remote().deleteAccount(request)).rejects.toThrow('OpenAI Hub operation failed');
+            await editing.promise;
+            const during = remote().refreshUsage(poll);
+            await tick();
+            gate.resolve();
+            await deletion;
+            expect(pending.signals.map(signal => signal.aborted)).toEqual([true, true]);
+            for (const result of await Promise.all([before, during])) {
+                expect(result.accounts[0]).toMatchObject({ accountLabel: 'work', loggedIn: true });
+            }
+        });
+
+        it('aborts both GETs only when the last caller leaves and preserves previous data', async () => {
+            await mount();
+            const previous = await remote().refreshUsage(request);
+            const pending = await pendingUsageRequests();
+            const chat = new AbortController();
+            const modal = new AbortController();
+            const first = remote().refreshUsage(request, chat.signal);
+            const second = remote().refreshUsage(request, modal.signal);
+            await tick();
+            chat.abort();
+            expect((await first).accounts[0]?.usageStatus).toBe('loading');
+            expect(pending.signals.map(signal => signal.aborted)).toEqual([false, false]);
+            modal.abort();
+            expect(pending.signals.map(signal => signal.aborted)).toEqual([true, true]);
+            await expect(second).resolves.toEqual(previous);
+            await tick();
+            await expect(remote().snapshot()).resolves.toEqual(previous);
+            expect(mocks.hostLog).not.toHaveBeenCalledWith(expect.objectContaining({ phase: 'failed' }));
+        });
+
+        it('ignores late responses after an immediate retry, including on disk', async () => {
+            const host = await mount();
+            const pending = await pendingUsageRequests('ignore');
+            const poll = new AbortController();
+            const cancelled = remote().refreshUsage(request, poll.signal);
+            await tick();
+            poll.abort();
+            const fresh = remote().refreshUsage(request);
+            await cancelled;
+            expect((await fresh).accounts[0]).toMatchObject({ usageStatus: 'ready', usageCredits: '', usageResetCredits: 0 });
+            pending.complete();
+            await tick();
+            expect((await remote().snapshot()).accounts[0]).toMatchObject({ usageCredits: '', usageResetCredits: 0 });
+            expect(mocks.hostLog).not.toHaveBeenCalledWith(expect.objectContaining({ responseJson: expect.anything() }));
+            host.dispose();
+            await mount();
+            expect((await remote().snapshot()).accounts[0]).toMatchObject({ usageCredits: '', usageResetCredits: 0 });
+        });
+
+        it.each([true, false])('keeps a shared manual refresh alive (Gateway signal: %s)', async withSignal => {
+            await mount();
+            const pending = await pendingUsageRequests();
+            const poll = new AbortController();
+            const automatic = remote().refreshUsage(request, poll.signal);
+            await tick();
+            const manual = remote().refreshUsage(request, withSignal ? new AbortController().signal : undefined);
+            poll.abort();
+            await automatic;
+            expect(pending.signals.map(signal => signal.aborted)).toEqual([false, false]);
+            pending.complete();
+            expect((await manual).accounts[0]).toMatchObject({ usageStatus: 'ready', usageCredits: '42', usageResetCredits: 3 });
+            expect(mocks.usage).toHaveBeenCalledOnce();
+            expect(mocks.resetCards).toHaveBeenCalledOnce();
+        });
+
+        it('saves an already rotated credential without starting the cancelled GETs', async () => {
+            const host = await mount();
+            const expired: OAuthCredential = { type: 'oauth', access: 'old', refresh: 'old', expires: 0, accountId: 'work-id' };
+            host.values.set(work.credentialKey, JSON.stringify(expired));
+            const rotation = deferred<OAuthCredential>();
+            mocks.oauthRefresh.mockReturnValueOnce(rotation.promise);
+            const poll = new AbortController();
+            const automatic = remote().refreshUsage(request, poll.signal);
+            await tick();
+            expect(mocks.oauthRefresh).toHaveBeenCalledOnce();
+            poll.abort();
+            await automatic;
+            const fresh = { ...expired, access: 'new', refresh: 'new', expires: Date.now() + 3600000 };
+            rotation.resolve(fresh);
+            await tick();
+            expect(host.values.get(work.credentialKey)).toBe(JSON.stringify(fresh));
+            expect(mocks.usage).not.toHaveBeenCalled();
+            expect(mocks.resetCards).not.toHaveBeenCalled();
+        });
+
+        it('skips cancelled starts and releases pending callers on dispose', async () => {
+            const host = await mount();
+            const poll = new AbortController();
+            const cancelled = remote().refreshUsage(request, poll.signal);
+            poll.abort();
+            await cancelled;
+            await remote().refreshUsage(request, poll.signal);
+            expect(host.calls.resolved).toEqual([]);
+            const pending = await pendingUsageRequests();
+            const manual = remote().refreshUsage(request);
+            await tick();
+            host.dispose();
+            expect(pending.signals.map(signal => signal.aborted)).toEqual([true, true]);
+            expect((await manual).accounts[0]?.usageStatus).toBe('idle');
+            expect(host.calls.resolved).toHaveLength(1);
+            expect(mocks.hostLog).not.toHaveBeenCalledWith(expect.objectContaining({ phase: 'failed' }));
+        });
+    });
+
+    it('ignores late reset counts when signing in to a different account under the same label', async () => {
+        const work = config('work', 'old-account');
+        const host = harness({ [work.credentialKey]: oauth('old-account') });
+        const pending = deferred<{ availableCount: number; cards: { id: string }[] }>();
+        try {
+            const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+            void new OpenAICodexAuthService(host.ctx, { accounts: [work] });
+            mocks.resetCards.mockReturnValueOnce(pending.promise).mockResolvedValueOnce({ availableCount: 2, cards: [] });
+            const oldRequest = remote().refreshUsage({ accountLabel: 'work' });
+            await tick();
+            mocks.oauthLogin.mockResolvedValueOnce(JSON.parse(oauth('new-account')));
+            await remote().startLogin({ accountLabel: 'work', authMethod: 'device-code', reauthenticate: true });
+            await tick();
+            pending.resolve({ availableCount: 7, cards: [{ id: 'old-card' }] });
+            await oldRequest;
+            expect(mocks.resetCards).toHaveBeenCalledTimes(2);
+            expect((await remote().snapshot()).accounts[0]).toMatchObject({ usageResetCredits: 2, resetCards: [] });
+        } finally {
+            host.dispose();
+        }
+    });
+
+    it('refreshes the reset count after confirmed redemption despite a pending poll and failed usage', async () => {
+        const work = config('work', 'quota-work');
+        const host = harness({ [work.credentialKey]: oauth('quota-work') }, testHome);
+        const request = { accountLabel: 'work' };
+        const now = Date.now();
+        const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+        try {
+            const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+            void new OpenAICodexAuthService(host.ctx, { accounts: [work] });
+            const limits = [{ name: 'Codex', usedPercent: 80, windowSeconds: 18000, resetAt: now + 60000 }];
+            mocks.usage.mockResolvedValueOnce({ limits, limited: false, credits: { balance: '7', unlimited: false }, resetCredits: 9 });
+            mocks.resetCards.mockResolvedValueOnce({ availableCount: 1, cards: [{ id: 'test-card' }] });
+            const before = await remote().refreshUsage(request);
+            expect(before.accounts[0]).toMatchObject({ usageResetCredits: 1, usageUpdatedAt: now });
+            clock.mockReturnValue(now + 30000);
+            const pending = deferred<{ availableCount: number; cards: { id: string }[] }>();
+            mocks.resetCards.mockReturnValueOnce(pending.promise);
+            const poll = remote().refreshUsage(request);
+            await tick();
+            expect(mocks.resetCards).toHaveBeenCalledTimes(2);
+
+            mocks.usage.mockRejectedValueOnce(new Error('Usage unavailable'));
+            mocks.resetCards.mockResolvedValueOnce({ availableCount: 0, cards: [] });
+            const reset = remote().consumeReset({
+                ...request,
+                creditId: 'test-card',
+                idempotencyKey: '00000000-0000-4000-8000-000000000001',
+                confirmed: true
+            });
+            await tick();
+            pending.resolve({ availableCount: 1, cards: [{ id: 'test-card' }] });
+            await poll;
+            const expected = {
+                usageResetCredits: 0,
+                usageUpdatedAt: before.accounts[0]?.usageUpdatedAt,
+                usageLimits: limits,
+                usageCredits: '7',
+                resetCards: []
+            };
+            expect((await reset).accounts[0]).toMatchObject({ ...expected, resetResult: 'reset', usageStatus: 'error' });
+            expect((await remote().snapshot()).accounts[0]).toMatchObject(expected);
+            host.dispose();
+            void new OpenAICodexAuthService(host.ctx, { accounts: [work] });
+            expect((await remote().snapshot()).accounts[0]).toMatchObject(expected);
+            expect(mocks.usage).toHaveBeenCalledTimes(3);
+            expect(mocks.resetCards).toHaveBeenCalledTimes(3);
+        } finally {
+            clock.mockRestore();
+            host.dispose();
+        }
+    });
+
+    it('restores the last successful windows and latest credits after a Host restart and rename', async () => {
+        const profile = join(testHome, 'profile');
+        const cache = join(testHome, 'data', 'openai-hub');
+        mkdirSync(profile);
+        const work = config('work', 'quota-work');
+        const neighbor = config('neighbor', 'quota-neighbor');
+        const seed = { [work.credentialKey]: oauth('quota-work'), [neighbor.credentialKey]: oauth('quota-neighbor') };
+        const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+        const first = harness(seed, profile);
+        const second = harness(seed, profile);
+        try {
             void new OpenAICodexAuthService(first.ctx, { accounts: [work, neighbor] });
             const limits = [{ name: 'Codex', usedPercent: 42, windowSeconds: 18000, resetAt: Date.now() + 1000 }];
             mocks.usage.mockResolvedValueOnce({ limited: false, limits, credits: { hasCredits: true, unlimited: false, balance: '7' } });
             mocks.resetCards.mockResolvedValueOnce({ availableCount: 1, cards: [{ id: 'action-card-id' }] });
-            const success = await remote().refreshUsage({ accountLabel: 'work' });
+            await remote().refreshUsage({ accountLabel: 'work' });
             mocks.usage.mockRejectedValueOnce(new Error('Usage unavailable'));
             const failure = await remote().refreshUsage({ accountLabel: 'work' });
-            expect(failure.accounts[0]).toMatchObject({ usageStatus: 'error', usageLimits: limits });
-            const empty = await remote().refreshUsage({ accountLabel: 'work' });
-            expect(empty.accounts[0]).toMatchObject({ usageStatus: 'ready', usageLimits: limits });
+            expect(failure.accounts[0]).toMatchObject({ usageStatus: 'error', usageLimits: limits, usageCredits: '7' });
+            mocks.usage.mockResolvedValueOnce({
+                limited: false,
+                limits: [],
+                credits: { hasCredits: true, unlimited: false, balance: '0' }
+            });
+            mocks.resetCards.mockResolvedValueOnce({ availableCount: 1, cards: [{ id: 'action-card-id' }] });
+            const creditsOnly = await remote().refreshUsage({ accountLabel: 'work' });
+            expect(creditsOnly.accounts[0]).toMatchObject({ usageStatus: 'ready', usageLimits: limits, usageCredits: '0' });
+            mocks.resetCards.mockResolvedValueOnce({ availableCount: 1, cards: [] });
+            mocks.usage.mockResolvedValueOnce({ limited: false, limits, credits: undefined });
+            const partial = await remote().refreshUsage({ accountLabel: 'work' });
+            expect(partial.accounts[0]).toMatchObject({
+                usageStatus: 'error',
+                usageLimits: limits,
+                usageCredits: '0',
+                usageError: expect.stringContaining('incomplete credit data')
+            });
             first.remountAfterConfigEdit(nextConfig => {
                 first.dispose();
                 void new OpenAICodexAuthService(first.ctx, nextConfig);
@@ -1018,7 +2129,6 @@ describe('OpenAI Hub host integration', () => {
             }
             first.dispose();
 
-            const second = harness(seed, profile);
             void new OpenAICodexAuthService(second.ctx, { accounts: [{ ...work, accountLabel: 'renamed' }, neighbor] });
             const restored = await remote().snapshot();
             expect(restored.accounts).toMatchObject([
@@ -1027,26 +2137,55 @@ describe('OpenAI Hub host integration', () => {
                     autoRefreshLimits: false,
                     usageStatus: 'ready',
                     usageLimits: limits,
-                    usageCredits: '7',
+                    usageCredits: '0',
                     usageResetCredits: 1,
                     resetCards: [],
-                    usageUpdatedAt: success.accounts[0]?.usageUpdatedAt
+                    usageUpdatedAt: partial.accounts[0]?.usageUpdatedAt
                 },
                 { accountLabel: 'neighbor', usageStatus: 'idle', usageLimits: [], usageUpdatedAt: 0 }
             ]);
-            expect(mocks.usage).toHaveBeenCalledTimes(3);
+            expect(mocks.usage).toHaveBeenCalledTimes(4);
             expect(readdirSync(profile)).toStrictEqual([]);
             const contents = readdirSync(cache).map(file => readFileSync(join(cache, file), 'utf8'));
             expect(contents).toHaveLength(1);
             expect(contents.join()).not.toMatch(/quota-work|action-card-id|credentialKey/);
             await remote().deleteAccount({ accountLabel: 'renamed' });
             expect(readdirSync(cache)).toStrictEqual([]);
-            second.dispose();
         } finally {
-            homedir.mockReset();
-            rmSync(home, { recursive: true, force: true });
+            first.dispose();
+            second.dispose();
         }
     });
+
+    it.each(['credential_store', 'account_config'] as const)(
+        'keeps the original account private and usable after a failed %s write',
+        async stage => {
+            const existing = config('work', 'private-existing');
+            const stored = oauth('private-existing');
+            const host = harness({ [existing.credentialKey]: stored });
+            onTestFinished(host.dispose);
+            const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+            void new OpenAICodexAuthService(host.ctx, { accounts: [existing] });
+            const before = await remote().snapshot();
+            if (stage === 'credential_store') {
+                const write = vi.spyOn(host.ctx.credentials, 'set').mockRejectedValueOnce(new Error('private-store-error'));
+                onTestFinished(() => write.mockRestore());
+            } else host.rejectNextConfigEdit();
+            mocks.oauthLogin.mockResolvedValueOnce({
+                type: 'oauth',
+                access: 'private-grant',
+                refresh: 'private-renewal',
+                accountId: 'private-new',
+                expires: Date.now() + 3600000
+            });
+            const failed = await remote().startLogin({ accountLabel: 'personal', authMethod: 'device-code' });
+            expect(failed).toMatchObject({ status: 'error', error: 'OpenAI Hub sign-in failed', accounts: before.accounts });
+            expect(host.values).toEqual(new Map([[existing.credentialKey, stored]]));
+            expect(host.updates).toHaveLength(0);
+            expect(mocks.hostLog).toHaveBeenCalledWith(expect.objectContaining({ phase: 'failed', loginStage: stage }));
+            expect(JSON.stringify([failed, await remote().snapshot(), mocks.hostLog.mock.calls])).not.toContain('private-');
+        }
+    );
 
     it('stores a successful OAuth grant privately and sanitizes provider failures', async () => {
         const host = harness();

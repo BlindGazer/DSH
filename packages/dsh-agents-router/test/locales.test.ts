@@ -12,6 +12,11 @@ test('instruction redirection hint explains root-file and directory scope in bot
     assert.match(locales.ru.instructionRedirectionHint, /сохраняют путь внутри каталога/);
 });
 
+test('isolation settings explain why changing modes requires a new session', () => {
+    assert.match(locales.en.instructionRedirectionHint, /start a new session.*previously loaded instructions/i);
+    assert.match(locales.ru.instructionRedirectionHint, /создайте новую сессию.*ранее загруженные инструкции/i);
+});
+
 test('Router global settings labels are translated in both supported locales', () => {
     assert.equal(locales.en.settingsAction, 'Settings');
     assert.equal(locales.en.theme, 'Theme');

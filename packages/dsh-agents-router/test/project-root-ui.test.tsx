@@ -6,6 +6,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { expect, test, vi } from 'vitest';
 import { RouterView } from '../src/client/app/RouterView.tsx';
+import styles from '../src/client/app/routerStyles.module.scss';
 import { DEFAULT_GLOBAL_SETTINGS, DEFAULT_PROJECT_SETTINGS } from '../src/shared/constants/constants.ts';
 import { locales } from '../src/shared/constants/localizations/RouterUiLocalization.ts';
 import type { ProjectSettings, RouterStateResponse } from '../src/shared/models/RouterModels.ts';
@@ -150,7 +151,7 @@ test('shows localized diagnostics for root and file failures and updates after d
             expect(container.textContent).toContain(ru.rootMappingHint);
 
             await click(container, `${ru.diagnostics} (1)`);
-            expect(container.querySelector('.ar-error')?.textContent).toContain(ru[rootError]);
+            expect(container.querySelector(`.${styles.error}`)?.textContent).toContain(ru[rootError]);
             expect(container.textContent).not.toContain(missingFile);
 
             snapshot = {
@@ -162,7 +163,7 @@ test('shows localized diagnostics for root and file failures and updates after d
             };
             await click(container, ru.refresh);
             expect(container.textContent).not.toContain(rootError);
-            expect(container.querySelector('.ar-warning')?.textContent).toContain(ru[missingFile]);
+            expect(container.querySelector(`.${styles.warning}`)?.textContent).toContain(ru[missingFile]);
             await click(container, ru.auditProject);
             expect(container.textContent).toContain(`${ru.resolvedInstructionsRoot}: /shared/canonical`);
             expect(fetchRouter.mock.calls.some(([url]) => url.endsWith('/settings'))).toBe(false);

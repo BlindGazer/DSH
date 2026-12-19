@@ -1,4 +1,5 @@
 import type { CSSProperties } from 'react';
+import styles from '../../theme/coreStyles.module.scss';
 import { cx } from '../../utils/classNames.ts';
 import { type DshProgressColor, type DshProgressSize, resolveDshProgressColor } from './progressOptions.ts';
 
@@ -23,7 +24,7 @@ export function CircularProgress({ value, size = 'standard', color = 'default', 
 
     return (
         <svg
-            className={cx('dsh-circular-progress', className)}
+            className={cx(styles['dsh-circular-progress'], className)}
             data-size={size}
             viewBox={`0 0 ${diameter} ${diameter}`}
             width={diameter}
@@ -33,9 +34,9 @@ export function CircularProgress({ value, size = 'standard', color = 'default', 
                     '--dsh-progress-color': resolveDshProgressColor(color)
                 } as CSSProperties
             }>
-            <circle className="dsh-circular-progress-track" cx={center} cy={center} r={radius} strokeWidth={strokeWidth} />
+            <circle className={styles['dsh-circular-progress-track']} cx={center} cy={center} r={radius} strokeWidth={strokeWidth} />
             <circle
-                className="dsh-circular-progress-fill"
+                className={styles['dsh-circular-progress-fill']}
                 cx={center}
                 cy={center}
                 r={radius}

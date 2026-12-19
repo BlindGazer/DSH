@@ -19,6 +19,7 @@ const fixturePlugin: Plugin = {
     resolveId(id) {
         if (id === entryId) return entryModuleId;
         if (id === dependencyId) return dependencyModuleId;
+        return null;
     },
     load(id) {
         if (id === entryModuleId) {
@@ -35,6 +36,7 @@ const fixturePlugin: Plugin = {
                 export const UNUSED_CONTROL = 'DSH_TREE_SHAKING_UNUSED_CONTROL';
             `;
         }
+        return null;
     }
 };
 
@@ -85,7 +87,7 @@ const bundles = [
     }
 ];
 
-const formatSize = bytes => `${(bytes / 1000).toFixed(2)} kB`;
+const formatSize = (bytes: number) => `${(bytes / 1000).toFixed(2)} kB`;
 const reports = await Promise.all(
     bundles.map(async bundle => {
         const jsPath = resolve(root, bundle.js);

@@ -1,12 +1,14 @@
 import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { getReleaseViolation, isReleaseText } from './release-content-policy.ts';
+import { checkArchive, getReleaseViolation, isReleaseText } from './release-content-policy.ts';
+import { configureScriptEnvironment } from './temporary.ts';
 
 interface PackResult {
     readonly files: readonly { readonly path: string }[];
 }
 
+configureScriptEnvironment();
 const packagesDir = resolve(import.meta.dirname, '../packages');
 const violations: string[] = [];
 
@@ -33,11 +35,7 @@ for (const entry of readdirSync(packagesDir, { withFileTypes: true })) {
     if (pack.error) throw pack.error;
     if (pack.status !== 0) throw new Error(`Cannot list the npm archive for ${entry.name}: ${pack.stderr}`);
     const archives: PackResult[] = JSON.parse(pack.stdout);
-    const archive = archives[0];
-    if (!archive?.files.some(file => /^(?:lib\/).+\.[cm]?js$/.test(file.path))) {
-        violations.push(`${entry.name} (npm archive): no runtime JavaScript`);
-    }
-    for (const { path } of archive?.files ?? []) inspect(entry.name, packageDir, path, 'npm archive');
+    checkArchive(entry.name, archives[0]?.files.map(file => file.path) ?? [], path => readFileSync(resolve(packageDir, path), 'utf8'));
 }
 
 if (violations.length > 0) {

@@ -1,7 +1,8 @@
-import { type DshActiveLocale, type DshTranslate, Tooltip } from '@kalex/dsh-core';
+import { cx, type DshActiveLocale, type DshTranslate, Tooltip } from '@kalex/dsh-core';
 import type React from 'react';
 import { useState } from 'react';
 import type { DiscoveredRuleWithState } from '../../../shared/models/RouterModels.ts';
+import styles from '../../app/routerStyles.module.scss';
 
 export interface RuleRowProps {
     rule: DiscoveredRuleWithState;
@@ -25,34 +26,34 @@ export function RuleRow({ rule, sessionId, openFile, t, locale = 'en' }: RuleRow
     const visibleConditions = showAllConditions ? conditions : conditions.slice(0, 1);
 
     return (
-        <article className="ar-rule">
-            <details className="ar-rule-details">
-                <summary className="ar-rule-header">
-                    <svg className="ar-rule-chevron" focusable="false" viewBox="0 0 24 24" fill="none">
+        <article className={styles.rule}>
+            <details className={styles.ruleDetails}>
+                <summary className={styles.ruleHeader}>
+                    <svg className={styles.ruleChevron} focusable="false" viewBox="0 0 24 24" fill="none">
                         <path d="M9 5l7 7-7 7" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
                     </svg>
-                    <span className="ar-rule-heading">
-                        <Tooltip className="ar-rule-path-title" content={rule.sourcePath} triggerElement="span">
-                            <span className="ar-rule-directory">{sourceDirectory}</span>
-                            <strong className="ar-rule-title">{sourceName}</strong>
+                    <span className={styles.ruleHeading}>
+                        <Tooltip className={cx(styles.rulePathTitle)} content={rule.sourcePath} triggerElement="span">
+                            <span className={styles.ruleDirectory}>{sourceDirectory}</span>
+                            <strong className={styles.ruleTitle}>{sourceName}</strong>
                         </Tooltip>
                         {hasDescription ? (
-                            <Tooltip className="ar-rule-description-preview" content={description} triggerElement="span">
+                            <Tooltip className={cx(styles.ruleDescriptionPreview)} content={description} triggerElement="span">
                                 | {description}
                             </Tooltip>
                         ) : null}
                     </span>
-                    <span className="ar-rule-badges">
-                        <span className="ar-rule-scope">{rule.area}</span>
-                        <span className={`ar-pill ar-rule-characters ${rule.selected ? 'ar-good' : ''}`}>
+                    <span className={styles.ruleBadges}>
+                        <span className={styles.ruleScope}>{rule.area}</span>
+                        <span className={cx(styles.pill, styles.ruleCharacters, rule.selected && styles.good)}>
                             {(rule.characters ?? description.length).toLocaleString(locale)} {t?.('chars') ?? 'chars'}
                         </span>
                     </span>
                 </summary>
-                <div className="ar-rule-content">
-                    <div className="ar-rule-path">
-                        <span className="ar-rule-path-label">{t?.('path') ?? 'Path'}:</span>
-                        <Tooltip className="ar-rule-path-link" content={rule.filePath} triggerElement="span">
+                <div className={styles.ruleContent}>
+                    <div className={styles.rulePath}>
+                        <span className={styles.rulePathLabel}>{t?.('path') ?? 'Path'}:</span>
+                        <Tooltip className={cx(styles.rulePathLink)} content={rule.filePath} triggerElement="span">
                             <a
                                 href={fileUrl}
                                 onClick={event => {
@@ -62,26 +63,24 @@ export function RuleRow({ rule, sessionId, openFile, t, locale = 'en' }: RuleRow
                                 {rule.sourcePath}
                             </a>
                         </Tooltip>
-                        <Tooltip content={t?.('copyPath') ?? 'Copy path'} triggerElement="span">
-                            <button
-                                className="ar-rule-copy"
-                                type="button"
-                                onClick={() => void navigator.clipboard?.writeText(rule.filePath).catch(() => undefined)}>
-                                {t?.('copyPath') ?? 'Copy path'}
-                            </button>
-                        </Tooltip>
+                        <button
+                            className={styles.ruleCopy}
+                            type="button"
+                            onClick={() => void navigator.clipboard?.writeText(rule.filePath).catch(() => undefined)}>
+                            {t?.('copyPath') ?? 'Copy path'}
+                        </button>
                     </div>
                     {hasDescription ? <pre>{description}</pre> : null}
                 </div>
             </details>
-            <footer className="ar-rule-footer">
-                <span className="ar-rule-footer-label">{t?.('appliesTo') ?? 'Applies to'}:</span>
-                <div className="ar-rule-conditions">
+            <footer className={styles.ruleFooter}>
+                <span className={styles.ruleFooterLabel}>{t?.('appliesTo') ?? 'Applies to'}:</span>
+                <div className={styles.ruleConditions}>
                     {visibleConditions.map(condition => (
                         <code key={condition}>{condition}</code>
                     ))}
                     {conditions.length > 1 ? (
-                        <button className="ar-rule-more" type="button" onClick={() => setShowAllConditions(!showAllConditions)}>
+                        <button className={styles.ruleMore} type="button" onClick={() => setShowAllConditions(!showAllConditions)}>
                             {showAllConditions
                                 ? (t?.('less') ?? 'Less')
                                 : (t?.('morePaths', { count: (conditions.length - 1).toLocaleString(locale) }) ??

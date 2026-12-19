@@ -1,5 +1,23 @@
 // @vitest-environment jsdom
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, expect, it, onTestFinished, vi } from 'vitest';
+import { discoverVscode, prepareWorktree } from '../src/client/worktreeApi.ts';
+
+it('keeps directory, editor and Git operations under the shell base path', async () => {
+    const base = document.createElement('base');
+    base.href = '/nested/dsh/';
+    document.head.append(base);
+    onTestFinished(() => base.remove());
+    const fetch = vi.fn<(url: URL, options: RequestInit) => Promise<Response>>()
+        .mockResolvedValueOnce(Response.json({ ok: true, directories: [] }))
+        .mockResolvedValueOnce(Response.json({ ok: true, workspaceFiles: [] }))
+        .mockResolvedValueOnce(Response.json({ ok: true, path: '/tree' }));
+    vi.stubGlobal('fetch', fetch);
+    const { fetchWorkspaceDirectories } = await import('../src/client/features/manage-workspaces/services/addirApi.ts');
+    await fetchWorkspaceDirectories('/project');
+    await discoverVscode('one');
+    await prepareWorktree('one', { mode: 'open', path: '/tree' });
+    expect(fetch.mock.calls.map(([url]) => url.href)).toEqual(['manager/list', 'vscode/discover', 'worktree/prepare'].map(route => `${location.origin}/nested/dsh/api/dsh-workspace-${route}`));
+});
 
 async function setup(body: object, status = 200) {
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);

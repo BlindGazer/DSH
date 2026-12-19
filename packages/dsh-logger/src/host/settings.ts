@@ -13,8 +13,6 @@ import {
 import type { DshLoggerService } from './index.ts';
 import { cleanupLoggerDirectory, previewLoggerCleanup, resolveLoggerPath, validateLoggerConfig, validateLoggerPath } from './service.ts';
 
-const hostNames = new Set(['@kalex/dsh-logger/host', '@kalex/dsh-logger', './lib/host.js']);
-
 export class LoggerSettings {
     private current: LoggerConfig;
     public constructor(
@@ -54,8 +52,10 @@ export class LoggerSettings {
         if (previousPath !== nextPath && !request.confirmPathChange) throw new Error('Logger path change requires confirmation');
         validateLoggerPath(nextPath, undefined, { allowOutsideProfile: request.confirmPathChange || nextPath === previousPath });
         const editor: ConfigEditor | undefined = this.context.get('configEditor');
-        const entry = this.context.fiber?.entry ?? editor?.entries().find(row => hostNames.has(row.options.name));
-        if (!editor || !entry) throw new Error('Logger configuration cannot be saved');
+        // В RC1 ссылки на один экземпляр могут различаться, а вложенный плагин наследует запись родителя.
+        const { entry, uid } = this.context.fiber;
+        if (uid === null || entry?.fiber?.uid !== uid || !editor?.entries().includes(entry))
+            throw new Error('Logger configuration cannot be saved');
         const previousPackages = (await this.read()).packageNames;
         const service: DshLoggerService | undefined = this.context.get('dshLoggerService');
         const issuedPackages = service?.listPackageNames() ?? [];

@@ -6,7 +6,7 @@
 
 Logging types and functions for DeepSeek Harness (DSH) plugins and external projects. A plugin can send records to `@kalex/dsh-logger` when its service is available and run without it otherwise.
 
-This library is not installed as a DSH plugin. For an external project, build the archive containing JavaScript and TypeScript declarations and install it as described below.
+This library is not installed as a DSH plugin. For an external project, install the archive containing JavaScript and TypeScript declarations from GitHub Releases or build it locally as described below.
 
 Stack: TypeScript, Vite, and Vitest.
 

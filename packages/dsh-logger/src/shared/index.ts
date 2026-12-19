@@ -1,4 +1,5 @@
-import type { JsonValue, LogLevel } from '@kalex/dsh-logger-core';
+import type { LogLevel } from '@kalex/dsh-logger-core';
+import type { SanitizerRules } from './sanitize.ts';
 
 // Preserve manager API compatibility; consumers use logger-core directly.
 export {
@@ -11,21 +12,7 @@ export {
     NOOP_LOGGER
 } from '@kalex/dsh-logger-core';
 
-export type RuntimeFunction = (...args: never[]) => never;
-export type RuntimeValue =
-    | JsonValue
-    | undefined
-    | bigint
-    | RuntimeFunction
-    | symbol
-    | Error
-    | RuntimeValue[]
-    | { readonly [key: string]: RuntimeValue };
-
-export interface SanitizerRules {
-    readonly keys?: readonly string[] | undefined;
-    readonly paths?: readonly string[] | undefined;
-}
+export type { RuntimeFunction, RuntimeValue, SanitizerRules } from './sanitize.ts';
 
 export interface LoggerPolicy {
     readonly enabled: boolean;

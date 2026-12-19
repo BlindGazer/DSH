@@ -2,7 +2,7 @@ import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from 'node:
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
-import type { MasterKeyProvider } from '../models/ProxyServiceContracts.ts';
+import { type MasterKeyProvider, ProxyInputError } from '../models/ProxyServiceContracts.ts';
 
 /**
  * Определяет путь к файлу мастер-ключа шифрования учетных данных прокси.
@@ -112,15 +112,15 @@ export function encryptWithPassphrase(username: string, password: string, passph
  */
 export function decryptWithPassphrase(exportCipher: string, passphrase: string): { readonly username: string; readonly password: string } {
     if (typeof exportCipher !== 'string' || !exportCipher.includes(':')) {
-        throw new Error('Invalid encrypted credential format in import file');
+        throw new ProxyInputError('Invalid encrypted credential format in import file');
     }
     const parts = exportCipher.split(':');
     if (parts.length !== 4) {
-        throw new Error('Invalid encrypted credential format in import file');
+        throw new ProxyInputError('Invalid encrypted credential format in import file');
     }
     const [saltHex, ivHex, tagHex, dataHex] = parts;
     if (!saltHex || !ivHex || !tagHex || !dataHex) {
-        throw new Error('Invalid encrypted credential format in import file');
+        throw new ProxyInputError('Invalid encrypted credential format in import file');
     }
     const derivedKey = scryptSync(String(passphrase), Buffer.from(saltHex, 'hex'), 32);
     try {
@@ -136,6 +136,6 @@ export function decryptWithPassphrase(exportCipher: string, passphrase: string):
             password: typeof parsed?.password === 'string' ? parsed.password : ''
         };
     } catch {
-        throw new Error('Invalid password for encrypted credentials');
+        throw new ProxyInputError('Invalid password for encrypted credentials');
     }
 }

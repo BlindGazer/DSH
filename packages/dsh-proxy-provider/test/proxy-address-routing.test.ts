@@ -14,6 +14,22 @@ describe('proxy address routing', () => {
         expect(sanitizeHostInput('[2001:db8::1]:3128')).toBe('[2001:db8::1]');
     });
 
+    it('does not publish the scoped Hub binding as a host route even when discovery reports its base URL', () => {
+        const config = normalizeProxyConfig({
+            profiles: [{ id: 'hub', name: 'Hub', protocol: 'socks5', host: 'proxy.test', port: 1080 }],
+            providerBindings: { 'openai-hub': 'hub' }
+        });
+        const compiled = compileRoutingTable(
+            [
+                { id: 'openai-hub', name: 'Hub', hosts: ['shared.test'] },
+                { id: 'openai-codex', name: 'Codex', hosts: ['shared.test'] }
+            ],
+            config
+        );
+        expect(compiled.hostToProfile.has('shared.test')).toBe(false);
+        expect(compiled.conflicts).toEqual([]);
+    });
+
     it('keeps provider routes for distinct ports and leaves an unbound provider direct', () => {
         const config = normalizeProxyConfig({
             profiles: [

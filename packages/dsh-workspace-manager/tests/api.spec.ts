@@ -1,229 +1,139 @@
-import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { EventEmitter } from "node:events";
-import type { IncomingMessage, ServerResponse } from "node:http";
-import { join } from "node:path";
-import { tmpdir } from "node:os";
-import { mkdirSync } from "node:fs";
-import { Context } from "@deepseek-ai/cordis";
-import type { ConfigEditor } from "@deepseek-ai/dsh-config-editor";
-import type {
-  WebRoute,
-  WebResourceRoute,
-} from "@deepseek-ai/dsh-host-webserver";
-import type { LinkedDirectory } from "../src/shared/models/WorkspaceDirectories.ts";
-import type { ResolvedConfig } from "../src/host/config.ts";
-import { WorkspaceDirectoriesServiceImpl } from "../src/host/services/WorkspaceDirectoriesService.ts";
-import { AddirStorage } from "../src/host/services/AddirStorage.ts";
-import { resolveConfig } from "../src/host/config.ts";
-import { registerAddirRoutes } from "../src/host/api/httpRoutes.ts";
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { testTempDir } from '../../test-temp.ts';
+import { join } from 'node:path';
+import { Context } from '@deepseek-ai/cordis';
+import { ConnectionAuthentication, HostConnectionService, type PeerScope } from '@deepseek-ai/dsh-client-connection';
+import type { ConfigEditor } from '@deepseek-ai/dsh-config-editor';
+import { expect, it, onTestFinished, vi } from 'vitest';
+import { registerAddirRoutes } from '../src/host/api/httpRoutes.ts';
+import { registerVscodeRoutes } from '../src/host/api/vscodeRoutes.ts';
+import { registerWorktreeRoutes } from '../src/host/api/worktreeRoutes.ts';
+import { resolveConfig } from '../src/host/config.ts';
+import { AddirStorage } from '../src/host/services/AddirStorage.ts';
+import { WorkspaceDirectoriesServiceImpl } from '../src/host/services/WorkspaceDirectoriesService.ts';
 
-interface ApiResponse {
-  readonly ok?: boolean;
-  readonly directories?: LinkedDirectory[];
-  readonly entry?: LinkedDirectory;
-  readonly removed?: boolean;
-  readonly exists?: boolean;
-  readonly isDirectory?: boolean;
-  readonly config?: ResolvedConfig;
+declare module '@deepseek-ai/dsh-typert-protocol' {
+    interface PrincipalMap {
+        workspaceGuest: { readonly kind: 'workspaceGuest' };
+    }
 }
 
-interface RequestResult {
-  readonly status: number;
-  readonly body: ApiResponse | undefined;
+type ConfigEntry = Parameters<ConfigEditor['edit']>[0];
+type ConfigChange = Parameters<ConfigEditor['edit']>[1];
+
+function request(route: string, body?: object, contentType = 'application/json') {
+    return new Request(`http://localhost/api/dsh-workspace-${route}`, {
+        method: body === undefined ? 'GET' : 'POST',
+        headers: { host: 'localhost', 'content-type': contentType },
+        ...(body !== undefined && { body: JSON.stringify(body) })
+    });
 }
 
-type RegisteredRoute = WebRoute | WebResourceRoute;
-type ConfigEntry = Parameters<ConfigEditor["edit"]>[0];
-type ConfigChange = Parameters<ConfigEditor["edit"]>[1];
-
-function readBody(result: RequestResult): ApiResponse {
-  if (result.body === undefined)
-    throw new Error("The API response body is empty");
-  return result.body;
-}
-
-describe("Addir REST API", () => {
-  const testRoot = join(tmpdir(), `dsh-api-test-${Date.now()}`);
-  mkdirSync(testRoot, { recursive: true });
-  const mainDir = join(testRoot, "main");
-  const extDir = join(testRoot, "external");
-  mkdirSync(mainDir, { recursive: true });
-  mkdirSync(extDir, { recursive: true });
-
-  it("registers /api/dsh-workspace-manager routes and processes list, add, remove", async () => {
+async function setup() {
+    const root = mkdtempSync(join(testTempDir(), 'dsh-api-test-'));
+    const mainDir = join(root, 'main');
+    const extDir = join(root, 'external');
     const ctx = new Context();
-    onTestFinished(() => ctx.fiber.dispose());
-    const service = new WorkspaceDirectoriesServiceImpl(
-      resolveConfig(),
-      mainDir,
-      new AddirStorage(":memory:"),
-    );
-    let registeredRoute: RegisteredRoute | undefined;
-    const disposed = vi.fn();
+    onTestFinished(async () => {
+        await ctx.fiber.dispose();
+        rmSync(root, { recursive: true, force: true });
+    });
+    mkdirSync(mainDir);
+    mkdirSync(extDir);
+    const service = new WorkspaceDirectoriesServiceImpl(resolveConfig(), mainDir, new AddirStorage(':memory:'));
     const entry = { options: { name: './lib/index.js', id: 'dsh-workspace-manager' } } as ConfigEntry;
     Object.defineProperty(ctx.fiber, 'entry', { value: entry });
     const onVscodeChanged = vi.fn();
     const record = vi.fn();
     const registration = registerAddirRoutes(ctx, service, resolveConfig(), onVscodeChanged, { record });
-    expect(registeredRoute).toBeUndefined();
-    ctx.provide("webServer", {
-      register: (route: RegisteredRoute) => {
-        registeredRoute = route;
-        return disposed;
-      },
-    });
-
+    const authentication = new ConnectionAuthentication(ctx);
+    const connection = new HostConnectionService(ctx, []);
     await registration.await();
-    const route = registeredRoute;
-    if (route === undefined || !("handler" in route))
-      throw new Error("The HTTP route was not registered");
-    expect(route.path).toBe("/api/dsh-workspace-manager");
+    const dispatch = connection.createSharedFetchHandler('/api');
+    const send = (action: string, body?: object, contentType?: string) => dispatch.fetch(request(`manager/${action}`, body, contentType), connection.browserPeer);
+    return { ctx, entry, registration, service, mainDir, extDir, onVscodeChanged, record, send, authentication, connection, dispatch };
+}
 
-    const simulateRequest = async (
-      urlPath: string,
-      method: string,
-      body?: object,
-    ): Promise<RequestResult> => {
-      let status = 0;
-      let responseData = "";
-      const request = Object.assign(new EventEmitter(), {
-        url: urlPath,
-        method,
-      }) as IncomingMessage;
-      const response = {
-        writeHead: (code: number) => {
-          status = code;
-        },
-        end: (data?: string) => {
-          if (data !== undefined) responseData = data;
-        },
-      } as ServerResponse;
-      const responsePromise = route.handler(request, response);
-      if (body !== undefined) {
-        request.emit("data", Buffer.from(JSON.stringify(body)));
-        request.emit("end");
-      }
-      await responsePromise;
-      const parsedBody =
-        responseData.length > 0
-          ? (JSON.parse(responseData) as ApiResponse)
-          : undefined;
-      return { status, body: parsedBody };
-    };
-
-    const listRes = await simulateRequest("/api/dsh-workspace-manager/list", "GET");
-    expect(listRes.status).toBe(200);
-    expect(readBody(listRes).ok).toBe(true);
-    expect(readBody(listRes).directories).toHaveLength(1);
-
-    const addRes = await simulateRequest("/api/dsh-workspace-manager/add", "POST", {
-      workspacePath: mainDir,
-      path: extDir,
-      alias: "ext",
-      readOnly: true,
-    });
-    expect(addRes.status).toBe(200);
-    expect(readBody(addRes).ok).toBe(true);
-    expect(readBody(addRes).entry?.alias).toBe("ext");
-    expect(readBody(addRes).entry?.readOnly).toBe(true);
-
-    const listWorkspaceRes = await simulateRequest("/api/dsh-workspace-manager/list", "POST", {
-      workspacePath: mainDir,
-    });
-    expect(listWorkspaceRes.status).toBe(200);
-    expect(readBody(listWorkspaceRes).directories).toHaveLength(1);
-    expect(readBody(listWorkspaceRes).directories?.[0]?.alias).toBe("ext");
-
-    const removeRes = await simulateRequest("/api/dsh-workspace-manager/remove", "POST", {
-      workspacePath: mainDir,
-      pathOrAlias: "ext",
-    });
-    expect(removeRes.status).toBe(200);
-    expect(readBody(removeRes).ok).toBe(true);
-    expect(readBody(removeRes).removed).toBe(true);
-
-    const validateRes = await simulateRequest("/api/dsh-workspace-manager/validate", "POST", {
-      path: extDir,
-    });
-    expect(validateRes.status).toBe(200);
-    expect(readBody(validateRes).exists).toBe(true);
-    expect(readBody(validateRes).isDirectory).toBe(true);
-
-    const replaceRes = await simulateRequest("/api/dsh-workspace-manager/replace", "POST", {
-      workspacePath: mainDir,
-      directories: [{ path: extDir, alias: "saved", readOnly: true }],
-    });
-    expect(replaceRes.status).toBe(200);
-    expect(service.getDirectoriesForWorkspace(mainDir)[0]?.alias).toBe("saved");
-    for (const directories of [
-      [{ path: extDir, readOnly: "yes" }],
-      [{ path: "missing", readOnly: false }],
-    ]) {
-      const result = await simulateRequest("/api/dsh-workspace-manager/replace", "POST", {
-        workspacePath: mainDir,
-        directories,
-      });
-      expect(result.status).toBe(400);
-      expect(service.getDirectoriesForWorkspace(mainDir)[0]?.alias).toBe(
-        "saved",
-      );
+it('rejects anonymous and non-owner requests before parsing input or touching storage, Git, VS Code or settings', async () => {
+    const { ctx, authentication, connection, dispatch, service, mainDir, extDir } = await setup();
+    const list = vi.fn(() => [{ id: 'one', path: mainDir }]);
+    const edit = vi.fn();
+    ctx.provide('workspaceRegistry', { list });
+    ctx.provide('configEditor', { edit });
+    await registerVscodeRoutes(ctx, () => true).await();
+    await registerWorktreeRoutes(ctx, service).await();
+    const guest = connection.createPeer({ principal: { kind: 'workspaceGuest' } });
+    let current: PeerScope | undefined;
+    authentication.register({ authenticate: () => current });
+    const data = { workspaceId: 'one', workspacePath: mainDir, path: extDir, pathOrAlias: 'ext', directories: [], vscodeEnabled: false };
+    for (const route of ['manager/list', 'manager/config', 'manager/add', 'manager/remove', 'manager/replace', 'manager/validate', 'vscode/discover', 'vscode/launch', 'worktree/inspect', 'worktree/prepare', 'worktree/delete']) {
+        const requests = [request(route, data)];
+        if (route === 'manager/list' || route === 'manager/config') requests.push(request(route));
+        for (const req of requests) {
+            current = undefined;
+            expect(connection.admit(req)).toEqual({ rejection: 401 });
+            current = guest;
+            const admitted = connection.admit(req);
+            if (!('peer' in admitted)) throw new Error('Expected authenticated guest');
+            expect((await dispatch.fetch(req, admitted.peer)).status, route).toBe(403);
+            expect(req.bodyUsed).toBe(false);
+        }
     }
-    expect((await simulateRequest("/api/dsh-workspace-manager/replace", "GET")).status).toBe(
-      405,
-    );
-    const switches = {
-      enableTools: false,
-      enableContextInjection: true,
-      enforceReadOnly: false,
-    };
-    expect(
-      readBody(await simulateRequest("/api/dsh-workspace-manager/config", "GET")).config
-        ?.enableTools,
-    ).toBe(true);
-    expect(
-      (await simulateRequest("/api/dsh-workspace-manager/config", "POST", switches)).status,
-    ).toBe(409);
-    expect(
-      (
-        await simulateRequest("/api/dsh-workspace-manager/config", "POST", {
-          enableTools: "yes",
-        })
-      ).status,
-    ).toBe(400);
+    expect(list).not.toHaveBeenCalled();
+    expect(edit).not.toHaveBeenCalled();
+    expect(service.getDirectoriesForWorkspace(mainDir)).toEqual([]);
+});
 
-    const current = {
-      defaultDirectories: [{ path: extDir }],
-      enableTools: true,
-    };
+it('preserves directory operations, query filters and exact route lifetime for the owner', async () => {
+    const { service, mainDir, extDir, registration, send } = await setup();
+    const initial = await send('list');
+    expect(initial.headers.get('access-control-allow-origin')).toBeNull();
+    expect(initial.headers.get('cache-control')).toBe('no-store');
+    expect(await initial.json()).toMatchObject({ ok: true, directories: [{ alias: 'primary' }] });
+    const link = { workspacePath: mainDir, path: extDir, alias: 'ext', readOnly: true };
+    expect((await send('add', link, 'text/plain')).status).toBe(415);
+    expect((await send('add', { ...link, readOnly: 'no' })).status).toBe(400);
+    expect(service.getDirectoriesForWorkspace(mainDir)).toEqual([]);
+    expect(await (await send('add', link)).json()).toMatchObject({ ok: true, entry: { alias: 'ext', readOnly: true } });
+    const saved = { ok: true, directories: [{ alias: 'ext' }] };
+    expect(await (await send('list', { workspacePath: mainDir })).json()).toMatchObject(saved);
+    expect(await (await send(`list?workspacePath=${encodeURIComponent(mainDir)}`)).json()).toMatchObject(saved);
+    expect(await (await send('remove', { workspacePath: mainDir, pathOrAlias: 'ext' })).json()).toEqual({ ok: true, removed: true });
+    expect(await (await send('validate', { path: extDir })).json()).toMatchObject({ exists: true, isDirectory: true });
+    expect((await send('replace', { workspacePath: mainDir, directories: [{ path: extDir, alias: 'saved', readOnly: true }] })).status).toBe(200);
+    for (const item of [{ path: extDir, readOnly: 'yes' }, { path: extDir }, { path: 'missing', readOnly: false }]) {
+        expect((await send('replace', { workspacePath: mainDir, directories: [item] })).status).toBe(400);
+        expect(service.getDirectoriesForWorkspace(mainDir)[0]).toMatchObject({ alias: 'saved', readOnly: true });
+    }
+    expect((await send('replace')).status).toBe(404);
+    expect((await send('list/extra')).status).toBe(404);
+    await registration.dispose();
+    expect((await send('list')).status).toBe(404);
+    expect((await send('config', { enableTools: false })).status).toBe(404);
+});
+
+it('updates only the active config entry and applies the VS Code switch only after a successful edit', async () => {
+    const { send, ctx, extDir, entry, record, onVscodeChanged } = await setup();
+    const switches = { enableTools: false, enableContextInjection: true, enforceReadOnly: false };
+    expect(await (await send('config')).json()).toMatchObject({ config: { enableTools: true } });
+    expect((await send('config', switches)).status).toBe(409);
+    expect((await send('config', { enableTools: 'yes' })).status).toBe(400);
+    const current = { defaultDirectories: [{ path: extDir }], enableTools: true };
     let updated: object | undefined;
     const edit = vi.fn(async (target: ConfigEntry, change: ConfigChange) => {
-      expect(target).toBe(entry);
-      updated = change(current, {});
+        expect(target).toBe(entry);
+        updated = change(current, {});
     });
-    const configEditor: Pick<ConfigEditor, "edit"> = { edit };
-    ctx.provide("configEditor", configEditor);
-    expect(
-      (await simulateRequest("/api/dsh-workspace-manager/config", "POST", switches)).status,
-    ).toBe(200);
+    ctx.provide('configEditor', { edit });
+    expect((await send('config', switches)).status).toBe(200);
     expect(updated).toEqual({ ...current, ...switches });
-
     edit.mockRejectedValueOnce(new Error('configuration rejected'));
-    const configUrl = '/api/dsh-workspace-manager/config';
-    expect((await simulateRequest(configUrl, 'POST', { vscodeEnabled: false })).status).toBe(500);
+    expect((await send('config', { vscodeEnabled: false })).status).toBe(500);
     expect(onVscodeChanged).not.toHaveBeenCalled();
-    expect(readBody(await simulateRequest(configUrl, 'GET')).config?.vscodeEnabled).toBe(true);
-    expect(record).toHaveBeenLastCalledWith({
-      event: 'workspace-config-save-failed',
-      level: 'error',
-      operation: 'config',
-      data: { code: 'editRejected' },
-    });
-
-    expect((await simulateRequest(configUrl, 'POST', { vscodeEnabled: false })).status).toBe(200);
+    expect(await (await send('config')).json()).toMatchObject({ config: { vscodeEnabled: true } });
+    expect(record).toHaveBeenLastCalledWith({ event: 'workspace-config-save-failed', level: 'error', operation: 'config', data: { code: 'editRejected' } });
+    expect((await send('config', { vscodeEnabled: false })).status).toBe(200);
     expect(updated).toEqual({ ...current, vscodeEnabled: false });
     expect(onVscodeChanged).toHaveBeenCalledExactlyOnceWith(false);
-    expect(readBody(await simulateRequest(configUrl, 'GET')).config?.vscodeEnabled).toBe(false);
-    await registration.dispose();
-    expect(disposed).toHaveBeenCalledOnce();
-  });
+    expect(await (await send('config')).json()).toMatchObject({ config: { vscodeEnabled: false } });
 });

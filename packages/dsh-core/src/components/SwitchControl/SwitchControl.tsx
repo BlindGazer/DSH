@@ -1,4 +1,5 @@
 import { TestId } from '../../constants/testId.ts';
+import styles from '../../theme/coreStyles.module.scss';
 import { cx } from '../../utils/classNames.ts';
 
 /**
@@ -21,7 +22,7 @@ export function SwitchControl({ checked, onChange, disabled = false, className }
             data-testid={TestId.Common.Switch}
             data-checked={checked}
             disabled={disabled}
-            className={cx('dsh-switch', 'ar-settings-switch', className)}
+            className={cx(styles['dsh-switch'], className)}
             onClick={() => {
                 if (!disabled) {
                     onChange(!checked);

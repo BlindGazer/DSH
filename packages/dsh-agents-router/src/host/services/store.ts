@@ -12,6 +12,7 @@ const VERSION = 1;
 interface SessionState {
     readonly version: number;
     readonly sessionId: string;
+    readonly createdAt?: number;
     readonly projectRoot: string;
     readonly activePaths: string[];
     readonly seenDiagnostics: string[];
@@ -156,8 +157,9 @@ export class RouterStore {
         await this.updateSession(sessionId, projectRoot, state => {
             const seen = new Set(state.seenDiagnostics);
             for (const item of diagnostics) {
-                if (item.key === undefined || !seen.has(item.key)) fresh.push(item);
-                if (item.key !== undefined) seen.add(item.key);
+                if (seen.has(item.key)) continue;
+                seen.add(item.key);
+                fresh.push(item);
             }
             return { ...state, seenDiagnostics: [...seen].slice(-1000) };
         });
@@ -166,9 +168,14 @@ export class RouterStore {
 
     async resetSession(
         sessionId: string,
-        projectRoot: string
+        projectRoot: string,
+        createdAt?: number
     ): Promise<{ readonly state: SessionState; readonly warning: string | undefined }> {
-        return this.updateSession(sessionId, projectRoot, state => ({ ...state, activePaths: [] }));
+        return this.updateSession(sessionId, projectRoot, state => ({
+            ...state,
+            ...(createdAt === undefined ? {} : { createdAt }),
+            activePaths: []
+        }));
     }
 
     projectId(projectRoot: string): string {
@@ -262,7 +269,14 @@ function normalizeSession(value: JsonRecord | SessionState, sessionId: string, p
     if (!isStringArray(value.activePaths)) throw new Error('session sidecar has invalid active paths');
     if (!isStringArray(value.seenDiagnostics)) throw new Error('session sidecar has invalid diagnostic history');
     const activePaths = [...new Map(value.activePaths.map(item => [item.toLowerCase(), item])).values()];
-    return { version: VERSION, sessionId, projectRoot, activePaths, seenDiagnostics: value.seenDiagnostics.slice(-1000) };
+    return {
+        version: VERSION,
+        sessionId,
+        projectRoot,
+        ...(typeof value.createdAt === 'number' ? { createdAt: value.createdAt } : {}),
+        activePaths,
+        seenDiagnostics: value.seenDiagnostics.slice(-1000)
+    };
 }
 
 function isStringArray(value: string | number | boolean | object | undefined): value is string[] {

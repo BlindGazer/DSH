@@ -1,6 +1,7 @@
 # Возможности
 
-- `DshLogger.record(record)` принимает запись типа `DshLogRecord` с JSON-совместимыми данными.
+- `DshLogger.record(record)` принимает запись типа `DshLogRecord` с JSON-совместимым полем `data`. Для локальной диагностики в Host можно отдельно передать `diagnostic: { message, error }`, где `error` - необязательный объект `Error`. Это поле не входит в клиентский контекст. Старые версии Logger его игнорируют.
+- `DshLogRecord` описывает входное событие, а не строку JSONL. Не добавляйте `timestamp` на верхнем уровне: его задаёт `dsh-logger` при записи в файл. Время предметного события можно передать в `data.timestamp`.
 - `NOOP_LOGGER` игнорирует все записи.
 - `createOptionalLogger(context, packageName)` передает записи в `dshLoggerService`, когда сервис доступен в Host. Пока подключения нет или после его завершения записи отбрасываются, а при повторном подключении снова передаются сервису.
 - `createHostLogger` и `createClientLogger` предоставляют методы `debug`, `info`, `warn`, `error`. Клиентский `sink` вызывается даже без получателя.

@@ -1,10 +1,20 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Notification } from '../src/components/Notification/Notification.tsx';
 
 describe('Notification', () => {
+    beforeEach(() => {
+        const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+        vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+        return () => {
+            vi.unstubAllGlobals();
+            if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard);
+            else Reflect.deleteProperty(navigator, 'clipboard');
+        };
+    });
+
     it('selects the diagnostic text when clipboard access fails', async () => {
         const container = document.createElement('div');
         document.body.append(container);
@@ -30,7 +40,7 @@ describe('Notification', () => {
                     />
                 )
             );
-            await act(async () => document.querySelector<HTMLButtonElement>('.dsh-notification button')?.click());
+            await act(async () => document.querySelector<HTMLButtonElement>('aside[data-severity] button')?.click());
             expect(window.getSelection()?.toString()).toContain('Diagnostic');
         } finally {
             await act(async () => root.unmount());
@@ -57,7 +67,7 @@ describe('Notification', () => {
                     />
                 )
             );
-            const notice = document.querySelector('.dsh-notification');
+            const notice = document.querySelector('aside[data-severity]');
             expect(notice?.textContent).toContain('Details');
             expect(notice?.getAttribute('data-severity')).toBe(severity);
             const buttons = notice?.querySelectorAll('button');

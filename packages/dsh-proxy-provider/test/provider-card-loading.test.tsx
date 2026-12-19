@@ -10,7 +10,9 @@ describe('provider card loading state', () => {
         proxyStore.publish({ loading: true });
 
         try {
-            const markup = renderToString(<ProviderCardProxyEntry t={key => key} providerId="openai" />);
+            const markup = renderToString(
+                <ProviderCardProxyEntry t={key => key} provider={{ provider: 'openai' }} configured keyConfigured />
+            );
             expect(markup).toContain(`data-testid="${TestId.Common.Loading}"`);
         } finally {
             proxyStore.publish({ loading: initialLoading });
