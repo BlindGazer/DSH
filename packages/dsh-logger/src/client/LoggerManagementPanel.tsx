@@ -20,8 +20,6 @@ export interface LoggerManagementPanelProps {
     readonly onReload?: () => void;
     readonly busy?: boolean;
     readonly loading?: boolean;
-    readonly onPathChange?: (path: string) => boolean;
-    readonly pathSummary?: { readonly controlled: number; readonly unknown: number };
     readonly onPreviewPath?: (path: string) => void;
     readonly pathPreview?: LoggerPathPreview;
     readonly pathError?: string;
