@@ -120,12 +120,14 @@ function matchesFallback(candidate: ProjectSkillCandidate, skill: SkillSummary) 
 export function registerSkillsProvider(
     scope: SkillProviderScope,
     rootContext: SkillHostContext,
-    projectRoot: string,
+    binding: string | { readonly projectRoot: string; validatedIsolationRoot?: string | undefined },
     store: RouterStore,
     reportDiagnostics: (items: RouterDiagnostic[]) => Promise<RouterDiagnostic[]> = async () => [],
     parentScope?: () => object | false | undefined,
     openFiles: (ctx: SkillProviderScope, control: SkillProviderControl, directory: string) => Promise<NativeFiles> = openProjectFiles
 ): () => void {
+    const session = typeof binding === 'string' ? { projectRoot: binding, validatedIsolationRoot: undefined } : binding;
+    const { projectRoot } = session;
     const inProject = async ({ cwd, host }: ProviderOptions) => {
         if (host !== undefined) return false;
         if (!cwd || cwd === projectRoot) return true;
@@ -149,12 +151,13 @@ export function registerSkillsProvider(
         };
         const select = async (options: ProviderOptions, requested?: ProjectSkillCandidate) => {
             const { settings } = await store.loadProjectSettings(projectRoot);
-            const snapshot = await discoverProject(projectRoot, settings);
+            const snapshot = await discoverProject(projectRoot, settings, session.validatedIsolationRoot);
             ensureActive(options);
+            session.validatedIsolationRoot = snapshot.validatedIsolationRoot;
             if (!requested) await reportDiagnostics(snapshot.diagnostics);
             ensureActive(options);
             const selected = projectSkills(snapshot);
-            const isolate = snapshot.areasConfigValid && settings.redirectInstructionDirectories;
+            const isolate = snapshot.validatedIsolationRoot && settings.redirectInstructionDirectories;
             const needsCatalog = isolate || selected.some(skill => !snapshot.primarySkills.has(skill));
             // Область пресета включает глобальные навыки, но не вызывает провайдер агента повторно.
             const parent = needsCatalog ? parentScope?.() : undefined;
@@ -317,7 +320,7 @@ export function registerSkillsProvider(
                     return undefined;
                 }
                 const { settings } = result ?? (await store.loadProjectSettings(projectRoot));
-                const snapshot = result?.snapshot ?? (await discoverProject(projectRoot, settings));
+                const snapshot = result?.snapshot ?? (await discoverProject(projectRoot, settings, session.validatedIsolationRoot));
                 const definition = await loadSkillDefinition(snapshot, settings, candidate.locator);
                 ensureActive(options);
                 if (!definition || !samePolicy(candidate, definition)) {

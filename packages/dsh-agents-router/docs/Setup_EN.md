@@ -39,7 +39,9 @@ dsh plugin --profile web add C:/git/DSH/packages/dsh-agents-router
 
 Areas and rule paths match files in the workspace. In agent context, `@workspace/` and unprefixed relative paths refer to the workspace; `@instructions/` refers to the instruction source. These are not file tool syntax. Invoke skills by name.
 
-In both modes the router follows symlinks and junctions when reading instructions, even outside both roots. Use only trusted directories. Built-in tool permissions remain unchanged. To switch back, choose `relative`, enter a workspace-relative path such as `agents`, and save.
+In both modes Router follows symlinks and junctions outside both roots when discovering instructions and loading skills from the configured tree. Use only trusted directories. Automatically discovered project sources must stay inside the project. A link to a `read` replacement must stay inside the replacement directory. Tool permissions remain unchanged.
+
+To switch back, choose `relative`, enter a workspace-relative path such as `agents`, and save.
 
 ## Development
 

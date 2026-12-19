@@ -98,15 +98,16 @@ export function validateProjectSettings(value: ConfigValue = {}): ValidationResu
     };
 }
 
+function validSegment(value: ConfigValue): value is string {
+    return typeof value === 'string' && !['', '.', '..'].includes(value.trim()) && !/[\\/]/.test(value) && !value.includes('\0');
+}
+
 function singleNameList(
     value: ConfigValue,
     field: 'rootInstructionFileNames' | 'instructionDirectoryNames',
     errors: string[]
 ): readonly string[] {
-    if (
-        !Array.isArray(value) ||
-        value.some(name => typeof name !== 'string' || name.trim() === '' || name === '.' || name === '..' || /[\\/]/.test(name))
-    ) {
+    if (!Array.isArray(value) || !value.every(validSegment)) {
         errors.push(`${field} must be an array of single path segments`);
         return DEFAULT_PROJECT_SETTINGS[field];
     }
@@ -206,16 +207,22 @@ function safeRelative(value: ConfigValue, field: 'instructionsRoot', errors: str
         errors.push(`${field} must be a non-empty project-relative path`);
         return DEFAULT_PROJECT_SETTINGS.instructionsRoot;
     }
-    const normalized = value.replaceAll('\\', '/');
-    if (normalized.startsWith('/') || /^[A-Za-z]:/.test(normalized) || normalized.split('/').includes('..')) {
+    const normalized = value.replaceAll('\\', '/').replace(/^(?:\.\/)+/, '') || '.';
+    if (
+        !normalized.trim() ||
+        normalized.includes('\0') ||
+        normalized.startsWith('/') ||
+        /^[A-Za-z]:/.test(normalized) ||
+        normalized.split('/').includes('..')
+    ) {
         errors.push(`${field} must stay inside the project`);
         return DEFAULT_PROJECT_SETTINGS.instructionsRoot;
     }
-    return normalized.replace(/^\.\//, '');
+    return normalized;
 }
 
 function singleName(value: ConfigValue, field: 'rulesFolder' | 'skillsFolder' | 'mainFile', errors: string[]): string {
-    if (typeof value !== 'string' || value === '' || value === '.' || value === '..' || /[\\/]/.test(value)) {
+    if (!validSegment(value)) {
         errors.push(`${field} must be one path segment`);
         return DEFAULT_PROJECT_SETTINGS[field];
     }

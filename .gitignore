@@ -24,3 +24,4 @@ artifacts/
 
 # git workflow
 .worktrees/
+/.vs

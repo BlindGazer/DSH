@@ -1,4 +1,4 @@
-import { readdir, readFile, realpath, stat } from 'node:fs/promises';
+import { readFile, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { DEFAULT_PROJECT_SETTINGS, type ProjectSettings, parseAreasConfig } from '../../shared/index.ts';
 import type { AreaDefinition, DiscoveredRule, DiscoveredSkill, RouterDiagnostic } from '../../shared/models/RouterModels.ts';
@@ -15,13 +15,14 @@ import {
     fileIdentity,
     findCaseInsensitiveEntry,
     inside,
+    isReadFailure,
     posixRelative,
     type RuleDiscoveryOptions,
     type SkillDiscoveryOptions,
     safeDirectory
 } from './discoveryFs.ts';
 import { parseInstruction } from './frontmatter.ts';
-import { instructionKey, matchInstructionRedirect } from './instructionRedirection.ts';
+import { directoryOriginals, instructionKey, matchInstructionRedirect, sharesOriginal } from './instructionRedirection.ts';
 
 interface ProjectDiscoverySnapshot {
     projectRoot?: string;
@@ -33,6 +34,7 @@ interface ProjectDiscoverySnapshot {
     skillIdentities: Map<string, string>;
     areas: Map<string, AreaDefinition>;
     areasConfigValid: boolean;
+    validatedIsolationRoot: string | undefined;
     diagnostics: RouterDiagnostic[];
     complete: boolean;
     rulesComplete: boolean;
@@ -49,11 +51,21 @@ interface SkillLocator {
 export async function discoverProject(
     projectPath: string,
     settings: ProjectSettings = DEFAULT_PROJECT_SETTINGS,
-    retainIsolation = false
+    previousIsolationRoot?: string
 ): Promise<ProjectDiscoverySnapshot> {
     const diagnostics: RouterDiagnostic[] = [];
+    const isolationRoot = JSON.stringify([
+        settings.resolverMode,
+        settings.instructionsRoot,
+        settings.discoveryMode,
+        settings.redirectRootInstructionFiles && settings.rootInstructionFileNames,
+        settings.redirectInstructionDirectories && settings.instructionDirectoryNames
+    ]);
+    const fallbackRoot = `fallback:${isolationRoot}`;
+    const retained = previousIsolationRoot === isolationRoot || previousIsolationRoot === fallbackRoot ? previousIsolationRoot : undefined;
     const snapshot: ProjectDiscoverySnapshot = {
         resolvedInstructionsRoot: null,
+        validatedIsolationRoot: retained,
         rules: [],
         skills: [],
         primarySkills: new Set(),
@@ -87,29 +99,19 @@ export async function discoverProject(
         absolute ? 'instructions-root-unavailable' : 'instructions-root',
         !absolute && mode !== 'strict',
         undefined,
-        true
-    );
-    if (absolute) {
-        if (!configuredInstructionsRoot) return snapshot;
-        snapshot.resolvedInstructionsRoot = configuredInstructionsRoot;
-        try {
-            await readdir(configuredInstructionsRoot);
-        } catch (error) {
-            diagnostics.push(
-                diagnostic('instructions-root-unavailable', rootLexical, error instanceof Error ? error.message : String(error))
-            );
-            return snapshot;
+        true,
+        () => {
+            snapshot.complete = false;
+            snapshot.rulesComplete = false;
         }
-    }
+    );
+    if (!snapshot.rulesComplete) return snapshot;
+    if (absolute && !configuredInstructionsRoot) return snapshot;
     let instructionsRoot = configuredInstructionsRoot;
     if (!absolute && !instructionsRoot && mode !== 'strict' && settings.instructionsRoot === DEFAULT_PROJECT_SETTINGS.instructionsRoot) {
         instructionsRoot = await safeDirectory(path.join(projectRoot, '.agents'), projectRoot, diagnostics, 'instructions-root', true);
     }
-    if (!instructionsRoot && mode === 'strict') {
-        snapshot.rulesComplete = !diagnostics.some(({ message }) => /EACCES|EPERM|EIO|EMFILE|ENFILE/.test(message));
-        snapshot.complete = snapshot.rulesComplete;
-        return snapshot;
-    }
+    if (!instructionsRoot && mode === 'strict') return snapshot;
 
     const configuredRuleKeys = new Set<string>();
     // Только явно настроенный источник может вести за границы проекта, в том числе через ссылки.
@@ -149,10 +151,12 @@ export async function discoverProject(
             );
         snapshot.areas = parsed.areas;
     }
-    const excluded =
-        snapshot.areasConfigValid || (!instructionsRoot && retainIsolation)
-            ? await createIsolationFilter(projectRoot, settings)
-            : () => false;
+    // Запасной .agents/ не отменяет проверку исчезнувшего основного каталога.
+    if (snapshot.areasConfigValid && (settings.redirectRootInstructionFiles || settings.redirectInstructionDirectories))
+        snapshot.validatedIsolationRoot = configuredInstructionsRoot ? isolationRoot : fallbackRoot;
+    else if (configuredInstructionsRoot || (instructionsRoot && snapshot.validatedIsolationRoot === fallbackRoot))
+        snapshot.validatedIsolationRoot = undefined;
+    const excluded = snapshot.validatedIsolationRoot ? await createIsolationFilter(projectRoot, settings) : () => false;
     const ruleOptions: RuleDiscoveryOptions = { seenFiles: new Set<string>(), excluded };
     const skillOptions: SkillDiscoveryOptions = { seenFiles: new Set<string>(), excluded, identities: snapshot.skillIdentities };
     // Только проверенная конфигурация может исключить собственный каталог источников.
@@ -161,9 +165,30 @@ export async function discoverProject(
         instructionsRoot !== undefined && (excluded(`${selectedRoot}/`) || excluded(`${posixRelative(projectRoot, instructionsRoot)}/`));
     if (excludedRoot) snapshot.areas.clear();
     if (instructionsRoot && !excludedRoot) {
-        const agentRules = { sourceVendor: 'agents' as const, ...ruleOptions, allowExternal };
-        const agentSkills = { ...skillOptions, allowExternal };
-        await discoverAreaFolders(instructionsRoot, snapshot.areas, settings, projectRoot, diagnostics, agentRules);
+        const root = instructionsRoot;
+        const excludedReplacement = async (file: string, canonical: string, identity: string) => {
+            if (!snapshot.validatedIsolationRoot || !settings.redirectInstructionDirectories) return false;
+            const originals = await directoryOriginals(projectRoot, path.relative(root, file), settings);
+            return sharesOriginal(originals, canonical, identity);
+        };
+        const agentRules = { sourceVendor: 'agents' as const, ...ruleOptions, allowExternal, excludedReplacement };
+        const agentSkills = { ...skillOptions, allowExternal, excludedReplacement };
+        try {
+            await discoverAreaFolders(instructionsRoot, snapshot.areas, settings, projectRoot, diagnostics, agentRules);
+        } catch (error) {
+            snapshot.complete = snapshot.rulesComplete = !(error instanceof Error && isReadFailure(error));
+            // При сбое всего дерева отсутствие читаемой конфигурации не отменяет прошлую проверку.
+            snapshot.validatedIsolationRoot ??= retained;
+            snapshot.areas.clear();
+            diagnostics.push(
+                diagnostic(
+                    absolute ? 'instructions-root-unavailable' : 'instructions-root',
+                    rootLexical,
+                    error instanceof Error ? error.message : String(error)
+                )
+            );
+            return snapshot;
+        }
         await addRuleFile(
             path.join(instructionsRoot, settings.mainFile),
             'global',
@@ -332,9 +357,14 @@ export async function loadSkillDefinition(
         const canonicalFile = await realpath(current.filePath);
         const identity = await fileIdentity(canonicalFile);
         if (identity !== snapshot.skillIdentities.get(current.filePath)) return undefined;
-        if (snapshot.areasConfigValid) {
+        if (snapshot.validatedIsolationRoot) {
             const excluded = await createIsolationFilter(canonicalRoot, settings);
             if (excluded(current.sourcePath) || excluded(posixRelative(canonicalRoot, canonicalFile), identity)) return undefined;
+            const root = snapshot.instructionsRoot;
+            if (root && inside(root, current.filePath)) {
+                const originals = await directoryOriginals(canonicalRoot, path.relative(root, current.filePath), settings);
+                if (await sharesOriginal(originals, canonicalFile, identity)) return undefined;
+            }
         }
         const text = await readFile(canonicalFile, 'utf8');
         const { metadata, content } = parseInstruction(text, 'skill');

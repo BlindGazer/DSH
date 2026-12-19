@@ -18,6 +18,7 @@ export const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1
 interface DiscoveryOptions {
     readonly allowExternal?: boolean;
     readonly excluded?: (relativePath: string, identity?: string) => boolean;
+    readonly excludedReplacement?: (file: string, canonical: string, identity: string) => Promise<boolean>;
 }
 
 export interface RuleDiscoveryOptions extends DiscoveryOptions {
@@ -37,19 +38,7 @@ export async function discoverAreaFolders(
     { excluded, allowExternal }: DiscoveryOptions
 ): Promise<void> {
     const reserved = new Set(['dsh', settings.rulesFolder.toLowerCase(), settings.skillsFolder.toLowerCase()]);
-    let entries: Dirent[];
-    try {
-        entries = await readdir(instructionsRoot, { withFileTypes: true });
-    } catch (error) {
-        diagnostics.push(
-            diagnostic(
-                'instructions-root',
-                posixRelative(projectRoot, instructionsRoot),
-                `cannot list instruction root: ${error instanceof Error ? error.message : String(error)}`
-            )
-        );
-        return;
-    }
+    const entries = await readdir(instructionsRoot, { withFileTypes: true });
     for (const entry of entries) {
         if (!entry.isDirectory() && !entry.isSymbolicLink()) continue;
         if (reserved.has(entry.name.toLowerCase())) continue;
@@ -183,6 +172,7 @@ async function parseRuleFile(
         }
         const identity = await fileIdentity(canonical);
         if (options.excluded?.(posixRelative(projectRoot, canonical), identity) || options.seenFiles?.has(identity)) return;
+        if (await options.excludedReplacement?.(filePath, canonical, identity)) return;
         options.seenFiles?.add(identity);
         text = await readFile(canonical, 'utf8');
     } catch (error) {
@@ -281,6 +271,7 @@ async function resolveSkillFile(filePath: string, projectRoot: string, options: 
     if (!options.allowExternal && !inside(projectRoot, canonical)) throw new Error('symbolic link points outside the project');
     const identity = await fileIdentity(canonical);
     if (options.excluded(posixRelative(projectRoot, canonical), identity) || options.seenFiles.has(identity)) return;
+    if (await options.excludedReplacement?.(filePath, canonical, identity)) return;
     options.seenFiles.add(identity);
     options.identities.set(filePath, identity);
     return canonical;
@@ -451,7 +442,8 @@ export async function safeDirectory(
     code: string,
     quietMissing = false,
     excluded?: DiscoveryOptions['excluded'],
-    allowExternal = false
+    allowExternal = false,
+    onReadFailure?: () => void
 ): Promise<string | undefined> {
     if (excluded?.(`${posixRelative(projectRoot, candidate)}/`)) return;
     try {
@@ -461,6 +453,7 @@ export async function safeDirectory(
         if (!(await stat(canonical)).isDirectory()) throw new Error('expected a directory');
         return canonical;
     } catch (error) {
+        if (error instanceof Error && isReadFailure(error)) onReadFailure?.();
         if (!(quietMissing && error instanceof Error && 'code' in error && error.code === 'ENOENT'))
             diagnostics.push(
                 diagnostic(
@@ -473,7 +466,7 @@ export async function safeDirectory(
     }
 }
 
-function isReadFailure(error: Error | string): boolean {
+export function isReadFailure(error: Error | string): boolean {
     return error instanceof Error && 'code' in error && ['EACCES', 'EPERM', 'EIO', 'EMFILE', 'ENFILE'].includes(String(error.code));
 }
 

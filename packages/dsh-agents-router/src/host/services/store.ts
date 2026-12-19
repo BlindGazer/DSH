@@ -13,6 +13,7 @@ interface SessionState {
     readonly version: number;
     readonly sessionId: string;
     readonly createdAt?: number;
+    readonly validatedIsolationRoot?: string | undefined;
     readonly projectRoot: string;
     readonly activePaths: string[];
     readonly seenDiagnostics: string[];
@@ -169,11 +170,13 @@ export class RouterStore {
     async resetSession(
         sessionId: string,
         projectRoot: string,
-        createdAt?: number
+        createdAt?: number,
+        newSession = false
     ): Promise<{ readonly state: SessionState; readonly warning: string | undefined }> {
         return this.updateSession(sessionId, projectRoot, state => ({
             ...state,
             ...(createdAt === undefined ? {} : { createdAt }),
+            ...(newSession ? { validatedIsolationRoot: undefined } : {}),
             activePaths: []
         }));
     }
@@ -274,6 +277,7 @@ function normalizeSession(value: JsonRecord | SessionState, sessionId: string, p
         sessionId,
         projectRoot,
         ...(typeof value.createdAt === 'number' ? { createdAt: value.createdAt } : {}),
+        ...(typeof value.validatedIsolationRoot === 'string' ? { validatedIsolationRoot: value.validatedIsolationRoot } : {}),
         activePaths,
         seenDiagnostics: value.seenDiagnostics.slice(-1000)
     };

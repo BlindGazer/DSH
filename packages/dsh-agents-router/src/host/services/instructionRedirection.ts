@@ -62,6 +62,33 @@ export function matchInstructionRedirect(paths: readonly string[], settings: Red
     return undefined;
 }
 
+// Проверяем только одноимённые оригиналы, не перечисляя содержимое исключённых каталогов.
+export async function directoryOriginals(projectRoot: string, target: string, settings: RedirectSettings): Promise<string[]> {
+    const originals: string[] = [];
+    if (!settings.redirectInstructionDirectories) return originals;
+    for (const directory of settings.instructionDirectoryNames) {
+        if (sameName(directory, 'agents')) continue;
+        const base = path.join(projectRoot, directory);
+        const source = path.resolve(base, target);
+        if (!inside(base, source)) continue;
+        try {
+            if ((await stat(source, { throwIfNoEntry: false }))?.isFile()) originals.push(source);
+        } catch (error) {
+            if (!(error instanceof Error && 'code' in error && error.code === 'ENOTDIR')) throw error;
+        }
+    }
+    return originals;
+}
+
+export async function sharesOriginal(originals: readonly string[], canonical: string, identity: string): Promise<boolean> {
+    for (const source of originals) {
+        if (identity !== (await fileIdentity(source))) continue;
+        // Ссылка из выбранного каталога на саму безопасную замену не создаёт второго файла.
+        if (instructionKey(await realpath(source)) !== instructionKey(canonical)) return true;
+    }
+    return false;
+}
+
 // Проверяем путь запроса и цель ссылки. Саму замену читает только отдельный вызов DSH.
 export async function readDenial(
     projectRoot: string,
@@ -73,35 +100,22 @@ export async function readDenial(
     if (!requested || (!settings.redirectRootInstructionFiles && !settings.redirectInstructionDirectories)) return undefined;
     const absolute = settings.resolverMode === 'absolute';
     const root = absolute ? settings.instructionsRoot : path.join(projectRoot, 'agents');
-    const file = path.resolve(projectRoot, requested);
-    const destination = inside(root, file);
     const original = matchInstructionRedirect(paths, settings);
-    const target = destination ? posixRelative(root, file) : original;
+    // Явный запрос оригинала важнее цели его ссылки. Для прочих псевдонимов проверяем обе формы пути.
+    const candidates = matchInstructionRedirect([requested], settings) === undefined ? paths : [requested];
+    const destination = candidates.map(candidate => path.resolve(projectRoot, candidate)).find(file => inside(root, file));
+    const target = destination ? posixRelative(root, destination) : original;
     if (!target) return undefined;
     if (unavailable) return 'agents-router: instructions-root-unavailable. Do not read the original.';
     try {
+        const originals = await directoryOriginals(projectRoot, target, settings);
         if (
             destination &&
             !original &&
+            !originals.length &&
             !(settings.redirectRootInstructionFiles && isRootInstruction(target, settings.rootInstructionFileNames))
-        ) {
-            // Ссылка из agents/ может быть обычным файлом, а не заменой из выбранного каталога.
-            if (!settings.redirectInstructionDirectories || paths[1] === requested) return undefined;
-            let mapped = false;
-            for (const directory of settings.instructionDirectoryNames) {
-                if (sameName(directory, 'agents')) continue;
-                const source = path.join(projectRoot, directory, target);
-                if (!inside(projectRoot, source)) continue;
-                try {
-                    if (!(await stat(source, { throwIfNoEntry: false }))?.isFile()) continue;
-                    mapped = true;
-                    break;
-                } catch (error) {
-                    if (!(error instanceof Error && 'code' in error && error.code === 'ENOTDIR')) throw error;
-                }
-            }
-            if (!mapped) return undefined;
-        }
+        )
+            return undefined;
         const canonicalRoot = await realpath(root);
         const resolved = await resolveInstructionDestination(root, target);
         if (!absolute && (!inside(projectRoot, canonicalRoot) || !path.relative(projectRoot, canonicalRoot)))
@@ -109,9 +123,14 @@ export async function readDenial(
         if (!inside(canonicalRoot, resolved)) return 'agents-router: unsafe replacement outside the instruction directory.';
         if (inside(projectRoot, resolved) && matchInstructionRedirect([posixRelative(projectRoot, resolved)], settings))
             return 'agents-router: unsafe replacement resolves to an isolated original.';
-        if (settings.redirectRootInstructionFiles && isRootInstruction(target, settings.rootInstructionFileNames)) {
-            const identity = await fileIdentity(path.join(projectRoot, target)).catch(() => undefined);
-            if (identity && identity === (await fileIdentity(resolved))) return 'agents-router: replacement is the protected original.';
+        const identity = await fileIdentity(resolved);
+        if (await sharesOriginal(originals, resolved, identity)) return 'agents-router: replacement is the protected original.';
+        if (settings.redirectRootInstructionFiles) {
+            for (const name of settings.rootInstructionFileNames) {
+                const source = path.join(projectRoot, name);
+                if ((await stat(source, { throwIfNoEntry: false }))?.isFile() && identity === (await fileIdentity(source)))
+                    return 'agents-router: replacement is the protected original.';
+            }
         }
     } catch (error) {
         const reason = error instanceof Error && 'code' in error && error.code === 'ENOENT' ? 'missing' : 'unsafe or unavailable';

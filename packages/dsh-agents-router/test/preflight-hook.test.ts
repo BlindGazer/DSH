@@ -1121,6 +1121,134 @@ test('denies a matching read when its destination symlink escapes agents', async
     }
 });
 
+test.for([
+    ['strict', 'realpath'],
+    ['merge', 'realpath'],
+    ['strict', 'readdir'],
+    ['merge', 'readdir']
+] as const)('denies the batch on absolute root access failure in %s during %s', async ([discoveryMode, operation], { onTestFinished }) => {
+    const h = await createHarness();
+    onTestFinished(h.dispose);
+    const instructionsRoot = path.join(h.projectRoot, 'agents');
+    await h.store.saveProjectSettings(h.projectRoot, {
+        ...h.state.settings,
+        discoveryMode,
+        instructionsRoot,
+        redirectRootInstructionFiles: true,
+        resolverMode: 'absolute'
+    });
+    await refreshState(h.ctx, h.store, h.state);
+    const verified = h.state.validatedIsolationRoot;
+    expect(verified).toBeTruthy();
+    const { read, patch } = h.batch(movePatch);
+    const next = vi.fn(async () => 'executed');
+    const { realpath, readdir } = fs;
+    const spy =
+        operation === 'realpath'
+            ? vi.spyOn(fs, 'realpath').mockImplementation(async (file, options) => {
+                  if (file === instructionsRoot) throw Object.assign(new Error('access denied'), { code: 'EACCES' });
+                  return realpath(file, options);
+              })
+            : vi.spyOn(fs, 'readdir').mockImplementation(async (file, options) => {
+                  if (file === instructionsRoot || file === path.join(instructionsRoot, 'dsh'))
+                      throw Object.assign(new Error('cannot list directory'), { code: 'EIO' });
+                  return readdir(file, options);
+              });
+    syncBuiltinESMExports();
+    const result = await h.hook(read, next).finally(() => {
+        spy.mockRestore();
+        syncBuiltinESMExports();
+    });
+    expect(result).toMatchObject({ kind: 'deny', reason: expect.stringContaining('could not read all configured project rules') });
+    expect(h.state.snapshot).toMatchObject({ complete: false, rulesComplete: false });
+    expect(h.state.validatedIsolationRoot).toBe(verified);
+    expect(await h.hook(patch, next)).toEqual(result);
+    expect(next).not.toHaveBeenCalled();
+    await h.hook({ ...read, signal: new AbortController().signal }, next);
+    expect(h.state.snapshot?.rulesComplete).toBe(true);
+});
+
+test.for(['relative', 'absolute'] as const)(
+    'rejects a directory replacement hard-linked to an original in %s',
+    async (resolverMode, { onTestFinished }) => {
+        const h = await createHarness({
+            settings: { redirectInstructionDirectories: true, instructionDirectoryNames: ['.cursor', '.claude'] }
+        });
+        onTestFinished(h.dispose);
+        const source = path.join(h.projectRoot, 'agents');
+        let root = source;
+        if (resolverMode === 'absolute') {
+            root = await mkdtemp(path.join(testTempDir(), 'dsh-router-identity-'));
+            onTestFinished(() => rm(root, { recursive: true, force: true }));
+            await mkdir(path.join(root, 'rules'));
+            await mkdir(path.join(root, 'dsh'));
+            await writeFile(path.join(root, 'dsh/agents-router.json'), '{}');
+            await h.store.saveProjectSettings(h.projectRoot, { ...h.state.settings, resolverMode, instructionsRoot: root });
+        }
+        const replacement = path.join(root, 'rules/example.mdc');
+        const original = path.join(h.projectRoot, '.cursor/rules/example.mdc');
+        if (resolverMode === 'relative') await rm(replacement);
+        await hardLink(original, replacement);
+        const next = vi.fn(() => 'exposed');
+        const denial = { kind: 'deny', reason: expect.stringContaining('protected original') };
+        expect(await h.run('read', original, h.hook, next)).toMatchObject(denial);
+        expect(h.state.text).not.toContain('private cursor content');
+        expect(await h.run('read', path.join(h.projectRoot, '.claude/rules/example.mdc'), h.hook, next)).toMatchObject(denial);
+        expect(await h.run('read', replacement, h.hook, next)).toMatchObject(denial);
+        if (resolverMode === 'absolute') {
+            await symlink(path.join(h.projectRoot, '.other'), path.join(root, 'outside'), 'junction');
+            await mkdir(path.join(h.projectRoot, '.cursor/outside/rules'), { recursive: true });
+            await writeFile(path.join(h.projectRoot, '.cursor/outside/rules/unmapped.mdc'), 'private');
+            expect(await h.run('read', path.join(root, 'outside/rules/unmapped.mdc'), h.hook, next)).toMatchObject({ kind: 'deny' });
+            expect(h.state.activePaths.some(file => path.isAbsolute(file))).toBe(false);
+        }
+        expect(next).not.toHaveBeenCalled();
+    }
+);
+
+test('checks a direct read of the canonical external root behind a junction', async ({ onTestFinished }) => {
+    const h = await createHarness();
+    onTestFinished(h.dispose);
+    const fixture = await mkdtemp(path.join(testTempDir(), 'dsh-router-junction-'));
+    onTestFinished(() => rm(fixture, { recursive: true, force: true }));
+    const actual = path.join(fixture, 'actual');
+    const alias = path.join(fixture, 'alias');
+    await mkdir(path.join(actual, 'dsh'), { recursive: true });
+    await writeFile(path.join(actual, 'dsh/agents-router.json'), '{}');
+    await symlink(actual, alias, 'junction');
+    const original = path.join(h.projectRoot, 'AGENTS.md');
+    const replacement = path.join(actual, 'AGENTS.md');
+    await hardLink(original, replacement);
+    await h.store.saveProjectSettings(h.projectRoot, {
+        ...h.state.settings,
+        resolverMode: 'absolute',
+        instructionsRoot: alias,
+        redirectRootInstructionFiles: true
+    });
+    await refreshState(h.ctx, h.store, h.state);
+    expect(renderInstructionRoots(h.state)).toContain(actual);
+    expect(await h.run('read', replacement)).toMatchObject({ kind: 'deny', reason: expect.stringContaining('protected original') });
+    expect(h.state.activePaths).toEqual([]);
+    await symlink(actual, path.join(h.projectRoot, 'linked'), 'junction');
+    expect(await h.run('read', path.join(h.projectRoot, 'linked/AGENTS.md'))).toMatchObject({
+        kind: 'deny',
+        reason: expect.stringContaining('protected original')
+    });
+});
+
+test('does not retain isolation when the active fallback is still available but has invalid config', async ({ onTestFinished }) => {
+    const h = await createHarness({ settings: { redirectRootInstructionFiles: true } });
+    onTestFinished(h.dispose);
+    const fallback = path.join(h.projectRoot, '.agents');
+    await rename(path.join(h.projectRoot, 'agents'), fallback);
+    await refreshState(h.ctx, h.store, h.state);
+    expect(h.state.validatedIsolationRoot).toBeTruthy();
+    await writeFile(path.join(fallback, 'dsh/agents-router.json'), '{invalid');
+    await refreshState(h.ctx, h.store, h.state);
+    expect(h.state.validatedIsolationRoot).toBeUndefined();
+    expect(h.state.text).toContain('private root content');
+});
+
 test('keeps absolute read isolation while the instruction root is unavailable and recovers without saving', async () => {
     const harness = await createHarness();
     const external = await mkdtemp(path.join(testTempDir(), 'dsh-router-external-'));
@@ -1147,6 +1275,11 @@ test('keeps absolute read isolation while the instruction root is unavailable an
         expect(await harness.run('read', replacement)).toBe('external replacement');
         assert.notInclude(harness.state.text, 'private root content');
         await rm(external, { recursive: true });
+        // Восстановление сессии не может опираться на прежний объект RouterState.
+        const restored = { ...harness.state, validatedIsolationRoot: undefined, snapshot: undefined };
+        await refreshState(harness.ctx, harness.store, restored);
+        expect(restored.validatedIsolationRoot).toBeTruthy();
+        expect(restored.areaText).toContain('Do not retry the original');
         const denied = await harness.run('read', original);
         expect(denied).toMatchObject({ kind: 'deny', reason: expect.stringContaining('instructions-root-unavailable') });
         assert.isTrue(Boolean(harness.state.validatedIsolationRoot));
@@ -1180,10 +1313,14 @@ test('does not expose protected originals when the relative discovery root disap
             kind: 'deny',
             reason: expect.stringContaining('protected original')
         });
+        await mkdir(path.join(harness.projectRoot, '.agents'));
         await rename(agents, path.join(harness.projectRoot, 'away'));
         const absent = await harness.run('read', original);
         expect(absent).toMatchObject({ kind: 'deny', reason: expect.stringContaining('missing') });
         assert.notInclude(harness.state.text, 'private root content');
+        await harness.store.saveProjectSettings(harness.projectRoot, { ...harness.state.settings, instructionsRoot: 'another' });
+        await refreshState(harness.ctx, harness.store, harness.state);
+        expect(harness.state.validatedIsolationRoot).toBeUndefined();
     } finally {
         await harness.dispose();
     }

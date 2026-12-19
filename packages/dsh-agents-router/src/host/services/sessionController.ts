@@ -106,16 +106,19 @@ export async function refreshState(ctx: RouterHostContext, store: RouterStore, s
     const session = await store.loadSession(state.sessionId, state.projectRoot);
     state.settings = project.settings;
     state.activePaths = state.forceEmptyWorkset ? [] : session.state.activePaths;
-    const isolationRoot = `${project.settings.resolverMode}:${project.settings.instructionsRoot}`;
-    const retainIsolation = state.validatedIsolationRoot === isolationRoot;
-    state.snapshot = await discoverProject(state.projectRoot, project.settings, retainIsolation);
-    if (state.snapshot.areasConfigValid) state.validatedIsolationRoot = isolationRoot;
-    else if (
-        !retainIsolation ||
-        (state.snapshot.resolvedInstructionsRoot !== null &&
-            !state.snapshot.diagnostics.some(item => item.code === 'instructions-root-unavailable'))
-    ) {
-        state.validatedIsolationRoot = undefined;
+    const previous = state.validatedIsolationRoot ?? (state.forceEmptyWorkset ? undefined : session.state.validatedIsolationRoot);
+    const snapshot = await discoverProject(state.projectRoot, project.settings, previous);
+    state.snapshot = snapshot;
+    state.validatedIsolationRoot = snapshot.validatedIsolationRoot;
+    if (session.state.validatedIsolationRoot !== snapshot.validatedIsolationRoot) {
+        try {
+            await store.updateSession(state.sessionId, state.projectRoot, current => ({
+                ...current,
+                validatedIsolationRoot: snapshot.validatedIsolationRoot
+            }));
+        } catch (error) {
+            state.restoreWarning = `could not persist session isolation: ${error instanceof Error ? error.message : String(error)}`;
+        }
     }
     state.runtimeDiagnostics = new Map();
     state.areaText = [renderAreas(state.snapshot), state.validatedIsolationRoot && readGuidance(project.settings)]

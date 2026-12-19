@@ -121,11 +121,32 @@ test('persists an absent absolute source without local agents and protects saved
         await mkdir(workspace);
         const input = { resolverMode: 'absolute', discoveryMode: 'strict', instructionsRoot };
         expect(await store.saveProjectSettings(workspace, input)).toMatchObject({ saved: true, settings: input });
+        const second = path.join(root, 'second');
+        await mkdir(second);
+        expect((await store.saveProjectSettings(second, input)).saved).toBe(true);
+        for (const [relative, expected] of [
+            ['./', '.'],
+            ['./agents', 'agents']
+        ] as const) {
+            const settings = { instructionsRoot: relative, redirectRootInstructionFiles: true };
+            expect((await store.saveProjectSettings(second, settings)).saved).toBe(true);
+            expect(await new RouterStore(home).loadProjectSettings(second)).toMatchObject({
+                warning: undefined,
+                settings: { ...settings, instructionsRoot: expected, resolverMode: 'relative' }
+            });
+        }
         const reopened = new RouterStore(home);
         expect(await reopened.loadProjectSettings(workspace)).toMatchObject({ warning: undefined, settings: input });
         const file = reopened.projectFile(workspace);
         const saved = await readFile(file, 'utf8');
         for (const invalid of [
+            { instructionsRoot: './D:/external' },
+            { instructionsRoot: 'agents\0invalid' },
+            { ...input, mainFile: 'a\0b' },
+            { ...input, rulesFolder: ' .. ' },
+            { ...input, skillsFolder: 'x\0y' },
+            { ...input, rootInstructionFileNames: [' .. '] },
+            { ...input, instructionDirectoryNames: [' . '] },
             { ...input, discoveryMode: 'fallback' },
             { ...input, instructionsRoot: 'agents' },
             { ...input, resolverMode: 'relative' },

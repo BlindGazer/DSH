@@ -461,6 +461,43 @@ test.each(['relative', 'absolute'] as const)('%s discovers strict and merged sou
     }
 });
 
+test('merges by exact key before activation and keeps workspace matches independent', async ({ onTestFinished }) => {
+    const fixture = await mkdtemp(path.join(testTempDir(), 'dsh-shared-rules-'));
+    onTestFinished(() => rm(fixture, { recursive: true, force: true }));
+    const source = path.join(fixture, 'shared');
+    await writeFixtures(source, {
+        'AGENTS.md': 'Configured main',
+        'rules/disabled.md': '---\nenabled: false\n---\nDisabled',
+        'rules/frontend.md': '---\npaths: src/\n---\nFrontend'
+    });
+    for (const name of ['one', 'two']) {
+        const workspace = path.join(fixture, name);
+        await writeFixtures(workspace, {
+            'AGENTS.md': 'Shadowed main',
+            '.cursor/rules/disabled.mdc': 'Shadowed disabled',
+            '.cursor/rules/frontend.mdc': 'Shadowed outside src',
+            '.codex/rules/Frontend.md': 'Different case'
+        });
+        const snapshot = await discoverProject(workspace, {
+            ...DEFAULT_PROJECT_SETTINGS,
+            resolverMode: 'absolute',
+            instructionsRoot: source
+        });
+        assert.deepEqual(snapshot.rules.map(rule => rule.content).toSorted(), [
+            'Configured main',
+            'Different case',
+            'Disabled',
+            'Frontend'
+        ]);
+        const selected = selectRulesForPaths(snapshot, [name === 'one' ? 'src/app.ts' : 'docs/file.md']);
+        assert.equal(
+            selected.some(rule => rule.content === 'Frontend'),
+            name === 'one'
+        );
+        assert.isFalse(selected.some(rule => rule.content === 'Disabled'));
+    }
+});
+
 test.each(['relative', 'absolute'] as const)('%s follows a linked rules directory and skips a broken link', async resolverMode => {
     const fixture = await mkdtemp(path.join(testTempDir(), 'dsh-discovery-links-'));
     try {

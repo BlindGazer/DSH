@@ -282,7 +282,7 @@ export async function apply(ctx: PluginContext): Promise<void> {
             const changedSession = loaded?.state.createdAt !== undefined && loaded.state.createdAt !== createdAt;
             if (!loaded || (createdAt !== undefined && (loaded.missing || changedSession))) {
                 try {
-                    const reset = await store.resetSession(state.sessionId, projectRoot, createdAt);
+                    const reset = await store.resetSession(state.sessionId, projectRoot, createdAt, true);
                     state.activePaths = reset.state.activePaths;
                 } catch (error) {
                     state.activePaths = [];
@@ -337,7 +337,7 @@ export async function apply(ctx: PluginContext): Promise<void> {
                 state.invalidateSkills = registerSkillsProvider(
                     scope,
                     ctx,
-                    projectRoot,
+                    state,
                     store,
                     items => reportDiagnostics(scopedContext, store, state, items),
                     () => scopes?.scopeParentOf(agent) ?? (ctx.get('agentPresets')?.composedPreset(agent.ctx) ? false : undefined)

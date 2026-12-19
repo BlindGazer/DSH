@@ -7,8 +7,8 @@ The DeepSeek Harness plugin loads project instructions according to configured r
 ## How it works
 
 1. When an agent is created, the plugin binds the session to the project root (`cwd`).
-2. It scans the project and discovers rules (`.md`) and skills (`SKILL.md`).
-3. It reads areas from `agents/dsh/agents-router.json` and selects rules using the current workset paths and the rule conditions.
+2. It discovers rules (`.md` and `.mdc`) and skills (`SKILL.md`) in the selected sources.
+3. It reads areas from the instructions directory and selects rules using the current workset paths and the rule conditions.
 4. It passes area hints (`areas`) and selected rules (`rules`) to the agent as separate contexts.
 5. It makes project skills available to invoke through DSH. Mentioning a keyword does not invoke a skill.
 
@@ -20,7 +20,7 @@ Router accounts for restored working directories and links. After approval, Rout
 
 ## Responsibility areas
 
-Areas are defined in `agents/dsh/agents-router.json`. Each area has paths and optional keywords:
+Define areas in `dsh/agents-router.json` under the instructions root (`agents/` by default). Area paths refer to the project, not the instructions directory. Example with optional keywords:
 
 ```json
 {
@@ -66,6 +66,10 @@ The plugin estimates instruction size and reports when it exceeds `tokenBudget` 
 
 Both rules are off by default. In project settings, enter one name per line and enable either or both rules. They require a valid `dsh/agents-router.json` in the discovery directory. If it is missing or invalid, Router shows a warning and these rules do not restrict reads.
 
+If a verified directory temporarily disappears, exclusions remain in effect when you resume the same session with unchanged settings. If an access error prevents Router from checking rules, it stops the project file-call batch until access is restored.
+
+Examples for `relative` mode:
+
 - For files in the project root, enter names such as `AGENTS.md`. Its replacement is `agents/AGENTS.md`. Nested files such as `src/AGENTS.md` are unaffected.
 - For root directories, enter names such as `.cursor` and `.claude`. Both `.cursor/rules/example.mdc` and `.claude/rules/example.mdc` map to `agents/rules/example.mdc`.
 
@@ -77,7 +81,11 @@ Router excludes selected files and directories when collecting rules, even witho
 
 **After changing isolation settings, save them and start a new session.** Previously loaded instructions may remain in the old session's history cards, model requests and compaction summaries. Restoring a session does not clear its history.
 
+A hard link to the matching original is not a replacement. For example, if `.cursor/rules/example.mdc` and `agents/rules/example.mdc` are hard links to the same file, Router neither loads it as a rule nor allows reading it as a replacement.
+
 ## Skill selection
+
+An external directory does not give a skill priority over a global skill with the same name. Rule precedence in `merge` does not apply to skills.
 
 In an active project session, an enabled skill in `agents/` takes precedence over a global skill and other Router sources with the same name. Area names include a prefix, for example `front-review`. The selected skill's `user-invocable` and `disable-model-invocation` settings apply. A denied invocation does not fall back to another copy.
 
@@ -111,8 +119,9 @@ To pause logging for the project without deleting its history, leave both switch
 
 In the session, open **Router** > **Log and Project** > **Current project settings**:
 
-- `instructionsRoot` - instructions root (`agents`).
-- `discoveryMode` - discovery mode (`strict`, `fallback`, `merge`).
+- `resolverMode` - project-relative path (`relative`, the default) or fully qualified path (`absolute`).
+- `instructionsRoot` - instructions root (defaults to `agents` in `relative` mode).
+- `discoveryMode` - configured source only (`strict`), combined sources (`merge`, the default), or fallback discovery (`fallback`, only in `relative` mode).
 - `rulesFolder` - rules folder (`rules`).
 - `skillsFolder` - skills folder (`skills`).
 - `mainFile` - main instruction file (`agents.md`).

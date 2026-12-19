@@ -129,6 +129,13 @@ export function createPreflightHook<TResult>(
                 const fs = ctx.fs;
                 const root = fs?.processPathFromHostPath(state.projectRoot);
                 if (!fs || !root || !path.isAbsolute(root)) throw new Error('cannot map project to the active filesystem');
+                const replacementRoots =
+                    call.name === 'read' && state.settings.resolverMode === 'absolute' && state.validatedIsolationRoot
+                        ? [state.settings.instructionsRoot, state.snapshot?.resolvedInstructionsRoot].flatMap(dir => {
+                              const mapped = dir && fs.processPathFromHostPath(dir);
+                              return mapped ? [mapped] : [];
+                          })
+                        : [];
                 const options: { signal: AbortSignal; cwd?: string } = { signal };
                 if (call.name !== 'str_replace_editor') {
                     cwd ??= await ctx.workingDirectory.ensure(agent, signal);
@@ -149,9 +156,17 @@ export function createPreflightHook<TResult>(
                     for (const absolute of [target.displayPath, fs.processPath(target)]) {
                         if (!path.isAbsolute(absolute)) throw new Error('unresolved project path');
                         const relative = relativeInside(root, absolute);
-                        if (relative === undefined) continue;
-                        paths.add(relative);
-                        if (call.name === 'read') readPaths.push(relative);
+                        if (relative !== undefined) paths.add(relative);
+                        if (call.name !== 'read') continue;
+                        if (relative !== undefined) readPaths.push(relative);
+                        // Карта корней показывает каноническое имя, а подсказка чтения - настроенное.
+                        for (const directory of replacementRoots) {
+                            const mapped = relativeInside(directory, absolute);
+                            if (mapped !== undefined) {
+                                readPaths.push(path.resolve(state.settings.instructionsRoot, mapped));
+                                break;
+                            }
+                        }
                     }
                     if (readPaths.length) reads.set(call.callId, readPaths);
                 }
@@ -166,7 +181,14 @@ export function createPreflightHook<TResult>(
             });
             return denyCalls(calls, exec, pendingFeedback, state, reason);
         }
-        if (!paths.size) return next();
+        if (!paths.size) {
+            const external = reads.get(exec.callId);
+            if (external && state.validatedIsolationRoot) {
+                const denial = await readDenial(state.projectRoot, external, state.settings);
+                if (denial) return preflightDenial(denial);
+            }
+            return next();
+        }
 
         const previousPaths = state.activePaths;
         let persisted: Awaited<ReturnType<HookStore['updateSession']>>;

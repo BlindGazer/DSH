@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { link, mkdir, mkdtemp, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Context } from '@deepseek-ai/cordis';
@@ -158,6 +158,56 @@ test.for(['strict', 'merge', 'fallback'] as const)(
         expect(snapshot.diagnostics).toEqual([]);
     }
 );
+
+test('keeps native exclusions when the absolute source disappears', async ({ onTestFinished }) => {
+    const { root, store, skill, dispose, provider } = await fixture();
+    onTestFinished(dispose);
+    const source = path.join(root, 'shared');
+    await rename(path.join(root, 'agents'), source);
+    const settings = {
+        ...DEFAULT_PROJECT_SETTINGS,
+        resolverMode: 'absolute',
+        instructionsRoot: source,
+        redirectInstructionDirectories: true,
+        instructionDirectoryNames: ['.agents', '.cursor']
+    };
+    await store.saveProjectSettings(root, settings);
+    await skill('shared/skills/native/SKILL.md');
+    await skill('shared/skills/public/SKILL.md');
+    expect((await provider.list({})).candidates.map(c => c.name)).toEqual(['public']);
+    const providers: SkillProvider[] = [];
+    registerSkillsProvider(
+        scopedAgent(p => providers.push(p)),
+        {
+            skills: {
+                snapshot: async options => ({
+                    complete: true,
+                    skills: options.cwd ? [{ name: 'hidden', source: 'project-agents' }] : []
+                })
+            }
+        },
+        root,
+        store
+    );
+    const scoped = providers[0];
+    assert.ok(scoped);
+    const before = (await scoped.list({})).candidates;
+    const hidden = before.find(c => c.name === 'hidden');
+    const visible = before.find(c => c.name === 'public');
+    assert.ok(hidden && visible);
+    expect(hidden.invocation).toEqual({ modelInvocable: false, userInvocable: false });
+    const away = path.join(root, 'away');
+    await rename(source, away);
+    expect((await scoped.list({})).candidates).toEqual([hidden]);
+    expect(await scoped.get(hidden, {})).toBeUndefined();
+    expect(await scoped.get(visible, {})).toBeUndefined();
+    await rename(away, source);
+    expect((await scoped.get(visible, {}))?.content).toContain('shared/skills/public');
+    await skill('.cursor/skills/private/SKILL.md');
+    await mkdir(path.join(source, 'skills/private'));
+    await link(path.join(root, '.cursor/skills/private/SKILL.md'), path.join(source, 'skills/private/SKILL.md'));
+    expect((await provider.list({})).candidates.map(c => c.name)).toEqual(['public']);
+});
 
 test('never overlays a different working project or a remote host with the initial project', async ({ onTestFinished }) => {
     const { root, skill, provider, dispose } = await fixture();
