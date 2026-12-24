@@ -6,6 +6,10 @@ All packages share the version in the [root manifest](../package.json). The [Git
 
 ## Set up GitHub Actions
 
+[PR validation](../.github/workflows/pr-validation.yml) checks the proposed merge and the head commit before installing dependencies. The [shared build](../.github/workflows/build-packages.yml) runs source analysis in parallel with the build and tests. Packaging downloads the tested `lib/` outputs only after both jobs pass. Archives are transferred as `packages-<run_id>-<run_attempt>`. Validation grants no write permissions to PR code.
+
+Transition only: the legacy job publishing from PR code is disabled. Do not deploy intermediate commits before publication and cleanup are replaced.
+
 Enable GitHub Actions and allow the workflow to create and update the required tags and releases. Release notes do not require CI permission to write to branches or create PRs.
 
 Preview releases from internal branches use repository write access, so allow only trusted contributors to push to those branches. Preview cleanup runs code from `main`. If the workflow is not on `main` during the transition or repository policy blocks cleanup, manually remove only the preview release and tag for the closed or retargeted PR. If tagging a commit that changes workflow files fails with `403`, check the [GitHub token restrictions](https://github.com/orgs/community/discussions/116660).
@@ -13,7 +17,7 @@ Preview releases from internal branches use repository write access, so allow on
 ## Preview a branch
 
 1. Push a `feature/` or `bugfix/` branch to this repository and open a PR into `main`. Do not bump the version just for a preview. PRs from forks and branches in other categories do not get a preview release.
-2. Wait for the [PR check](https://github.com/BlindGazer/DSH/actions/workflows/release-tags.yml) to pass. The preview tag is `<name>-v<version>`. CI removes `feature/` or `bugfix/`, then a leading `dsh-<number>-` task ID, case-insensitively. For example, `feature/dsh-8-improve-usability` with root version `1.0.3` yields `improve-usability-v1.0.3`. Include a name after the task ID. Names without a task ID stay unchanged. The archive is named `<slug>.tgz`, where `slug` is the package directory name.
+2. Wait for the [PR check](https://github.com/BlindGazer/DSH/actions/workflows/pr-validation.yml) to pass. The preview tag is `<name>-v<version>`. CI removes `feature/` or `bugfix/`, then a leading `dsh-<number>-` task ID, case-insensitively. For example, `feature/dsh-8-improve-usability` with root version `1.0.3` yields `improve-usability-v1.0.3`. Include a name after the task ID. Names without a task ID stay unchanged. The archive is named `<slug>.tgz`, where `slug` is the package directory name.
 3. Copy the archive URL from the `Publish packages for the verified PR commit` step log in the `preview` job. After a new commit passes checks, CI updates the archives and notes from that SHA, keeping the same URLs as long as the version in the tag stays the same. The same log shows the SHA. Failed checks leave the previous build and notes available, and a late run for an outdated commit cannot overwrite the new preview. Replacing an archive does not update an installed plugin. CI removes the preview release and tag when the PR closes or is retargeted away from `main`. Do not use preview URLs for long-term installs.
 
 Migrating a preview whose tag includes a task ID changes the URL once. CI removes the old release and tag for that PR only after verifying the new publication or during PR cleanup. If another PR or a manual tag already uses the name, publication stops without overwriting it. Use a distinct branch name after the task ID.

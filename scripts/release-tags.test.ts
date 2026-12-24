@@ -307,27 +307,10 @@ describe('release notes from Git', () => {
     });
 });
 
-describe('release workflow', () => {
-    const source = readFileSync(workflow, 'utf8');
-
-    test('validates the proposed merge and PR head before installing dependencies', () => {
-        const verify = source.split(/^ {2}preview:/m)[0] ?? '';
-        expect(verify).toMatch(/HEAD_SHA: \$\{\{ github\.event\.pull_request\.head\.sha \}\}/);
-        expect(verify).toMatch(
-            /check-stable "\$BASE_SHA" "\$GITHUB_SHA"\s+[^\n]+check-notes "\$GITHUB_SHA"\s+[^\n]+check-notes "\$HEAD_SHA"[\s\S]*?git checkout --detach "\$HEAD_SHA"[\s\S]*?^ +- run: pnpm install --frozen-lockfile$/m
-        );
-    });
-
-    test('publishes from the checked out event SHA in each job', () => {
-        const [, preview = ''] = source.split(/^ {2}preview:/m);
-        const [, stable = ''] = source.split(/^ {2}stable:/m);
-        const publishPreview = preview.split(/^ {2}cleanup-preview:/m)[0];
-        expect(publishPreview).toMatch(/ref: \$\{\{ github\.event\.pull_request\.head\.sha \}\}/);
-        expect(publishPreview).toMatch(/VERIFIED_HEAD: \$\{\{ github\.event\.pull_request\.head\.sha \}\}/);
-        expect(publishPreview).toContain('preview-versioned "$PR_NUMBER" "$GITHUB_REPOSITORY" "$VERIFIED_HEAD"');
-        expect(stable).toMatch(/ref: \$\{\{ github\.sha \}\}/);
-        expect(stable).toContain('stable "$BEFORE" "$GITHUB_SHA"');
-    });
+test('legacy stable job publishes from the checked out event SHA', () => {
+    const [, stable = ''] = readFileSync(workflow, 'utf8').split(/^ {2}stable:/m);
+    expect(stable).toMatch(/ref: \$\{\{ github\.sha \}\}/);
+    expect(stable).toContain('stable "$BEFORE" "$GITHUB_SHA"');
 });
 
 describe('publication', () => {

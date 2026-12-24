@@ -1,0 +1,49 @@
+name: Проверка изменений PR
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize, edited]
+
+permissions:
+  contents: read
+
+jobs:
+  metadata:
+    name: Проверка заметок и версий
+    runs-on: ubuntu-latest
+    env:
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - name: Получить предлагаемое слияние и обоих родителей
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Установить Node.js 26
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26.x'
+          check-latest: true
+          package-manager-cache: false
+      - name: Проверить версии предлагаемого слияния
+        run: |
+          node scripts/release-tags.ts check-stable "$BASE_SHA" "$GITHUB_SHA"
+          node scripts/version-sync.ts --check
+      - name: Проверить заметки слияния и исходного коммита
+        run: |
+          node scripts/release-tags.ts check-notes "$GITHUB_SHA"
+          node scripts/release-tags.ts check-notes "$HEAD_SHA"
+      - name: Проверить согласованность версий в коммите PR
+        run: |
+          git checkout --detach "$HEAD_SHA"
+          node scripts/version-sync.ts --check
+
+  verify:
+    name: Проверка коммита PR
+    needs: metadata
+    uses: ./.github/workflows/build-packages.yml
+    with:
+      sha: ${{ github.event.pull_request.head.sha }}

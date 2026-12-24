@@ -53,19 +53,23 @@ function runRequiredCommand(name: string, args: string[]) {
 const violations = checkDirs.flatMap(dir => findSourceViolations(resolve(rootDir, dir)));
 for (const violation of violations) console.error(`[check] ${violation}`);
 
+// В Actions анализаторы запускаются отдельными шагами, но проверка исходников нужна и там.
+const sourceOnly = process.argv[2] === '--source-only';
 let failed = violations.length > 0;
 const tools: [string, string[]][] = [
     ['TypeScript', ['typecheck']],
     ['Lint', ['lint']]
 ];
 
-for (const [name, args] of tools) {
-    if (!runRequiredCommand(name, args)) failed = true;
+if (!sourceOnly) {
+    for (const [name, args] of tools) {
+        if (!runRequiredCommand(name, args)) failed = true;
+    }
 }
 
 if (failed) {
     console.error('[check] Required checks failed. See diagnostics above.');
     process.exitCode = 1;
 } else {
-    console.log('[check] Encoding, TypeScript, Oxlint, and Biome checks passed.');
+    console.log(sourceOnly ? '[check] Source files passed.' : '[check] Encoding, TypeScript, Oxlint, and Biome checks passed.');
 }
