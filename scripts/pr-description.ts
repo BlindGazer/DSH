@@ -9,7 +9,7 @@ export interface Pull {
     number: number;
     state: string;
     body: string | null;
-    head: { sha: string; repo: { full_name: string } | null };
+    head: { sha: string; ref: string; repo: { full_name: string } | null };
     base: { sha: string; ref: string; repo: { full_name: string } };
     labels: Label[];
     mergeable?: boolean | null;
@@ -180,16 +180,34 @@ export async function describePull(env: NodeJS.ProcessEnv, cwd = process.cwd()):
         return (await response.json()) as T;
     }
     const pull = `pulls/${number}`;
+    async function branch(name: string) {
+        if (!name || name.split('/').some(part => !part || part === '.' || part === '..')) throw new Error('Не указана ветка PR');
+        const ref = await api<{ ref: string; object: { type: string; sha: string } }>(
+            `git/ref/heads/${name.split('/').map(encodeURIComponent).join('/')}`
+        );
+        if (ref.ref !== `refs/heads/${name}` || ref.object.type !== 'commit' || !/^[a-f0-9]{40}$/.test(ref.object.sha))
+            throw new Error('Не подтверждена ссылка ветки');
+        return ref.object.sha;
+    }
     await syncDescription(repository, number, head, {
         read: async () => {
             for (let i = 0; i < 3; i++) {
+                // GET PR и пробное слияние могут согласованно отставать от ссылки main.
+                // Само описание читаем последним, чтобы не расширять окно до PATCH.
+                const source = event.pull_request.head.ref;
+                const [main, tip] = await Promise.all([branch('main'), branch(source)]);
                 const pr = await api<Pull>(pull);
                 if (!internalPull(pr, repository, number, head)) return pr;
-                if (pr.mergeable === false) throw new Error('Разрешите конфликт слияния PR перед обновлением описания');
-                if (pr.mergeable === true && pr.merge_commit_sha) return pr;
+                if (pr.head.ref !== source || tip !== head) throw new Error('Исходная ветка PR изменилась. Дождитесь актуального запуска');
+                if (pr.base.sha === main) {
+                    if (pr.mergeable === false) throw new Error('Разрешите конфликт слияния PR перед обновлением описания');
+                    if (pr.mergeable === true && pr.merge_commit_sha) return pr;
+                }
                 if (i < 2) await delay(1000);
             }
-            throw new Error('GitHub не подтвердил SHA предлагаемого слияния. Проверьте конфликты и повторите запуск');
+            throw new Error(
+                'GitHub не подтвердил актуальную базу main и SHA предлагаемого слияния. Проверьте конфликты и повторите запуск'
+            );
         },
         render: async (pr, skip) => {
             const merge = fetchMerge(number, token, cwd);

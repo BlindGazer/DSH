@@ -2,7 +2,7 @@ import { describe, expect, test, vi } from 'vitest';
 import { type Pull, syncDescription } from './pr-description.ts';
 
 const repository = 'owner/project';
-const head = { sha: 'a'.repeat(40), repo: { full_name: repository } };
+const head = { sha: 'a'.repeat(40), ref: 'feature/one', repo: { full_name: repository } };
 const base = { sha: 'b'.repeat(40), ref: 'main', repo: { full_name: repository } };
 const notes = '## Русский\n\n### Hub\n- Новое\n\n## English\n\n### Hub\n- New';
 const block = (text: string) => `<!-- dsh-notes:start -->\n${text}\n<!-- dsh-notes:end -->`;

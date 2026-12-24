@@ -3,8 +3,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { checkWorkflowAccess, GitHub, type Release } from './github-release.ts';
-import { fetchMerge, internalPull, type RunList } from './pr-description.ts';
-import { currentPreview, type JobResult, type PreviewPull, type PreviewRun, verifiedJobs } from './preview-run.ts';
+import { fetchMerge, internalPull, type Pull, type RunList } from './pr-description.ts';
+import { currentPreview, type JobResult, type PreviewRun, verifiedJobs } from './preview-run.ts';
 import { putPreview } from './preview-state.ts';
 import { checkedArchives } from './release-archives.ts';
 import { MergeParentsChanged, releaseNotes } from './release-notes.ts';
@@ -32,7 +32,7 @@ export async function publish(
 
     async function readCurrent() {
         const live = await api.request<PreviewRun>(`actions/runs/${run.id}`);
-        const pr = await api.request<PreviewPull>(`pulls/${number}`);
+        const pr = await api.request<Pull>(`pulls/${number}`);
         const current = await currentPreview(api.repository, run, live, pr, (created, page) =>
             api.request<RunList>(
                 `actions/workflows/pr-validation.yml/runs?event=pull_request&per_page=100&page=${page}&created=${encodeURIComponent(`>=${created}`)}`
@@ -47,7 +47,7 @@ export async function publish(
         const head = await api.request<{ ref: string; object: { sha: string; type: string } }>(`git/ref/heads/${branch}`);
         if (head.ref !== `refs/heads/${pr.head.ref}` || head.object.type !== 'commit' || head.object.sha !== run.head_sha)
             throw new Error('Ветка PR изменилась');
-        const latest = await api.request<PreviewPull>(`pulls/${number}`);
+        const latest = await api.request<Pull>(`pulls/${number}`);
         if (
             !internalPull(latest, api.repository, pr.number, run.head_sha) ||
             latest.head.ref !== pr.head.ref ||

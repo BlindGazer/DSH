@@ -43,6 +43,14 @@ function refPath(name: string): string {
     return name.split('/').map(encodeURIComponent).join('/');
 }
 
+function legacyName(name: string) {
+    if (!validRef(name)) return false;
+    for (const marker of name.matchAll(/-v(?=\d+\.)/g)) {
+        if (validRef(name.slice(0, marker.index)) && version.test(name.slice(marker.index + 2))) return true;
+    }
+    return false;
+}
+
 function ownsPreview(release: Release, name: string, owner: string): boolean {
     return (
         Number.isSafeInteger(release.id) &&
@@ -115,8 +123,6 @@ export function cleanupPreview(number: string, repository: string, publishedHead
     if (!initial) return;
     const { state, head, base } = initial;
     const owner = `DSH preview PR #${number}`;
-    const original = head.ref.slice(head.ref.indexOf('/') + 1);
-    const stem = original.replace(/^dsh-\d+(?:-|$)/i, '');
 
     function releases(name: string): Release[] {
         // Список включает черновики, не всегда доступные в запросе по тегу.
@@ -144,32 +150,29 @@ export function cleanupPreview(number: string, repository: string, publishedHead
         return ref.ref === tag.ref && ref.object.type === 'tag' && ref.object.sha === tag.object.sha;
     }
 
-    // Старые теги встречаются как с номером задачи, так и без него.
-    for (const prefix of new Set([original, stem])) {
-        if (!validRef(prefix)) continue;
-        const refs = api<Ref[]>(`git/matching-refs/tags/${refPath(prefix)}-v`);
-        for (const tag of refs) {
-            const start = `refs/tags/${prefix}-v`;
-            if (!tag.ref.startsWith(start) || !version.test(tag.ref.slice(start.length))) continue;
-            if (tag.object.type !== 'tag' || !fullSha(tag.object.sha)) continue;
-            const name = tag.ref.slice('refs/tags/'.length);
-            const annotation = api<{ sha: string; tag: string; message: string }>(`git/tags/${tag.object.sha}`);
-            if (annotation.sha !== tag.object.sha || annotation.tag !== name || annotation.message.replace(/\r?\n$/, '') !== owner)
-                continue;
+    // Текущее имя ветки не доказывает имя старого тега. Отбираем только прежний
+    // формат, а владельца определяем по аннотации и самому выпуску, не по префиксу.
+    const refs = api<Ref[]>('git/matching-refs/tags/');
+    for (const tag of refs) {
+        if (!tag.ref.startsWith('refs/tags/')) continue;
+        if (tag.object.type !== 'tag' || !fullSha(tag.object.sha)) continue;
+        const name = tag.ref.slice('refs/tags/'.length);
+        if (!legacyName(name)) continue;
+        const annotation = api<{ sha: string; tag: string; message: string }>(`git/tags/${tag.object.sha}`);
+        if (annotation.sha !== tag.object.sha || annotation.tag !== name || annotation.message.replace(/\r?\n$/, '') !== owner) continue;
 
-            const matches = releases(name);
-            if (matches.length > 1) continue;
-            const [release] = matches;
-            if (release) {
-                if (!ownsPreview(release, name, owner) || !current(tag)) continue;
-                const latest = api<Release>(`releases/${release.id}`);
-                if (latest.id !== release.id || !ownsPreview(latest, name, owner)) continue;
-                github(`releases/${release.id}`, '-X', 'DELETE');
-            }
-            // DELETE не условный: заново проверяем выпуски, PR и точную ссылку перед удалением тега.
-            if (releases(name).length || !current(tag)) continue;
-            github(`git/refs/tags/${refPath(name)}`, '-X', 'DELETE');
-            console.log(`Удалён предварительный тег ${name}`);
+        const matches = releases(name);
+        if (matches.length > 1) continue;
+        const [release] = matches;
+        if (release) {
+            if (!ownsPreview(release, name, owner)) continue;
+            const latest = api<Release>(`releases/${release.id}`);
+            if (latest.id !== release.id || !ownsPreview(latest, name, owner) || !current(tag)) continue;
+            github(`releases/${release.id}`, '-X', 'DELETE');
         }
+        // DELETE не условный: заново проверяем выпуски, PR и точную ссылку перед удалением тега.
+        if (releases(name).length || !current(tag)) continue;
+        github(`git/refs/tags/${refPath(name)}`, '-X', 'DELETE');
+        console.log(`Удалён предварительный тег ${name}`);
     }
 }

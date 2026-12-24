@@ -82,6 +82,18 @@ function fakeGithub() {
 }
 
 describe('Очистка прежних имён Pre-release', () => {
+    test('после переименования ветки находит прежние имена только по доказанному владельцу', () => {
+        const { pr, refs, releases, writes, add } = fakeGithub();
+        pr.head.ref = 'bugfix/new-name';
+        add(legacy);
+        releases.set(2, { ...release, id: 2, tag_name: legacy, body: owner });
+        add('older-v2.0.10', 'DSH preview PR #10');
+        add('2.0.10');
+        add('pr-1');
+        cleanupPreview('1', repository);
+        expect(writes.toSorted()).toEqual([...deletion, 'releases/2', `git/refs/tags/${legacy}`].toSorted());
+        expect([...refs.keys()]).toEqual(['older-v2.0.10', '2.0.10', 'pr-1']);
+    });
     test('при закрытии удаляет оба формата своих тегов после выпусков, повторная очистка ничего не меняет', () => {
         const { refs, releases, writes, add } = fakeGithub();
         add(legacy);
@@ -89,7 +101,7 @@ describe('Очистка прежних имён Pre-release', () => {
         cleanupPreview('1', repository);
         expect([...refs]).toEqual([]);
         expect([...releases]).toEqual([]);
-        const expected = ['releases/2', `git/refs/tags/${legacy}`, ...deletion];
+        const expected = [...deletion, 'releases/2', `git/refs/tags/${legacy}`];
         expect(writes).toEqual(expected);
         cleanupPreview('1', repository);
         expect(writes).toEqual(expected);
@@ -212,6 +224,15 @@ describe('Очистка прежних имён Pre-release', () => {
             expect(writes).toEqual([]);
         }
     );
+
+    test('не удаляет прежний выпуск, если PR переоткрыт во время чтения по ID', () => {
+        const { pr, before, writes } = fakeGithub();
+        before.mockImplementation(path => {
+            if (path === 'releases/1') pr.state = 'open';
+        });
+        cleanupPreview('1', repository);
+        expect(writes).toEqual([]);
+    });
 
     test.each(['переоткрытие', 'новый выпуск', 'замена тега', 'сдвиг ветки'])('после удаления выпуска сохраняет тег: %s', reason => {
         const { pr, branch, refs, releases, writes, before } = fakeGithub();

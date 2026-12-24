@@ -36,6 +36,8 @@ Allow only trusted contributors to push to internal branches. Publication and cl
 
 If uploading fails after the previous version has been removed, the URL stays unavailable until a successful retry. If GitHub omits the digest, the publisher downloads the asset and compares its bytes. Archives must contain regular npm files in ustar format without extended headers: up to 16 MiB per `.tgz`, 32 MiB uncompressed and 4,096 entries.
 
+For legacy names of the form `<name>-v<version>`, cleanup looks through tag refs instead of guessing the name from the current branch. Deletion requires the exact owner annotation and, if a release exists, its own marker for the same PR. If access is denied or ownership is unclear, reconcile leftovers with the owner rather than deleting by name alone.
+
 ## Publish a stable version
 
 Do not bump the branch version. `pnpm version:sync --check` checks local manifests for consistency without writing. PR labels at merge determine the release type, not commit messages or the local version. For example, starting from the last confirmed stable release `1.1.2`:
@@ -66,6 +68,8 @@ The [queue processor](../.github/workflows/release-queue.yml) follows updates fr
 1. **Missing source event.** Find the first affected range and PR in the Actions log. Rerun the entire original closing workflow. Absence does not prove a direct push. If the original run is unavailable, an administrator must verify both boundaries, the direct owner and **all labels at merge time** from preserved evidence. Current labels are insufficient. Do not guess missing data.
 2. **Confirmed manual reconciliation.** In Actions → «Стабильный выпуск» → Run workflow, select `main` and provide `recovery` on one line, replacing placeholders with verified values: `{"number":42,"before":"<40 hex>","after":"<40 hex>","labels":["release:minor"],"reason":"Archived closing event, record 42"}`. Use `[]` if there were no labels. Do not include secrets: the journal records the reason and reviewer. Existing event data cannot be overridden.
 3. **Registered event, failed operation.** Fix the cause and run the same workflow on `main` with **empty** `recovery`, without merging again. Check the recorded number, snapshot, annotated tag and hashes. A finished release is verified without a rebuild. For a partial draft the rebuilt archives must be byte-identical; only missing files are uploaded. Stop and agree on recovery with the owner if a foreign tag, corrupted data or persistent failure blocks progress. Never move the tag, delete the ledger or manually increment the version.
+
+If publication succeeded but the job stopped before passing `more`, replaying the publisher confirms that same snapshot and signals any following merges. If run artifacts are unavailable, use an empty continuation.
 
 After an [HTTP 502 upload failure](https://docs.github.com/en/rest/releases/assets#upload-a-release-asset), GitHub may leave an empty `starter` entry. On retry the workflow removes only a single such entry in a verified draft after rechecking its ID, expected name, zero size and absent digest. It never deletes uploaded files. Unexplained data requires manual reconciliation.
 
@@ -113,7 +117,7 @@ The generator sorts paths in ASCII order. Within each language it groups identic
 
 ### PR description
 
-Do not use the reserved `<!-- dsh-notes:` prefix in manual text, even in code samples. Close code fences before the notes. If GitHub is still computing a test merge, the job retries a limited number of times. Resolve merge conflicts first; if the delay is temporary, rerun the latest check.
+Do not use the reserved `<!-- dsh-notes:` prefix in manual text, even in code samples. Close code fences before the notes. If the PR base lags behind `main` or GitHub is still computing a test merge, the job retries a limited number of times. A persistent mismatch leaves the description unchanged. Resolve merge conflicts first; if the delay is temporary, rerun the latest description update.
 
 The trusted `pull_request_target` job checks notes from Git objects without checking out PR code or waiting for the build. Forks receive validation only. On an internal PR, the generated block is appended between `<!-- dsh-notes:start -->` and `<!-- dsh-notes:end -->`. Keep manual text outside the block. With `release:skip` and no new notes, only the block is removed.
 

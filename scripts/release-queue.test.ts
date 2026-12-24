@@ -80,6 +80,21 @@ function fixture() {
 }
 
 describe('Журнал стабильных выпусков', () => {
+    test.each([true, false])('повтор публикации после открытия A и потери more до запуска B (done: %s)', async saved => {
+        const f = fixture();
+        for (const n of [4, 3, 1]) await f.deliver(n);
+        const a = required(await f.next()).plan;
+        await f.finish(a);
+        if (!saved) f.data.delete('done:1');
+        expect(await selectRelease(f.queue, a.snapshot)).toEqual({ plan: a, more: true, confirmed: true });
+        expect(f.data.get('done:1')).toBe(101);
+        expect(f.assigned).toEqual(['1.2.0']);
+        const b = required(await f.next()).plan;
+        expect(b.version).toBe('1.2.1');
+        await f.finish(b);
+        expect(await selectRelease(f.queue, b.snapshot)).toEqual({ plan: b, more: false, confirmed: true });
+        await expect(selectRelease(f.queue, sha(99))).rejects.toThrow(/сним/);
+    });
     test('при 125 закрытых позициях проверяет удалённо последнюю и явно повторённую, остальное сверяет по журналу', async () => {
         const f = fixture();
         f.queue.rows = Array.from({ length: 125 }, (_, i) => ({

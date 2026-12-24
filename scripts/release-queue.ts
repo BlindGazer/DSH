@@ -100,14 +100,16 @@ export async function selectRelease(
     queue: Queue,
     expectedSnapshot?: string,
     audit?: number
-): Promise<{ plan: StablePlan; more: boolean } | undefined> {
+): Promise<{ plan: StablePlan; more: boolean; confirmed?: true } | undefined> {
     const records = await queue.ledger.read();
     let previous: string | undefined;
     const merges = queue.rows.filter(row => row.activity_type !== 'push');
     const { owners, lastDone } = indexHistory(merges, records);
     for (const [index, row] of merges.entries()) {
         const saved = owners.get(row.after);
-        const archived = index < lastDone && saved !== undefined && saved !== audit;
+        const replay =
+            expectedSnapshot !== undefined && (records.get(`plan:${saved}`) as StablePlan | undefined)?.snapshot === expectedSnapshot;
+        const archived = index < lastDone && saved !== undefined && saved !== audit && !replay;
         const number = archived ? saved : await queue.owner(row);
         if (!number) throw new Error(`Не определён владелец main ${row.before}..${row.after}`);
         if (saved !== undefined && saved !== number) throw new Error(`Сменился владелец обновления main ${row.after}`);
@@ -156,6 +158,13 @@ export async function selectRelease(
                     if ((await queue.latest()) !== plan.version) throw new Error(`Не подтверждён последний выпуск ${plan.version}`);
                     await completeRelease(queue.ledger, plan, published);
                 }
+                // При потере выхода more повтор издателя подтверждает именно свой снимок.
+                // Назначать следующую версию может только новый проход планирования.
+                if (replay) {
+                    if (index === lastDone && (await queue.latest()) !== plan.version)
+                        throw new Error(`Последний выпуск не совпадает с журналом ${plan.version}`);
+                    return { plan, more: index + 1 < merges.length, confirmed: true };
+                }
                 previous = plan.version;
                 continue;
             }
@@ -168,6 +177,7 @@ export async function selectRelease(
         if (!assigned) await persist(queue.ledger, key, plan);
         return { plan, more: index + 1 < merges.length };
     }
+    if (expectedSnapshot) throw new Error(`В журнале нет снимка ${expectedSnapshot}`);
     if (previous && (await queue.latest()) !== previous) throw new Error(`Последний выпуск не совпадает с журналом ${previous}`);
     return undefined;
 }

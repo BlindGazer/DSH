@@ -105,13 +105,14 @@ async function main() {
     }
     if (!RUNNER_TEMP || plan.version !== VERSION || plan.snapshot !== SNAPSHOT || plan.after !== PARENT)
         throw new Error('Выпуск не соответствует плану сборки');
-    await publishStable(
-        api,
-        plan,
-        join(RUNNER_TEMP, 'stable-archives'),
-        (oid, version) => sendTag(repository, token, oid, version),
-        ledger
-    );
+    if (!selected.confirmed)
+        await publishStable(
+            api,
+            plan,
+            join(RUNNER_TEMP, 'stable-archives'),
+            (oid, version) => sendTag(repository, token, oid, version),
+            ledger
+        );
     appendFileSync(GITHUB_OUTPUT, `more=${more}\n`);
 }
 

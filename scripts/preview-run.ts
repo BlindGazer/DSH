@@ -1,10 +1,6 @@
 import { type DescriptionRun, internalPull, latestAttempt, type Pull, type RunList } from './pr-description.ts';
 import { labelDigest } from './release-version.ts';
 
-export interface PreviewPull extends Pull {
-    head: Pull['head'] & { ref: string };
-}
-
 export interface PreviewRun extends DescriptionRun {
     workflow_id: number;
     conclusion: string;
@@ -48,7 +44,7 @@ export async function currentPreview(
     repository: string,
     event: PreviewRun,
     live: PreviewRun,
-    pr: PreviewPull,
+    pr: Pull,
     list: (created: string, page: number) => Promise<RunList>
 ): Promise<boolean> {
     if (!internalPull(pr, repository, pr.number, event.head_sha) || !/^(?:feature|bugfix)\/.+/.test(pr.head.ref)) return false;
