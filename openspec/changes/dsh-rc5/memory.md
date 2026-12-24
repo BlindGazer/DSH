@@ -18,11 +18,11 @@
 - `[x] 1.3`: Updated five engines, release policy and bilingual docs. DSH app-boot evaluatePluginCompatibility rejected each frozen manifest for rc.4 and accepted it for rc.5 without exemptions. All 31 policy tests passed. Previous minimum checked against tag 1.1.2.
 - `[x] 2.1`: Captured first requests twice with a local LlmAdapter on isolated rc.5 Web, using built-in presets, same project and linked folder. Chat exposed only web_fetch, no plugin calls or hints; Standard exposed all four commands and the Router hint. A real addir_list call returned the linked path. No discrepancy or plugin edits.
 - `[x] 2.2`: pnpm fix, check, test (1142/1142), build and verify passed. Installed all five from directories in another clean rc.5 Web profile. After process restart, browser checks found all enabled and running. Router global settings, Workspace config, Proxy state, Hub account snapshot and Logger settings loaded successfully through their UIs. No real accounts or external model calls.
+- `[x] 2.3`: Independent review of 23f7c6f..1e3b124, requirements and captured requests found no issues. Reviewer reran pnpm fix, test (1142/1142) and build (7/7) with a clean working tree. No fixes required.
 
 ## 4. Current State and Open Tasks
-- **Status:** in-progress
-- **Open Tasks:**
-  - `[ ] 2.3`: Review and recheck.
+- **Status:** ready-for-review
+- **Open Tasks:** None. All six implementation tasks are complete.
 
 ## 5. Next Step for Resuming Agent
-- Obtain independent final review against the delta, rerun affected checks and review after any fixes.
+- Only after the owner opens a PR, compare the actual post-install Node.js and pnpm versions in GitHub Actions with the CI selections.
