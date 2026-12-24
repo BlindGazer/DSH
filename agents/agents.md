@@ -27,9 +27,8 @@ The agent's base role is defined by the active profile and system instructions; 
 
 ## Changelog
 
-- At the start of the first task on a new task branch, reset the tracked [changelog](/docs/changelog.md) once to the `## Русский` and `## English` headings. Do not reset the file on a later push or when resuming the task.
-- After verification, use [changelog-update](/agents/skills/changelog-update/SKILL.md) to edit the current release as a whole, not to append an item per task. The [PR check](/docs/Versioning_EN.md#changelog) requires at least one non-empty bullet per language before merge.
-- Normally one PR corresponds to one release. Combine notes from multiple PRs only at the owner's explicit request. CI reads the notes and never edits or clears them.
+- After verification, use [changelog-update](/agents/skills/changelog-update/SKILL.md) for one bilingual `docs/changes/<change-id>.md` per independent OpenSpec change. Never reset a shared changelog or edit, rename or delete notes already in `main`.
+- Combine PRs only at the owner's explicit request. Keep their files separate and review the [combined notes](/docs/Versioning_EN.md#changelog) in both languages. The PR merged directly into `main` determines the type of the single release. `release:skip` makes notes optional and skips the stable release, not PR checks.
 
 ## Language and reports
 

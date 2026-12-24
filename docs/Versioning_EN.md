@@ -2,13 +2,23 @@
 
 [Русский](Versioning.md)
 
-All packages share the version in the [root manifest](../package.json). The [GitHub Actions workflow](../.github/workflows/build-packages.yml) builds and verifies all packages, then hands off a separate `.tgz` for each for [GitHub Releases](https://github.com/BlindGazer/DSH/releases). Nothing is published to npm. `pnpm build` generates `lib/` for local installation; these files are not tracked in Git or included in PRs.
+In a working branch, all packages share the technical version in the [root manifest](../package.json). It does not predict the next release. To install locally, run `pnpm install --frozen-lockfile` and `pnpm build`, then select the [package directory](README_EN.md#dsh-desktop) containing the built `lib/`. Record `git rev-parse HEAD` as well: different builds may have the same number. Do not commit `lib/`. [GitHub Actions](../.github/workflows/build-packages.yml) prepares a separate `.tgz` for each package in [GitHub Releases](https://github.com/BlindGazer/DSH/releases). Nothing is published to npm.
+
+Before opening a PR, add a [note](#changelog). In a clean checkout run `pnpm install --frozen-lockfile`, `pnpm version:sync --check`, `pnpm check`, `pnpm build`, `pnpm test` and `pnpm verify` in order. Tests and release verification need fresh `lib/` output. For a combined PR, keep the files separate and review the combined translation. Choose the release type on the PR targeting `main`. Labels on nested PRs do not accumulate.
 
 ## Set up GitHub Actions
 
 [PR validation](../.github/workflows/pr-validation.yml) checks the proposed merge and the head commit before installing dependencies. The [shared build](../.github/workflows/build-packages.yml) runs source analysis in parallel with the build and tests. Packaging downloads the tested `lib/` outputs only after both jobs pass. Archives are transferred as `packages-<run_id>-<run_attempt>`. Validation grants no write permissions to PR code.
 
-Transition only: both the legacy job publishing from PR code and stable releases on `push` are disabled. Do not deploy intermediate commits.
+### First run and rollback
+
+1. With the owner's approval, use a separate repository to verify the default branch `main`, an existing stable Release with a numeric tag without `v`, and the labels `release:minor`, `release:major`, `release:skip`. If there is no initial Release, do not guess a starting version. Stop legacy publication on `push` before the first merge. Never run both publishers together.
+2. Protect `main` without granting direct write exceptions. Trusted jobs use `contents: write` for the service ledger, tags and releases, not to update `main`. The permission is not path-scoped: check branch and tag rules and restrict workflow edits. Do not grant write permissions or secrets to forks. Do not enable publication if the [ledger](#queue-and-recovery) cannot be protected or the constraints below cannot be met.
+3. Land the workflows through an approved PR. Do not assume they will process their own rollout. Before the next merge, record the verified post-rollout `main` SHA as the [starting boundary](#verify-the-merge-result). A run without `DSH_RELEASE_BASE_SHA` stops. After configuration, request an empty continuation on `main`: an unchanged base must produce no new releases. If the rollout itself needs to be released, agree on that separately before selecting the boundary.
+4. Use a test PR to confirm actual `pull_request` check names: `Проверка заметок и версий`, then `Проверка коммита PR` with `Анализ исходников`, `Сборка и тестирование` and `Упаковка проверенных пакетов`. The packaging suffix contains a changing label hash. Do not require a name with a specific hash. Verify that failure of each job blocks the merge even after a label change and a successful `pull_request_target`: a skipped job can count as successful. If the complete workflow cannot be required, agree on a separate fixed-name final check before rollout. Do not substitute publication or description edits for validation.
+5. Check the first release as described below and replay it without new writes. To roll back, pause merges and publication, then wait for active jobs to stop. Reconcile and preserve the ledger, tags, drafts, archives and starting boundary. Keep required checks working for the rollback PR: agree on any name changes and verify replacements before retiring previous checks. Restore code via PR without automatically reactivating legacy publication. Do not release PR #8 retroactively or remove its tags without a separate decision.
+
+If `main` requires a [GitHub merge queue](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks#status-checks-with-github-actions-and-a-merge-queue), stop: this workflow does not handle `merge_group`. This is separate from the release queue. Keep protection in place and agree on event support and merge ownership checks before rollout.
 
 For internal PR descriptions, allow the trusted job to read contents and Actions runs and edit pull requests (`pull-requests: write`). No branch write access is needed. Before rollout, use a separate repository to check that `main` is the default branch, policy allows these permissions and GitHub returns the run name, number and attempt. The trusted job is unavailable until the workflow lands on the default branch.
 
@@ -43,7 +53,9 @@ Other labels do not affect the version. For combined changes, select one label f
 
 The [stable release workflow](../.github/workflows/release.yml) has no `push` trigger. Closing without merging does not start a build. Before enabling it, the owner must verify with real events in a separate repository that [activity on `main`](https://docs.github.com/en/rest/repos/repos#list-repository-activities) distinguishes `push` from `pr_merge` and the [commit lookup](https://docs.github.com/en/rest/commits/commits#list-pull-requests-associated-with-a-commit) returns the single PR that introduced the final commit to the default branch. Compare its number and `merge_commit_sha` with the closing event. For merge, squash and rebase, compare `before..after` with the actual branch update. Do not count PR commits to derive this range. Three nested PRs merged through one umbrella PR must have one owner. A direct push indirectly closing PRs must have none. Stop on ambiguity.
 
-Only after verification, set the Actions variable `DSH_RELEASE_BASE_SHA` to the full `main` SHA immediately before the first update to process. Do not backdate it to release PR 8. Checks, build and packaging reproduce one SHA in separate checkouts. After success inspect `git rev-list --parents -1 1.2.0` and `git diff 1.2.0^ 1.2.0`: the sole parent must be `after`, and only root and package `version` fields may change. The publisher sends only an annotated tag with archive SHA-256 hashes, without updating branches. Verify the full package set, every embedded version and the RU/EN notes. Publication requires `contents: write` and permission to create numeric tags. If workflows have since changed on `main`, check the `Workflows: write` limitation above.
+Only after verification, set the Actions variable `DSH_RELEASE_BASE_SHA` to the full `main` SHA immediately before the first update to process. Do not backdate it to release PR 8. Checks, build and packaging reproduce one SHA in separate checkouts. The publisher sends only an annotated tag with archive SHA-256 hashes, without updating working branches. Publication requires `contents: write` and permission to create numeric tags. If workflows have since changed on `main`, check the `Workflows: write` limitation above.
+
+After publication, substitute the actual release number for `1.2.0`. In a verification clone, run `git fetch origin tag 1.2.0`, `git rev-list --parents -1 1.2.0`, `git diff 1.2.0~1 1.2.0`. The sole parent must be `after`, and only root and package `version` fields may change. Verify the full package set, every embedded version and the RU/EN notes.
 
 ### Queue and recovery
 
@@ -57,7 +69,9 @@ The [queue processor](../.github/workflows/release-queue.yml) follows updates fr
 
 After an [HTTP 502 upload failure](https://docs.github.com/en/rest/releases/assets#upload-a-release-asset), GitHub may leave an empty `starter` entry. On retry the workflow removes only a single such entry in a verified draft after rechecking its ID, expected name, zero size and absent digest. It never deletes uploaded files. Unexplained data requires manual reconciliation.
 
-REST checks and writes are not atomic. Avoid concurrent manual publication. Each pass compares the full history against the protected ledger. It rechecks the last completed release, any explicitly replayed PR and the pending item remotely. To audit an older release, rerun its original workflow. Monitor [API limits](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api), activity history availability and the 4 MiB journal limit. Before reaching any limit agree on a verified new boundary and journal preservation. Changing the variable alone is not recovery.
+An empty continuation compares the full history against the protected ledger but remotely audits only the last completed release and the pending item. To check an older PR, rerun its original workflow if [still available](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs) (within 30 days, at most 50 reruns). Otherwise manually check the assignment and release ID against the ledger, tag annotation and parent, body and SHA-256 of downloaded archives without writing anything.
+
+REST checks and writes are not atomic. Avoid concurrent manual publication. Monitor [API limits](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api), activity history availability and the 4 MiB journal limit. Before reaching any limit agree on a verified new boundary and journal preservation. Changing the variable alone is not recovery.
 
 ## Changelog
 
@@ -71,7 +85,7 @@ Write text rather than nested Markdown blocks. Use inline links and backticks fo
 ## Русский
 
 ### Совместимость
-- Минимальная поддерживаемая версия DSH повышена с `0.2.2-rc.5` до `0.3.0-rc.2`.
+- Для установки плагинов требуется DSH `>=0.3.0-rc.5`.
 
 ### Workspace Manager — защита каталогов
 - В подключённых каталогах только для чтения инструменты `edit` и `apply_patch` блокируются независимо от Agents Router.
@@ -83,7 +97,7 @@ Write text rather than nested Markdown blocks. Use inline links and backticks fo
 ## English
 
 ### Compatibility
-- The minimum supported DSH version has been raised from `0.2.2-rc.5` to `0.3.0-rc.2`.
+- Installing the plugins requires DSH `>=0.3.0-rc.5`.
 
 ### Workspace Manager — Directory Protection
 - Linked read-only directories now block `edit` and `apply_patch` independently of Agents Router.
@@ -101,7 +115,9 @@ The generator sorts paths in ASCII order. Within each language it groups identic
 
 Do not use the reserved `<!-- dsh-notes:` prefix in manual text, even in code samples. Close code fences before the notes. If GitHub is still computing a test merge, the job retries a limited number of times. Resolve merge conflicts first; if the delay is temporary, rerun the latest check.
 
-The trusted `pull_request_target` job checks notes from Git objects without checking out PR code or waiting for the build. Forks receive validation only. On an internal PR, the generated block is appended between `<!-- dsh-notes:start -->` and `<!-- dsh-notes:end -->`. Keep manual text outside the block. With `release:skip` and no new notes, only the block is removed. If the boundaries are damaged, restore a single pair in the order shown, remove extra occurrences of `<!-- dsh-notes:` and rerun validation.
+The trusted `pull_request_target` job checks notes from Git objects without checking out PR code or waiting for the build. Forks receive validation only. On an internal PR, the generated block is appended between `<!-- dsh-notes:start -->` and `<!-- dsh-notes:end -->`. Keep manual text outside the block. With `release:skip` and no new notes, only the block is removed.
+
+For damaged boundaries, save a copy of the description. Keep one pair in the order shown, each marker on its own unindented line outside quotes, lists and code. Move manual text outside the pair and remove stray markers. After saving, wait for `PR #N: pull_request_target` for that PR. If needed, rerun its latest applicable attempt, not `PR #N: pull_request`, which skips the description job.
 
 Writes are serialized per PR. Before writing, the job checks the current attempt, PR state, labels, SHAs and latest body. Its own edit using the built-in token does not trigger a loop. **Wait for the block to update before editing manually:** GitHub [does not guarantee conditional writes](https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api#use-conditional-requests) for [PR updates](https://docs.github.com/en/rest/pulls/pulls#update-a-pull-request). A save between the final read and `PATCH` can be lost even if the response matches. In that case, recover the text from the PR edit history.
 
@@ -112,13 +128,13 @@ Use the `.tgz` from the release's **Assets**. GitHub's **Source code** archives 
 | What to install | Example URL for Router |
 | --- | --- |
 | Latest stable release | `https://github.com/BlindGazer/DSH/releases/latest/download/dsh-agents-router.tgz` |
-| Specific stable release or rollback | `https://github.com/BlindGazer/DSH/releases/download/1.0.1/dsh-agents-router.tgz` |
-| Latest published build from the `feature/versions-support` PR for `1.0.1` | `https://github.com/BlindGazer/DSH/releases/download/versions-support-v1.0.1/dsh-agents-router.tgz` |
+| Specific stable release or rollback | `https://github.com/BlindGazer/DSH/releases/download/1.1.2/dsh-agents-router.tgz` |
+| Latest published build of an open PR (example number: 8) | `https://github.com/BlindGazer/DSH/releases/download/pr-8/dsh-agents-router.tgz` |
 
-`latest` selects the latest stable release at install time but does not enable automatic updates. For a specific version or a preview, copy the actual URL from the release or the `preview` job log for the PR.
+`latest` selects the latest stable release at install time but does not enable automatic updates. URLs illustrate the format, not the availability of any particular build. Copy the actual URL from the release or the final step of [preview publication](../.github/workflows/pr-preview.yml). It stays the same until the PR closes or changes base. After installation, compare the package version with the intended attempt. To roll back, install a compatible stable release by its exact URL.
 
 In DSH Desktop, open **Plugins** > **Add plugin**, paste the full URL without quotes, select **Install**, and then select **Enable now**. Restart if DSH prompts you. Example for the separate `web` CLI profile:
 
 ```powershell
-dsh plugin --profile web add 'https://github.com/BlindGazer/DSH/releases/download/1.0.1/dsh-agents-router.tgz'
+dsh plugin --profile web add 'https://github.com/BlindGazer/DSH/releases/download/1.1.2/dsh-agents-router.tgz'
 ```
