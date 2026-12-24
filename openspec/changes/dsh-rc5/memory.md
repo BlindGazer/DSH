@@ -16,13 +16,13 @@
 - `[x] 1.1`: Checked all four Node selectors and pnpm latest-12 (12.x alone keeps the action bootstrap). Local frozen install kept Node 26.15.1, pnpm 12.30.1 and lockfile unchanged. All 49 release workflow tests passed.
 - `[x] 1.2`: Updated SDK ranges and lockfile, removed two nested pnpm pins. Clean frozen install: one physical copy each of 40 rc.5 SDK packages, Cordis 4.2.1 and Schemastery 3.20.1. Both plugins resolve the same exact dsh-fs peer. All seven packages use pnpm 12.30.1.
 - `[x] 1.3`: Updated five engines, release policy and bilingual docs. DSH app-boot evaluatePluginCompatibility rejected each frozen manifest for rc.4 and accepted it for rc.5 without exemptions. All 31 policy tests passed. Previous minimum checked against tag 1.1.2.
+- `[x] 2.1`: Captured first requests twice with a local LlmAdapter on isolated rc.5 Web, using built-in presets, same project and linked folder. Chat exposed only web_fetch, no plugin calls or hints; Standard exposed all four commands and the Router hint. A real addir_list call returned the linked path. No discrepancy or plugin edits.
 
 ## 4. Current State and Open Tasks
 - **Status:** in-progress
 - **Open Tasks:**
-  - `[ ] 2.1`: Router and Workspace Manager mode checks.
   - `[ ] 2.2`: Build, tests and isolated install.
   - `[ ] 2.3`: Review and recheck.
 
 ## 5. Next Step for Resuming Agent
-- Capture the first model requests for Chat and Standard in an isolated rc.5 profile.
+- Run all five repository checks, then install all plugins from source directories into a fresh rc.5 Web profile, restart and verify.
