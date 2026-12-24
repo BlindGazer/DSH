@@ -53,6 +53,8 @@ Select **Install**. When installation finishes, select **Enable now**. If DSH as
 
 To install from a local checkout, first run `pnpm install` and `pnpm build` from the repository root. In the same **Package name or address** field, enter the absolute path to the package directory instead of the archive URL, for example `C:\git\DSH\packages\dsh-proxy-provider`. Select **Install**, then **Enable now**. If DSH asks you to restart, restart the app.
 
+When you install from a directory, the plugin keeps the version from its `package.json`. This local build version can match a release number even when the code differs. To identify the build you tested, record the commit SHA and note any uncommitted changes.
+
 ### CLI
 
 For a separate CLI-managed profile, use `dsh plugin`. In this example, `web` is the profile name:
@@ -65,15 +67,19 @@ The Desktop app manages the `desktop` profile; do not pass it to `dsh plugin`.
 
 ### Versions from GitHub
 
-For Router, the first URL selects the latest stable release, the second selects stable release `1.0.1`, and the third selects the latest successfully published build from the `feature/versions-support` PR for version `1.0.1`.
+These Agents Router URLs select the latest stable release (`latest`), a specific stable release (`1.1.2`), and the latest published preview for PR number `8` (`pr-8`), respectively. The numbers are examples. `latest` excludes previews and does not automatically update an installed plugin.
 
 ```text
 https://github.com/BlindGazer/DSH/releases/latest/download/dsh-agents-router.tgz
-https://github.com/BlindGazer/DSH/releases/download/1.0.1/dsh-agents-router.tgz
-https://github.com/BlindGazer/DSH/releases/download/versions-support-v1.0.1/dsh-agents-router.tgz
+https://github.com/BlindGazer/DSH/releases/download/1.1.2/dsh-agents-router.tgz
+https://github.com/BlindGazer/DSH/releases/download/pr-8/dsh-agents-router.tgz
 ```
 
-Paste the full URL into **Package name or address**. The last two URLs illustrate the format: copy the actual archive URL from the published release or the `preview` job log for the PR. `latest` does not select PR builds or enable automatic updates.
+Copy the archive URL from **Assets** on the release page and paste it into **Package name or address**. After the PR checks pass, you can also find the preview URL in the separate [Публикация Pre-release](https://github.com/BlindGazer/DSH/actions/workflows/pr-preview.yml) workflow. Open the **Публикация проверенных архивов PR** job log.
+
+The archive URL depends on the PR number and plugin name. It stays the same when the version changes from `1.1.3-pr.8.42.1` to `1.1.3-pr.8.42.2`. After installation, compare the version on **Plugins** with the one in the pre-release title.
+
+Downloads may be temporarily unavailable while the archive is being replaced. Automatic cleanup removes the pre-release when the PR closes or its target branch changes from `main` to another branch.
 
 Libraries are available under **Assets** in the stable release. Add them to a project, not to DSH.
 

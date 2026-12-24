@@ -1,0 +1,98 @@
+name: Проверка изменений PR
+run-name: 'PR #${{ github.event.number }}: ${{ github.event_name }}'
+
+on:
+  pull_request: &events
+    branches: [main]
+    types: [opened, reopened, synchronize, edited, labeled, unlabeled]
+  pull_request_target: *events
+
+permissions:
+  contents: read
+
+jobs:
+  metadata:
+    name: Проверка заметок и версий
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    outputs:
+      stable: ${{ steps.previous.outputs.stable }}
+      labels: ${{ steps.release.outputs.labels }}
+    env:
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - name: Получить номер опубликованного Release для Pre-release до получения кода PR
+        id: previous
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIEW: >-
+            ${{ github.event.pull_request.head.repo.full_name == github.repository &&
+                (startsWith(github.head_ref, 'feature/') || startsWith(github.head_ref, 'bugfix/')) }}
+        run: |
+          if [[ "$PREVIEW" == true ]]; then
+            tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq '.tag_name')
+            [[ "$tag" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+            echo "stable=$tag" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Получить предлагаемое слияние и обоих родителей
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - &node
+        name: Установить Node.js 26
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26.x'
+          check-latest: true
+          package-manager-cache: false
+      - name: Определить тип выпуска и проверить конфликт меток
+        id: release
+        run: node scripts/release-version.ts
+      - name: Проверить версии предлагаемого слияния
+        run: node scripts/version-sync.ts --check
+      - name: Проверить заметки слияния и исходного коммита
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          RELEASE_TYPE: ${{ steps.release.outputs.type }}
+        run: node scripts/release-notes.ts "$BASE_SHA" "$GITHUB_SHA" "$HEAD_SHA" "$RELEASE_TYPE"
+      - name: Проверить согласованность версий в коммите PR
+        run: |
+          git checkout --detach "$HEAD_SHA"
+          node scripts/version-sync.ts --check
+
+  verify:
+    name: Проверка коммита PR
+    if: github.event_name == 'pull_request'
+    needs: metadata
+    uses: ./.github/workflows/build-packages.yml
+    with:
+      sha: ${{ github.event.pull_request.head.sha }}
+      stable: ${{ needs.metadata.outputs.stable }}
+      labels: ${{ needs.metadata.outputs.labels }}
+
+  description:
+    name: Обновление описания внутреннего PR
+    if: >-
+      github.event_name == 'pull_request_target' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: write
+    concurrency:
+      group: pr-description-${{ github.event.number }}
+      queue: max
+    steps:
+      - name: Получить доверенный код основной ветки
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - *node
+      - name: Проверить актуальные заметки и обновить только их блок
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/pr-description.ts

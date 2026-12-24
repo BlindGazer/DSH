@@ -1,0 +1,155 @@
+name: Проверка и сборка пакетов
+
+on:
+  workflow_call:
+    inputs:
+      sha:
+        type: string
+        required: true
+      stable:
+        type: string
+      labels:
+        type: string
+      snapshot:
+        type: string
+      version:
+        type: string
+    outputs:
+      artifact:
+        value: ${{ jobs.pack.outputs.artifact }}
+
+permissions:
+  contents: read
+
+jobs:
+  analysis:
+    name: Анализ исходников
+    runs-on: ubuntu-latest
+    steps:
+      # Шаги живут в процессе: в старой ветке PR может ещё не быть локального действия.
+      - &checkout
+        name: Получить проверяемый коммит
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # checkout v7 запрещает явный merge_commit_sha форка в pull_request_target.
+          # После слияния берём только историю доверенной main, не ref из форка.
+          ref: ${{ inputs.snapshot && 'main' || inputs.sha }}
+          fetch-depth: ${{ inputs.snapshot && '0' || '1' }}
+          persist-credentials: false
+      - &node
+        name: Установить Node.js 26
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26.x'
+          check-latest: true
+          package-manager-cache: false
+      - &snapshot
+        name: Воспроизвести стабильный снимок и сверить его SHA до установки
+        if: inputs.snapshot != ''
+        env:
+          PARENT: ${{ inputs.sha }}
+          VERSION: ${{ inputs.version }}
+          SNAPSHOT: ${{ inputs.snapshot }}
+        run: |
+          git merge-base --is-ancestor "$PARENT" HEAD
+          git checkout --detach "$PARENT"
+          node scripts/release-snapshot.ts "$PARENT" "$VERSION" "$SNAPSHOT"
+      - &pnpm
+        name: Установить pnpm 12
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: latest-12
+      - &versions
+        name: Показать версии инструментов
+        run: |
+          node --version
+          pnpm --version
+      - &install
+        name: Установить зависимости по зафиксированным версиям
+        run: pnpm install --frozen-lockfile
+      - name: Проверить кодировки и расширения исходников
+        run: node scripts/check.ts --source-only
+      - name: Проверить типы
+        run: pnpm typecheck
+      - name: Проверить код с помощью Oxlint и Biome
+        run: pnpm lint
+      - name: Проверить повторное включение кода и внешние зависимости
+        run: pnpm verify:code-sharing
+
+  build:
+    name: Сборка и тестирование
+    runs-on: ubuntu-latest
+    outputs:
+      artifact: lib-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - *checkout
+      - *node
+      - *snapshot
+      - *pnpm
+      - *versions
+      - *install
+      - name: Проверить согласованность версий пакетов
+        if: github.event_name != 'pull_request'
+        run: node scripts/version-sync.ts --check
+      - name: Собрать пакеты
+        run: pnpm build
+      - name: Выполнить тесты
+        run: pnpm test
+      - name: Проверить входы и зависимости пакетов
+        run: pnpm -r run verify
+      - name: Проверить удаление неиспользуемого кода
+        run: pnpm verify:tree-shaking
+      - name: Проверить состав выпуска до передачи файлов
+        run: node scripts/verify-release-content.ts
+      - name: Сохранить результаты сборки для упаковки
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lib-${{ github.run_id }}-${{ github.run_attempt }}
+          path: packages/*/lib/**
+          # Скрытый модуль может быть импортирован точкой входа. Состав lib уже проверен.
+          include-hidden-files: true
+          if-no-files-found: error
+
+  pack:
+    name: Упаковка проверенных пакетов [${{ inputs.labels }}]
+    needs: [analysis, build]
+    runs-on: ubuntu-latest
+    outputs:
+      artifact: packages-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - name: Получить инструменты упаковки и проверенный коммит
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.snapshot && 'main' || github.sha }}
+          fetch-depth: ${{ inputs.snapshot && '0' || '2' }}
+          persist-credentials: false
+      - *node
+      - *snapshot
+      - *pnpm
+      - *versions
+      - name: Взять пакеты из проверенного коммита и инструменты из предлагаемого слияния
+        env:
+          HEAD_SHA: ${{ inputs.sha }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            git checkout --detach "$HEAD_SHA"
+            git restore --source="$GITHUB_SHA" -- scripts/prepare-preview.ts scripts/pack-release.ts scripts/version-sync.ts scripts/release-version.ts
+          fi
+      - *install
+      - name: Восстановить проверенные результаты сборки
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.build.outputs.artifact }}
+          path: packages
+      - name: Подготовить предварительные номера только для внутреннего PR
+        env:
+          STABLE_TAG: ${{ inputs.stable }}
+        run: node scripts/prepare-preview.ts
+      - name: Создать архивы пакетов
+        run: node scripts/pack-release.ts
+      - name: Сохранить архивы для публикации
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages-${{ github.run_id }}-${{ github.run_attempt }}
+          path: artifacts/release/*.tgz
+          if-no-files-found: error

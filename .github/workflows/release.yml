@@ -1,0 +1,74 @@
+name: Стабильный выпуск
+
+on:
+  pull_request_target:
+    branches: [main]
+    types: [closed]
+  workflow_dispatch:
+    inputs:
+      recovery:
+        description: 'Оставьте пустым для продолжения. Только для сверки администратором: JSON исходного события по инструкции.'
+        type: string
+        required: false
+        default: ''
+
+permissions: {}
+
+jobs:
+  register:
+    name: Регистрация исходного события до очереди
+    if: >-
+      (github.event_name == 'pull_request_target' && github.event.pull_request.merged == true) ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: read
+    outputs:
+      process: ${{ steps.register.outputs.process }}
+      audit: ${{ steps.register.outputs.audit }}
+    steps:
+      - name: Получить доверенный обработчик с основной ветки
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Установить Node.js 26
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26.x'
+          check-latest: true
+          package-manager-cache: false
+      - name: Подтвердить владельца и сохранить исходные метки без перезаписи
+        id: register
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DSH_RELEASE_BASE_SHA: ${{ vars.DSH_RELEASE_BASE_SHA }}
+        run: node scripts/stable.ts register
+
+  queue:
+    name: Последовательная обработка журнала
+    needs: register
+    if: needs.register.outputs.process == 'true'
+    concurrency:
+      group: dsh-stable-release
+      queue: max
+    permissions:
+      contents: write
+      pull-requests: read
+    uses: ./.github/workflows/release-queue.yml
+    with:
+      audit: ${{ needs.register.outputs.audit }}
+
+  resume:
+    name: Продолжение после подтверждённого выпуска
+    needs: queue
+    if: needs.queue.outputs.more == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Запросить обработку следующего слияния без новых меток
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/release.yml/dispatches" -f ref=main

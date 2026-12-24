@@ -1,19 +1,23 @@
 import { lstatSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-
-const stableVersion = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+import { nextVersion, previewPattern, stableVersion } from './release-version.ts';
 
 interface Manifest {
     readonly path: string;
     readonly source: string;
     readonly version: string;
+    readonly start: number;
+    readonly end: number;
 }
 
 function readManifest(root: string, path: string): Manifest {
     const file = join(root, path);
     const info = lstatSync(file);
     if (!info.isFile() || info.nlink !== 1) throw new Error(`${path}: expected a regular file`);
-    const source = readFileSync(file, 'utf8');
+    return parseManifest(path, readFileSync(file, 'utf8'));
+}
+
+export function parseManifest(path: string, source: string): Manifest {
     let data: { readonly version?: string } | null;
     try {
         data = JSON.parse(source);
@@ -21,11 +25,8 @@ function readManifest(root: string, path: string): Manifest {
         throw new Error(`${path}: invalid JSON`);
     }
     if (!data || typeof data.version !== 'string') throw new Error(`${path}: expected a top-level version string`);
-    return { path, source, version: data.version };
-}
 
-function replaceVersion({ path, source }: Manifest, version: string): string {
-    // Сохраняем формат и вложенные поля манифеста, меняя только значение версии верхнего уровня.
+    // JSON.parse оставляет только последний дубликат, поэтому проверяем и исходные ключи.
     let depth = 0;
     let range: { start: number; end: number } | undefined;
     for (const { 0: token, index } of source.matchAll(/"(?:[^"\\]|\\.)*"|[{}[\]]/g)) {
@@ -33,25 +34,33 @@ function replaceVersion({ path, source }: Manifest, version: string): string {
         else if (token === '}' || token === ']') depth--;
         else if (depth === 1 && JSON.parse(token) === 'version') {
             const rest = index + token.length;
-            const match = /^(\s*:\s*)("(?:[^"\\]|\\.)*")/.exec(source.slice(rest));
-            if (match?.[1] !== undefined) range = { start: rest + match[1].length, end: rest + match[0].length };
+            const match = /^(\s*:\s*)("(?:[^"\\]|\\.)*")?/.exec(source.slice(rest));
+            if (!match) continue;
+            if (range || !match[2]) throw new Error(`${path}: expected a single version string`);
+            range = { start: rest + match[0].length - match[2].length, end: rest + match[0].length };
         }
     }
     if (!range) throw new Error(`${path}: could not locate the version value`);
-    return `${source.slice(0, range.start)}${JSON.stringify(version)}${source.slice(range.end)}`.replace(/\r\n?/g, '\n');
+    return { path, source, version: data.version, ...range };
 }
 
-function syncVersions(root: string, args: readonly string[]): void {
-    const [mode] = args;
-    if (args.length > 1 || (mode !== undefined && mode !== '--sync-only' && mode !== '--check')) {
-        throw new Error('Usage: pnpm version:sync [--sync-only | --check]');
-    }
+export function replaceVersion({ source, start, end, version: current }: Manifest, version: string): string {
+    return current === version ? source : `${source.slice(0, start)}${JSON.stringify(version)}${source.slice(end)}`;
+}
 
-    const rootManifest = readManifest(root, 'package.json');
-    const [, major, minor, patch] = stableVersion.exec(rootManifest.version) ?? [];
-    if (major === undefined || minor === undefined || patch === undefined) {
+function checkBase(rootManifest: Manifest, packages: readonly Manifest[], preview?: string) {
+    if (preview !== undefined) {
+        if (!previewPattern.test(preview) || rootManifest.version !== preview) {
+            throw new Error('package.json: expected a valid matching PREVIEW_VERSION');
+        }
+    } else if (!stableVersion.test(rootManifest.version)) {
         throw new Error('package.json: expected a stable version (major.minor.patch)');
     }
+    if (packages.length === 0) throw new Error('No packages/*/package.json manifests found');
+}
+
+function readVersions(root: string) {
+    const rootManifest = readManifest(root, 'package.json');
     const packagesDir = join(root, 'packages');
     if (!lstatSync(packagesDir).isDirectory()) throw new Error('packages: expected a directory');
     const packages = readdirSync(packagesDir, { withFileTypes: true })
@@ -60,29 +69,59 @@ function syncVersions(root: string, args: readonly string[]): void {
         .filter(path => lstatSync(join(root, path), { throwIfNoEntry: false }) !== undefined)
         .toSorted()
         .map(path => readManifest(root, path));
-    if (packages.length === 0) throw new Error('No packages/*/package.json manifests found');
+    return { rootManifest, packages };
+}
 
-    const version = mode === undefined ? `${major}.${minor}.${BigInt(patch) + 1n}` : rootManifest.version;
+export function checkManifests(rootManifest: Manifest, packages: readonly Manifest[], preview?: string) {
+    checkBase(rootManifest, packages, preview);
+    const { version } = rootManifest;
     const mismatches = packages.filter(manifest => manifest.version !== version);
-    if (mode === '--check') {
-        if (mismatches.length > 0) {
-            throw new Error(mismatches.map(({ path, version: current }) => `${path}: ${current} (expected ${version})`).join('\n'));
+    if (mismatches.length > 0) {
+        throw new Error(mismatches.map(({ path, version: current }) => `${path}: ${current} (expected ${version})`).join('\n'));
+    }
+}
+
+export function checkVersions(root: string, preview?: string) {
+    const manifests = readVersions(root);
+    checkManifests(manifests.rootManifest, manifests.packages, preview);
+    return manifests;
+}
+
+export function syncVersions(root: string, args: readonly string[]): void {
+    const [mode, preview] = args;
+    if (mode === '--preview') {
+        if (args.length !== 2 || !preview || !previewPattern.test(preview)) {
+            throw new Error('Expected --preview VERSION (x.y.z-pr.N.RUN.ATTEMPT)');
         }
-        console.log(`All ${packages.length} package versions match ${version}.`);
+    } else if (args.length > 1 || (mode !== undefined && mode !== '--sync-only' && mode !== '--check')) {
+        throw new Error('Usage: pnpm version:sync [--sync-only | --check | --preview VERSION]');
+    }
+
+    // Предварительная сборка не должна скрывать рассинхронизацию исходных стабильных версий.
+    const { rootManifest, packages } = readVersions(root);
+    if (mode === '--check' || mode === '--preview') checkManifests(rootManifest, packages);
+    else checkBase(rootManifest, packages);
+    if (mode === '--check') {
+        console.log(`All ${packages.length} package versions match ${rootManifest.version}.`);
         return;
     }
 
-    const updates = (mode === undefined ? [rootManifest, ...mismatches] : mismatches).map(manifest => ({
+    const version = preview ?? (mode === '--sync-only' ? rootManifest.version : nextVersion(rootManifest.version, 'patch'));
+    if (!version) throw new Error('Missing package version');
+    const mismatches = packages.filter(manifest => manifest.version !== version);
+    const updates = (mode === '--sync-only' ? mismatches : [rootManifest, ...mismatches]).map(manifest => ({
         path: join(root, manifest.path),
-        content: replaceVersion(manifest, version)
+        content: replaceVersion(manifest, version).replace(/\r\n?/g, '\n')
     }));
     for (const { path, content } of updates) writeFileSync(path, content, 'utf8');
     console.log(`Version ${version}: updated ${updates.length} manifest(s).`);
 }
 
-try {
-    syncVersions(resolve(import.meta.dirname, '..'), process.argv.slice(2));
-} catch (error) {
-    console.error(error instanceof Error ? error.message : error);
-    process.exitCode = 1;
+if (import.meta.main) {
+    try {
+        syncVersions(resolve(import.meta.dirname, '..'), process.argv.slice(2));
+    } catch (error) {
+        console.error(error instanceof Error ? error.message : error);
+        process.exitCode = 1;
+    }
 }
