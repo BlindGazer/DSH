@@ -81,7 +81,6 @@
   ],
   "author": "kalex.developer@gmail.com",
   "license": "ISC",
-  "packageManager": "pnpm@12.29.0",
   "dependencies": {
     "undici": "8.14.1"
   }
