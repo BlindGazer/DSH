@@ -4,7 +4,6 @@
   "private": true,
   "description": "Reference monorepo for DeepSeek Harness (DSH) plugins and shared UI/core library",
   "type": "module",
-  "packageManager": "pnpm@12.29.0",
   "scripts": {
     "build": "pnpm -r run build",
     "test": "node scripts/run-vitest.ts run",
