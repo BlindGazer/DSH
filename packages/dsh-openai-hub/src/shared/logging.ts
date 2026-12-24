@@ -47,10 +47,6 @@ export const OAuthExceptionNameSchema = z.enum([
     'other'
 ]);
 
-export const OpenAIHubLogSettingsSchema = z
-    .object({ enabled: z.boolean().default(false) })
-    .strict()
-    .prefault({});
 export const OpenAIHubLogEventSchema = z.enum([
     'plugin',
     'settings',
@@ -254,6 +250,3 @@ export const OpenAIHubLogRecordSchema = z.strictObject({
     data: HostLogFieldsSchema.extend({ error: z.json().optional() })
 });
 export type OpenAIHubLogEvent = z.infer<typeof HostLogFieldsSchema>;
-export type OpenAIHubClientLogEvent = z.infer<typeof OpenAIHubClientLogEventSchema>;
-export type OpenAIHubLogRecord = z.infer<typeof OpenAIHubLogRecordSchema>;
-export type OpenAIHubLogSettings = z.infer<typeof OpenAIHubLogSettingsSchema>;

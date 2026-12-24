@@ -1,14 +1,14 @@
 import { useState } from 'react';
 import { duplicateModelIds } from '../../../../shared/accounts.ts';
 import type { OpenAICodexText } from '../../../../shared/constants/localizations/OpenAICodexLocalization.ts';
+import { ResetStorageKey } from '../../../../shared/constants/runtime.ts';
 import type { AccountSnapshot, ModelChoice, OpenAICodexSnapshot, ResetRequest } from '../../../../shared/remote.ts';
 import { type OpenAICodexController, useCodexState } from '../openAICodexRuntime.ts';
 import { useAccountIdentity } from './useAccountIdentity.ts';
 import { useCodexAccountPolling } from './useCodexAccountPolling.ts';
 
-const RESET_PREFIX = '@kalex/dsh-openai-hub.pending-reset';
-const resetCreditKey = (label: string) => `${RESET_PREFIX}-credit:${label}`;
-const resetRequestKey = (label: string) => `${RESET_PREFIX}-request:${label}`;
+const resetCreditKey = (label: string) => `${ResetStorageKey}-credit:${label}`;
+const resetRequestKey = (label: string) => `${ResetStorageKey}-request:${label}`;
 function readPendingReset(accountLabel: string): ResetRequest | undefined {
     try {
         const creditId = window.sessionStorage.getItem(resetCreditKey(accountLabel));
@@ -45,7 +45,7 @@ function clearPendingResetForLastAccount(): void {
     try {
         for (let index = window.sessionStorage.length - 1; index >= 0; index -= 1) {
             const key = window.sessionStorage.key(index);
-            if (key?.startsWith(RESET_PREFIX)) window.sessionStorage.removeItem(key);
+            if (key?.startsWith(ResetStorageKey)) window.sessionStorage.removeItem(key);
         }
     } catch {
         /* Storage may be unavailable. */
@@ -74,8 +74,6 @@ export interface UseCodexAccountCardResult {
     updateModel(index: number, patch: Partial<ModelChoice>): void;
     moveModel(fromIndex: number, toIndex: number): void;
     saveRename(): Promise<void>;
-    setAutoRefresh(value: boolean): void;
-    run(action: () => Promise<OpenAICodexSnapshot>): Promise<boolean>;
     openModels(): void;
     saveModels(): Promise<void>;
     confirmReset(): Promise<void>;
@@ -146,9 +144,6 @@ export function useCodexAccountCard(
                 displayName
             )
         );
-    };
-    const setAutoRefresh = (value: boolean) => {
-        void run(() => controller.updateAccount(account.accountLabel, account.accountLabel, value));
     };
     const refreshCatalog = () => run(() => controller.refreshCatalog(account.accountLabel, 'manual'), false);
     const refreshUsage = () => run(() => controller.refreshUsage(account.accountLabel));
@@ -267,8 +262,6 @@ export function useCodexAccountCard(
         updateModel,
         moveModel,
         saveRename,
-        setAutoRefresh,
-        run,
         openModels,
         saveModels,
         confirmReset,

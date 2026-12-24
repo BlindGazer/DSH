@@ -65,7 +65,6 @@ export function useLoggerPanel(props: LoggerManagementPanelProps) {
     };
     const confirmPath = (): void => {
         if (!previewReady) return;
-        if (props.onPathChange && !props.onPathChange(pathDraft)) return;
         setConfirmedPath(pathDraft);
         props.onSave?.(next);
         setConfirming(false);

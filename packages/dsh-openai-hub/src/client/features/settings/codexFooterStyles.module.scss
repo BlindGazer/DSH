@@ -289,15 +289,6 @@ button.deletePendingAccountButton {
     line-height: 18px;
 }
 
-.summary {
-    flex: 1 1 360px;
-    min-width: 0;
-    color: var(--dsh-ui-tertiary);
-    font-size: 11px;
-    line-height: 16px;
-    overflow-wrap: anywhere;
-}
-
 div.modalCard {
     box-sizing: border-box;
     display: flex;
@@ -309,13 +300,4 @@ div.modalCard {
     max-width: 100%;
     max-height: 88dvh;
     overflow: hidden;
-}
-
-.modalContent {
-    box-sizing: border-box;
-    min-width: 0;
-    max-width: 100%;
-    padding: 20px 24px 24px;
-    max-height: calc(88dvh - 72px);
-    overflow-y: auto;
 }

@@ -7,7 +7,6 @@ import { ProviderRoute } from '../shared/constants/runtime.ts';
 import { hubFetch, observeStreamErrors, withHubNetwork } from './network.ts';
 
 export type CodexModel = Model<'openai-codex-responses'>;
-export const DEFAULT_CODEX_REASONING_LEVEL = 'medium';
 
 function codexOptions<T extends StreamOptions>(options?: T) {
     const clean = {
