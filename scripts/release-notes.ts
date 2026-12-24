@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 
-const path = 'docs/current-release.md';
+const path = 'docs/changelog.md';
 
 export function releaseNotes(commit: string, cwd = process.cwd()): string {
     if (!/^[0-9a-f]{40}$/.test(commit)) throw new Error('Expected an exact commit SHA for release notes');

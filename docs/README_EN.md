@@ -4,7 +4,7 @@
 
 [Русский](../README.md)
 
-This repository contains five plugins and two libraries for DeepSeek Harness (DSH). The plugins require DSH `0.3.0-rc.2` or later.
+The plugins require DeepSeek Harness (DSH) `0.3.0-rc.2` or later.
 
 ## Packages
 
@@ -75,7 +75,7 @@ https://github.com/BlindGazer/DSH/releases/download/versions-support-v1.0.1/dsh-
 
 Paste the full URL into **Package name or address**. The last two URLs illustrate the format: copy the actual archive URL from the published release or the `preview` job log for the PR. `latest` does not select PR builds or enable automatic updates.
 
-Both libraries are also available under **Assets** in the stable release. Add them to a project, not to DSH.
+Libraries are available under **Assets** in the stable release. Add them to a project, not to DSH.
 
 For details, see [Versioning and releasing DSH packages](Versioning_EN.md).
 

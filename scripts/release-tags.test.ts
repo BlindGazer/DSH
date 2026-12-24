@@ -41,7 +41,7 @@ vi.mock('node:child_process', async importOriginal => {
 });
 
 const note = (ru: string, en: string) => `## Русский\n\n- ${ru}\n\n## English\n\n- ${en}\n`;
-const notesPath = 'docs/current-release.md';
+const notesPath = 'docs/changelog.md';
 const archivePath = 'artifacts/release/dsh-test.tgz';
 const script = fileURLToPath(new URL('./release-tags.ts', import.meta.url));
 const workflow = new URL('../.github/workflows/release-tags.yml', import.meta.url);
@@ -265,10 +265,10 @@ describe('release notes from Git', () => {
     });
 
     test.each([
-        ['missing file', undefined, /docs\/current-release\.md/],
-        ['missing Russian heading', '## English\n\n- Fix\n', /docs\/current-release\.md.*Русский/],
-        ['missing English heading', '## Русский\n\n- Исправление\n', /docs\/current-release\.md.*English/],
-        ['blank list item', note('Исправление', '   '), /docs\/current-release\.md.*non-empty list item/i]
+        ['missing file', undefined, /docs\/changelog\.md/],
+        ['missing Russian heading', '## English\n\n- Fix\n', /docs\/changelog\.md.*Русский/],
+        ['missing English heading', '## Русский\n\n- Исправление\n', /docs\/changelog\.md.*English/],
+        ['blank list item', note('Исправление', '   '), /docs\/changelog\.md.*non-empty list item/i]
     ])('requests correction of %s before publication', (_case, notes, message) => {
         withGit(({ cwd, commit, cli }) => {
             const invalid = commit('2.0.9', notes);
@@ -379,7 +379,7 @@ describe('publication', () => {
             const after = commit('2.0.10', '## English\n\n- Missing Russian\n');
             const github = fakeGithub();
 
-            expect(() => publishStable(before, after)).toThrow(/docs\/current-release\.md/);
+            expect(() => publishStable(before, after)).toThrow(notesPath);
             expect(github.writes).toStrictEqual([]);
         });
     });
@@ -409,7 +409,7 @@ describe('publication', () => {
             const invalid = commit('2.0.10', note('Нет перевода', '   '));
             github.pr.head = invalid;
             const writes = github.writes.length;
-            expect(() => reconcilePreview('publish', '1', repository, invalid)).toThrow(/docs\/current-release\.md/);
+            expect(() => reconcilePreview('publish', '1', repository, invalid)).toThrow(notesPath);
             expect(github.writes).toHaveLength(writes);
             expect(github.target(tag)).toBe(first);
             expect(github.releases.get(tag)).toStrictEqual(initial);

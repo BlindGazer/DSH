@@ -2,7 +2,7 @@
 
 [Русский](Versioning.md)
 
-Five plugins and two libraries share the version in the [root manifest](../package.json). The [GitHub Actions workflow](../.github/workflows/release-tags.yml) builds and verifies all seven packages, then publishes a separate `.tgz` for each in [GitHub Releases](https://github.com/BlindGazer/DSH/releases). Nothing is published to npm. `pnpm build` generates `lib/` for local installation; these files are not tracked in Git or included in PRs.
+All packages share the version in the [root manifest](../package.json). The [GitHub Actions workflow](../.github/workflows/release-tags.yml) builds and verifies all packages, then publishes a separate `.tgz` for each in [GitHub Releases](https://github.com/BlindGazer/DSH/releases). Nothing is published to npm. `pnpm build` generates `lib/` for local installation; these files are not tracked in Git or included in PRs.
 
 ## Set up GitHub Actions
 
@@ -20,26 +20,44 @@ Migrating a preview whose tag includes a task ID changes the URL once. CI remove
 
 ## Publish a stable version
 
-1. From the repository root, run `pnpm version:sync` to bump the patch version and synchronize all seven packages. To set a different version, edit the root version and run `pnpm version:sync --sync-only`. To check without writing, run `pnpm version:sync --check`.
-2. Review the [current release notes](#current-release-notes). Run `pnpm build`, `pnpm check`, `pnpm test`, and `pnpm verify`. Include the manifest changes and notes in the release PR, but not `lib/`.
-3. After the root version change merges into `main` and checks pass, CI publishes one stable release with a tag equal to the root version, such as `1.0.1` (without `v`). The release contains all seven `<slug>.tgz` archives and notes in Russian and English. If publishing fails, check the log in [Actions](https://github.com/BlindGazer/DSH/actions/workflows/release-tags.yml). For a temporary failure, rerun the original run.
+1. From the repository root, run `pnpm version:sync` to bump the patch version and synchronize all package versions. To set a different version, edit the root version and run `pnpm version:sync --sync-only`. To check without writing, run `pnpm version:sync --check`.
+2. Review the [changelog](#changelog). Run `pnpm build`, `pnpm check`, `pnpm test`, and `pnpm verify`. Include the manifest changes and changelog in the release PR, but not `lib/`.
+3. After the root version change merges into `main` and checks pass, CI publishes one stable release with a tag equal to the root version, such as `1.0.1` (without `v`). The release contains a `<slug>.tgz` archive for each package and notes in Russian and English. If publishing fails, check the log in [Actions](https://github.com/BlindGazer/DSH/actions/workflows/release-tags.yml). For a temporary failure, rerun the original run.
 
 The transition uses `1.0.1`, the next release after the published `1.0.0`, rather than bumping the previous `2.0.0` manifest value.
 
-## Current release notes
+## Changelog
 
-Keep one bilingual note in Git: [current-release.md](current-release.md). At the start of the first task on a new branch, reset the file to the two headings once. Do not reset it on a later push or when resuming the task. After implementing and verifying the change, add at least one non-empty item in each language and include the file in the PR before merging.
+Keep the bilingual [changelog.md](changelog.md) limited to the current release. CI publishes the entire file. Find past releases in [GitHub Releases](https://github.com/BlindGazer/DSH/releases).
 
-Use plain language. Describe one user-visible outcome per bullet, usually in one short sentence. Skip obvious context and implementation details. Keep important conditions, warnings and required actions.
+At the start of the first task on a new branch, reset the file to the two language headings once. Do not reset it on a later push or when resuming the task. Before merging, include the verified changelog in the PR with at least one non-empty bullet per language for the entire release, not per task.
+
+Use [changelog-update](../agents/skills/changelog-update/SKILL.md) to select the main user-facing changes. Lead with compatibility only when requirements change. Group related changes by topic, even across products. Describe one outcome and its essential conditions per bullet, without minor edits or how-to instructions. Keep the same facts, section order and bullet order in both languages.
 
 ```markdown
 ## Русский
 
-- Кратко опишите изменение или исправление.
+### Совместимость
+- Минимальная поддерживаемая версия DSH повышена с `0.2.2-rc.5` до `0.3.0-rc.2`.
+
+### Workspace Manager — защита каталогов
+- В подключённых каталогах только для чтения инструменты `edit` и `apply_patch` блокируются независимо от Agents Router.
+
+### OpenAI Hub и Logger — диагностика ошибок и защита данных
+- OpenAI Hub показывает в чате исходное сообщение провайдера без маскирования, даже если Logger не установлен. Если описания нет, отображается HTTP-статус.
+- Logger автоматически маскирует распознанные секреты в журнале. Обязательные правила защиты данных доступны в глобальных настройках.
 
 ## English
 
-- Briefly describe the same change or fix.
+### Compatibility
+- The minimum supported DSH version has been raised from `0.2.2-rc.5` to `0.3.0-rc.2`.
+
+### Workspace Manager — Directory Protection
+- Linked read-only directories now block `edit` and `apply_patch` independently of Agents Router.
+
+### OpenAI Hub and Logger — Error Diagnostics and Data Protection
+- OpenAI Hub displays the original, unmasked provider error in chat even without Logger. If no description is available, it shows the HTTP status instead.
+- Logger automatically masks recognizable secrets in logs. Mandatory data protection rules are available in global settings.
 ```
 
 Before packaging, CI checks the notes in the PR head and the proposed merge commit. To validate committed notes locally, run `node scripts/release-tags.ts check-notes <SHA>`. The prerelease reads the file from the verified PR commit; the stable release reads it from the commit being released on `main`. CI does not edit the notes or create a commit, branch, or PR to clear them.
