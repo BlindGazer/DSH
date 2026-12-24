@@ -1,7 +1,7 @@
 # AGENTS
 
 Instructions for AI agents in the DeepSeek Harness (DSH) plugin monorepo.
-Packages are located in `packages/dsh-core`, `packages/dsh-agents-router`, `packages/dsh-proxy-provider`, and `packages/dsh-workspace-manager`.
+Packages live under `packages/`. See the [package index](/docs/README_EN.md#packages).
 
 ## Rules and skills by area
 
@@ -25,10 +25,10 @@ The agent's base role is defined by the active profile and system instructions; 
 - For local testing, install plugins directly from their repository directories as documented. Do not create archives for automated or manual checks, including handoffs to the owner. Only package a release when explicitly requested or when the task specifically tests the release archive itself.
 - Run `pnpm fix` and `pnpm check` for code validation and automatic fixes instead of manual formatting.
 
-## Current release notes
+## Changelog
 
-- At the start of the first task on a new task branch, reset the tracked [current release notes](/docs/current-release.md) once to the `## Русский` and `## English` headings. Do not reset the file on a later push or when resuming the task.
-- After implementing and verifying the task, write at least one non-empty user-facing item per language and include the file in Git before the PR is merged. Follow the [release note format](/docs/Versioning_EN.md#current-release-notes).
+- At the start of the first task on a new task branch, reset the tracked [changelog](/docs/changelog.md) once to the `## Русский` and `## English` headings. Do not reset the file on a later push or when resuming the task.
+- After verification, use [changelog-update](/agents/skills/changelog-update/SKILL.md) to edit the current release as a whole, not to append an item per task. The [PR check](/docs/Versioning_EN.md#changelog) requires at least one non-empty bullet per language before merge.
 - Normally one PR corresponds to one release. Combine notes from multiple PRs only at the owner's explicit request. CI reads the notes and never edits or clears them.
 
 ## Language and reports

@@ -1,10 +1,10 @@
 # Плагины и библиотеки для DeepSeek Harness
 
-[![DSH >=0.3.0-rc.2](https://img.shields.io/badge/DSH-%3E%3D0.3.0--rc.2-4B32C3)](https://github.com/deepseek-ai/deepseek-harness) [![TypeScript 7](https://img.shields.io/badge/TypeScript-7-3178C6)](https://www.typescriptlang.org/) [![React ^19.3.1](https://img.shields.io/badge/React-%5E19.3.1-61DAFB)](https://react.dev/) [![Vite 8](https://img.shields.io/badge/Vite-8-D97706)](https://vite.dev/) [![license ISC](https://img.shields.io/badge/license-ISC-568814)](https://github.com/BlindGazer/DSH/blob/main/LICENSE.md)
+[![DSH >=0.3.0-rc.5](https://img.shields.io/badge/DSH-%3E%3D0.3.0--rc.5-4B32C3)](https://github.com/deepseek-ai/deepseek-harness) [![TypeScript 7](https://img.shields.io/badge/TypeScript-7-3178C6)](https://www.typescriptlang.org/) [![React ^19.3.1](https://img.shields.io/badge/React-%5E19.3.1-61DAFB)](https://react.dev/) [![Vite 8](https://img.shields.io/badge/Vite-8-D97706)](https://vite.dev/) [![license ISC](https://img.shields.io/badge/license-ISC-568814)](https://github.com/BlindGazer/DSH/blob/main/LICENSE.md)
 
 [English](https://github.com/BlindGazer/DSH/blob/main/docs/README_EN.md)
 
-В репозитории пять плагинов для DeepSeek Harness (DSH) и две библиотеки. Для установки плагинов требуется DSH `0.3.0-rc.2` или новее.
+Для установки плагинов требуется DeepSeek Harness (DSH) `0.3.0-rc.5` или новее.
 
 ## Пакеты
 
@@ -27,7 +27,7 @@
 Если прокси требует авторизации, до остановки DSH сделайте [зашифрованный экспорт с учётными данными](packages/dsh-proxy-provider/docs/Examples.md). Ключ шифрования хранится [отдельно от профиля](packages/dsh-proxy-provider/docs/Security.md). Без него копия настроек не восстановит логин и пароль.
 
 1. Остановите DSH. Сохраните резервную копию профиля и данных плагинов, запишите версии DSH и пакетов. Для CLI нужна Node.js `^24.22.3 || >=26.13.1`. В Desktop она уже есть.
-2. Обновите DSH до `0.3.0-rc.2` или новее. Если остаётесь на старом DSH, используйте прежние совместимые выпуски, а не `latest`. Не отключайте проверку версии.
+2. Обновите DSH до `0.3.0-rc.5` или новее. Если остаётесь на старом DSH, используйте прежние совместимые выпуски, а не `latest`. Не отключайте проверку версии.
 3. Установите совместимые архивы в тот же профиль через CLI или запустите Web либо Desktop и откройте **Плагины**. При повторной установке по прежней ссылке или пути DSH может сообщить `already-installed`. Укажите ссылку на архив конкретного выпуска или другой путь к новому архиву. Перезапуск сам по себе пакет не обновляет.
 4. Перезапустите DSH. На странице **Плагины** проверьте версии и состояние плагинов. В карточках плагинов сверьте настройки Workspace Manager и общие настройки Agents Router. Для проверки правил проекта откройте его сессию и выберите **Маршрутизатор** > **Лог и Проект** > **Настройки текущего проекта**. Для DSH logger откройте **Настройки** > **DSH logger**, для Proxy Provider и OpenAI Hub - **Настройки** > **Модели**.
 
@@ -75,13 +75,13 @@ https://github.com/BlindGazer/DSH/releases/download/versions-support-v1.0.1/dsh-
 
 Вставьте полный URL в **Название или адрес пакета**. Две последние ссылки показывают формат: копируйте фактический адрес архива из опубликованного выпуска или из журнала задания `preview` при проверке PR. `latest` не выбирает сборки из PR и не включает автоматическое обновление.
 
-Обе библиотеки тоже доступны в разделе **Assets** стабильного выпуска. Их подключают к проекту, а не устанавливают в DSH.
+Библиотеки доступны в разделе **Assets** стабильного выпуска. Их подключают к проекту, а не устанавливают в DSH.
 
 Подробнее: [версионирование и выпуск пакетов](docs/Versioning.md).
 
 ## Разработка
 
-Для сборки используйте Node.js `26.13.1` и pnpm `12.29.0`, как в CI. Для запуска DSH через CLI нужна Node.js `^24.22.3 || >=26.13.1`. В Desktop среда уже есть.
+Для сборки используйте Node.js `26.x` и pnpm `12.x`, как в CI. Для запуска DSH через CLI нужна Node.js `^24.22.3 || >=26.13.1`. В Desktop среда уже есть.
 
 Запускайте команды из корня репозитория:
 
