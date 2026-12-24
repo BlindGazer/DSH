@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { GitHub, type Release } from './github-release.ts';
+import { checkWorkflowAccess, GitHub, type Release } from './github-release.ts';
 import { fetchMerge, internalPull, type RunList } from './pr-description.ts';
 import { currentPreview, type JobResult, type PreviewPull, type PreviewRun, verifiedJobs } from './preview-run.ts';
 import { putPreview } from './preview-state.ts';
@@ -72,28 +72,7 @@ export async function publish(
         if (!merge || merge !== pr.merge_commit_sha) continue;
         try {
             const notes = releaseNotes(pr.base.sha, merge, { cwd, head: run.head_sha, skip: releaseType(pr.labels) === 'skip' });
-            // GitHub требует Workflows: write даже при публикации через уже созданный тег.
-            // Встроенному токену нельзя выдать этот доступ. Не удаляем прежний выпуск перед заведомым отказом.
-            const changed = execFileSync(
-                'git',
-                [
-                    '--no-replace-objects',
-                    'diff-tree',
-                    '-r',
-                    '--no-renames',
-                    '--name-only',
-                    '--diff-filter=AMT',
-                    pr.base.sha,
-                    run.head_sha,
-                    '--',
-                    '.github/workflows/'
-                ],
-                { cwd }
-            );
-            if (changed.length)
-                throw new Error(
-                    'Цель меняет GitHub Actions относительно main. У GITHUB_TOKEN нет права Workflows: write. Выпуск не изменён'
-                );
+            checkWorkflowAccess(pr.base.sha, run.head_sha, cwd);
             const version = previewVersion(stable.tag_name, pr.labels, number, run.run_number, run.run_attempt);
             const packages = execFileSync('git', ['--no-replace-objects', 'ls-tree', '-d', '--name-only', `${run.head_sha}:packages`], {
                 cwd,

@@ -1,0 +1,90 @@
+name: Стабильный выпуск
+
+on:
+  pull_request_target:
+    branches: [main]
+    types: [closed]
+
+permissions: {}
+
+concurrency:
+  group: dsh-stable-release
+  queue: max
+
+jobs:
+  plan:
+    name: Проверка владельца слияния и подготовка версии
+    if: github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      sha: ${{ steps.plan.outputs.sha }}
+      version: ${{ steps.plan.outputs.version }}
+      previous: ${{ steps.plan.outputs.previous }}
+      snapshot: ${{ steps.plan.outputs.snapshot }}
+    steps:
+      - &checkout
+        name: Получить доверенную историю основной ветки
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - &node
+        name: Установить Node.js 26
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26.x'
+          check-latest: true
+          package-manager-cache: false
+      - name: Сверить обновление main, исходные метки и снимок до сборки
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DSH_RELEASE_BASE_SHA: ${{ vars.DSH_RELEASE_BASE_SHA }}
+        run: node scripts/stable.ts plan
+
+  verify:
+    name: Проверка и сборка стабильного снимка
+    needs: plan
+    if: needs.plan.outputs.snapshot != ''
+    permissions:
+      contents: read
+    uses: ./.github/workflows/build-packages.yml
+    with:
+      sha: ${{ needs.plan.outputs.sha }}
+      version: ${{ needs.plan.outputs.version }}
+      snapshot: ${{ needs.plan.outputs.snapshot }}
+
+  publish:
+    name: Проверка архивов и публикация стабильного выпуска
+    needs: [plan, verify]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: read
+      actions: read
+    steps:
+      - *checkout
+      - *node
+      - name: Установить pnpm 12
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: latest-12
+      - name: Установить зависимости проверки без запуска скриптов
+        run: pnpm --filter @kalex/dsh-plugins install --ignore-scripts --frozen-lockfile
+      - name: Получить проверенные архивы стабильной сборки
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.verify.outputs.artifact }}
+          path: ${{ runner.temp }}/stable-archives
+      - name: Подтвердить границы и SHA, создать тег и опубликовать проверенный черновик
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DSH_RELEASE_BASE_SHA: ${{ vars.DSH_RELEASE_BASE_SHA }}
+          PREVIOUS: ${{ needs.plan.outputs.previous }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          SNAPSHOT: ${{ needs.plan.outputs.snapshot }}
+        run: node scripts/stable.ts publish

@@ -1,7 +1,32 @@
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+
+// Встроенному токену не выдать Workflows: write даже для выпуска с существующим тегом.
+export function checkWorkflowAccess(base: string, target: string, cwd: string) {
+    if (![base, target].every(sha => /^[0-9a-f]{40}$/.test(sha))) throw new Error('Не удалось сравнить цели выпуска');
+    const changed = execFileSync(
+        'git',
+        [
+            '--no-replace-objects',
+            'diff-tree',
+            '-r',
+            '--no-renames',
+            '--name-only',
+            '--diff-filter=AMT',
+            base,
+            target,
+            '--',
+            '.github/workflows/'
+        ],
+        { cwd }
+    );
+    if (changed.length)
+        throw new Error('Цель меняет GitHub Actions относительно main. У GITHUB_TOKEN нет права Workflows: write. Публикация остановлена');
+}
 
 export interface Release {
     id: number;
+    target_commitish: string;
     tag_name: string;
     name: string;
     draft: boolean;
@@ -24,9 +49,13 @@ export class GitHub {
     }
 
     async request<T>(path: string, method = 'GET', data?: object): Promise<T> {
+        return (await this.response(path, method, data)).value as T;
+    }
+
+    async response(path: string, method = 'GET', data?: object) {
         const upload = Buffer.isBuffer(data);
         const host = upload ? 'uploads.github.com' : 'api.github.com';
-        const response = await this.#fetch(`https://${host}/repos/${this.repository}/${path}`, {
+        const response = await this.#fetch(`https://${host}/repos/${this.repository}${path ? `/${path}` : ''}`, {
             method,
             redirect: 'error',
             signal: AbortSignal.timeout(60000),
@@ -38,7 +67,7 @@ export class GitHub {
             ...(data === undefined ? {} : { body: upload ? new Uint8Array(data) : JSON.stringify(data) })
         });
         if (!response.ok) throw new Error(`GitHub ${method} ${path}: HTTP ${response.status}`);
-        return (response.status === 204 ? undefined : await response.json()) as T;
+        return { value: (response.status === 204 ? undefined : await response.json()) as unknown, link: response.headers.get('link') };
     }
 
     // REST может вернуть файл напрямую или перенаправить на временную ссылку хранилища без авторизации.
@@ -65,15 +94,27 @@ export class GitHub {
         return offset === expected.length;
     }
 
+    async list<T>(path: string): Promise<T[]> {
+        const all: T[] = [];
+        for (let page = 1; ; page++) {
+            const { value, link } = await this.response(`${path}?per_page=100&page=${page}`);
+            if (!Array.isArray(value)) throw new Error(`Нет списка ${path}`);
+            all.push(...value);
+            const next = link?.split(',').find(part => /;\s*rel="next"/.test(part));
+            if (!next && value.length < 100) return all;
+            if (next) {
+                const url = new URL(/<([^>]+)>/.exec(next)?.[1] ?? '');
+                if (!value.length || url.origin !== 'https://api.github.com' || url.searchParams.get('page') !== String(page + 1))
+                    throw new Error(`Разрыв страниц ${path}`);
+            }
+        }
+    }
+
     // Поиск по тегу не видит все черновики. При неоднозначном владельце не меняем ничего.
     async release(tag: string): Promise<Release | undefined> {
-        const found: Release[] = [];
-        for (let page = 1; ; page++) {
-            const releases = await this.request<Release[]>(`releases?per_page=100&page=${page}`);
-            found.push(...releases.filter(r => r.tag_name === tag));
-            if (found.length > 1) throw new Error(`Несколько выпусков для ${tag}`);
-            if (releases.length < 100) return found[0];
-        }
+        const found = (await this.list<Release>('releases')).filter(release => release.tag_name === tag);
+        if (found.length > 1) throw new Error(`Несколько выпусков для ${tag}`);
+        return found[0];
     }
 }
 

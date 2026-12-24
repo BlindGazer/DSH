@@ -116,6 +116,14 @@ describe('version:sync', () => {
         expect(read(library)).toBe(manifest('2.0.9'));
     });
 
+    test('rejects duplicate top-level versions, including escaped keys, before writing', () => {
+        const duplicate = '{"version":"2.0.8","ver\\u0073ion":"2.0.9"}';
+        write(plugin, duplicate);
+        expect(run().status).toBe(1);
+        expect(read('package.json')).toBe(manifest('2.0.9'));
+        expect(read(plugin)).toBe(duplicate);
+    });
+
     test('rejects combining check and sync-only', () => {
         const result = run('--check', '--sync-only');
 

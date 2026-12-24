@@ -45,7 +45,17 @@ const command = (step: Step) => step.run?.trim().replaceAll(/\s+/g, ' ') ?? step
 function operations(job: Job) {
     const commands = job.steps.map(command);
     const install = 'pnpm install --frozen-lockfile';
-    expect(commands.slice(0, 3)).toEqual(['actions/checkout', 'actions/setup-node', 'pnpm/action-setup']);
+    expect(commands.slice(0, 4)).toEqual([
+        'actions/checkout',
+        'actions/setup-node',
+        'git merge-base --is-ancestor "$PARENT" HEAD git checkout --detach "$PARENT" node scripts/release-snapshot.ts "$PARENT" "$VERSION" "$SNAPSHOT"',
+        'pnpm/action-setup'
+    ]);
+    expect(job.steps[2]?.env).toEqual({
+        PARENT: `\${{ inputs.sha }}`,
+        VERSION: `\${{ inputs.version }}`,
+        SNAPSHOT: `\${{ inputs.snapshot }}`
+    });
     expect(commands.filter(name => name === install)).toHaveLength(1);
     return commands.slice(commands.indexOf(install) + 1);
 }
@@ -116,14 +126,17 @@ describe('Проверка PR и сборка пакетов', () => {
             }
         }
         for (const job of [workflow.jobs.analysis, workflow.jobs.build]) {
-            expect(compact(action(job.steps, 'actions/checkout')?.ref)).toBe(`\${{inputs.sha}}`);
+            expect(action(job.steps, 'actions/checkout')).toMatchObject({
+                ref: `\${{ inputs.snapshot && 'main' || inputs.sha }}`,
+                'fetch-depth': `\${{ inputs.snapshot && '0' || '1' }}`
+            });
         }
         const pack = workflow.jobs.pack.steps;
         expect(action(pack, 'actions/checkout')).toMatchObject({
-            ref: `\${{ github.event_name == 'pull_request' && github.sha || inputs.sha }}`,
-            'fetch-depth': 2
+            ref: `\${{ inputs.snapshot && 'main' || github.sha }}`,
+            'fetch-depth': `\${{ inputs.snapshot && '0' || '2' }}`
         });
-        const select = pack.findIndex(step => step.run?.includes('git checkout --detach'));
+        const select = pack.findIndex(step => step.run?.includes('git checkout --detach "$HEAD_SHA"'));
         expect(select).toBeGreaterThan(0);
         expect(select).toBeLessThan(pack.findIndex(step => step.run === 'pnpm install --frozen-lockfile'));
         expect(pack[select]?.env).toEqual({ HEAD_SHA: `\${{ inputs.sha }}` });
@@ -278,6 +291,8 @@ describe('Проверка PR и сборка пакетов', () => {
             const condition = stage.if?.trim().replace(/^\$\{\{\s*|\s*\}\}$/g, '') ?? 'success()';
             if ((id === 'metadata' || id === 'verify') && stage === jobs[id]) {
                 expect(condition).toBe("github.event_name == 'pull_request'");
+            } else if (command(stage)?.includes('node scripts/release-snapshot.ts ')) {
+                expect(condition).toBe("inputs.snapshot != ''");
             } else if (id === 'build' && command(stage) === 'node scripts/version-sync.ts --check') {
                 expect(condition).toBe("github.event_name != 'pull_request'");
             } else expect(condition, stage.name).toMatch(/^success\s*\(\s*\)$/i);
