@@ -1,9 +1,10 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import { parse } from 'yaml';
 import { getReleaseViolation } from './release-content-policy.ts';
 
 interface Step {
+    id?: string;
     name: string;
     uses?: string;
     run?: string;
@@ -54,11 +55,20 @@ function action(steps: Step[], name: string) {
 }
 
 describe('Проверка PR и сборка пакетов', () => {
+    test('не запускает прежнюю публикацию при прямом push', () => {
+        for (const file of readdirSync(new URL('../.github/workflows/', import.meta.url)).filter(name => /\.ya?ml$/.test(name))) {
+            const { on } = config<{ on: string | string[] | Record<string, object> }>(`workflows/${file}`);
+            expect(typeof on === 'string' || Array.isArray(on) ? on : Object.keys(on), file).not.toContain('push');
+        }
+    });
+
     test('проверяет предлагаемое слияние и коммит PR до вызова общей сборки', () => {
         const { on, jobs } = pr();
         expect(Object.keys(on)).toEqual(['pull_request']);
         expect(on.pull_request?.branches).toEqual(['main']);
-        expect(on.pull_request?.types).toEqual(expect.arrayContaining(['opened', 'reopened', 'synchronize', 'edited']));
+        expect(on.pull_request?.types).toEqual(
+            expect.arrayContaining(['opened', 'reopened', 'synchronize', 'edited', 'labeled', 'unlabeled'])
+        );
         const { metadata, verify } = jobs;
         expect(metadata.if).toBeUndefined();
         const checkout = action(metadata.steps, 'actions/checkout');
@@ -74,7 +84,9 @@ describe('Проверка PR и сборка пакетов', () => {
                     .replaceAll(/"?\$\{?(\w+)\}?"?/g, (_, key: string) => compact(env[key]) ?? '')
             );
         });
-        expect(checks).toContain(`node scripts/release-tags.ts check-stable \${{github.event.pull_request.base.sha}} ${merge}`);
+        expect(checks).toContain('node scripts/release-version.ts');
+        expect(metadata.steps.find(step => step.id === 'release')?.run).toBe('node scripts/release-version.ts');
+        expect(checks.join('\n')).not.toContain('check-stable');
         const versions = 'node scripts/version-sync.ts --check';
         const checkoutHead = checks.indexOf(`git checkout --detach ${head}`);
         expect(checks.indexOf(versions)).toBeGreaterThanOrEqual(0);
@@ -171,7 +183,9 @@ describe('Проверка PR и сборка пакетов', () => {
         for (const stage of stages) {
             expect(stage['continue-on-error'] ?? false, stage.name).toBe(false);
             const condition = stage.if?.trim().replace(/^\$\{\{\s*|\s*\}\}$/g, '') ?? 'success()';
-            if (id === 'build' && command(stage) === 'node scripts/version-sync.ts --check') {
+            if (id === 'metadata' && stage.run?.includes('check-notes')) {
+                expect(condition).toBe("steps.release.outputs.type != 'skip'");
+            } else if (id === 'build' && command(stage) === 'node scripts/version-sync.ts --check') {
                 expect(condition).toBe("github.event_name != 'pull_request'");
             } else expect(condition, stage.name).toMatch(/^success\s*\(\s*\)$/i);
         }

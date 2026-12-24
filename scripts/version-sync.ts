@@ -1,7 +1,6 @@
 import { lstatSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-
-const stableVersion = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+import { nextVersion, stableVersion } from './release-version.ts';
 
 interface Manifest {
     readonly path: string;
@@ -48,8 +47,7 @@ function syncVersions(root: string, args: readonly string[]): void {
     }
 
     const rootManifest = readManifest(root, 'package.json');
-    const [, major, minor, patch] = stableVersion.exec(rootManifest.version) ?? [];
-    if (major === undefined || minor === undefined || patch === undefined) {
+    if (!stableVersion.test(rootManifest.version)) {
         throw new Error('package.json: expected a stable version (major.minor.patch)');
     }
     const packagesDir = join(root, 'packages');
@@ -62,7 +60,8 @@ function syncVersions(root: string, args: readonly string[]): void {
         .map(path => readManifest(root, path));
     if (packages.length === 0) throw new Error('No packages/*/package.json manifests found');
 
-    const version = mode === undefined ? `${major}.${minor}.${BigInt(patch) + 1n}` : rootManifest.version;
+    const version = mode === undefined ? nextVersion(rootManifest.version, 'patch') : rootManifest.version;
+    if (!version) throw new Error('Missing package version');
     const mismatches = packages.filter(manifest => manifest.version !== version);
     if (mode === '--check') {
         if (mismatches.length > 0) {

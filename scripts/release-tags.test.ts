@@ -6,15 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, test, vi } from 'vitest';
 import { testTempDir } from '../packages/test-temp.ts';
 import { releaseNotes } from './release-notes.ts';
-import {
-    obsoletePreviewTags,
-    previewAction,
-    previewStem,
-    previewTag,
-    publishStable,
-    reconcilePreview,
-    stableReleaseVersion
-} from './release-tags.ts';
+import { obsoletePreviewTags, previewAction, previewStem, previewTag, reconcilePreview } from './release-tags.ts';
 
 const command = vi.hoisted(() => ({
     github: (...args: string[]): string | undefined => {
@@ -157,15 +149,11 @@ function fakeGithub() {
                     .map(([ref, object]) => `refs/tags/${ref}\t${objects.has(object) ? 'tag' : 'commit'}\t${object}`)
                     .join('\n');
             }
-            if (action === `${api}/git/matching-refs/tags/2.0.10`) return refs.get('2.0.10') ?? '';
+
             if (action?.startsWith(`${api}/git/tags/`)) return objects.get(action.slice(`${api}/git/tags/`.length))?.owner ?? '';
             if (action?.startsWith(`${api}/releases/tags/`)) {
                 const release = releases.get(decodeURIComponent(action.slice(`${api}/releases/tags/`.length)));
                 return release === undefined ? undefined : JSON.stringify(release);
-            }
-            if (action === `${api}/releases/latest`) {
-                const latest = releases.get('2.0.9');
-                return latest === undefined ? undefined : JSON.stringify(latest);
             }
             if (action === `${api}/releases` && args.includes('--paginate')) return '';
             writes.push(args);
@@ -231,26 +219,6 @@ function fakeGithub() {
     };
 }
 
-describe('stable releases', () => {
-    test.each([
-        ['2.0.9', '2.0.10'],
-        ['2.0.9', '2.1.0'],
-        ['2.1.0', '3.0.0']
-    ])('releases %s -> %s using the root manifest', (before, after) => {
-        expect(stableReleaseVersion(before, after, false)).toBe(after);
-    });
-
-    test('skips unchanged versions', () => {
-        expect(stableReleaseVersion('1.0.1', '1.0.1', false)).toBeUndefined();
-    });
-
-    test('allows only the approved migration from the legacy base', () => {
-        expect(stableReleaseVersion('2.0.0', '1.0.1', true)).toBe('1.0.1');
-        expect(() => stableReleaseVersion('2.0.0', '1.0.1', false)).toThrow('Root version must increase');
-        expect(() => stableReleaseVersion('2.0.0', '1.0.0', true)).toThrow('Root version must increase');
-    });
-});
-
 describe('release notes from Git', () => {
     test('returns the full document at the requested SHA, not HEAD or the working tree', () => {
         withGit(({ cwd, commit, cli }) => {
@@ -281,19 +249,6 @@ describe('release notes from Git', () => {
         });
     });
 
-    test('check-stable checks versions independently of notes and does not write tags', () => {
-        withGit(({ git, commit, cli }) => {
-            const first = commit('2.0.9');
-            const second = commit('2.0.10');
-
-            expect(cli('check-stable', first, second).status).toBe(0);
-            const downgrade = cli('check-stable', second, first);
-            expect(downgrade.status).toBe(1);
-            expect(downgrade.stderr).toContain('Root version must increase: 2.0.10 -> 2.0.9');
-            expect(git('tag', '--list')).toBe('');
-        });
-    });
-
     test('no longer exposes notes cleanup in the CLI or workflow', () => {
         withGit(({ git, commit, cli }) => {
             const after = commit('2.0.10', note('Выпущено', 'Published'));
@@ -307,66 +262,7 @@ describe('release notes from Git', () => {
     });
 });
 
-test('legacy stable job publishes from the checked out event SHA', () => {
-    const [, stable = ''] = readFileSync(workflow, 'utf8').split(/^ {2}stable:/m);
-    expect(stable).toMatch(/ref: \$\{\{ github\.sha \}\}/);
-    expect(stable).toContain('stable "$BEFORE" "$GITHUB_SHA"');
-});
-
 describe('publication', () => {
-    test('stable attaches notes and assets from the exact push SHA and skips a later push at the same version', () => {
-        withGit(({ cwd, git, commit }) => {
-            const before = commit('2.0.9', note('Раньше', 'Earlier'));
-            const expected = note('Выпущено', 'Published');
-            const after = commit('2.0.10', expected);
-            const github = fakeGithub();
-            github.releases.set('2.0.9', {
-                id: 1,
-                tag_name: '2.0.9',
-                draft: false,
-                prerelease: false,
-                body: 'Previous release',
-                assets: []
-            });
-            writeFileSync(join(cwd, notesPath), note('Локально', 'Working tree'));
-
-            publishStable(before, after);
-
-            expect(github.target('2.0.10')).toBe(after);
-            const release = github.releases.get('2.0.10');
-            expect(release).toMatchObject({ draft: false, prerelease: false, assets: [{ payload: after }] });
-            const body = release?.body;
-            expect(body).toContain(expected.trimEnd());
-            expect(body).toContain(`<!-- DSH source: ${after} -->`);
-            expect(body).not.toMatch(/Earlier|Working tree/);
-            expect(git('rev-parse', 'HEAD')).toBe(after);
-            expect(readFileSync(join(cwd, notesPath), 'utf8')).toBe(note('Локально', 'Working tree'));
-
-            const later = commit('2.0.10', note('Позже', 'Later'));
-            const writes = github.writes.length;
-            publishStable(after, later);
-
-            expect(github.writes).toHaveLength(writes);
-            expect(github.target('2.0.10')).toBe(after);
-            expect(github.releases.get('2.0.10')).toStrictEqual(release);
-            expect(git('rev-parse', 'HEAD')).toBe(later);
-            expect(git('status', '--porcelain', '--untracked-files=no')).toBe('');
-            expect(git('branch', '--list', 'changelog-cleanup/*')).toBe('');
-            expect(existsSync(join(cwd, 'github-output'))).toBe(false);
-        });
-    });
-
-    test('stable rejects invalid notes without writing a tag or release', () => {
-        withGit(({ commit }) => {
-            const before = commit('2.0.9', note('Раньше', 'Earlier'));
-            const after = commit('2.0.10', '## English\n\n- Missing Russian\n');
-            const github = fakeGithub();
-
-            expect(() => publishStable(before, after)).toThrow(notesPath);
-            expect(github.writes).toStrictEqual([]);
-        });
-    });
-
     test('same-version preview pushes update the existing release; invalid and late stale pushes do not change it', () => {
         withGit(({ cwd, git, commit }) => {
             const github = fakeGithub();

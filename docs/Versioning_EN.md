@@ -24,11 +24,16 @@ Migrating a preview whose tag includes a task ID changes the URL once. CI remove
 
 ## Publish a stable version
 
-1. From the repository root, run `pnpm version:sync` to bump the patch version and synchronize all package versions. To set a different version, edit the root version and run `pnpm version:sync --sync-only`. To check without writing, run `pnpm version:sync --check`.
-2. Review the [changelog](#changelog). Run `pnpm build`, `pnpm check`, `pnpm test`, and `pnpm verify`. Include the manifest changes and changelog in the release PR, but not `lib/`.
-3. After the root version change merges into `main` and checks pass, CI publishes one stable release with a tag equal to the root version, such as `1.0.1` (without `v`). The release contains a `<slug>.tgz` archive for each package and notes in Russian and English. If publishing fails, check the log in [Actions](https://github.com/BlindGazer/DSH/actions/workflows/release-tags.yml). For a temporary failure, rerun the original run.
+Do not bump the branch version. `pnpm version:sync --check` checks local manifests for consistency without writing. PR labels at merge determine the release type, not commit messages or the local version. For example, starting from the last confirmed stable release `1.1.2`:
 
-The transition uses `1.0.1`, the next release after the published `1.0.0`, rather than bumping the previous `2.0.0` manifest value.
+| PR label | Result |
+| --- | --- |
+| No release label | `patch`: `1.1.3` |
+| `release:minor` | `1.2.0` |
+| `release:major` | `2.0.0` |
+| `release:skip` | No stable release. Checks still run, notes are optional, and future builds include the code. |
+
+Other labels do not affect the version. For combined changes, select one label for the largest compatibility impact. Two or three release labels block publication. On a PR without merge conflicts, manually add or remove a label and wait for the new check. No new commit is needed. GitHub does not start this check when a workflow changes labels using the [built-in `GITHUB_TOKEN`](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow#triggering-a-workflow-from-a-workflow).
 
 ## Changelog
 

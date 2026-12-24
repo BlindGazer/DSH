@@ -1,22 +1,13 @@
-name: Очистка и выпуск по прежней схеме
+name: Очистка предварительных выпусков
 
 on:
   pull_request_target:
     types: [closed, edited]
-  push:
-    branches: [main]
 
 permissions:
   contents: read
 
 jobs:
-  verify:
-    name: Проверка коммита основной ветки
-    if: github.event_name == 'push'
-    uses: ./.github/workflows/build-packages.yml
-    with:
-      sha: ${{ github.sha }}
-
   cleanup-preview:
     name: Очистка предварительных выпусков
     if: >-
@@ -49,36 +40,3 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.number }}
         run: node scripts/release-tags.ts cleanup-preview "$PR_NUMBER" "$GITHUB_REPOSITORY"
-
-  stable:
-    name: Публикация стабильной версии
-    needs: verify
-    runs-on: ubuntu-latest
-    concurrency:
-      group: plugin-stable-release
-      queue: max
-    permissions:
-      contents: write
-    steps:
-      - name: Получить проверенный коммит с историей
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Установить Node.js 26
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: '26.x'
-          check-latest: true
-          package-manager-cache: false
-      - name: Скачать проверенные архивы
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: ${{ needs.verify.outputs.artifact }}
-          path: artifacts/release
-      - name: Опубликовать стабильную версию и архивы
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BEFORE: ${{ github.event.before }}
-        run: node scripts/release-tags.ts stable "$BEFORE" "$GITHUB_SHA"

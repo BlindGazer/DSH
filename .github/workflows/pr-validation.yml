@@ -3,7 +3,7 @@ name: Проверка изменений PR
 on:
   pull_request:
     branches: [main]
-    types: [opened, reopened, synchronize, edited]
+    types: [opened, reopened, synchronize, edited, labeled, unlabeled]
 
 permissions:
   contents: read
@@ -13,7 +13,6 @@ jobs:
     name: Проверка заметок и версий
     runs-on: ubuntu-latest
     env:
-      BASE_SHA: ${{ github.event.pull_request.base.sha }}
       HEAD_SHA: ${{ github.event.pull_request.head.sha }}
     steps:
       - name: Получить предлагаемое слияние и обоих родителей
@@ -28,11 +27,13 @@ jobs:
           node-version: '26.x'
           check-latest: true
           package-manager-cache: false
+      - name: Определить тип выпуска и проверить конфликт меток
+        id: release
+        run: node scripts/release-version.ts
       - name: Проверить версии предлагаемого слияния
-        run: |
-          node scripts/release-tags.ts check-stable "$BASE_SHA" "$GITHUB_SHA"
-          node scripts/version-sync.ts --check
+        run: node scripts/version-sync.ts --check
       - name: Проверить заметки слияния и исходного коммита
+        if: steps.release.outputs.type != 'skip'
         run: |
           node scripts/release-tags.ts check-notes "$GITHUB_SHA"
           node scripts/release-tags.ts check-notes "$HEAD_SHA"

@@ -4,7 +4,6 @@ import { join } from 'node:path';
 import { releaseNotes } from './release-notes.ts';
 import { configureScriptEnvironment, createTemporary } from './temporary.ts';
 
-const stableVersion = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 const version =
     /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[a-z-][a-z0-9-]*)(?:\.(?:0|[1-9]\d*|\d*[a-z-][a-z0-9-]*))*)?(?:\+[a-z0-9-]+(?:\.[a-z0-9-]+)*)?$/i;
 const commitHash = /^[0-9a-f]{40}$/;
@@ -106,24 +105,6 @@ function assetPaths(): string[] {
 
 function ghRelease(...args: string[]): void {
     execFileSync('gh', ['release', ...args], { stdio: 'inherit' });
-}
-
-function syncAssets(release: Release | undefined, tag: string, assets: readonly string[]): void {
-    for (const asset of assets) {
-        const name = asset.split('/').at(-1);
-        const existing = release?.assets.find(file => file.name === name);
-        if (existing?.state === 'uploaded') continue;
-        if (existing) github(`repos/{owner}/{repo}/releases/assets/${existing.id}`, '-X', 'DELETE');
-        ghRelease('upload', tag, asset);
-    }
-}
-
-function tagTarget(ref: string): string {
-    return github(
-        `repos/{owner}/{repo}/git/matching-refs/${ref}`,
-        '--jq',
-        `.[] | select(.ref == ${JSON.stringify(`refs/${ref}`)}) | .object.sha`
-    );
 }
 
 function createTag(ref: string, sha: string): void {
@@ -269,65 +250,11 @@ export function reconcilePreview(mode: PreviewMode, number: string, repository: 
     }
 }
 
-function rootVersion(commit: string): string {
-    const manifest: Manifest = JSON.parse(git('show', `${commit}:package.json`));
-    if (!manifest.version || !stableVersion.test(manifest.version)) throw new Error('Expected a stable root version');
-    return manifest.version;
-}
-
-function increases(before: string, after: string): boolean {
-    const oldParts = before.split('.');
-    const newParts = after.split('.');
-    const firstChange = newParts.findIndex((part, index) => part !== oldParts[index]);
-    const oldPart = oldParts[firstChange];
-    const newPart = newParts[firstChange];
-    return oldPart !== undefined && newPart !== undefined && BigInt(newPart) > BigInt(oldPart);
-}
-
-export function stableReleaseVersion(previous: string, next: string, legacyBase: boolean): string | undefined {
-    if (previous === next) return undefined;
-    if (legacyBase && previous === '2.0.0' && next === '1.0.1') return next;
-    if (!increases(previous, next)) throw new Error(`Root version must increase: ${previous} -> ${next}`);
-    return next;
-}
-
-function stableCandidate(before: string, after: string): string | undefined {
-    if (!commitHash.test(before) || !commitHash.test(after)) throw new Error('Expected exact commit hashes');
-    return stableReleaseVersion(rootVersion(before), rootVersion(after), before === '6b2417af8a5ee39b770cd0f5b1a7037d682e2992');
-}
-
-export function publishStable(before: string, after: string): void {
-    if (git('rev-parse', 'HEAD') !== after) throw new Error('Expected the exact main push checkout');
-    const tag = stableCandidate(before, after);
-    if (!tag) return;
-    const target = tagTarget(`tags/${tag}`);
-    if (target && target !== after) throw new Error(`Refusing to move stable tag ${tag}`);
-    const release = releaseByTag(tag);
-    if (release && (!target || release.prerelease || !release.body?.includes(`<!-- DSH source: ${after} -->`))) {
-        throw new Error(`Refusing to overwrite release ${tag}`);
-    }
-    if (!release || release.draft) {
-        const latest = findRelease('latest');
-        if (latest && latest.tag_name !== tag && stableVersion.test(latest.tag_name) && !increases(latest.tag_name, tag)) {
-            throw new Error(`Release ${tag} must be newer than ${latest.tag_name}`);
-        }
-        const assets = assetPaths();
-        using notes = createTemporary(process.env.VITEST ? 'tests' : 'scripts');
-        const notesPath = writeReleaseNotes(notes.path, `${releaseNotes(after)}\n<!-- DSH source: ${after} -->\n`);
-        if (!target) createTag(`tags/${tag}`, after);
-        if (!release) ghRelease('create', tag, ...assets, '--verify-tag', '--draft', '--title', tag, '--notes-file', notesPath);
-        else syncAssets(release, tag, assets);
-        ghRelease('edit', tag, '--draft=false', '--latest');
-    }
-}
-
 if (import.meta.main) {
     configureScriptEnvironment();
     const [mode, first = '', second = '', third = ''] = process.argv.slice(2);
     if (mode === 'preview-versioned') reconcilePreview('publish', first, second, third);
     else if (mode === 'cleanup-preview') reconcilePreview('cleanup', first, second);
-    else if (mode === 'check-stable') stableCandidate(first, second);
     else if (mode === 'check-notes') releaseNotes(first);
-    else if (mode === 'stable') publishStable(first, second);
-    else throw new Error('Expected preview-versioned, cleanup-preview, check-stable, check-notes or stable release mode');
+    else throw new Error('Expected preview-versioned, cleanup-preview or check-notes release mode');
 }

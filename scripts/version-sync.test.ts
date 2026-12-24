@@ -31,6 +31,7 @@ beforeEach(() => {
     script = join(root, 'scripts', 'version-sync.ts');
     mkdirSync(dirname(script));
     copyFileSync(new URL('./version-sync.ts', import.meta.url), script);
+    copyFileSync(new URL('./release-version.ts', import.meta.url), join(root, 'scripts/release-version.ts'));
     write('package.json', manifest('2.0.9'));
     write(plugin, manifest('2.0.8'));
     write(library, manifest('2.0.9'));
