@@ -120,21 +120,24 @@ interface NoteOptions {
     skip?: boolean;
 }
 
+export class MergeParentsChanged extends Error {}
+
 export function releaseNotes(base: string, result: string, { cwd = process.cwd(), head, skip }: NoteOptions = {}): string {
     const git = (...args: string[]) =>
         execFileSync('git', ['--no-replace-objects', ...args], { cwd, stdio: 'pipe', maxBuffer: 16 * 1024 * 1024 });
-    for (const sha of head === undefined ? [base, result] : [base, result, head]) {
-        if (!/^[a-f0-9]{40}$/.test(sha) || git('cat-file', '-t', sha).toString().trim() !== 'commit') {
-            throw new Error('Для заметок нужны точные SHA коммитов');
-        }
+    const inputs = head === undefined ? [base] : [base, head];
+    const isCommit = (sha: string) => git('cat-file', '-t', sha).toString().trim() === 'commit';
+    if (![result, ...inputs].every(sha => /^[a-f0-9]{40}$/.test(sha)) || !isCommit(result)) {
+        throw new Error('Для заметок нужны точные SHA коммитов');
     }
+    // REST может уже видеть новую базу, пока Git всё ещё отдаёт прежнее слияние без этой базы.
     if (head !== undefined) {
         if (git('rev-list', '--parents', '-1', result).toString().trim() !== `${result} ${base} ${head}`) {
-            throw new Error('Родители предлагаемого слияния не совпадают с базой и коммитом PR');
+            throw new MergeParentsChanged('Родители предлагаемого слияния не совпадают с базой и коммитом PR');
         }
-    } else {
-        git('merge-base', '--is-ancestor', base, result);
     }
+    if (!inputs.every(isCommit)) throw new Error('База и исходная ветка должны указывать на коммиты');
+    if (head === undefined) git('merge-base', '--is-ancestor', base, result);
 
     // Сравниваем режим и объект, а не рабочую копию. Ссылки никогда не разыменовываем.
     function tree(sha: string) {

@@ -1,9 +1,11 @@
 name: Проверка изменений PR
+run-name: 'PR #${{ github.event.number }}: ${{ github.event_name }}'
 
 on:
-  pull_request:
+  pull_request: &events
     branches: [main]
     types: [opened, reopened, synchronize, edited, labeled, unlabeled]
+  pull_request_target: *events
 
 permissions:
   contents: read
@@ -11,6 +13,7 @@ permissions:
 jobs:
   metadata:
     name: Проверка заметок и версий
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     env:
       HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -21,7 +24,8 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 2
           persist-credentials: false
-      - name: Установить Node.js 26
+      - &node
+        name: Установить Node.js 26
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '26.x'
@@ -44,7 +48,33 @@ jobs:
 
   verify:
     name: Проверка коммита PR
+    if: github.event_name == 'pull_request'
     needs: metadata
     uses: ./.github/workflows/build-packages.yml
     with:
       sha: ${{ github.event.pull_request.head.sha }}
+
+  description:
+    name: Обновление описания внутреннего PR
+    if: >-
+      github.event_name == 'pull_request_target' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: write
+    concurrency:
+      group: pr-description-${{ github.event.number }}
+      queue: max
+    steps:
+      - name: Получить доверенный код основной ветки
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - *node
+      - name: Проверить актуальные заметки и обновить только их блок
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/pr-description.ts

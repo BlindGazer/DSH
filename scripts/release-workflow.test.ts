@@ -15,6 +15,7 @@ interface Step {
 }
 
 interface Job extends Step {
+    concurrency?: { group: string; queue?: string };
     needs?: string | string[];
     permissions?: Record<string, string>;
     outputs?: Record<string, string>;
@@ -23,6 +24,7 @@ interface Job extends Step {
 
 interface Workflow<Key extends string> {
     name: string;
+    'run-name'?: string;
     on: { pull_request?: { types: string[]; branches: string[] }; workflow_call?: { outputs: { artifact: { value: string } } } };
     permissions: Record<string, string>;
     jobs: Record<Key, Job>;
@@ -32,7 +34,7 @@ function config<T>(path: string): T {
     return parse(readFileSync(new URL(`../.github/${path}`, import.meta.url), 'utf8'));
 }
 
-const pr = () => config<Workflow<'metadata' | 'verify'>>('workflows/pr-validation.yml');
+const pr = () => config<Workflow<'metadata' | 'verify' | 'description'>>('workflows/pr-validation.yml');
 const packages = () => config<Workflow<'analysis' | 'build' | 'pack'>>('workflows/build-packages.yml');
 const head = `\${{github.event.pull_request.head.sha}}`;
 const merge = `\${{github.sha}}`;
@@ -64,13 +66,14 @@ describe('Проверка PR и сборка пакетов', () => {
 
     test('проверяет предлагаемое слияние и коммит PR до вызова общей сборки', () => {
         const { on, jobs } = pr();
-        expect(Object.keys(on)).toEqual(['pull_request']);
+        expect(Object.keys(on)).toEqual(['pull_request', 'pull_request_target']);
         expect(on.pull_request?.branches).toEqual(['main']);
         expect(on.pull_request?.types).toEqual(
             expect.arrayContaining(['opened', 'reopened', 'synchronize', 'edited', 'labeled', 'unlabeled'])
         );
         const { metadata, verify } = jobs;
-        expect(metadata.if).toBeUndefined();
+        expect(metadata.if).toBe("github.event_name == 'pull_request'");
+        expect(verify.if).toBe(metadata.if);
         const checkout = action(metadata.steps, 'actions/checkout');
         expect(compact(checkout?.ref)).toBe(merge);
         const depth = Number(checkout?.['fetch-depth']);
@@ -108,7 +111,9 @@ describe('Проверка PR и сборка пакетов', () => {
         expect(workflow.on.workflow_call).toMatchObject({ inputs: { sha: { required: true, type: 'string' } } });
         for (const source of [pr(), workflow]) {
             expect(source.permissions).toEqual({ contents: 'read' });
-            for (const job of Object.values<Job>(source.jobs)) expect(job.permissions ?? source.permissions).toEqual({ contents: 'read' });
+            for (const [id, job] of Object.entries<Job>(source.jobs)) {
+                if (id !== 'description') expect(job.permissions ?? source.permissions).toEqual({ contents: 'read' });
+            }
         }
         for (const job of Object.values(workflow.jobs)) {
             expect(compact(action(job.steps, 'actions/checkout')?.ref)).toBe(`\${{inputs.sha}}`);
@@ -172,6 +177,26 @@ describe('Проверка PR и сборка пакетов', () => {
         expect(action(pack.steps, 'actions/upload-artifact')?.['include-hidden-files']).not.toBe(true);
     });
 
+    test('обновляет описание независимо от сборки, не исполняя код PR с правами записи', () => {
+        const workflow = pr();
+        expect(workflow.on).toMatchObject({ pull_request_target: workflow.on.pull_request });
+        expect(compact(workflow['run-name'])).toBe(`PR #\${{github.event.number}}: \${{github.event_name}}`);
+        const job = workflow.jobs.description;
+        expect(needs(job)).toEqual([]);
+        expect(job.if?.replaceAll(/\s+/g, ' ').trim()).toBe(
+            "github.event_name == 'pull_request_target' && github.event.pull_request.head.repo.full_name == github.repository"
+        );
+        expect(job.permissions).toEqual({ contents: 'read', actions: 'read', 'pull-requests': 'write' });
+        expect(job.concurrency).toEqual({ group: `pr-description-\${{ github.event.number }}`, queue: 'max' });
+        expect(job.steps.map(command)).toEqual(['actions/checkout', 'actions/setup-node', 'node scripts/pr-description.ts']);
+        expect(action(job.steps, 'actions/checkout')).toEqual({ ref: `\${{ github.sha }}`, 'persist-credentials': false });
+        expect(job.steps.at(-1)?.env).toEqual({ GH_TOKEN: `\${{ github.token }}` });
+        for (const step of job.steps) {
+            expect(step.if).toBeUndefined();
+            expect(step['continue-on-error']).toBeUndefined();
+        }
+    });
+
     test('показывает названия процессов, заданий и шагов на русском', () => {
         const names = [pr().name, packages().name];
         for (const job of Object.values({ ...pr().jobs, ...packages().jobs })) {
@@ -187,7 +212,9 @@ describe('Проверка PR и сборка пакетов', () => {
         for (const stage of stages) {
             expect(stage['continue-on-error'] ?? false, stage.name).toBe(false);
             const condition = stage.if?.trim().replace(/^\$\{\{\s*|\s*\}\}$/g, '') ?? 'success()';
-            if (id === 'build' && command(stage) === 'node scripts/version-sync.ts --check') {
+            if ((id === 'metadata' || id === 'verify') && stage === jobs[id]) {
+                expect(condition).toBe("github.event_name == 'pull_request'");
+            } else if (id === 'build' && command(stage) === 'node scripts/version-sync.ts --check') {
                 expect(condition).toBe("github.event_name != 'pull_request'");
             } else expect(condition, stage.name).toMatch(/^success\s*\(\s*\)$/i);
         }

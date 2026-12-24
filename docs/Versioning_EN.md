@@ -10,7 +10,7 @@ All packages share the version in the [root manifest](../package.json). The [Git
 
 Transition only: both the legacy job publishing from PR code and stable releases on `push` are disabled. Do not deploy intermediate commits before publication and cleanup are replaced.
 
-Enable GitHub Actions and allow the workflow to create and update the required tags and releases. Release notes do not require CI permission to write to branches or create PRs.
+For internal PR descriptions, allow the trusted job to read contents and Actions runs and edit pull requests (`pull-requests: write`). No branch write access is needed. Before rollout, use a separate repository to check that `main` is the default branch, policy allows these permissions and GitHub returns the run name, number and attempt. The trusted job is unavailable until the workflow lands on the default branch.
 
 Preview releases from internal branches use repository write access, so allow only trusted contributors to push to those branches. Preview cleanup runs code from `main`. If the workflow is not on `main` during the transition or repository policy blocks cleanup, manually remove only the preview release and tag for the closed or retargeted PR. If tagging a commit that changes workflow files fails with `403`, check the [GitHub token restrictions](https://github.com/orgs/community/discussions/116660).
 
@@ -72,6 +72,14 @@ Write text rather than nested Markdown blocks. Use inline links and backticks fo
 Validation compares the base with the proposed merge and checks new files against the PR head. To run locally, use full SHAs: `node scripts/release-notes.ts <base> <merge> <head> <patch|minor|major|skip>`. To check the actual range after merging, pass only the two SHAs immediately before and after the update to `main`, not the current branch tip.
 
 The generator sorts paths in ASCII order. Within each language it groups identical case-sensitive headings after trimming surrounding whitespace, in order of first appearance. Bullets retain file and line order, including duplicates. The combined PR author reviews the meaning and translation. If the description is too long, shorten the notes: validation never truncates the text.
+
+### PR description
+
+Do not use the reserved `<!-- dsh-notes:` prefix in manual text, even in code samples. Close code fences before the notes. If GitHub is still computing a test merge, the job retries a limited number of times. Resolve merge conflicts first; if the delay is temporary, rerun the latest check.
+
+The trusted `pull_request_target` job checks notes from Git objects without checking out PR code or waiting for the build. Forks receive validation only. On an internal PR, the generated block is appended between `<!-- dsh-notes:start -->` and `<!-- dsh-notes:end -->`. Keep manual text outside the block. With `release:skip` and no new notes, only the block is removed. If the boundaries are damaged, restore a single pair in the order shown, remove extra occurrences of `<!-- dsh-notes:` and rerun validation.
+
+Writes are serialized per PR. Before writing, the job checks the current attempt, PR state, labels, SHAs and latest body. Its own edit using the built-in token does not trigger a loop. **Wait for the block to update before editing manually:** GitHub [does not guarantee conditional writes](https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api#use-conditional-requests) for [PR updates](https://docs.github.com/en/rest/pulls/pulls#update-a-pull-request). A save between the final read and `PATCH` can be lost even if the response matches. In that case, recover the text from the PR edit history.
 
 ## Choose a DSH install reference
 
