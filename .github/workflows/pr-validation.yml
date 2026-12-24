@@ -33,10 +33,10 @@ jobs:
       - name: Проверить версии предлагаемого слияния
         run: node scripts/version-sync.ts --check
       - name: Проверить заметки слияния и исходного коммита
-        if: steps.release.outputs.type != 'skip'
-        run: |
-          node scripts/release-tags.ts check-notes "$GITHUB_SHA"
-          node scripts/release-tags.ts check-notes "$HEAD_SHA"
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          RELEASE_TYPE: ${{ steps.release.outputs.type }}
+        run: node scripts/release-notes.ts "$BASE_SHA" "$GITHUB_SHA" "$HEAD_SHA" "$RELEASE_TYPE"
       - name: Проверить согласованность версий в коммите PR
         run: |
           git checkout --detach "$HEAD_SHA"

@@ -8,7 +8,7 @@ All packages share the version in the [root manifest](../package.json). The [Git
 
 [PR validation](../.github/workflows/pr-validation.yml) checks the proposed merge and the head commit before installing dependencies. The [shared build](../.github/workflows/build-packages.yml) runs source analysis in parallel with the build and tests. Packaging downloads the tested `lib/` outputs only after both jobs pass. Archives are transferred as `packages-<run_id>-<run_attempt>`. Validation grants no write permissions to PR code.
 
-Transition only: the legacy job publishing from PR code is disabled. Do not deploy intermediate commits before publication and cleanup are replaced.
+Transition only: both the legacy job publishing from PR code and stable releases on `push` are disabled. Do not deploy intermediate commits before publication and cleanup are replaced.
 
 Enable GitHub Actions and allow the workflow to create and update the required tags and releases. Release notes do not require CI permission to write to branches or create PRs.
 
@@ -37,11 +37,11 @@ Other labels do not affect the version. For combined changes, select one label f
 
 ## Changelog
 
-Keep the bilingual [changelog.md](changelog.md) limited to the current release. CI publishes the entire file. Find past releases in [GitHub Releases](https://github.com/BlindGazer/DSH/releases).
+For each independent OpenSpec change, add one regular UTF-8 file named `docs/changes/<change-id>.md`. Use lowercase ASCII letters, digits and hyphens before the extension. See the [sample note](changes/dsh-11-release-automation.md). Edit that file until merge. After merge, keep it unchanged and use a unique suffix on a new file for follow-up work. The shared changelog is no longer used. Do not reset it.
 
-At the start of the first task on a new branch, reset the file to the two language headings once. Do not reset it on a later push or when resuming the task. Before merging, include the verified changelog in the PR with at least one non-empty bullet per language for the entire release, not per task.
+Each file needs both sections in the order shown below, at least one `### ` heading per section and at least one non-empty single-line `- ` bullet per heading. Blank lines are allowed. Do not include other lines or reserved markers. With `release:skip`, the file is optional but any supplied notes still undergo validation.
 
-Use [changelog-update](../agents/skills/changelog-update/SKILL.md) to select the main user-facing changes. Lead with compatibility only when requirements change. Group related changes by topic, even across products. Describe one outcome and its essential conditions per bullet, without minor edits or how-to instructions. Keep the same facts, section order and bullet order in both languages.
+Write text rather than nested Markdown blocks. Use inline links and backticks for code. Do not start a bullet with an opening code fence or a `[name]:` reference definition. HTML tags, comments, list markers and separators alone do not count as bullet text. Structural validation does not replace reviewing the rendered result on GitHub.
 
 ```markdown
 ## Русский
@@ -69,9 +69,9 @@ Use [changelog-update](../agents/skills/changelog-update/SKILL.md) to select the
 - Logger automatically masks recognizable secrets in logs. Mandatory data protection rules are available in global settings.
 ```
 
-Before packaging, CI checks the notes in the PR head and the proposed merge commit. To validate committed notes locally, run `node scripts/release-tags.ts check-notes <SHA>`. The prerelease reads the file from the verified PR commit; the stable release reads it from the commit being released on `main`. CI does not edit the notes or create a commit, branch, or PR to clear them.
+Validation compares the base with the proposed merge and checks new files against the PR head. To run locally, use full SHAs: `node scripts/release-notes.ts <base> <merge> <head> <patch|minor|major|skip>`. To check the actual range after merging, pass only the two SHAs immediately before and after the update to `main`, not the current branch tip.
 
-Normally one PR corresponds to one release. Combine notes from multiple PRs manually only at the owner's explicit request. There is no automatic aggregation.
+The generator sorts paths in ASCII order. Within each language it groups identical case-sensitive headings after trimming surrounding whitespace, in order of first appearance. Bullets retain file and line order, including duplicates. The combined PR author reviews the meaning and translation. If the description is too long, shorten the notes: validation never truncates the text.
 
 ## Choose a DSH install reference
 

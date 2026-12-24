@@ -1,61 +1,8 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { readdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { releaseNotes } from './release-notes.ts';
-import { configureScriptEnvironment, createTemporary } from './temporary.ts';
+import { configureScriptEnvironment } from './temporary.ts';
 
 const version =
     /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[a-z-][a-z0-9-]*)(?:\.(?:0|[1-9]\d*|\d*[a-z-][a-z0-9-]*))*)?(?:\+[a-z0-9-]+(?:\.[a-z0-9-]+)*)?$/i;
-const commitHash = /^[0-9a-f]{40}$/;
-const archiveDir = 'artifacts/release';
-const archiveName = /^dsh-[a-z0-9-]+\.tgz$/;
-
-interface Manifest {
-    readonly version?: string;
-}
-
-function branchSuffix(branch: string): string | undefined {
-    return /^(?:feature|bugfix)\/(.+)$/.exec(branch)?.[1];
-}
-
-export function previewStem(branch: string): string | undefined {
-    return branchSuffix(branch)?.replace(/^dsh-\d+(?:-|$)/i, '') || undefined;
-}
-
-export function previewTag(stem: string, manifest: string): string {
-    const pkg: Manifest = JSON.parse(manifest);
-    if (typeof pkg.version !== 'string' || !version.test(pkg.version)) {
-        throw new Error('Expected a valid version in the root package.json');
-    }
-    return `${stem}-v${pkg.version}`;
-}
-
-interface PreviewRef {
-    readonly name: string;
-    readonly owner: string;
-}
-
-export function obsoletePreviewTags(refs: readonly PreviewRef[], owner: string, desired?: string): string[] {
-    if (desired !== undefined && refs.some(ref => ref.name === desired && ref.owner !== owner)) {
-        throw new Error(`Refusing to overwrite tag ${desired}: it is not owned by this PR`);
-    }
-    return refs.filter(ref => ref.owner === owner && ref.name !== desired).map(ref => ref.name);
-}
-
-type PreviewAction = 'update' | 'remove' | 'skip';
-
-type PreviewMode = 'publish' | 'cleanup';
-
-export function previewAction(mode: PreviewMode, state: string, base: string, head: string, verified: string): PreviewAction {
-    if (mode === 'cleanup') {
-        return state === 'closed' || (state === 'open' && base && base !== 'main') ? 'remove' : 'skip';
-    }
-    return state === 'open' && base === 'main' && commitHash.test(verified) && head === verified ? 'update' : 'skip';
-}
-
-function git(...args: string[]): string {
-    return execFileSync('git', args, { encoding: 'utf8' }).trim();
-}
 
 function github(...args: string[]): string {
     return execFileSync('gh', ['api', ...args], { encoding: 'utf8' }).trim();
@@ -63,60 +10,26 @@ function github(...args: string[]): string {
 
 interface Release {
     readonly id: number;
-    readonly tag_name: string;
-    readonly draft: boolean;
     readonly prerelease: boolean;
     readonly body: string | null;
-    readonly assets: readonly {
-        readonly id: number;
-        readonly name: string;
-        readonly state: string;
-        readonly browser_download_url: string;
-    }[];
-}
-
-function findRelease(path: string): Release | undefined {
-    const response = spawnSync('gh', ['api', `repos/{owner}/{repo}/releases/${path}`], { encoding: 'utf8' });
-    if (response.status === 0) return JSON.parse(response.stdout);
-    if (/\(HTTP 404\)/.test(response.stderr ?? '')) return undefined;
-    throw new Error(response.stderr || response.error?.message || 'Could not query GitHub Releases');
 }
 
 function releaseByTag(tag: string): Release | undefined {
-    const release = findRelease(`tags/${encodeURIComponent(tag)}`);
-    if (release) return release;
+    const response = spawnSync('gh', ['api', `repos/{owner}/{repo}/releases/tags/${encodeURIComponent(tag)}`], { encoding: 'utf8' });
+    if (response.status === 0) return JSON.parse(response.stdout);
+    if (!/\(HTTP 404\)/.test(response.stderr ?? '')) {
+        throw new Error(response.stderr || response.error?.message || 'Не удалось проверить выпуск на GitHub');
+    }
     // Черновики могут отсутствовать в запросе по тегу, но доступны владельцу токена в списке.
     const rows = github('repos/{owner}/{repo}/releases', '--paginate', '--jq', `.[] | select(.tag_name == ${JSON.stringify(tag)}) | @json`);
     return rows ? JSON.parse(rows) : undefined;
-}
-
-function assetPaths(): string[] {
-    const expected = readdirSync('packages', { withFileTypes: true })
-        .filter(entry => entry.isDirectory() && /^dsh-[a-z0-9-]+$/.test(entry.name))
-        .map(entry => `${entry.name}.tgz`)
-        .toSorted();
-    const actual = readdirSync(archiveDir, { withFileTypes: true })
-        .filter(entry => entry.isFile() && archiveName.test(entry.name))
-        .map(entry => entry.name)
-        .toSorted();
-    if (!expected.length || actual.join('\n') !== expected.join('\n')) throw new Error('Expected one archive per package');
-    return actual.map(name => `${archiveDir}/${name}`);
-}
-
-function ghRelease(...args: string[]): void {
-    execFileSync('gh', ['release', ...args], { stdio: 'inherit' });
-}
-
-function createTag(ref: string, sha: string): void {
-    github('repos/{owner}/{repo}/git/refs', '-f', `ref=refs/${ref}`, '-f', `sha=${sha}`);
-    console.log(`Created ${ref} at ${sha}`);
 }
 
 function tagPath(name: string): string {
     return `tags/${name.split('/').map(encodeURIComponent).join('/')}`;
 }
 
-function previewRefs(stem: string): PreviewRef[] {
+function ownedPreviewTags(stem: string, owner: string): string[] {
     const rows = github(
         `repos/{owner}/{repo}/git/matching-refs/${tagPath(`${stem}-v`)}`,
         '--jq',
@@ -126,8 +39,8 @@ function previewRefs(stem: string): PreviewRef[] {
         const [ref = '', type, sha] = row.split('\t');
         const name = ref.slice('refs/tags/'.length);
         if (!ref.startsWith(`refs/tags/${stem}-v`) || !version.test(name.slice(stem.length + 2))) return [];
-        const owner = type === 'tag' && sha ? github(`repos/{owner}/{repo}/git/tags/${sha}`, '--jq', '.message') : '';
-        return [{ name, owner }];
+        if (type !== 'tag' || !sha || github(`repos/{owner}/{repo}/git/tags/${sha}`, '--jq', '.message') !== owner) return [];
+        return [name];
     });
 }
 
@@ -135,126 +48,35 @@ function ownsPreview(release: Release, owner: string): boolean {
     return release.prerelease && (release.body === owner || release.body?.split(/\r?\n/, 1)[0] === `<!-- ${owner} -->`);
 }
 
-function writeReleaseNotes(directory: string, body: string): string {
-    const path = join(directory, 'release-notes.md');
-    writeFileSync(path, body, { flag: 'wx' });
-    return path;
-}
-
-export function reconcilePreview(mode: PreviewMode, number: string, repository: string, verified = ''): void {
-    if (!/^[1-9]\d*$/.test(number)) throw new Error('Expected a pull request number');
-    if (mode === 'publish') {
-        const checkout = spawnSync('git', ['rev-parse', '--verify', 'HEAD'], { encoding: 'utf8' });
-        if (!commitHash.test(verified) || checkout.status !== 0 || checkout.stdout.trim() !== verified) {
-            throw new Error('Expected the exact verified PR checkout');
-        }
-    }
-    const [state = '', head = '', branch = '', source = '', base = ''] = github(
+export function cleanupPreview(number: string, repository: string): void {
+    if (!/^[1-9]\d*$/.test(number)) throw new Error('Ожидался номер PR');
+    if (!repository) throw new Error('Не указан репозиторий PR');
+    const [state, branch = '', source, base] = github(
         `repos/{owner}/{repo}/pulls/${number}`,
         '--jq',
-        '[.state, .head.sha, .head.ref, (.head.repo.full_name // ""), .base.ref] | @tsv'
+        '[.state, .head.ref, (.head.repo.full_name // ""), .base.ref] | @tsv'
     ).split('\t');
-    const original = branchSuffix(branch);
-    const action = previewAction(mode, state, base, head, verified);
-    if (!original || source !== repository || action === 'skip') return;
-    const stem = previewStem(branch);
+    const original = /^(?:feature|bugfix)\/(.+)$/.exec(branch)?.[1];
+    const obsolete = state === 'closed' || (state === 'open' && base && base !== 'main');
+    if (!original || source !== repository || !obsolete) return;
+
+    // Старые теги встречаются как с номером задачи, так и без него.
+    const stem = original.replace(/^dsh-\d+(?:-|$)/i, '');
     const owner = `DSH preview PR #${number}`;
-    let desired: string | undefined;
-    if (action === 'update') {
-        if (!stem || stem.startsWith('-')) throw new Error('Expected a descriptive preview name after the task ID');
-        git('check-ref-format', `refs/tags/${stem}-v0.0.0`);
-        const manifest = github(`repos/{owner}/{repo}/contents/package.json?ref=${head}`, '--jq', '.content');
-        desired = previewTag(stem, Buffer.from(manifest, 'base64').toString('utf8'));
-        const packageDir = `dsh-${stem}`;
-        const mainPackages = github('repos/{owner}/{repo}/contents/packages?ref=main', '--jq', '.[] | select(.type == "dir") | .name');
-        if (
-            mainPackages.split('\n').includes(packageDir) ||
-            readdirSync('packages', { withFileTypes: true }).some(entry => entry.isDirectory() && entry.name === packageDir)
-        ) {
-            throw new Error(`Preview name ${stem} is reserved for stable tags`);
-        }
-    }
-    // Старые выпуски содержат номер задачи. Ищем их и при обновлении, и при закрытии PR.
-    const refs = previewRefs(original);
-    if (stem && stem !== original) refs.push(...previewRefs(stem));
-    const obsolete = obsoletePreviewTags(refs, owner, desired);
-    if (desired !== undefined) {
-        const release = releaseByTag(desired);
-        if (release && !ownsPreview(release, owner)) throw new Error(`Release ${desired} is not owned by this PR`);
-        const ref = tagPath(desired);
-        const assets = assetPaths();
-        using notes = createTemporary(process.env.VITEST ? 'tests' : 'scripts');
-        const notesPath = writeReleaseNotes(notes.path, `<!-- ${owner} -->\n\n${releaseNotes(verified)}`);
-        if (release) ghRelease('upload', desired, ...assets, '--clobber');
-        // Аннотация позволяет чистить только теги этого PR, не затрагивая стабильные и ручные теги.
-        const object = github(
-            'repos/{owner}/{repo}/git/tags',
-            '-f',
-            `tag=${desired}`,
-            '-f',
-            `message=${owner}`,
-            '-f',
-            `object=${head}`,
-            '-f',
-            'type=commit',
-            '-f',
-            'tagger[name]=github-actions[bot]',
-            '-f',
-            'tagger[email]=41898282+github-actions[bot]@users.noreply.github.com',
-            '--jq',
-            '.sha'
-        );
-        if (refs.some(entry => entry.name === desired)) {
-            github(`repos/{owner}/{repo}/git/refs/${ref}`, '-X', 'PATCH', '-f', `sha=${object}`, '-F', 'force=true');
-        } else {
-            createTag(`tags/${desired}`, object);
-        }
-        if (!release) {
-            ghRelease(
-                'create',
-                desired,
-                ...assets,
-                '--verify-tag',
-                '--draft',
-                '--prerelease',
-                '--title',
-                desired,
-                '--notes-file',
-                notesPath
-            );
-            ghRelease('edit', desired, '--draft=false');
-        } else {
-            ghRelease('edit', desired, '--notes-file', notesPath, ...(release.draft ? ['--draft=false'] : []));
-        }
-        for (const oldAsset of release?.assets ?? []) {
-            if (!assets.some(path => path.endsWith(`/${oldAsset.name}`))) {
-                github(`repos/{owner}/{repo}/releases/assets/${oldAsset.id}`, '-X', 'DELETE');
-            }
-        }
-        const published = findRelease(`tags/${encodeURIComponent(desired)}`);
-        const links = assets.map(path => {
-            const name = path.slice(archiveDir.length + 1);
-            const asset = published?.assets.find(file => file.name === name && file.state === 'uploaded');
-            if (!asset) throw new Error(`Missing published asset ${name}`);
-            return `- [${name}](${asset.browser_download_url})`;
-        });
-        console.log(`Install the verified PR build\nVerified commit: ${head}\n${links.join('\n')}`);
-        console.log(`Published preview ${desired} at ${head}`);
-    }
-    for (const name of obsolete) {
+    const tags = ownedPreviewTags(original, owner);
+    if (stem && stem !== original) tags.push(...ownedPreviewTags(stem, owner));
+    for (const name of tags) {
         const release = releaseByTag(name);
         if (release && !ownsPreview(release, owner)) continue;
         if (release) github(`repos/{owner}/{repo}/releases/${release.id}`, '-X', 'DELETE');
         github(`repos/{owner}/{repo}/git/refs/${tagPath(name)}`, '-X', 'DELETE');
-        console.log(`Removed preview ${name}`);
+        console.log(`Удалён предварительный тег ${name}`);
     }
 }
 
 if (import.meta.main) {
     configureScriptEnvironment();
-    const [mode, first = '', second = '', third = ''] = process.argv.slice(2);
-    if (mode === 'preview-versioned') reconcilePreview('publish', first, second, third);
-    else if (mode === 'cleanup-preview') reconcilePreview('cleanup', first, second);
-    else if (mode === 'check-notes') releaseNotes(first);
-    else throw new Error('Expected preview-versioned, cleanup-preview or check-notes release mode');
+    const [mode, number = '', repository = ''] = process.argv.slice(2);
+    if (mode !== 'cleanup-preview') throw new Error('Ожидалась команда cleanup-preview');
+    cleanupPreview(number, repository);
 }

@@ -92,7 +92,11 @@ describe('Проверка PR и сборка пакетов', () => {
         expect(checks.indexOf(versions)).toBeGreaterThanOrEqual(0);
         expect(checkoutHead).toBeGreaterThan(checks.indexOf(versions));
         expect(checks.lastIndexOf(versions)).toBeGreaterThan(checkoutHead);
-        for (const sha of [merge, head]) expect(checks).toContain(`node scripts/release-tags.ts check-notes ${sha}`);
+        const base = `\${{github.event.pull_request.base.sha}}`;
+        const type = `\${{steps.release.outputs.type}}`;
+        const notes = checks.indexOf(`node scripts/release-notes.ts ${base} ${merge} ${head} ${type}`);
+        expect(notes).toBeGreaterThan(checks.indexOf('node scripts/release-version.ts'));
+        expect(notes).toBeLessThan(checkoutHead);
         expect(needs(verify)).toEqual(['metadata']);
         expect(verify.uses).toBe('./.github/workflows/build-packages.yml');
         expect(compact(verify.with?.sha)).toBe(head);
@@ -183,9 +187,7 @@ describe('Проверка PR и сборка пакетов', () => {
         for (const stage of stages) {
             expect(stage['continue-on-error'] ?? false, stage.name).toBe(false);
             const condition = stage.if?.trim().replace(/^\$\{\{\s*|\s*\}\}$/g, '') ?? 'success()';
-            if (id === 'metadata' && stage.run?.includes('check-notes')) {
-                expect(condition).toBe("steps.release.outputs.type != 'skip'");
-            } else if (id === 'build' && command(stage) === 'node scripts/version-sync.ts --check') {
+            if (id === 'build' && command(stage) === 'node scripts/version-sync.ts --check') {
                 expect(condition).toBe("github.event_name != 'pull_request'");
             } else expect(condition, stage.name).toMatch(/^success\s*\(\s*\)$/i);
         }
