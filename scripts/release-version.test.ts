@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
-import { nextVersion, releaseType } from './release-version.ts';
+import { labelDigest, nextVersion, previewPattern, previewVersion, releaseType } from './release-version.ts';
 import { createTemporary } from './temporary.ts';
 
 const labels = (...names: string[]) => names.map(name => ({ name }));
@@ -31,6 +31,14 @@ describe('Выбор выпуска по меткам PR', () => {
         const type = releaseType(labels(...names));
         expect(type).toBe(expected);
         expect(nextVersion('1.1.2', type)).toBe(version);
+    });
+
+    test('привязывает запуск ко всем меткам независимо от их порядка', () => {
+        const snapshot = labels('release:minor', 'feature');
+        const digest = labelDigest(snapshot);
+        expect(digest).toBe('a53f2cdad07ff8d84d451201baa1ded4d5f04d6d5f45539d7bc1550601c28bb5');
+        expect(labelDigest(snapshot.toReversed())).toBe(digest);
+        expect(labelDigest(labels('release:minor'))).not.toBe(digest);
     });
 
     test.each([
@@ -76,7 +84,7 @@ describe('Выбор выпуска по меткам PR', () => {
                 })
             );
             expect(result.status, result.stderr).toBe(expected ? 0 : 1);
-            expect(result.output).toBe(expected ? `type=${expected}\n` : '');
+            expect(result.output).toBe(expected ? `type=${expected}\nlabels=${labelDigest(labels(...names))}\n` : '');
         }
         check([], 'patch', '9.9.9', 'BREAKING CHANGE: major');
         check(['release:minor'], 'minor', '0.0.1', 'fix: patch');
@@ -84,5 +92,44 @@ describe('Выбор выпуска по меткам PR', () => {
         check(['release:minor', 'release:skip'], '', '88.0.0', 'ignore');
         check(['release:skip'], 'skip', '88.0.0', 'publish');
         check([], 'patch', '88.0.0', 'release:minor');
+    });
+});
+
+describe('Версия Pre-release', () => {
+    test.each([
+        [[], '1.1.3'],
+        [['release:minor'], '1.2.0'],
+        [['release:major'], '2.0.0'],
+        [['release:skip'], '1.1.3']
+    ] as const)('для %j использует базу %s и номера PR, запуска и попытки', (names, base) => {
+        const version = previewVersion('1.1.2', labels(...names), 8, 42, 1);
+        expect(version).toBe(`${base}-pr.8.42.1`);
+        expect(version).toMatch(previewPattern);
+        expect(previewVersion('1.1.2', labels(...names), 8, 42, 2)).toBe(`${base}-pr.8.42.2`);
+    });
+
+    test('проверяет метки и стабильный тег даже при пропуске выпуска', () => {
+        expect(() => previewVersion('1.1.2', labels('release:skip', 'release:minor'), 8, 42, 1)).toThrow(/Конфликт/);
+        expect(() => previewVersion('1.1.2-rc.1', labels('release:skip'), 8, 42, 1)).toThrow(/стабильн/);
+    });
+
+    test.each([0, -1, 1.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1])('отклоняет неверный идентификатор %s', value => {
+        expect(() => previewVersion('1.1.2', [], value, 42, 1)).toThrow(/PR/);
+        expect(() => previewVersion('1.1.2', [], 8, value, 1)).toThrow(/PR/);
+        expect(() => previewVersion('1.1.2', [], 8, 42, value)).toThrow(/PR/);
+    });
+
+    test.each([
+        '1.2.0',
+        '1.2.0-rc.1',
+        '01.2.0-pr.8.42.1',
+        '1.2.0-pr.08.42.1',
+        '1.2.0-pr.8.0.1',
+        '1.2.0-pr.8.42.0',
+        '1.2.0-pr.8.42',
+        '1.2.0-pr.8.42.1+extra',
+        '1.2.0-pr.8.42.1\n'
+    ])('не принимает %j за номер Pre-release', version => {
+        expect(previewPattern.test(version)).toBe(false);
     });
 });

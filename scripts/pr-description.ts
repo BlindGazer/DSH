@@ -104,6 +104,11 @@ export async function currentDescriptionRun(
         !Number.isSafeInteger(run.run_number)
     )
         return false;
+    return latestAttempt(run, list);
+}
+
+export async function latestAttempt(run: DescriptionRun, list: (created: string, page: number) => Promise<RunList>): Promise<boolean> {
+    const { id, run_attempt: attempt, display_title: title } = run;
     // В pull_request_target у всех PR может быть один SHA основной ветки. Ищем по доверенному run-name.
     const seen = new Set<number>();
     const incomplete = new Error('Не удалось подтвердить актуальность запуска по списку Actions. Повторите проверку');
@@ -127,7 +132,7 @@ export async function currentDescriptionRun(
 }
 
 // Получаем объекты пробного слияния без checkout. Скрипты и зависимости из PR не запускаются.
-function fetchMerge(number: number, token: string, cwd: string): string | undefined {
+export function fetchMerge(number: number, token: string, cwd: string): string | undefined {
     const auth = Buffer.from(`x-access-token:${token}`).toString('base64');
     const result = spawnSync(
         'git',

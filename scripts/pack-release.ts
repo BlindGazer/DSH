@@ -3,6 +3,7 @@ import { readdirSync, readFileSync, renameSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { checkArchive } from './release-content-policy.ts';
 import { configureScriptEnvironment, localDirectory, repository } from './temporary.ts';
+import { checkVersions } from './version-sync.ts';
 
 interface PackResult {
     readonly filename: string;
@@ -11,6 +12,7 @@ interface PackResult {
     readonly files: readonly { readonly path: string }[];
 }
 
+const { rootManifest } = checkVersions(repository, process.env.PREVIEW_VERSION);
 const staging = configureScriptEnvironment();
 const output = localDirectory('artifacts', 'release');
 for (const entry of readdirSync(resolve(repository, 'packages'), { withFileTypes: true })) {
@@ -33,7 +35,7 @@ for (const entry of readdirSync(resolve(repository, 'packages'), { withFileTypes
         packed.name !== `@kalex/${entry.name}` ||
         packed.version !== manifest.version ||
         packed.filename !== `kalex-${entry.name}-${manifest.version}.tgz` ||
-        !/^\d+\.\d+\.\d+$/.test(manifest.version)
+        manifest.version !== rootManifest.version
     ) {
         throw new Error(`Unexpected archive for ${entry.name}`);
     }

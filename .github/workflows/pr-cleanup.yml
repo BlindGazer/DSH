@@ -1,4 +1,4 @@
-name: Очистка предварительных выпусков
+name: Удаление Pre-release
 
 on:
   pull_request_target:
@@ -8,17 +8,16 @@ permissions:
   contents: read
 
 jobs:
-  cleanup-preview:
+  cleanup:
     name: Очистка предварительных выпусков
     if: >-
       ${{ github.event_name == 'pull_request_target' &&
           github.event.pull_request.head.repo.full_name == github.repository &&
-          (startsWith(github.event.pull_request.head.ref, 'feature/') || startsWith(github.event.pull_request.head.ref, 'bugfix/')) &&
           (github.event.action == 'closed' ||
            (github.event.action == 'edited' && github.event.changes.base.ref.from == 'main')) }}
     runs-on: ubuntu-latest
     concurrency:
-      group: plugin-preview-tags
+      group: pr-preview-${{ github.event.number }}
       queue: max
     permissions:
       contents: write
@@ -27,7 +26,7 @@ jobs:
       - name: Получить доверенный код из основной ветки
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: main
+          ref: ${{ github.sha }}
           persist-credentials: false
       - name: Установить Node.js 26
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -38,5 +37,4 @@ jobs:
       - name: Удалить предварительные выпуски завершённого PR
         env:
           GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.number }}
-        run: node scripts/release-tags.ts cleanup-preview "$PR_NUMBER" "$GITHUB_REPOSITORY"
+        run: node scripts/pr-cleanup.ts

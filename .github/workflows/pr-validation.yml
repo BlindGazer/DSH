@@ -15,9 +15,25 @@ jobs:
     name: Проверка заметок и версий
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    outputs:
+      stable: ${{ steps.previous.outputs.stable }}
+      labels: ${{ steps.release.outputs.labels }}
     env:
       HEAD_SHA: ${{ github.event.pull_request.head.sha }}
     steps:
+      - name: Получить номер опубликованного Release для Pre-release до получения кода PR
+        id: previous
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIEW: >-
+            ${{ github.event.pull_request.head.repo.full_name == github.repository &&
+                (startsWith(github.head_ref, 'feature/') || startsWith(github.head_ref, 'bugfix/')) }}
+        run: |
+          if [[ "$PREVIEW" == true ]]; then
+            tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq '.tag_name')
+            [[ "$tag" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+            echo "stable=$tag" >> "$GITHUB_OUTPUT"
+          fi
       - name: Получить предлагаемое слияние и обоих родителей
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -53,6 +69,8 @@ jobs:
     uses: ./.github/workflows/build-packages.yml
     with:
       sha: ${{ github.event.pull_request.head.sha }}
+      stable: ${{ needs.metadata.outputs.stable }}
+      labels: ${{ needs.metadata.outputs.labels }}
 
   description:
     name: Обновление описания внутреннего PR

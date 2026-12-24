@@ -115,9 +115,22 @@ describe('Проверка PR и сборка пакетов', () => {
                 if (id !== 'description') expect(job.permissions ?? source.permissions).toEqual({ contents: 'read' });
             }
         }
-        for (const job of Object.values(workflow.jobs)) {
+        for (const job of [workflow.jobs.analysis, workflow.jobs.build]) {
             expect(compact(action(job.steps, 'actions/checkout')?.ref)).toBe(`\${{inputs.sha}}`);
         }
+        const pack = workflow.jobs.pack.steps;
+        expect(action(pack, 'actions/checkout')).toMatchObject({
+            ref: `\${{ github.event_name == 'pull_request' && github.sha || inputs.sha }}`,
+            'fetch-depth': 2
+        });
+        const select = pack.findIndex(step => step.run?.includes('git checkout --detach'));
+        expect(select).toBeGreaterThan(0);
+        expect(select).toBeLessThan(pack.findIndex(step => step.run === 'pnpm install --frozen-lockfile'));
+        expect(pack[select]?.env).toEqual({ HEAD_SHA: `\${{ inputs.sha }}` });
+        expect(pack[select]?.run).toContain('git checkout --detach "$HEAD_SHA"');
+        expect(pack[select]?.run).toContain(
+            'git restore --source="$GITHUB_SHA" -- scripts/prepare-preview.ts scripts/pack-release.ts scripts/version-sync.ts scripts/release-version.ts'
+        );
     });
 
     test('подготовка не требует наличия новых локальных действий в старой ветке PR', () => {
@@ -158,7 +171,20 @@ describe('Проверка PR и сборка пакетов', () => {
         expect(upload).toMatchObject({ path: 'packages/*/lib/**', 'if-no-files-found': 'error' });
         expect(upload?.name).toBeTruthy();
         expect(compact(build.outputs?.artifact)).toBe(compact(upload?.name));
-        expect(operations(pack)).toEqual(['actions/download-artifact', 'node scripts/pack-release.ts', 'actions/upload-artifact']);
+        expect(operations(pack)).toEqual([
+            'actions/download-artifact',
+            'node scripts/prepare-preview.ts',
+            'node scripts/pack-release.ts',
+            'actions/upload-artifact'
+        ]);
+        expect(pack.steps.find(step => command(step) === 'node scripts/prepare-preview.ts')?.env).toEqual({
+            STABLE_TAG: `\${{ inputs.stable }}`
+        });
+        expect(pack.name).toContain(`\${{ inputs.labels }}`);
+        expect(pr().jobs.verify.with).toMatchObject({
+            stable: `\${{ needs.metadata.outputs.stable }}`,
+            labels: `\${{ needs.metadata.outputs.labels }}`
+        });
         const download = action(pack.steps, 'actions/download-artifact');
         expect(download?.path).toBe('packages');
         expect(compact(download?.name)).toBe(`\${{needs.build.outputs.artifact}}`);
@@ -203,6 +229,44 @@ describe('Проверка PR и сборка пакетов', () => {
             names.push(job.name, ...(job.steps ?? []).map(step => step.name));
         }
         for (const name of names) expect(name).toMatch(/[а-яё]/i);
+    });
+
+    test('публикует только завершённую проверку из доверенного кода и скачивает именно её архив', () => {
+        const publish = config<Workflow<'preview'>>('workflows/pr-preview.yml');
+        expect(publish.on).toEqual({ workflow_run: { workflows: [pr().name], types: ['completed'] } });
+        const job = publish.jobs.preview;
+        expect(job.permissions).toEqual({ actions: 'read', contents: 'write', 'pull-requests': 'read' });
+        for (const guard of [
+            "workflow_run.event == 'pull_request'",
+            "workflow_run.conclusion == 'success'",
+            'workflow_run.head_repository.full_name == github.repository'
+        ])
+            expect(job.if).toContain(guard);
+        expect(job.concurrency).toEqual({ group: `pr-preview-\${{ github.event.workflow_run.pull_requests[0].number }}`, queue: 'max' });
+        expect(action(job.steps, 'actions/checkout')).toEqual({ ref: `\${{ github.sha }}`, 'persist-credentials': false });
+        const download = action(job.steps, 'actions/download-artifact');
+        expect(download).toEqual({
+            'github-token': `\${{ github.token }}`,
+            'run-id': `\${{ github.event.workflow_run.id }}`,
+            name: `packages-\${{ github.event.workflow_run.id }}-\${{ github.event.workflow_run.run_attempt }}`,
+            path: `\${{ runner.temp }}/archives`
+        });
+        expect(job.steps.slice(job.steps.findIndex(step => command(step) === 'actions/download-artifact')).map(command)).toEqual([
+            'actions/download-artifact',
+            'node scripts/pr-preview.ts'
+        ]);
+        expect(job.steps.flatMap(step => step.run ?? []).join(' ')).not.toMatch(/\b(build|pack|eval|source)\b/);
+    });
+
+    test('очищает отдельно без сборки, включая уход с main, под той же блокировкой', () => {
+        const cleanup = config<Workflow<'cleanup'>>('workflows/pr-cleanup.yml');
+        expect(cleanup.on).toEqual({ pull_request_target: { types: ['closed', 'edited'] } });
+        const job = cleanup.jobs.cleanup;
+        expect(job.if).toContain("changes.base.ref.from == 'main'");
+        expect(job.permissions).toEqual({ contents: 'write', 'pull-requests': 'read' });
+        expect(job.concurrency).toEqual({ group: `pr-preview-\${{ github.event.number }}`, queue: 'max' });
+        expect(action(job.steps, 'actions/checkout')).toEqual({ ref: `\${{ github.sha }}`, 'persist-credentials': false });
+        expect(job.steps.map(command)).toEqual(['actions/checkout', 'actions/setup-node', 'node scripts/pr-cleanup.ts']);
     });
 
     test.each(['metadata', 'verify', 'analysis', 'build', 'pack'] as const)('%s: ошибка блокирует зависимые операции', id => {
