@@ -1,6 +1,6 @@
 # @kalex/dsh-agents-router
 
-[![DSH >=0.3.0-rc.2](https://img.shields.io/badge/DSH-%3E%3D0.3.0--rc.2-4B32C3)](https://github.com/deepseek-ai/deepseek-harness) [![TypeScript 7](https://img.shields.io/badge/TypeScript-7-3178C6)](https://www.typescriptlang.org/) [![React ^19.3.1](https://img.shields.io/badge/React-%5E19.3.1-61DAFB)](https://react.dev/) [![Vite 8](https://img.shields.io/badge/Vite-8-D97706)](https://vite.dev/) [![license ISC](https://img.shields.io/badge/license-ISC-568814)](../../../LICENSE.md)
+[![DSH >=0.3.0-rc.5](https://img.shields.io/badge/DSH-%3E%3D0.3.0--rc.5-4B32C3)](https://github.com/deepseek-ai/deepseek-harness) [![TypeScript 7](https://img.shields.io/badge/TypeScript-7-3178C6)](https://www.typescriptlang.org/) [![React ^19.3.1](https://img.shields.io/badge/React-%5E19.3.1-61DAFB)](https://react.dev/) [![Vite 8](https://img.shields.io/badge/Vite-8-D97706)](https://vite.dev/) [![license ISC](https://img.shields.io/badge/license-ISC-568814)](../../../LICENSE.md)
 
 A DeepSeek Harness plugin that loads project rules based on paths and makes project skills available to invoke through DSH. For example, you can associate React rules with files under `src/front/`.
 

@@ -52,7 +52,7 @@ export function checkArchive(packageName: string, files: readonly string[], read
         requireFile('lib/index.d.ts');
     } else {
         if (
-            manifest.engines?.dsh !== '>=0.3.0-rc.2' ||
+            manifest.engines?.dsh !== '>=0.3.0-rc.5' ||
             manifest.dsh?.client?.platform !== 'web' ||
             manifest.types !== undefined ||
             (typeof root === 'object' && root.types !== undefined)

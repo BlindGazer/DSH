@@ -57,7 +57,7 @@
     }
   },
   "engines": {
-    "dsh": ">=0.3.0-rc.2"
+    "dsh": ">=0.3.0-rc.5"
   },
   "scripts": {
     "demo": "node ../dsh-core/scripts/sync-demo-styles.ts && vite --config ../../configs/packages/dsh-agents-router/vite.demo.config.ts",

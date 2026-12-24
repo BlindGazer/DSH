@@ -1,10 +1,10 @@
 # Plugins and libraries for DeepSeek Harness
 
-[![DSH >=0.3.0-rc.2](https://img.shields.io/badge/DSH-%3E%3D0.3.0--rc.2-4B32C3)](https://github.com/deepseek-ai/deepseek-harness) [![TypeScript 7](https://img.shields.io/badge/TypeScript-7-3178C6)](https://www.typescriptlang.org/) [![React ^19.3.1](https://img.shields.io/badge/React-%5E19.3.1-61DAFB)](https://react.dev/) [![Vite 8](https://img.shields.io/badge/Vite-8-D97706)](https://vite.dev/) [![license ISC](https://img.shields.io/badge/license-ISC-568814)](../LICENSE.md)
+[![DSH >=0.3.0-rc.5](https://img.shields.io/badge/DSH-%3E%3D0.3.0--rc.5-4B32C3)](https://github.com/deepseek-ai/deepseek-harness) [![TypeScript 7](https://img.shields.io/badge/TypeScript-7-3178C6)](https://www.typescriptlang.org/) [![React ^19.3.1](https://img.shields.io/badge/React-%5E19.3.1-61DAFB)](https://react.dev/) [![Vite 8](https://img.shields.io/badge/Vite-8-D97706)](https://vite.dev/) [![license ISC](https://img.shields.io/badge/license-ISC-568814)](../LICENSE.md)
 
 [Русский](../README.md)
 
-The plugins require DeepSeek Harness (DSH) `0.3.0-rc.2` or later.
+The plugins require DeepSeek Harness (DSH) `0.3.0-rc.5` or later.
 
 ## Packages
 
@@ -27,7 +27,7 @@ When setting `DSH_HOME` for the first time, use an absolute path. Keep its exact
 If your proxy requires authentication, [export the credentials with a password](../packages/dsh-proxy-provider/docs/Examples_EN.md) before stopping DSH. The encryption key is stored [outside the profile](../packages/dsh-proxy-provider/docs/Security_EN.md). Without it, a copy of the settings alone cannot restore the username and password.
 
 1. Stop DSH. Back up the profile and plugin data, and record your DSH and package versions. The CLI requires Node.js `^24.22.3 || >=26.13.1`. Desktop includes its own runtime.
-2. Upgrade DSH to `0.3.0-rc.2` or later. If you stay on an older DSH version, keep the previous compatible releases instead of using `latest`. Do not bypass version checks.
+2. Upgrade DSH to `0.3.0-rc.5` or later. If you stay on an older DSH version, keep the previous compatible releases instead of using `latest`. Do not bypass version checks.
 3. Install compatible archives in the same profile using the CLI, or start Web or Desktop and open **Plugins**. Reusing the same URL or path may return `already-installed`. Use the archive URL from a specific release or a different path to the new archive. Restarting alone does not update the package.
 4. Restart DSH. On **Plugins**, check plugin versions and status. Check Workspace Manager settings and the global Agents Router settings on their plugin cards. To check project rules, open a session in that project and select **Router** > **Log and Project** > **Current project settings**. For DSH logger, open **Settings** > **DSH logger**. For Proxy Provider and OpenAI Hub, open **Settings** > **Models**.
 
@@ -81,7 +81,7 @@ For details, see [Versioning and releasing DSH packages](Versioning_EN.md).
 
 ## Development
 
-Use Node.js `26.13.1` and pnpm `12.29.0` to match CI builds. Running DSH from the CLI requires Node.js `^24.22.3 || >=26.13.1`. Desktop includes its own runtime.
+Use Node.js `26.x` and pnpm `12.x` to match CI builds. Running DSH from the CLI requires Node.js `^24.22.3 || >=26.13.1`. Desktop includes its own runtime.
 
 Run these commands from the repository root:
 

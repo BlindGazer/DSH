@@ -69,7 +69,7 @@
     "@deepseek-ai/dsh-typert-protocol": "^0.3.0-rc.5"
   },
   "engines": {
-    "dsh": ">=0.3.0-rc.2"
+    "dsh": ">=0.3.0-rc.5"
   },
   "scripts": {
     "build": "vite build --config ../../configs/packages/dsh-logger/vite.config.ts && vite build --config ../../configs/packages/dsh-logger/vite.client.config.ts",
