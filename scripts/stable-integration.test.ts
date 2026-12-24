@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import { create } from 'tar';
 import { describe, expect, test } from 'vitest';
 import { GitHub, type Release } from './github-release.ts';
-import { planEvent, publishStable } from './stable.ts';
+import { register, selectRelease } from './release-queue.ts';
+import { publishStable, releaseQueue } from './stable.ts';
 import { checkPlan, type MergeEvent } from './stable-release.ts';
 import { createTemporary } from './temporary.ts';
 
@@ -141,16 +142,35 @@ describe('Выпуск по истории обновления main', () => {
                 if (draft && path === '/releases/55' && method === 'PATCH') return Response.json(Object.assign(draft, data));
                 throw new Error(`Неожиданный запрос ${method} ${path}`);
             });
+            const records = new Map<string, unknown>();
+            const ledger = {
+                async read() {
+                    return structuredClone(records);
+                },
+                async append(key: string, value: unknown) {
+                    if (!records.has(key)) records.set(key, structuredClone(value));
+                    return structuredClone(records.get(key));
+                }
+            };
+            const queue = () => releaseQueue(api, before, ledger, tmp.path);
+            const deliver = async (input: MergeEvent) => register(await queue(), input);
+            const next = async () => selectRelease(await queue());
             tip = before;
-            await expect(planEvent(api, event, before, undefined, tmp.path)).rejects.toThrow(/main/);
+            await expect(deliver(event)).rejects.toThrow(/main/);
             tip = after;
-            expect(await planEvent(api, event, before, undefined, tmp.path)).toBeUndefined();
+            expect(await deliver(event)).toBe(false);
             activity.activity_type = 'pr_merge';
-            for (const number of [9, 10, 11])
-                expect(await planEvent(api, { ...event, number }, before, undefined, tmp.path)).toBeUndefined();
-            expect(await planEvent(api, { ...event, labels: [{ name: 'release:skip' }] }, before, undefined, tmp.path)).toBeUndefined();
-            const plan = await planEvent(api, event, before, undefined, tmp.path);
+            for (const number of [9, 10, 11]) expect(await deliver({ ...event, number })).toBe(false);
+            expect(records.size).toBe(0);
+            await deliver({ ...event, labels: [{ name: 'release:skip' }] });
+            expect(await next()).toBeUndefined();
+            expect([...records.keys()]).toEqual(['event:12']);
+            records.clear();
+            await deliver(event);
+            const plan = (await next())?.plan;
             if (!plan) throw new Error('Не назначена версия');
+            await deliver({ ...event, labels: [{ name: 'release:major' }] });
+            expect((await next())?.plan).toEqual(plan);
             expect(plan.version).toBe(version);
             const { notes } = checkPlan(plan, tmp.path);
             expect(notes).toBe('## Русский\n\n### Hub\n- RU a\n- RU b\n\n## English\n\n### Hub\n- EN a\n- EN b');
@@ -163,7 +183,7 @@ describe('Выпуск по истории обновления main', () => {
                 writes.push('tag');
                 tag = oid;
             };
-            const publish = () => publishStable(api, plan, dir, createTag, tmp.path);
+            const publish = () => publishStable(api, plan, dir, createTag, ledger, tmp.path);
             await expect(publish()).rejects.toThrow();
             expect(writes).toEqual([]);
             const pkg = join(tmp.path, 'pack');
@@ -191,14 +211,32 @@ describe('Выпуск по истории обновления main', () => {
                 expect(writes).not.toContain('PATCH /releases/55');
                 competing = false;
             }
+            if (strategy === 'rebase') {
+                await expect(
+                    publishStable(
+                        api,
+                        plan,
+                        dir,
+                        (oid, name) => {
+                            createTag(oid, name);
+                            throw new Error('Сбой после создания тега');
+                        },
+                        ledger,
+                        tmp.path
+                    )
+                ).rejects.toThrow(/Сбой/);
+                expect(writes).toEqual(['tag']);
+            }
+            expect((await next())?.plan).toEqual(plan);
             await publish();
-            await publish();
+            expect(records.get('done:12')).toBe(55);
+            expect(await next()).toBeUndefined();
             expect(writes).toEqual(['tag', 'POST /releases', 'POST /releases/55/assets', 'PATCH /releases/55']);
             expect(draft).toMatchObject({ draft: false, body: notes, target_commitish: plan.snapshot });
             expect(git('show-ref', '--heads')).toBe(heads);
             expect(git('status', '--porcelain', '--untracked-files=no')).toBe('');
             expect(git('rev-parse', `${tag}^{commit}`)).toBe(plan.snapshot);
         },
-        25000
+        45000
     );
 });

@@ -29,14 +29,19 @@ export async function stableTag(api: GitHub, version: string): Promise<Annotatio
 }
 
 export function releaseProof(plan: StablePlan, files: ReadonlyMap<string, Buffer>): string {
+    return releaseProofFromHashes(plan, archiveHashes(files));
+}
+
+export function archiveHashes(files: ReadonlyMap<string, Buffer>): Record<string, string> {
+    return Object.fromEntries([...files].map(([key, bytes]) => [key, createHash('sha256').update(bytes).digest('hex')]));
+}
+
+export function releaseProofFromHashes(plan: StablePlan, hashes: Record<string, string>): string {
     const { repository, number, before, after, previous, version, snapshot } = plan;
     const assets = Object.fromEntries(
-        [...files.keys()].toSorted().map(name => [
-            name,
-            createHash('sha256')
-                .update(files.get(name) as Buffer)
-                .digest('hex')
-        ])
+        Object.keys(hashes)
+            .toSorted()
+            .map(key => [key, hashes[key]])
     );
     return JSON.stringify({ repository, number, before, after, previous, version, snapshot, labels: labelDigest(plan.labels), assets });
 }
@@ -72,6 +77,20 @@ export function sendTag(repository: string, token: string, oid: string, version:
     );
 }
 
+export async function verifyTag(
+    api: GitHub,
+    plan: StablePlan,
+    proof: string,
+    cwd = process.cwd(),
+    oid = tagObject(plan, proof, cwd)
+): Promise<boolean> {
+    const current = await stableTag(api, plan.version);
+    if (!current) return false;
+    if (current.sha !== oid || current.object.sha !== plan.snapshot || current.message.replace(/\r?\n$/, '') !== proof)
+        throw new Error(`Не подтверждены владелец, байты или снимок тега ${plan.version}`);
+    return true;
+}
+
 export async function ensureStableTag(
     api: GitHub,
     plan: StablePlan,
@@ -83,9 +102,7 @@ export async function ensureStableTag(
     const proof = releaseProof(plan, files);
     const oid = tagObject(plan, proof, cwd);
     const guard = async () => {
-        const current = await stableTag(api, plan.version);
-        if (current?.sha !== oid || current.object.sha !== plan.snapshot || current.message.replace(/\r?\n$/, '') !== proof)
-            throw new Error(`Не подтверждены владелец, байты или снимок тега ${plan.version}`);
+        if (!(await verifyTag(api, plan, proof, cwd, oid))) throw new Error(`Отсутствует тег ${plan.version}`);
     };
     if (!(await stableTag(api, plan.version))) {
         if (await api.release(plan.version)) throw new Error('Выпуск уже есть, но тег отсутствует');

@@ -21,11 +21,13 @@ function fixture() {
         downloads: [] as number[],
         fail: '',
         denied: -1,
+        assetReads: 0,
+        replaceTag: false,
         disagree: '',
         afterWrite: undefined as ((operation: string) => void) | undefined
     };
     const guard = async () => {
-        if (state.writes.length === state.denied) throw new Error('Сменился владелец тега');
+        if (state.writes.length === state.denied || (state.replaceTag && state.assetReads >= 2)) throw new Error('Сменился владелец тега');
     };
     const api = new GitHub('example/repo', 'fixture', async (url, init) => {
         const { hostname, pathname, searchParams } = new URL(String(url));
@@ -33,6 +35,7 @@ function fixture() {
         const method = init?.method ?? 'GET';
         if (method === 'GET') {
             if (path === 'releases' || path === 'releases/31/assets') {
+                if (path === 'releases/31/assets') state.assetReads++;
                 expect(searchParams.get('per_page')).toBe('100');
                 const page = Number(searchParams.get('page'));
                 const rows = path === 'releases' ? state.releases.map(r => ({ ...r, assets: r.assets.slice(0, 30) })) : release.assets;
@@ -46,6 +49,11 @@ function fixture() {
         }
         const operation = searchParams.get('name') ?? `${method} ${path}`;
         state.writes.push(operation);
+        if (operation === 'DELETE releases/assets/102') {
+            expect(release.assets.at(-1)).toMatchObject({ id: 102, size: 0, state: 'starter' });
+            release.assets.pop();
+            return new Response(null, { status: 204 });
+        }
         if (state.fail === operation) return new Response(null, { status: 503 });
         const body = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
         if (operation === 'POST releases') {
@@ -74,6 +82,36 @@ function fixture() {
 }
 
 describe('Публикация стабильного выпуска из проверенного снимка', () => {
+    test('не удаляет starter, если за время повторного чтения списка сменился владелец тега', async () => {
+        const { state, release, publish } = fixture();
+        release.assets.push({ id: 102, name: 'dsh-logger.tgz', digest: null, size: 0, state: 'starter' });
+        state.replaceTag = true;
+        await expect(publish()).rejects.toThrow(/владелец/);
+        expect(state.writes).toEqual([]);
+    });
+    test('после 502 заменяет только подтверждённый пустой starter, сохраняет первый архив', async () => {
+        const { release, state, publish } = fixture();
+        release.assets.push(
+            { id: 1, name: 'dsh-core.tgz', digest: digest(Buffer.from('ядро')), state: 'uploaded' },
+            { id: 102, name: 'dsh-logger.tgz', digest: null, size: 0, state: 'starter' }
+        );
+        state.denied = 0;
+        await expect(publish()).rejects.toThrow(/владелец/);
+        expect(state.writes).toEqual([]);
+        state.denied = -1;
+        await publish();
+        expect(state.writes).toEqual(['DELETE releases/assets/102', 'dsh-logger.tgz', 'PATCH releases/31']);
+    });
+    test.each([{ size: 1 }, { size: undefined }, { state: 'uploaded' }, { name: 'manual.tgz' }, { digest: 'sha256:abc' }])(
+        'не удаляет неподтверждённый остаток: %j',
+        async override => {
+            const { release, state, publish } = fixture();
+            release.assets.push({ id: 102, name: 'dsh-logger.tgz', state: 'starter', digest: null, size: 0 });
+            Object.assign(release.assets[0] ?? {}, override);
+            await expect(publish()).rejects.toThrow();
+            expect(state.writes).toEqual([]);
+        }
+    );
     test('частичный сбой: сохраняет черновик, повтор добавляет только недостающий архив, готовый выпуск не трогает', async () => {
         const { state, release, publish } = fixture();
         state.releases = [];

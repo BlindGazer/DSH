@@ -4,17 +4,33 @@ import { stableVersion } from './release-version.ts';
 
 type Asset = Release['assets'][number];
 
+// После 502 GitHub может сохранить пустую запись вместо не принятого им файла.
+export function emptyStarter(asset: Asset) {
+    return asset.state === 'starter' && asset.size === 0 && (asset.digest === null || asset.digest === undefined);
+}
+
 // Вложенный список может быть неполным. Противоречие между двумя чтениями не считаем отсутствием файла.
-async function withAssets(api: GitHub, release: Release, response: Asset[] = []): Promise<Release> {
+export async function withAssets(api: GitHub, release: Release, response: Asset[] = []): Promise<Release> {
     const assets = await api.list<Asset>(`releases/${release.id}/assets`);
     const byId = new Map(assets.map(asset => [asset.id, asset]));
     const conflict = new Error(`Противоречивый список архивов ${release.tag_name}`);
-    if (byId.size !== assets.length || assets.some(asset => !Number.isSafeInteger(asset.id) || asset.id < 1)) throw conflict;
+    if (
+        byId.size !== assets.length ||
+        new Set(assets.map(asset => asset.name)).size !== assets.length ||
+        assets.some(asset => !Number.isSafeInteger(asset.id) || asset.id < 1)
+    )
+        throw conflict;
     for (const observed of [release.assets, response]) {
         if (new Set(observed.map(asset => asset.id)).size !== observed.length) throw conflict;
         for (const asset of observed) {
             const listed = byId.get(asset.id);
-            if (!listed || listed.name !== asset.name || listed.state !== asset.state || (listed.digest ?? null) !== (asset.digest ?? null))
+            if (
+                !listed ||
+                listed.name !== asset.name ||
+                listed.state !== asset.state ||
+                listed.size !== asset.size ||
+                (listed.digest ?? null) !== (asset.digest ?? null)
+            )
                 throw conflict;
         }
     }
@@ -26,39 +42,39 @@ async function verify(api: GitHub, release: Release, expected: ReadonlyMap<strin
     if (!(await sameAssets(api, release, expected))) throw new Error(`Не подтверждены состав или SHA-256 архивов ${release.tag_name}`);
 }
 
+export function checkStableRelease(release: Release, version: string, notes: string, draft = release.draft, id = release.id) {
+    if (
+        !Number.isSafeInteger(id) ||
+        id < 1 ||
+        release.id !== id ||
+        release.tag_name !== version ||
+        // Для существующего тега GitHub игнорирует target_commitish. Снимок доказывает guard по Git-объекту.
+        release.name !== version ||
+        release.body !== notes ||
+        release.prerelease !== false ||
+        typeof release.draft !== 'boolean' ||
+        release.draft !== draft ||
+        (draft && release.immutable)
+    )
+        throw new Error(`Не подтверждены владелец, снимок, описание или статус выпуска ${version}`);
+}
+
 export async function publishDraft(
     api: GitHub,
     version: string,
     snapshot: string,
     notes: string,
     files: ReadonlyMap<string, Buffer>,
-    guard: (stage: 'create' | 'upload' | 'publish' | 'complete') => Promise<void>
+    guard: (stage: 'create' | 'upload' | 'publish' | 'complete' | 'cleanup') => Promise<void>
 ): Promise<Release> {
     if (!stableVersion.test(version) || !/^[0-9a-f]{40}$/.test(snapshot) || !notes.trim() || !files.size)
         throw new Error('Нужны стабильный номер, SHA снимка, заметки и проверенные архивы');
     checkBodyLength(notes);
 
-    function check(release: Release, draft = release.draft, id = release.id) {
-        if (
-            !Number.isSafeInteger(id) ||
-            id < 1 ||
-            release.id !== id ||
-            release.tag_name !== version ||
-            // Для существующего тега GitHub игнорирует target_commitish. Снимок доказывает guard по Git-объекту.
-            release.name !== version ||
-            release.body !== notes ||
-            release.prerelease !== false ||
-            typeof release.draft !== 'boolean' ||
-            release.draft !== draft ||
-            (draft && release.immutable)
-        )
-            throw new Error(`Не подтверждены владелец, снимок, описание или статус выпуска ${version}`);
-    }
-
     async function reread(id: number, draft: boolean, expected: ReadonlyMap<string, Buffer>, response: Asset[]) {
         const current = await api.release(version);
         if (!current) throw new Error(`Исчез выпуск ${version}`);
-        check(current, draft, id);
+        checkStableRelease(current, version, notes, draft, id);
         const release = await withAssets(api, current, response);
         await verify(api, release, expected);
         return release;
@@ -68,20 +84,39 @@ export async function publishDraft(
     const staged = new Map<string, Buffer>();
     let id: number;
     if (previous) {
-        check(previous);
+        checkStableRelease(previous, version, notes);
         const release = await withAssets(api, previous);
         if (!release.draft) {
             await verify(api, release, files);
             await guard('complete');
             return release;
         }
+        const pending = release.assets.filter(emptyStarter);
+        if (pending.length > 1) throw new Error('Несколько незавершённых загрузок в одном черновике');
         for (const asset of release.assets) {
             const bytes = files.get(asset.name);
             if (!bytes) throw new Error(`Посторонний архив в черновике ${version}: ${asset.name}`);
+            if (emptyStarter(asset)) continue;
             staged.set(asset.name, bytes);
         }
-        await verify(api, release, staged);
+        await verify(api, { ...release, assets: release.assets.filter(asset => !emptyStarter(asset)) }, staged);
         id = release.id;
+        const starter = pending[0];
+        if (starter) {
+            await guard('cleanup');
+            const current = await api.release(version);
+            if (!current) throw new Error('Исчез черновик после незавершённой загрузки');
+            checkStableRelease(current, version, notes, true, id);
+            const checked = await withAssets(api, current, release.assets);
+            if (
+                checked.assets.length !== release.assets.length ||
+                !checked.assets.some(asset => asset.id === starter.id && asset.name === starter.name && emptyStarter(asset))
+            )
+                throw new Error('Изменился остаток загрузки');
+            await guard('cleanup');
+            await api.request(`releases/assets/${starter.id}`, 'DELETE');
+            await reread(id, true, staged, []);
+        }
     } else {
         await guard('create');
         const created = await api.request<Release>('releases', 'POST', {
@@ -92,7 +127,7 @@ export async function publishDraft(
             draft: true,
             prerelease: false
         });
-        check(created, true);
+        checkStableRelease(created, version, notes, true);
         id = created.id;
         await reread(id, true, staged, created.assets);
     }
@@ -108,6 +143,6 @@ export async function publishDraft(
     }
     await guard('publish');
     const published = await api.request<Release>(`releases/${id}`, 'PATCH', { draft: false, prerelease: false, make_latest: 'true' });
-    check(published, false, id);
+    checkStableRelease(published, version, notes, false, id);
     return reread(id, false, files, published.assets);
 }

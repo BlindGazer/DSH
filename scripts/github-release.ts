@@ -33,7 +33,7 @@ export interface Release {
     prerelease: boolean;
     immutable?: boolean;
     body: string | null;
-    assets: { id: number; name: string; digest: string | null; state: string }[];
+    assets: { id: number; name: string; digest: string | null; state: string; size?: number }[];
 }
 
 export class GitHub {
@@ -71,7 +71,7 @@ export class GitHub {
     }
 
     // REST может вернуть файл напрямую или перенаправить на временную ссылку хранилища без авторизации.
-    async assetMatches(id: number, expected: Buffer): Promise<boolean> {
+    async assetHash(id: number): Promise<string> {
         if (!Number.isSafeInteger(id) || id < 1) throw new Error('Не подтверждён идентификатор архива');
         const signal = AbortSignal.timeout(60000);
         let response = await this.#fetch(`https://api.github.com/repos/${this.repository}/releases/assets/${id}`, {
@@ -86,12 +86,18 @@ export class GitHub {
             response = await this.#fetch(target, { signal, redirect: 'error' });
         }
         if (response.status !== 200 || !response.body) throw new Error(`Не удалось скачать архив ${id}: HTTP ${response.status}`);
+        const hash = createHash('sha256');
         let offset = 0;
         for await (const chunk of response.body) {
-            if (!expected.subarray(offset, offset + chunk.length).equals(chunk)) return false;
             offset += chunk.length;
+            if (offset > 16 * 1024 * 1024) throw new Error(`Архив ${id} превышает 16 МиБ`);
+            hash.update(chunk);
         }
-        return offset === expected.length;
+        return hash.digest('hex');
+    }
+
+    async assetMatches(id: number, expected: Buffer) {
+        return (await this.assetHash(id)) === createHash('sha256').update(expected).digest('hex');
     }
 
     async list<T>(path: string): Promise<T[]> {

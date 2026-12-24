@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import type { GitHub, Release } from './github-release.ts';
-import { type Activity, directOwner, historyPath } from './release-history.ts';
+import { type Activity, historyPath } from './release-history.ts';
 import { releaseNotes } from './release-notes.ts';
 import { releaseSnapshot } from './release-snapshot.ts';
 import { type Label, labelDigest, nextVersion, releaseType, stableVersion } from './release-version.ts';
@@ -104,15 +104,6 @@ export async function latestStable(api: GitHub): Promise<string> {
     if (tag.ref !== `refs/tags/${latest.tag_name}` || !['commit', 'tag'].includes(tag.object.type) || !commitId.test(tag.object.sha))
         throw new Error('Не подтверждён стабильный тег');
     return latest.tag_name;
-}
-
-export async function confirmedUpdate(api: GitHub, event: MergeEvent, rows: Activity[]): Promise<Activity | undefined> {
-    if (event.repository !== api.repository) throw new Error('Событие чужого репозитория');
-    const update = rows.find(row => row.after === event.after);
-    if (!update) throw new Error(`Не подтверждены границы обновления main для PR #${event.number}: ${event.after}`);
-    if (update.activity_type === 'push') return;
-    if ((await directOwner(api, update)) !== event.number) return;
-    return update;
 }
 
 export function preparePlan(event: MergeEvent, before: string, previous: string, cwd = process.cwd()): StablePlan | undefined {
