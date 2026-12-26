@@ -6,6 +6,7 @@ import { currentPreview, type JobResult, type PreviewRun, verifiedJobs } from '.
 import { putPreview } from './preview-state.ts';
 import { checkedSourceArchives } from './release-archives.ts';
 import { releaseNotes } from './release-notes.ts';
+import { retireLegacy } from './release-tags.ts';
 import { latestStable, previewTag, previewVersion, releaseType } from './release-version.ts';
 
 export async function publish(
@@ -78,7 +79,8 @@ export async function publish(
         )
             throw new Error('Изменился состав слияния или стабильный выпуск. Повторите проверку PR');
     };
-    await putPreview(api, number, run.head_sha, version, notes, files, guard, previewTag(pr.head.ref));
+    const confirmed = await putPreview(api, number, run.head_sha, version, notes, files, guard, previewTag(pr.head.ref));
+    await retireLegacy(api, number, confirmed);
 }
 
 if (import.meta.main) {

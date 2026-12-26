@@ -14,7 +14,7 @@ interface Tag {
     object: Ref;
 }
 
-export function fixture(get?: (path: string) => object | undefined) {
+export function fixture(get?: (path: string) => object | undefined, repository = 'example/repo') {
     const refs = new Map<string, Ref>();
     const tags = new Map<string, Tag>();
     let id = 0;
@@ -52,9 +52,9 @@ export function fixture(get?: (path: string) => object | undefined) {
             return { release, annotation };
         }
     };
-    const api = new GitHub('example/repo', 'fixture', async (url, init) => {
+    const api = new GitHub(repository, 'fixture', async (url, init) => {
         const { hostname, pathname, searchParams } = new URL(String(url));
-        const path = pathname.replace('/repos/example/repo/', '');
+        const path = pathname.replace(`/repos/${repository}/`, '');
         const method = init?.method ?? 'GET';
         const body = typeof init?.body === 'string' ? JSON.parse(init.body) : {};
         const request = `${method} ${path}`;

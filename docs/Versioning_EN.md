@@ -43,6 +43,10 @@ PR, run and attempt numbers are not part of the URL or version. On a new commit 
 
 File replacement is not atomic: some downloads may be unavailable after an interruption. Retry publication for the current successful run. If labels, base or stable version changed, wait for fresh full validation. To rebuild, rerun **all jobs** of the current validation: checks and packaging must pass in the same attempt.
 
+## Replacing the old URL
+
+After rollout, update PR #10's branch from `main` only with the owner's permission. Keep `pr-10` until the replacement is confirmed. Check the new tag `dsh-0.4.0`, version, description and every download, including [OpenAI Hub](https://github.com/BlindGazer/DSH/releases/download/dsh-0.4.0/dsh-openai-hub.tgz). Only then may automation remove the old `pr-10` release and tag after confirming that they belong to PR #10. On failure, keep the old URL and stop the transition.
+
 ## Changelog
 
 For each independent OpenSpec change, add one regular UTF-8 file named `docs/changes/<change-id>.md`. Use lowercase ASCII letters, digits and hyphens before the extension. See the [sample note](changes/dsh-11-release-automation.md). Edit that file until merge. After merge, keep it unchanged and use a unique suffix on a new file for follow-up work. The shared changelog is no longer used. Do not reset it.
