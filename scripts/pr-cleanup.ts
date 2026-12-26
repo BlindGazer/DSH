@@ -58,16 +58,12 @@ export async function cleanupEvent(api: GitHub, event: CleanupEvent) {
     } else if (event.action === 'closed' && source.merged === false) {
         await removeForPull(api, source, pr => pr.state === 'closed' && pr.merged === false);
     } else if (event.action === 'closed' && source.merged === true && source.merge_commit_sha && commit.test(source.merge_commit_sha)) {
-        // Метка после слияния не превращает неудавшийся выпуск в сознательный пропуск.
+        // Решение о пропуске зафиксировано при слиянии, даже если позже метку сняли.
+        if (source.base.ref !== 'main' || releaseType(source.labels) !== 'skip') return;
         await removeForPull(
             api,
             source,
-            pr =>
-                pr.state === 'closed' &&
-                pr.merged === true &&
-                pr.base.ref === 'main' &&
-                pr.merge_commit_sha === source.merge_commit_sha &&
-                releaseType(pr.labels) === 'skip'
+            pr => pr.state === 'closed' && pr.merged === true && pr.merge_commit_sha === source.merge_commit_sha
         );
     }
 }

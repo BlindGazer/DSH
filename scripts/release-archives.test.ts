@@ -57,7 +57,7 @@ function plugin(name: string, dsh: string, target?: string) {
         tar(
             entry('package/package.json', JSON.stringify({ ...manifest, version: preview })),
             entry(`package/${main.slice(2)}`, 'throw new Error("не исполнять");'),
-            entry('package/lib/client.js'),
+            entry('package/lib/client.js', 'export {};'),
             entry('package/cordis.patch.yml', `- insert:\n    - id: ${name}\n      name: '${target ?? main}'`)
         )
     );

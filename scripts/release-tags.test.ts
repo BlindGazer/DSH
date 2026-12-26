@@ -31,6 +31,7 @@ describe('Переход с pr-10 на dsh-0.4.0', () => {
         expect(links).toHaveBeenCalledWith('https://github.com/BlindGazer/DSH/releases/download/dsh-0.4.0/dsh-openai-hub.tgz');
         const deleteOld = `DELETE releases/${old.release.id}`;
         const before = state.requests.slice(0, state.requests.indexOf(deleteOld));
+        expect(before.filter(request => request.startsWith('GET /BlindGazer/DSH/releases/download/dsh-0.4.0/'))).toHaveLength(7);
         const release = state.releases.find(r => r.tag_name === tag);
         expect(release?.assets.map(asset => asset.name)).toEqual([...files.keys()]);
         expect(release?.assets.map(asset => `GET releases/assets/${asset.id}`)).toEqual(
@@ -42,6 +43,16 @@ describe('Переход с pr-10 на dsh-0.4.0', () => {
         state.writes = [];
         await replace();
         expect(state.writes).toEqual([]);
+    });
+    test.each(['недоступна', 'устарела'])('при исправном API публичная ссылка %s: прежний адрес остаётся', async reason => {
+        const { state, replace, old } = transition();
+        const path = '/BlindGazer/DSH/releases/download/dsh-0.4.0/dsh-openai-hub.tgz';
+        if (reason === 'недоступна') state.fail = `GET ${path}`;
+        else state.staleLink = path;
+        await expect(replace()).rejects.toThrow(/dsh-openai-hub/);
+        expect(state.requests).toContain(`GET ${path}`);
+        expect(state.releases).toContain(old.release);
+        expect(state.target('pr-10')).toBe('b'.repeat(40));
     });
     test.each(['сбой передачи', 'ошибка скачивания', 'повреждённые байты'])('старый адрес сохраняется: %s', async reason => {
         let downloads = 0;

@@ -67,7 +67,9 @@ After rollout, update PR #10's branch from `main` only with the owner's permissi
 
 The [stable release workflow](../.github/workflows/release.yml) handles PRs merged directly into `main`. For merge, squash and rebase, use the actual update range on `main`, not a count of PR commits. Direct `push` events and indirectly closed PRs produce no releases. The tag without `v` points directly to the merge result (`merge_commit_sha`), not a later tip. To verify, substitute the required version: `git fetch origin tag 1.1.3`, `git rev-parse refs/tags/1.1.3`. Check the RU/EN notes and all archives in **Assets**.
 
-Publications run sequentially. Do not publish manually in parallel. Retrying requires no separate branch, repository variables or new merge.
+Publications run sequentially. The previous PR's labels at merge time count: editing labels after closing neither cancels nor triggers a release. If the previous release is incomplete, retry it first. Do not publish manually in parallel. Retrying requires no separate branch, repository variables or new merge.
+
+Before removing an old URL or preview, automation checks each archive through the API and the public install URL without a token. When retrying cleanup it also checks that stable assets were uploaded no later than publication. If verification fails, do not replace assets manually: review the release with the owner.
 
 1. **Failure before publication, draft or partial upload.** Leave the preview and tag in place. Fix the cause. In Actions, open the original **Стабильный выпуск** run for this merge and [rerun all jobs](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs). Do not move an occupied tag or manually increment the version. If ownership is unclear or the original run is unavailable, stop and reconcile with the owner.
 2. **Failure after publication.** Rerunning the original workflow verifies the tag, availability of the stable release, notes and full archive set for that merge. After confirmation, only cleanup remains, without rebuilding or incrementing the version. If even one archive is unavailable, the preview stays in place.

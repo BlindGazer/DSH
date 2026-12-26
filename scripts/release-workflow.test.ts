@@ -113,7 +113,13 @@ describe('Проверка PR и сборка пакетов', () => {
         expect(metadata.if).toBe("github.event_name == 'pull_request'");
         expect(verify.if?.trim()).toBe("!cancelled() && github.event_name == 'pull_request' && needs.metadata.outputs.project != 'false'");
         expect(metadata.outputs?.project).toBe(`\${{ steps.changes.outputs.project }}`);
-        expect(metadata.steps.find(step => step.id === 'changes')?.run).toBe('node scripts/pr-changes.ts');
+        const selection = metadata.steps.find(step => step.id === 'changes')?.run;
+        expect(selection).toContain('node scripts/pr-changes.ts');
+        expect(selection).toContain('git diff --quiet --no-renames --ignore-submodules=none "$BASE_SHA...$HEAD_SHA"');
+        expect(selection).not.toContain(':(exclude)packages');
+        expect(metadata.steps.find(step => step.env?.TOOLING)?.run).toContain(
+            '"$TOOLING" != false && ( "$RELEASE_TYPE" != skip || "$PROJECT" != false )'
+        );
         expect(metadata.steps.map(command).join(' ')).not.toContain('pnpm');
         expect(metadata.steps.find(step => step.id === 'previous')?.if).toBe(
             "steps.changes.outputs.project == 'true' && steps.release.outputs.type != 'skip'"
@@ -139,6 +145,7 @@ describe('Проверка PR и сборка пакетов', () => {
         const base = `\${{github.event.pull_request.base.sha}}`;
         const checkoutBase = checks.indexOf(`git checkout --detach ${base}`);
         expect(checkoutBase).toBeGreaterThanOrEqual(0);
+        expect(checks.indexOf('node scripts/pr-changes.ts')).toBeGreaterThan(checkoutBase);
         expect(checks.indexOf('node scripts/release-version.ts')).toBeGreaterThan(checkoutBase);
         expect(checks.indexOf(versions)).toBeGreaterThan(checks.indexOf(`for sha in ${merge} ${head}; do`));
         const type = `\${{steps.release.outputs.type}}`;

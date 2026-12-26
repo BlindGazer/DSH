@@ -160,12 +160,14 @@ export async function putPreview(
     if (published.draft || published.name !== version || published.body !== body || !(await sameAssets(api, published, files)))
         throw changed;
     // Дайджест в метаданных GitHub не доказывает, что файл можно скачать по новому адресу.
+    const links: string[] = [];
     for (const asset of published.assets) {
         const bytes = files.get(asset.name);
         if (!bytes || !(await api.assetMatches(asset.id, bytes))) throw new Error(`Не подтверждена загрузка ${asset.name}`);
+        links.push(await api.verifyDownload(tag, asset.name, bytes));
     }
     await guard();
-    for (const asset of files.keys()) console.log(`https://github.com/${api.repository}/releases/download/${tag}/${asset}`);
+    for (const link of links) console.log(link);
     // Старый адрес можно удалить, только пока доступны те же выпуск, тег и проверенные файлы.
     return async () => {
         const live = await withAssets(api, await current(oid), published.assets);

@@ -32,8 +32,9 @@ export interface Release {
     draft: boolean;
     prerelease: boolean;
     immutable?: boolean;
+    published_at?: string | null;
     body: string | null;
-    assets: { id: number; name: string; digest: string | null; state: string; size?: number }[];
+    assets: { id: number; name: string; digest: string | null; state: string; size?: number; created_at?: string }[];
 }
 
 export class GitHub {
@@ -70,12 +71,26 @@ export class GitHub {
         return { value: (response.status === 204 ? undefined : await response.json()) as unknown, link: response.headers.get('link') };
     }
 
-    // REST может вернуть файл напрямую или перенаправить на временную ссылку хранилища без авторизации.
-    async assetBytes(id: number): Promise<Buffer> {
+    assetBytes(id: number): Promise<Buffer> {
         if (!Number.isSafeInteger(id) || id < 1) throw new Error('Не подтверждён идентификатор архива');
+        return this.#download(`https://api.github.com/repos/${this.repository}/releases/assets/${id}`, {
+            Authorization: `Bearer ${this.#token}`,
+            Accept: 'application/octet-stream'
+        });
+    }
+
+    async verifyDownload(tag: string, name: string, expected: Buffer) {
+        if (!/^dsh-[a-z0-9-]+\.tgz$/.test(name)) throw new Error('Неверное имя архива');
+        const address = `https://github.com/${this.repository}/releases/download/${encodeURIComponent(tag)}/${name}`;
+        if (!(await this.#download(address, {})).equals(expected)) throw new Error(`Содержимое по ссылке ${address} отличается от выпуска`);
+        return address;
+    }
+
+    // Токен нужен только API, но не публичному адресу или временному хранилищу.
+    async #download(address: string, headers: Record<string, string>): Promise<Buffer> {
         const signal = AbortSignal.timeout(60000);
-        let response = await this.#fetch(`https://api.github.com/repos/${this.repository}/releases/assets/${id}`, {
-            headers: { Authorization: `Bearer ${this.#token}`, Accept: 'application/octet-stream' },
+        let response = await this.#fetch(address, {
+            headers,
             redirect: 'manual',
             signal
         });
@@ -85,12 +100,12 @@ export class GitHub {
                 throw new Error('Неизвестное хранилище GitHub');
             response = await this.#fetch(target, { signal, redirect: 'error' });
         }
-        if (response.status !== 200 || !response.body) throw new Error(`Не удалось скачать архив ${id}: HTTP ${response.status}`);
+        if (response.status !== 200 || !response.body) throw new Error(`Не удалось скачать архив ${address}: HTTP ${response.status}`);
         const chunks: Uint8Array[] = [];
         let offset = 0;
         for await (const chunk of response.body) {
             offset += chunk.length;
-            if (offset > 16 * 1024 * 1024) throw new Error(`Архив ${id} превышает 16 МиБ`);
+            if (offset > 16 * 1024 * 1024) throw new Error(`Архив ${address} превышает 16 МиБ`);
             chunks.push(chunk);
         }
         return Buffer.concat(chunks);

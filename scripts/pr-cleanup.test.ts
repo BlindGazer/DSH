@@ -75,16 +75,27 @@ describe('Очистка только после подтверждения ре
         expect(state.releases).toEqual([foreign.release]);
         expect([...state.refs.keys()]).toEqual(['pr-100']);
     });
-    test('не удаляет предварительный выпуск по метке до слияния, после слияния или при рассогласовании меток', async () => {
+    test('установка метки сама по себе не разрешает удаление ни до, ни после слияния', async () => {
         const labeled = model('labeled');
         const late = model('merged');
         late.pull.labels = skip;
-        const removed = model('skip');
-        removed.pull.labels = [];
-        for (const { state, close } of [labeled, late, removed]) {
+        for (const { state, close } of [labeled, late]) {
             await close();
             expect(state.writes).toEqual([]);
         }
+    });
+    test.each(['выпуск', 'тег'])('снятие метки после слияния не отменяет повтор очистки: %s', async failed => {
+        const { state, close, pull, release } = model('skip');
+        const steps = [`DELETE releases/${release.id}`, `DELETE git/refs/tags/${tag}`] as const;
+        state.fail = failed === 'выпуск' ? steps[0] : steps[1];
+        await expect(close()).rejects.toThrow(/503/);
+        pull.labels = [];
+        state.fail = '';
+        state.writes = [];
+        await close();
+        expect(state.writes).toEqual(failed === 'выпуск' ? steps : steps.slice(1));
+        expect(state.refs.size).toBe(0);
+        expect(state.releases).toEqual([]);
     });
     test.each(['переоткрытие', 'другой SHA', 'другое имя', 'форк', 'другой PR', 'другое слияние', 'другая база'])(
         'повторная проверка перед удалением отклоняет изменение: %s',

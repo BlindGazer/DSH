@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { create } from 'tar';
 import { assert, describe, expect, test } from 'vitest';
@@ -66,12 +66,12 @@ function history(cwd: string, method: string) {
     return { git, before, after, source, second };
 }
 
-async function pack(cwd: string, version: string) {
+async function pack(cwd: string, version: string, empty = false) {
     const dir = join(cwd, version);
-    mkdirSync(dir);
+    mkdirSync(dir, { recursive: true });
     const pkg = join(cwd, 'pack');
     mkdirSync(join(pkg, 'lib'), { recursive: true });
-    writeFileSync(join(pkg, 'lib/index.js'), 'export {};');
+    writeFileSync(join(pkg, 'lib/index.js'), empty ? '' : 'export {};');
     writeFileSync(join(pkg, 'lib/index.d.ts'), 'export {};');
     for (const name of packages) {
         writeFileSync(join(pkg, 'package.json'), manifest(name, version));
@@ -100,13 +100,28 @@ function model(cwd: string, strategy = 'merge') {
     }));
     const activity = { id: 1, before, after, ref: 'refs/heads/main', activity_type: 'pr_merge' };
     const rows = [{ ...activity, id: 2, before: after, after: second }, activity];
+    const events: { id: number; event: string; commit_id?: string; label?: { name: string } }[] = [
+        { id: 2, event: 'merged', commit_id: after }
+    ];
     const tags = new Map([['1.1.2', before]]);
     const releases: Release[] = [];
     const bytes = new Map<number, Buffer>();
     const writes: string[] = [];
     const state = { latest: '1.1.2', tip: second, failure: '', cleanups: 0 };
     const api = new GitHub(repository, 'fixture', async (url, init) => {
-        const { pathname, searchParams } = new URL(String(url));
+        const { hostname, pathname, searchParams } = new URL(String(url));
+        if (hostname === 'github.com') {
+            expect(new Headers(init?.headers).has('authorization')).toBe(false);
+            for (const release of releases) {
+                if (release.draft) continue;
+                for (const asset of release.assets) {
+                    if (pathname !== `/${repository}/releases/download/${release.tag_name}/${asset.name}`) continue;
+                    const data = bytes.get(asset.id);
+                    if (data) return new Response(new Uint8Array(data));
+                }
+            }
+            return new Response(null, { status: 404 });
+        }
         const path = pathname.slice(`/repos/${repository}/`.length);
         const method = init?.method ?? 'GET';
         const data = typeof init?.body === 'string' ? JSON.parse(init.body) : {};
@@ -116,6 +131,7 @@ function model(cwd: string, strategy = 'merge') {
         }
         if (path === 'git/ref/heads/main') return Response.json({ ref: 'refs/heads/main', object: { type: 'commit', sha: state.tip } });
         if (path === 'activity') return Response.json(rows);
+        if (path === 'issues/10/events') return Response.json(events);
         for (const pr of pulls) {
             if (path === `commits/${pr.merge_commit_sha}/pulls`) return Response.json([pr]);
             if (path === `pulls/${pr.number}`) return Response.json(pr);
@@ -155,6 +171,7 @@ function model(cwd: string, strategy = 'merge') {
                     id,
                     name: String(searchParams.get('name')),
                     state: 'uploaded',
+                    created_at: '2026-01-01T00:00:01Z',
                     digest: `sha256:${createHash('sha256').update(content).digest('hex')}`
                 };
                 bytes.set(id, content);
@@ -166,6 +183,7 @@ function model(cwd: string, strategy = 'merge') {
                 expect(data.make_latest).toBe('true');
                 state.latest = release.tag_name;
                 release.draft = false;
+                release.published_at = '2026-01-01T00:00:02Z';
                 return Response.json(release);
             }
         }
@@ -181,7 +199,7 @@ function model(cwd: string, strategy = 'merge') {
         assert(result);
         await publishStable(api, result, result.published ? 'must-not-read' : join(cwd, result.version), cwd);
     };
-    return { first, next, git, before, after, second, state, tags, releases, writes, activity, plan, run };
+    return { first, next, git, before, after, second, state, tags, releases, bytes, writes, activity, events, pulls, plan, run };
 }
 
 describe('Стабильный выпуск по фактическим данным GitHub', () => {
@@ -255,6 +273,46 @@ describe('Стабильный выпуск по фактическим данн
         expect(writes).toEqual([]);
         expect(releases).toHaveLength(1);
         expect(tags.has('1.1.4')).toBe(false);
+    }, 45000);
+
+    test('при повторе не удаляет предварительный выпуск после подмены архива с верным digest', async () => {
+        using tmp = createTemporary('tests');
+        const { state, releases, bytes, writes, run } = model(tmp.path);
+        await pack(tmp.path, '1.1.3');
+        state.failure = 'download';
+        await expect(run()).rejects.toThrow(/503/);
+        state.failure = '';
+        writes.length = 0;
+        const asset = releases[0]?.assets[0];
+        assert(asset);
+        asset.created_at = '2026-01-01T00:00:03Z';
+        await expect(run()).rejects.toThrow(/время загрузки/);
+        asset.created_at = '2026-01-01T00:00:02Z';
+        const replaced = readFileSync(join(await pack(tmp.path, '1.1.3', true), asset.name));
+        bytes.set(asset.id, replaced);
+        asset.digest = `sha256:${createHash('sha256').update(replaced).digest('hex')}`;
+        await expect(run()).rejects.toThrow('empty lib/index.js');
+        expect(state.cleanups).toBe(0);
+        expect(writes).toEqual([]);
+    }, 45000);
+
+    test('при проверке порядка учитывает пропуск на момент слияния, а не текущие метки', async () => {
+        using tmp = createTemporary('tests');
+        const { next, events, pulls, plan, writes } = model(tmp.path);
+        const prior = pulls[0];
+        assert(prior);
+        const label = { name: 'release:skip' };
+        prior.labels = [label];
+        events.push({ id: 3, event: 'labeled', label });
+        await expect(plan(next)).rejects.toThrow(/PR #10/);
+        prior.labels = [];
+        events.pop();
+        events.unshift({ id: 1, event: 'labeled', label });
+        events.push({ id: 3, event: 'unlabeled', label });
+        await expect(plan(next)).resolves.toMatchObject({ version: '1.2.0' });
+        events.splice(1, 1);
+        await expect(plan(next)).rejects.toThrow(/история меток/);
+        expect(writes).toEqual([]);
     }, 45000);
 
     test('при двух близких слияниях не обходит первое, а повтор первого не меняет второй выпуск', async () => {

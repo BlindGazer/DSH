@@ -42,7 +42,9 @@ export function checkPluginMinimum(manifests: Iterable<ReleaseManifest>) {
 export function checkArchive(packageName: string, files: readonly string[], read: (path: string) => string): ReleaseManifest {
     function requireFile(path: string) {
         if (!files.includes(path)) throw new Error(`${packageName}: missing ${path}`);
-        return read(path);
+        const content = read(path);
+        if (!content.trim()) throw new Error(`${packageName}: empty ${path}`);
+        return content;
     }
     const manifest: ReleaseManifest = JSON.parse(requireFile('package.json'));
     const main = packageName === 'dsh-logger' ? './lib/plugin.js' : './lib/index.js';
@@ -59,7 +61,6 @@ export function checkArchive(packageName: string, files: readonly string[], read
         ) {
             throw new Error(`${packageName}: invalid library manifest`);
         }
-        requireFile('lib/index.d.ts');
     } else {
         if (
             typeof manifest.engines?.dsh !== 'string' ||
@@ -87,9 +88,15 @@ export function checkArchive(packageName: string, files: readonly string[], read
             throw new Error(`${packageName}: invalid Cordis entry`);
         }
         if (!matchesEntry(manifest.exports?.['./client'], './lib/client.js')) throw new Error(`${packageName}: invalid client entry`);
-        requireFile('lib/client.js');
     }
-    requireFile(main.slice(2));
+    // Проверяем также дополнительные точки входа, например remote и host.
+    const required = new Set<string>();
+    for (const entry of Object.values(manifest.exports ?? {})) {
+        for (const path of typeof entry === 'string' ? [entry] : Object.values(entry)) {
+            if (path.startsWith('./lib/')) required.add(path.slice(2));
+        }
+    }
+    for (const path of required) requireFile(path);
     for (const path of files) {
         const violation = getReleaseViolation(packageName, path, isReleaseText(path) ? read(path) : '');
         if (violation) throw new Error(`${packageName}: ${path}: ${violation}`);

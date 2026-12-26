@@ -96,6 +96,38 @@ export async function mainHistory(api: GitHub, tools: string, after: string, sta
     throw new Error(`Не подтверждена история main для ${after}`);
 }
 
+interface PullEvent {
+    id: number;
+    event: string;
+    commit_id?: string | null;
+    label?: Label;
+}
+
+// Изменение меток уже закрытого PR не должно менять очередь. Снимок этого запуска есть только в его событии.
+async function skippedAtMerge(api: GitHub, number: number, after: string) {
+    const events = await api.list<PullEvent>(`issues/${number}/events`);
+    const merges = events.filter(item => item.event === 'merged');
+    const merge = merges[0];
+    if (
+        !merge ||
+        merges.length !== 1 ||
+        merge.commit_id !== after ||
+        new Set(events.map(item => item.id)).size !== events.length ||
+        events.some(item => !Number.isSafeInteger(item.id) || item.id <= 0)
+    )
+        throw new Error(`Не подтверждена история меток PR #${number}`);
+    const labels = new Set<string>();
+    for (const item of events.toSorted((a, b) => a.id - b.id)) {
+        if (item.id === merge.id) break;
+        if (item.event !== 'labeled' && item.event !== 'unlabeled') continue;
+        const name = item.label?.name;
+        if (!name) throw new Error(`Не подтверждена метка PR #${number}`);
+        if (item.event === 'labeled') labels.add(name);
+        else labels.delete(name);
+    }
+    return releaseType([...labels].map(name => ({ name }))) === 'skip';
+}
+
 async function checkOrder(api: GitHub, tools: string, merge: Activity, latestSha: string, cwd: string) {
     if (latestSha === merge.before) return;
     const path = await mainHistory(api, tools, merge.after, latestSha);
@@ -107,8 +139,7 @@ async function checkOrder(api: GitHub, tools: string, merge: Activity, latestSha
         if (!enabled.length || !selectChanges(row.before, row.after, cwd).project) continue;
         const number = await directOwner(api, row);
         if (!number) throw new Error('Не подтверждено предыдущее слияние');
-        const pr = await api.request<{ labels: Label[] }>(`pulls/${number}`);
-        if (releaseType(pr.labels) !== 'skip') throw new Error(`Сначала повторите выпуск PR #${number}`);
+        if (!(await skippedAtMerge(api, number, row.after))) throw new Error(`Сначала повторите выпуск PR #${number}`);
     }
     throw new Error('Последний выпуск не предшествует слиянию');
 }

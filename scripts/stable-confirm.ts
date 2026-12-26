@@ -14,10 +14,13 @@ export async function confirmStable(api: GitHub, plan: StablePlan, id: number, f
         checkStableRelease(current, version, notes, false, id);
         return current;
     };
-    const { assets } = await withAssets(api, await read());
+    const { assets, published_at } = await withAssets(api, await read());
+    const published = Date.parse(published_at ?? '');
     const downloaded = new Map<string, Buffer>();
     for (const asset of assets) {
         if (asset.state !== 'uploaded') throw new Error(`Не завершена загрузка ${asset.name}`);
+        // При повторе нет локального эталона. Все исходные архивы загружены ещё в черновик.
+        if (!files && !(Date.parse(asset.created_at ?? '') <= published)) throw new Error(`Не подтверждено время загрузки ${asset.name}`);
         const bytes = await api.assetBytes(asset.id);
         if (files && !files.get(asset.name)?.equals(bytes)) throw new Error(`Изменился архив ${asset.name}`);
         if (
@@ -26,6 +29,7 @@ export async function confirmStable(api: GitHub, plan: StablePlan, id: number, f
             asset.digest !== `sha256:${createHash('sha256').update(bytes).digest('hex')}`
         )
             throw new Error(`Не подтверждён SHA-256 ${asset.name}`);
+        await api.verifyDownload(version, asset.name, bytes);
         downloaded.set(asset.name, bytes);
     }
     await checkedSourceArchives(downloaded, version, after, cwd);

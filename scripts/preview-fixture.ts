@@ -32,6 +32,7 @@ export function fixture(get?: (path: string) => object | undefined, repository =
         requests: [] as string[],
         writes: [] as string[],
         fail: '',
+        staleLink: '',
         corrupt: false,
         target: (tag: string) => tags.get(refs.get(tag)?.sha ?? '')?.object.sha,
         seed(tag: string, number: number, head: string) {
@@ -61,6 +62,16 @@ export function fixture(get?: (path: string) => object | undefined, repository =
         state.requests.push(request);
         if (method !== 'GET') state.writes.push(request);
         if (state.fail === request) return new Response(null, { status: 503 });
+        if (hostname === 'github.com') {
+            expect(new Headers(init?.headers).has('authorization')).toBe(false);
+            if (pathname === state.staleLink) return new Response('old');
+            const release = state.releases.find(
+                row => !row.draft && pathname.startsWith(`/${repository}/releases/download/${row.tag_name}/`)
+            );
+            const asset = release?.assets.find(item => pathname.endsWith(`/${item.name}`));
+            if (!asset) return new Response(null, { status: 404 });
+            return Response.redirect(`https://release-assets.githubusercontent.com/${asset.id}`, 302);
+        }
         if (hostname === 'release-assets.githubusercontent.com') {
             expect(new Headers(init?.headers).has('authorization')).toBe(false);
             const bytes = state.files.get(Number(pathname.slice(1)));
