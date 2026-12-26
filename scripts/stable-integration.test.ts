@@ -3,16 +3,19 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { create } from 'tar';
-import { describe, expect, test } from 'vitest';
+import { assert, describe, expect, test } from 'vitest';
 import { GitHub, type Release } from './github-release.ts';
-import { register, selectRelease } from './release-queue.ts';
-import { publishStable, releaseQueue } from './stable.ts';
-import { checkPlan, type MergeEvent } from './stable-release.ts';
+import { publishStable } from './stable.ts';
+import { type MergeEvent, planStable } from './stable-release.ts';
 import { createTemporary } from './temporary.ts';
 
 const fragment = (label: string) => `## Русский\n\n### Hub\n- RU ${label}\n\n## English\n\n### Hub\n- EN ${label}`;
-const version = '1.2.0';
 const repository = 'example/repo';
+const packages = ['dsh-core', 'dsh-logger-core'];
+const main = './lib/index.js';
+const types = './lib/index.d.ts';
+const manifest = (name: string, version: string) =>
+    JSON.stringify({ name: `@kalex/${name}`, version, main, types, exports: { '.': { types, default: main } } });
 
 function history(cwd: string, method: string) {
     const git = (...args: string[]) =>
@@ -32,23 +35,20 @@ function history(cwd: string, method: string) {
             { cwd, encoding: 'utf8', stdio: 'pipe' }
         ).trim();
     git('init', '-q', '--template=', '-b', 'main');
-    const pkg = join(cwd, 'packages/dsh-core');
-    mkdirSync(pkg, { recursive: true });
+    for (const name of packages) {
+        mkdirSync(join(cwd, 'packages', name), { recursive: true });
+        writeFileSync(join(cwd, 'packages', name, 'package.json'), manifest(name, '8.2.0'));
+    }
     mkdirSync(join(cwd, 'docs/changes'), { recursive: true });
-    const main = './lib/index.js',
-        types = './lib/index.d.ts';
-    const manifest = { name: '@kalex/dsh-core', version: '8.2.0', main, types, exports: { '.': { types, default: main } } };
-    writeFileSync(join(cwd, 'package.json'), '{"version":"8.2.0"}');
-    writeFileSync(join(pkg, 'package.json'), JSON.stringify(manifest));
+    mkdirSync(join(cwd, 'scripts'));
+    writeFileSync(join(cwd, 'scripts/pr-changes.ts'), 'throw new Error()');
     const add = (label: string) => {
         writeFileSync(join(cwd, `docs/changes/${label}.md`), fragment(label));
-        git('add', 'docs', 'packages', 'package.json');
+        writeFileSync(join(cwd, `packages/dsh-core/${label}.ts`), 'throw new Error()');
+        git('add', 'docs', 'packages', 'scripts');
         git('commit', '-qm', 'do not infer release type or owner');
         return git('rev-parse', 'HEAD');
     };
-    mkdirSync(join(cwd, '.github/workflows'), { recursive: true });
-    writeFileSync(join(cwd, '.github/workflows/ci.yml'), 'name: original');
-    git('add', '.github');
     add('old');
     git('checkout', '-qb', 'feature/test');
     add('a');
@@ -56,187 +56,244 @@ function history(cwd: string, method: string) {
     git('checkout', '-q', 'main');
     const before = add('other');
     if (method === 'rebase') {
-        git('checkout', '-qb', 'replay', before);
         git('cherry-pick', `${source}~2..${source}`);
-        git('checkout', '-q', 'main');
-        git('merge', '--ff-only', 'replay');
     } else if (method === 'squash') {
         git('merge', '--squash', 'feature/test');
         git('commit', '-qm', 'squashed');
     } else git('merge', '--no-ff', '-m', 'combined', 'feature/test');
     const after = git('rev-parse', 'HEAD');
-    return { git, before, after, source };
+    const second = add('next');
+    return { git, before, after, source, second };
 }
 
-describe('Выпуск по истории обновления main', () => {
+async function pack(cwd: string, version: string) {
+    const dir = join(cwd, version);
+    mkdirSync(dir);
+    const pkg = join(cwd, 'pack');
+    mkdirSync(join(pkg, 'lib'), { recursive: true });
+    writeFileSync(join(pkg, 'lib/index.js'), 'export {};');
+    writeFileSync(join(pkg, 'lib/index.d.ts'), 'export {};');
+    for (const name of packages) {
+        writeFileSync(join(pkg, 'package.json'), manifest(name, version));
+        await create({ file: join(dir, `${name}.tgz`), cwd: pkg, prefix: 'package', gzip: true }, [
+            'package.json',
+            'lib/index.js',
+            'lib/index.d.ts'
+        ]);
+    }
+    return dir;
+}
+
+function model(cwd: string, strategy = 'merge') {
+    const { git, before, after, source, second } = history(cwd, strategy);
+    const first: MergeEvent = { repository, after, number: 10, labels: [] };
+    const next: MergeEvent = { repository, after: second, number: 11, labels: [{ name: 'release:minor' }] };
+    const pulls = [first, next].map(event => ({
+        number: event.number,
+        state: 'closed',
+        merged: true,
+        merged_at: '2026-01-01T00:00:00Z',
+        head: { sha: source, ref: `feature/example-${event.number}`, repo: { full_name: repository } },
+        base: { ref: 'main', sha: second, repo: { full_name: repository } },
+        merge_commit_sha: event.after,
+        labels: event.labels
+    }));
+    const activity = { id: 1, before, after, ref: 'refs/heads/main', activity_type: 'pr_merge' };
+    const rows = [{ ...activity, id: 2, before: after, after: second }, activity];
+    const tags = new Map([['1.1.2', before]]);
+    const releases: Release[] = [];
+    const bytes = new Map<number, Buffer>();
+    const writes: string[] = [];
+    const state = { latest: '1.1.2', tip: second, failure: '', cleanups: 0 };
+    const api = new GitHub(repository, 'fixture', async (url, init) => {
+        const { pathname, searchParams } = new URL(String(url));
+        const path = pathname.slice(`/repos/${repository}/`.length);
+        const method = init?.method ?? 'GET';
+        const data = typeof init?.body === 'string' ? JSON.parse(init.body) : {};
+        if (method !== 'GET') {
+            writes.push(`${method} ${path}`);
+            if (path === state.failure || searchParams.get('name') === state.failure) return new Response(null, { status: 503 });
+        }
+        if (path === 'git/ref/heads/main') return Response.json({ ref: 'refs/heads/main', object: { type: 'commit', sha: state.tip } });
+        if (path === 'activity') return Response.json(rows);
+        for (const pr of pulls) {
+            if (path === `commits/${pr.merge_commit_sha}/pulls`) return Response.json([pr]);
+            if (path === `pulls/${pr.number}`) return Response.json(pr);
+            if (path === `git/matching-refs/tags/example-${pr.number}` || path === `git/matching-refs/tags/pr-${pr.number}`) {
+                state.cleanups++;
+                if (state.failure === 'cleanup') throw new Error('Ошибка удаления');
+                return Response.json([]);
+            }
+        }
+        if (path === 'tags') return Response.json([...tags].map(([name, sha]) => ({ name, commit: { sha } })));
+        if (path === 'releases/latest') return Response.json({ tag_name: state.latest, draft: false, prerelease: false });
+        if (path === 'git/refs' && method === 'POST') {
+            expect(data.ref).toMatch(/^refs\/tags\/\d+\.\d+\.\d+$/);
+            const version = data.ref.slice('refs/tags/'.length);
+            expect(tags.has(version)).toBe(false);
+            tags.set(version, data.sha);
+            return Response.json({});
+        }
+        for (const [name, sha] of tags) {
+            const tag = { ref: `refs/tags/${name}`, object: { type: 'commit', sha } };
+            if (path === `git/ref/tags/${name}`) return Response.json(tag);
+            if (path === `git/matching-refs/tags/${name}`) return Response.json([tag]);
+        }
+        if (path.startsWith('git/matching-refs/tags/')) return Response.json([]);
+        if (path === 'releases' && method === 'GET') return Response.json(releases);
+        if (path === 'releases' && method === 'POST') {
+            const release: Release = { ...data, id: 55 + releases.length, assets: [] };
+            releases.push(release);
+            return Response.json(release);
+        }
+        for (const release of releases) {
+            if (path === `releases/${release.id}/assets`) {
+                if (method === 'GET') return Response.json(release.assets);
+                const content = Buffer.from(await new Response(init?.body).arrayBuffer());
+                const id = bytes.size + 1;
+                const asset = {
+                    id,
+                    name: String(searchParams.get('name')),
+                    state: 'uploaded',
+                    digest: `sha256:${createHash('sha256').update(content).digest('hex')}`
+                };
+                bytes.set(id, content);
+                release.assets.push(asset);
+                return Response.json(asset);
+            }
+            if (path === `releases/${release.id}` && method === 'PATCH') {
+                expect(tags.get(release.tag_name)).toBe(release.target_commitish);
+                expect(data.make_latest).toBe('true');
+                state.latest = release.tag_name;
+                release.draft = false;
+                return Response.json(release);
+            }
+        }
+        for (const [id, content] of bytes) {
+            if (path === `releases/assets/${id}`)
+                return state.failure === 'download' ? new Response(null, { status: 503 }) : new Response(new Uint8Array(content));
+        }
+        throw new Error(`Неожиданный запрос ${method} ${path}`);
+    });
+    const plan = (event = first, stage: 'plan' | 'publish' = 'publish') => planStable(api, event, second, cwd, stage);
+    const run = async (event = first) => {
+        const result = await plan(event);
+        assert(result);
+        await publishStable(api, result, result.published ? 'must-not-read' : join(cwd, result.version), cwd);
+    };
+    return { first, next, git, before, after, second, state, tags, releases, writes, activity, plan, run };
+}
+
+describe('Стабильный выпуск по фактическим данным GitHub', () => {
     test.each(['merge', 'squash', 'rebase'])(
-        '%s: один владелец, один снимок, неизменные ветки и повтор без записи',
+        '%s: один прямой тег, неизменные ветки и точные границы заметок',
         async strategy => {
             using tmp = createTemporary('tests');
-            const { git, before, after, source } = history(tmp.path, strategy);
+            const { first, git, after, state, tags, releases, writes, activity, plan, run } = model(tmp.path, strategy);
             const heads = git('show-ref', '--heads');
-            const event: MergeEvent = { number: 12, repository, after, labels: [{ name: 'release:minor' }] };
-            const pr = {
-                number: 12,
-                state: 'closed',
-                merged: true,
-                merged_at: '2026-01-01T00:00:00Z',
-                head: { sha: source },
-                base: { ref: 'main', sha: after, repo: { full_name: repository } },
-                merge_commit_sha: after
-            };
-            const activity = { id: 1, before, after, ref: 'refs/heads/main', activity_type: 'push' };
-            let tag = '';
-            let draft: Release | undefined;
-            const writes: string[] = [];
-            let tip = after;
-            let competing = false;
-            const api = new GitHub(repository, 'fixture', async (url, init) => {
-                const { pathname, searchParams } = new URL(String(url));
-                const path = pathname.slice(`/repos/${repository}`.length);
-                const method = init?.method;
-                const data = typeof init?.body === 'string' ? JSON.parse(init.body) : {};
-                if (method !== 'GET') writes.push(`${method} ${path}`);
-                if (!path) return Response.json({ full_name: repository, default_branch: 'main' });
-                if (path === '/git/ref/heads/main') return Response.json({ ref: 'refs/heads/main', object: { type: 'commit', sha: tip } });
-                if (path === '/activity') return Response.json(tip === before ? [] : [activity]);
-                if (path === `/commits/${after}/pulls`) return Response.json([pr]);
-                if (path === '/pulls/12') return Response.json(pr);
-                if (path === '/releases/latest' && competing && draft?.assets.length)
-                    return Response.json({ tag_name: '9.0.0', draft: false, prerelease: false });
-                if (path === '/git/ref/tags/9.0.0')
-                    return Response.json({ ref: 'refs/tags/9.0.0', object: { type: 'commit', sha: after } });
-                if (path === '/releases/latest')
-                    return Response.json(draft && !draft.draft ? draft : { tag_name: '1.1.2', draft: false, prerelease: false });
-                if (path === '/git/ref/tags/1.1.2')
-                    return Response.json({ ref: 'refs/tags/1.1.2', object: { type: 'commit', sha: before } });
-                if (path === `/git/ref/tags/${version}`)
-                    return Response.json({ ref: `refs/tags/${version}`, object: { type: 'tag', sha: tag } });
-                if (path === `/git/matching-refs/tags/${version}`)
-                    return Response.json(tag ? [{ ref: `refs/tags/${version}`, object: { type: 'tag', sha: tag } }] : []);
-                if (path === `/git/tags/${tag}`)
-                    return Response.json({
-                        tag: version,
-                        sha: tag,
-                        message: git('cat-file', 'tag', tag).split('\n\n')[1],
-                        object: { type: 'commit', sha: git('rev-parse', `${tag}^{commit}`) }
-                    });
-                if (path === '/releases' && method === 'GET') return Response.json(draft ? [draft] : []);
-                if (path === '/releases' && method === 'POST') {
-                    draft = { ...data, id: 55, assets: [] };
-                    return Response.json(draft);
-                }
-                if (draft && path === '/releases/55/assets') {
-                    if (method === 'GET') return Response.json(draft.assets);
-                    const asset = {
-                        id: 88,
-                        name: String(searchParams.get('name')),
-                        state: 'uploaded',
-                        digest: `sha256:${createHash('sha256')
-                            .update(new Uint8Array(await new Response(init?.body).arrayBuffer()))
-                            .digest('hex')}`
-                    };
-                    draft.assets.push(asset);
-                    return Response.json(asset);
-                }
-                if (draft && path === '/releases/55' && method === 'PATCH') return Response.json(Object.assign(draft, data));
-                throw new Error(`Неожиданный запрос ${method} ${path}`);
-            });
-            const records = new Map<string, unknown>();
-            const ledger = {
-                async read() {
-                    return structuredClone(records);
-                },
-                async append(key: string, value: unknown) {
-                    if (!records.has(key)) records.set(key, structuredClone(value));
-                    return structuredClone(records.get(key));
-                }
-            };
-            const queue = () => releaseQueue(api, before, ledger, tmp.path);
-            const deliver = async (input: MergeEvent) => register(await queue(), input);
-            const next = async () => selectRelease(await queue());
-            tip = before;
-            await expect(deliver(event)).rejects.toThrow(/main/);
-            tip = after;
-            expect(await deliver(event)).toBe(false);
+            activity.activity_type = 'push';
+            expect(await plan()).toBeUndefined();
             activity.activity_type = 'pr_merge';
-            for (const number of [9, 10, 11]) expect(await deliver({ ...event, number })).toBe(false);
-            expect(records.size).toBe(0);
-            await deliver({ ...event, labels: [{ name: 'release:skip' }] });
-            expect(await next()).toBeUndefined();
-            expect([...records.keys()]).toEqual(['event:12']);
-            records.clear();
-            await deliver(event);
-            const plan = (await next())?.plan;
-            if (!plan) throw new Error('Не назначена версия');
-            await deliver({ ...event, labels: [{ name: 'release:major' }] });
-            expect((await next())?.plan).toEqual(plan);
-            expect(plan.version).toBe(version);
-            const { notes } = checkPlan(plan, tmp.path);
-            expect(notes).toBe('## Русский\n\n### Hub\n- RU a\n- RU b\n\n## English\n\n### Hub\n- EN a\n- EN b');
-            expect(git('rev-list', '--parents', '-1', plan.snapshot)).toBe(`${plan.snapshot} ${after}`);
-            expect(git('diff', '--name-only', after, plan.snapshot)).toBe('package.json\npackages/dsh-core/package.json');
-            const dir = join(tmp.path, 'archives');
-            mkdirSync(dir);
-            const createTag = (oid: string, name: string) => {
-                expect(name).toBe(version);
-                writes.push('tag');
-                tag = oid;
-            };
-            const publish = () => publishStable(api, plan, dir, createTag, ledger, tmp.path);
-            await expect(publish()).rejects.toThrow();
+            expect(await plan({ ...first, number: 12 })).toBeUndefined();
+            expect(await plan({ ...first, labels: [{ name: 'release:skip' }] })).toBeUndefined();
             expect(writes).toEqual([]);
-            const pkg = join(tmp.path, 'pack');
-            mkdirSync(join(pkg, 'lib'), { recursive: true });
-            writeFileSync(join(pkg, 'package.json'), git('show', `${plan.snapshot}:packages/dsh-core/package.json`));
-            writeFileSync(join(pkg, 'lib/index.js'), 'export {};');
-            writeFileSync(join(pkg, 'lib/index.d.ts'), 'export {};');
-            await create({ file: join(dir, 'dsh-core.tgz'), cwd: pkg, prefix: 'package', gzip: true }, [
-                'package.json',
-                'lib/index.js',
-                'lib/index.d.ts'
+            await pack(tmp.path, '1.1.3');
+            await run();
+            expect(state.latest).toBe('1.1.3');
+            expect(tags.get('1.1.3')).toBe(after);
+            expect(releases).toMatchObject([
+                {
+                    target_commitish: after,
+                    name: '1.1.3',
+                    draft: false,
+                    body: '## Русский\n\n### Hub\n- RU a\n- RU b\n\n## English\n\n### Hub\n- EN a\n- EN b'
+                }
             ]);
-            if (strategy === 'merge') {
-                writeFileSync(join(tmp.path, '.github/workflows/ci.yml'), 'name: updated');
-                git('add', '.github');
-                tip = git('commit-tree', git('write-tree'), '-p', after, '-m', 'new workflows');
-                git('restore', '--staged', '--worktree', '.github');
-                await expect(publish()).rejects.toThrow(/Workflows/);
-                expect(writes).toEqual([]);
-                tip = after;
-            }
-            if (strategy === 'squash') {
-                competing = true;
-                await expect(publish()).rejects.toThrow(/предыдущий/);
-                expect(writes).not.toContain('PATCH /releases/55');
-                competing = false;
-            }
-            if (strategy === 'rebase') {
-                await expect(
-                    publishStable(
-                        api,
-                        plan,
-                        dir,
-                        (oid, name) => {
-                            createTag(oid, name);
-                            throw new Error('Сбой после создания тега');
-                        },
-                        ledger,
-                        tmp.path
-                    )
-                ).rejects.toThrow(/Сбой/);
-                expect(writes).toEqual(['tag']);
-            }
-            expect((await next())?.plan).toEqual(plan);
-            await publish();
-            expect(records.get('done:12')).toBe(55);
-            expect(await next()).toBeUndefined();
-            expect(writes).toEqual(['tag', 'POST /releases', 'POST /releases/55/assets', 'PATCH /releases/55']);
-            expect(draft).toMatchObject({ draft: false, body: notes, target_commitish: plan.snapshot });
             expect(git('show-ref', '--heads')).toBe(heads);
             expect(git('status', '--porcelain', '--untracked-files=no')).toBe('');
-            expect(git('rev-parse', `${tag}^{commit}`)).toBe(plan.snapshot);
+            expect(writes).toEqual([
+                'POST releases',
+                'POST releases/55/assets',
+                'POST releases/55/assets',
+                'POST git/refs',
+                'PATCH releases/55'
+            ]);
         },
         45000
     );
+
+    test('сбои до сборки, при загрузке, после тега и при очистке: продолжает с достигнутого этапа', async () => {
+        using tmp = createTemporary('tests');
+        const { state, after, tags, writes, releases, run, plan } = model(tmp.path);
+        await expect(run()).rejects.toThrow();
+        expect(writes).toEqual([]);
+        await pack(tmp.path, '1.1.3');
+        state.failure = 'dsh-logger-core.tgz';
+        await expect(run()).rejects.toThrow(/503/);
+        expect(releases[0]?.draft).toBe(true);
+        expect(releases[0]?.assets).toHaveLength(1);
+        expect(tags.has('1.1.3')).toBe(false);
+        state.failure = 'releases/55';
+        await expect(run()).rejects.toThrow(/503/);
+        expect(tags.get('1.1.3')).toBe(after);
+        expect(releases[0]?.assets).toHaveLength(2);
+        const hidden = releases.pop();
+        assert(hidden);
+        expect(await plan(undefined, 'plan')).toMatchObject({ version: '1.1.3', published: false });
+        await expect(plan()).rejects.toThrow(/тег/);
+        releases.push(hidden);
+        state.failure = 'download';
+        await expect(run()).rejects.toThrow(/503/);
+        expect(state.latest).toBe('1.1.3');
+        expect(state.cleanups).toBe(0);
+        writes.length = 0;
+        state.failure = 'cleanup';
+        await expect(run()).rejects.toThrow(/удаления/);
+        state.failure = '';
+        await run();
+        expect(state.cleanups).toBeGreaterThan(1);
+        expect(writes).toEqual([]);
+        expect(releases).toHaveLength(1);
+        expect(tags.has('1.1.4')).toBe(false);
+    }, 45000);
+
+    test('при двух близких слияниях не обходит первое, а повтор первого не меняет второй выпуск', async () => {
+        using tmp = createTemporary('tests');
+        const { next, after, second, state, tags, writes, run, plan } = model(tmp.path);
+        await expect(plan(next)).rejects.toThrow(/PR #10/);
+        await pack(tmp.path, '1.1.3');
+        await pack(tmp.path, '1.2.0');
+        await run();
+        await run(next);
+        writes.length = 0;
+        await run();
+        expect(tags.get('1.1.3')).toBe(after);
+        expect(tags.get('1.2.0')).toBe(second);
+        expect(state.latest).toBe('1.2.0');
+        expect(writes).toEqual([]);
+    }, 45000);
+
+    test('останавливается при смене main, занятом теге, чужом черновике и неоднозначном выпуске', async () => {
+        using tmp = createTemporary('tests');
+        const { after, second, before, state, tags, releases, writes, plan, run } = model(tmp.path);
+        await pack(tmp.path, '1.1.3');
+        state.tip = after;
+        await expect(plan()).rejects.toThrow(/main/);
+        state.tip = second;
+        tags.set('1.1.3', before);
+        await expect(plan()).rejects.toThrow(/тег/);
+        tags.delete('1.1.3');
+        expect(writes).toEqual([]);
+        state.failure = 'dsh-core.tgz';
+        await expect(run()).rejects.toThrow(/503/);
+        const [draft] = releases;
+        assert(draft);
+        writes.length = 0;
+        draft.target_commitish = second;
+        await expect(plan()).rejects.toThrow(/Занята/);
+        draft.target_commitish = after;
+        releases.push({ ...draft, id: 56 });
+        await expect(plan()).rejects.toThrow(/Несколько/);
+        expect(writes).toEqual([]);
+    }, 45000);
 });

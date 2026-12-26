@@ -23,12 +23,12 @@
 - `[x] 3.2`: 53 local tests passed. Git and REST models check unchanged ID and URL, tag movement, partial replacement, skip, reopen, stale and foreign results.
 - `[x] 3.3`: Local GitHub model checked seven downloads and the literal Hub URL, stale state, ownership, failures and repeat cleanup. Live pr-10 was not changed.
 - `[x] 4.1`: Local merge, squash and rebase histories produced direct tags and unchanged heads. Direct push and indirect close excluded, read-only plan, no manual setup. Workspace typecheck passed.
+- `[x] 4.2`: 119 stable history, draft, confirmation and integration tests passed locally with Git and simulated REST. Partial uploads, hidden draft, occupied tags, two merges and delayed retry covered.
 
 ## 4. Current State and Open Tasks
 - **Status:** in-progress
 - **Open Tasks:**
   - `[ ] 1.3`: pr-preview.yml and release.yml: guard downloads and rebuilds.
-  - `[ ] 4.2`: stable-integration.test.ts: verify retries and ownership.
   - `[ ] 4.3`: pr-cleanup.ts: gate removal on outcome.
   - `[ ] 5.1`: Run repository checks and strict validation.
   - `[ ] 5.2`: Independent opponent, quality and project rules reviews; recheck fixes.
