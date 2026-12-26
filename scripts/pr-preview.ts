@@ -1,14 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { checkWorkflowAccess, GitHub, type Release } from './github-release.ts';
+import { checkWorkflowAccess, GitHub } from './github-release.ts';
 import { fetchMerge, internalPull, type Pull, type RunList } from './pr-description.ts';
 import { currentPreview, type JobResult, type PreviewRun, verifiedJobs } from './preview-run.ts';
 import { putPreview } from './preview-state.ts';
 import { checkedSourceArchives } from './release-archives.ts';
 import { MergeParentsChanged, releaseNotes } from './release-notes.ts';
 import { cleanupPreview } from './release-tags.ts';
-import { previewVersion, releaseType, stableVersion } from './release-version.ts';
+import { latestStable, previewVersion, releaseType } from './release-version.ts';
 
 class ChangedBase extends Error {}
 
@@ -58,11 +58,7 @@ export async function publish(
             return { ...latest, mergeable: null };
         return latest;
     }
-    const stable = await api.request<Release>('releases/latest');
-    if (stable.prerelease || stable.draft || !stableVersion.test(stable.tag_name))
-        throw new Error('Не подтверждён последний стабильный выпуск');
-    const tag = await api.request<{ ref: string }>(`git/ref/tags/${stable.tag_name}`);
-    if (tag.ref !== `refs/tags/${stable.tag_name}`) throw new Error('Не подтверждён тег стабильного выпуска');
+    const stable = await latestStable(api);
     for (let attempt = 0; attempt < 3; attempt++) {
         if (attempt) await delay(1000);
         const pr = await readCurrent();
@@ -72,7 +68,7 @@ export async function publish(
         try {
             const notes = releaseNotes(pr.base.sha, merge, { cwd, head: run.head_sha, skip: releaseType(pr.labels) === 'skip' });
             checkWorkflowAccess(pr.base.sha, run.head_sha, cwd);
-            const version = previewVersion(stable.tag_name, pr.labels, number, run.run_number, run.run_attempt);
+            const version = previewVersion(stable, pr.labels, number, run.run_number, run.run_attempt);
             const files = await checkedSourceArchives(dir, version, run.head_sha, cwd);
             const guard = async () => {
                 const current = await readCurrent();

@@ -2,10 +2,29 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
-import { labelDigest, nextVersion, previewPattern, previewVersion, releaseType } from './release-version.ts';
+import { GitHub } from './github-release.ts';
+import { labelDigest, latestStable, nextVersion, previewPattern, previewVersion, releaseType } from './release-version.ts';
 import { createTemporary } from './temporary.ts';
 
 const labels = (...names: string[]) => names.map(name => ({ name }));
+
+test('последний выпуск требует доступного стабильного релиза и его тега', async () => {
+    const stable = { tag_name: '1.1.2', draft: false, prerelease: false };
+    const lookup = (release?: typeof stable, tag = '1.1.2') =>
+        latestStable(
+            new GitHub('example/repo', 'test', async url => {
+                if (String(url).endsWith('/releases/latest')) return release ? Response.json(release) : new Response(null, { status: 404 });
+                expect(String(url)).toMatch(/\/git\/ref\/tags\/1\.1\.2$/);
+                return Response.json({ ref: `refs/tags/${tag}`, object: { type: 'commit', sha: 'a'.repeat(40) } });
+            })
+        );
+    await expect(lookup(stable)).resolves.toBe('1.1.2');
+    await expect(lookup()).rejects.toThrow('404');
+    await expect(lookup(stable, '1.1.1')).rejects.toThrow(/тег/);
+    for (const change of [{ draft: true }, { prerelease: true }, { tag_name: 'v1.1.2' }]) {
+        await expect(lookup({ ...stable, ...change })).rejects.toThrow(/стабильного/);
+    }
+});
 
 function runEvent(cwd: string, payload: string) {
     const event = join(cwd, 'event.json');

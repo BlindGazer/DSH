@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { appendFileSync, readFileSync } from 'node:fs';
+import type { GitHub, Release } from './github-release.ts';
 
 export type ReleaseType = 'patch' | 'minor' | 'major' | 'skip';
 
@@ -31,6 +32,20 @@ export function releaseType(labels: readonly Label[]): ReleaseType {
     return choices[0] ?? 'patch';
 }
 
+export async function latestStable(api: GitHub): Promise<string> {
+    const latest = await api.request<Release>('releases/latest');
+    if (latest.prerelease !== false || latest.draft !== false || !stableVersion.test(latest.tag_name))
+        throw new Error('Нет подтверждённого стабильного выпуска с числовым тегом');
+    const tag = await api.request<{ ref: string; object: { type: string; sha: string } }>(`git/ref/tags/${latest.tag_name}`);
+    if (
+        tag.ref !== `refs/tags/${latest.tag_name}` ||
+        !['commit', 'tag'].includes(tag.object.type) ||
+        !/^(?!0{40}$)[a-f0-9]{40}$/.test(tag.object.sha)
+    )
+        throw new Error('Не подтверждён стабильный тег');
+    return latest.tag_name;
+}
+
 export function nextVersion(previous: string, type: ReleaseType): string | undefined {
     if (type === 'skip') return undefined;
     const [, major, minor, patch] = stableVersion.exec(previous) ?? [];
@@ -49,7 +64,13 @@ export function previewVersion(previous: string, labels: readonly Label[], numbe
     return `${base}-pr.${number}.${run}.${attempt}`;
 }
 
-if (import.meta.main) {
+if (import.meta.main && process.argv[2] === 'latest') {
+    const { GITHUB_REPOSITORY, GH_TOKEN, GITHUB_OUTPUT } = process.env;
+    if (!GITHUB_REPOSITORY || !GH_TOKEN || !GITHUB_OUTPUT) throw new Error('Нет контекста выпуска');
+    const { GitHub } = await import('./github-release.ts');
+    const version = await latestStable(new GitHub(GITHUB_REPOSITORY, GH_TOKEN));
+    appendFileSync(GITHUB_OUTPUT, `stable=${version}\npublish=true\n`);
+} else if (import.meta.main) {
     const { GITHUB_EVENT_PATH, GITHUB_OUTPUT } = process.env;
     if (!GITHUB_EVENT_PATH || !GITHUB_OUTPUT) throw new Error('Ожидается событие GitHub Actions');
     const event: { pull_request: { labels: Label[] } } = JSON.parse(readFileSync(GITHUB_EVENT_PATH, 'utf8'));
