@@ -1,9 +1,10 @@
 import { execFileSync } from 'node:child_process';
-import type { GitHub, Release } from './github-release.ts';
-import { type Activity, historyPath } from './release-history.ts';
+import { checkWorkflowAccess, type GitHub } from './github-release.ts';
+import { selectChanges } from './pr-changes.ts';
+import { type Activity, directOwner, historyPath } from './release-history.ts';
 import { releaseNotes } from './release-notes.ts';
-import { releaseSnapshot } from './release-snapshot.ts';
-import { type Label, labelDigest, nextVersion, releaseType, stableVersion } from './release-version.ts';
+import { type Label, latestStable, nextVersion, releaseType } from './release-version.ts';
+import { releaseState, verifyTarget } from './stable-tag.ts';
 
 export interface MergeEvent {
     repository: string;
@@ -13,10 +14,12 @@ export interface MergeEvent {
 }
 
 export interface StablePlan extends MergeEvent {
-    before: string;
-    previous: string;
+    tools: string;
+    latest: string;
     version: string;
-    snapshot: string;
+    published: boolean;
+    notes: string;
+    id?: number;
 }
 
 interface Closed {
@@ -33,7 +36,7 @@ interface Closed {
     };
 }
 
-export const commitId = /^[0-9a-f]{40}$/;
+const commitId = /^(?!0{40}$)[0-9a-f]{40}$/;
 
 export function closedEvent(repository: string, event: Closed): MergeEvent | undefined {
     const pr = event.pull_request;
@@ -51,7 +54,7 @@ export function closedEvent(repository: string, event: Closed): MergeEvent | und
     ) {
         throw new Error('Не подтверждены репозиторий, PR и результат слияния');
     }
-    labelDigest(pr.labels);
+    releaseType(pr.labels);
     return { repository, number: pr.number, after: pr.merge_commit_sha, labels: pr.labels };
 }
 
@@ -69,18 +72,14 @@ function cursor(link: string | null): string | undefined {
     throw new Error('Нет курсора следующей страницы истории main');
 }
 
-export async function mainHistory(api: GitHub, start: string): Promise<Activity[]> {
-    if (!commitId.test(start)) throw new Error('После проверки на реальных событиях задайте полный DSH_RELEASE_BASE_SHA');
-    const repo = await api.request<{ full_name: string; default_branch: string }>('');
+export async function checkMain(api: GitHub, tools: string) {
     const ref = await api.request<{ ref: string; object: { sha: string; type: string } }>('git/ref/heads/main');
-    if (
-        repo.full_name !== api.repository ||
-        repo.default_branch !== 'main' ||
-        ref.ref !== 'refs/heads/main' ||
-        ref.object.type !== 'commit' ||
-        !commitId.test(ref.object.sha)
-    )
-        throw new Error('Не подтверждена основная ветка main');
+    if (!commitId.test(tools) || ref.ref !== 'refs/heads/main' || ref.object.type !== 'commit' || ref.object.sha !== tools)
+        throw new Error('Изменилась main. Повторите все задания выпуска');
+}
+
+export async function mainHistory(api: GitHub, tools: string, after: string, start?: string): Promise<Activity[]> {
+    if (!commitId.test(after)) throw new Error('Не определено слияние в main');
     const rows: Activity[] = [];
     const seen = new Set<string>();
     let page: string | undefined = '';
@@ -90,40 +89,69 @@ export async function mainHistory(api: GitHub, start: string): Promise<Activity[
         const { value, link } = await api.response(`activity?ref=refs%2Fheads%2Fmain&direction=desc&per_page=100${page}`);
         if (!Array.isArray(value)) throw new Error('Неполная история main');
         rows.push(...value);
-        if (value.some(row => row.before === start)) break;
+        const first = start ?? rows.find(row => row.after === after)?.before;
+        if (first && rows.some(row => row.before === first)) return historyPath(first, tools, rows);
         page = cursor(link);
     }
-    return historyPath(start, ref.object.sha, rows);
+    throw new Error(`Не подтверждена история main для ${after}`);
 }
 
-export async function latestStable(api: GitHub): Promise<string> {
-    const latest = await api.request<Release>('releases/latest');
-    if (latest.prerelease !== false || latest.draft !== false || !stableVersion.test(latest.tag_name))
-        throw new Error('Нет подтверждённого стабильного выпуска с числовым тегом');
-    const tag = await api.request<{ ref: string; object: { type: string; sha: string } }>(`git/ref/tags/${latest.tag_name}`);
-    if (tag.ref !== `refs/tags/${latest.tag_name}` || !['commit', 'tag'].includes(tag.object.type) || !commitId.test(tag.object.sha))
-        throw new Error('Не подтверждён стабильный тег');
-    return latest.tag_name;
+async function checkOrder(api: GitHub, tools: string, merge: Activity, latestSha: string, cwd: string) {
+    if (latestSha === merge.before) return;
+    const path = await mainHistory(api, tools, merge.after, latestSha);
+    for (const row of path) {
+        if (row.after === merge.after && row.before === merge.before) return;
+        if (row.activity_type === 'push') continue;
+        // Не пытаемся выпускать старые PR до внедрения этого обработчика. Исторический код не исполняется.
+        const enabled = execFileSync('git', ['--no-replace-objects', 'ls-tree', row.before, '--', 'scripts/pr-changes.ts'], { cwd });
+        if (!enabled.length || !selectChanges(row.before, row.after, cwd).project) continue;
+        const number = await directOwner(api, row);
+        if (!number) throw new Error('Не подтверждено предыдущее слияние');
+        const pr = await api.request<{ labels: Label[] }>(`pulls/${number}`);
+        if (releaseType(pr.labels) !== 'skip') throw new Error(`Сначала повторите выпуск PR #${number}`);
+    }
+    throw new Error('Последний выпуск не предшествует слиянию');
 }
 
-export function preparePlan(event: MergeEvent, before: string, previous: string, cwd = process.cwd()): StablePlan | undefined {
+export async function planStable(
+    api: GitHub,
+    event: MergeEvent,
+    tools: string,
+    cwd = process.cwd(),
+    stage: 'plan' | 'publish' = 'publish'
+): Promise<StablePlan | undefined> {
+    if (event.repository !== api.repository) throw new Error('Чужой репозиторий');
     const type = releaseType(event.labels);
-    const version = nextVersion(previous, type);
-    if (!version) return;
-    releaseNotes(before, event.after, { cwd });
-    const snapshot = releaseSnapshot(event.after, version, cwd);
-    return { ...event, before, previous, version, snapshot };
-}
-
-export function checkPlan(plan: StablePlan, cwd = process.cwd()) {
-    const proof = preparePlan(plan, plan.before, plan.previous, cwd);
-    if (!proof || proof.version !== plan.version || proof.snapshot !== plan.snapshot)
-        throw new Error('Не подтверждены версия и SHA снимка');
-    const names = execFileSync('git', ['--no-replace-objects', 'ls-tree', '-d', '--name-only', `${plan.snapshot}:packages`], {
-        cwd,
-        encoding: 'utf8'
-    })
-        .split('\n')
-        .filter(name => /^dsh-[a-z0-9-]+$/.test(name));
-    return { names, notes: releaseNotes(plan.before, plan.snapshot, { cwd }) };
+    await checkMain(api, tools);
+    const [merge] = await mainHistory(api, tools, event.after);
+    if (!merge || merge.after !== event.after) throw new Error('Нет результата слияния в main');
+    if ((await directOwner(api, merge)) !== event.number) {
+        console.log('Прямой push или косвенное закрытие PR: нет выпуска');
+        return;
+    }
+    const { before, after } = merge;
+    const changes = selectChanges(before, after, cwd);
+    if (type === 'skip' || !changes.project) {
+        console.log(`Стабильная сборка не нужна: ${type === 'skip' ? 'release:skip' : changes.reason}`);
+        return;
+    }
+    if (changes.tooling) throw new Error('Изменения средств выпуска должны идти отдельным PR с release:skip');
+    const notes = releaseNotes(before, after, { cwd });
+    const latest = await latestStable(api);
+    const { latestSha, release, releases, tag } = await releaseState(api, after, notes, latest);
+    if (release && !release.draft) {
+        if (release.tag_name !== latest)
+            execFileSync('git', ['--no-replace-objects', 'merge-base', '--is-ancestor', after, latestSha], { cwd });
+        return { ...event, tools, notes, latest, version: release.tag_name, id: release.id, published: true };
+    }
+    checkWorkflowAccess(tools, after, cwd);
+    await checkOrder(api, tools, merge, latestSha, cwd);
+    const version = nextVersion(latest, type);
+    if (!version || (release && release.tag_name !== version) || releases.some(item => item.tag_name === version && item !== release))
+        throw new Error(`Занята или не подтверждена следующая версия после ${latest}`);
+    // Только перед записью у токена гарантированно есть доступ ко всем черновикам.
+    const tagged = await verifyTarget(api, version, after);
+    if (tagged !== (tag === version) || (tag && tag !== version) || (tagged && !release && stage === 'publish'))
+        throw new Error(`Занят или изменился тег ${version}`);
+    return { ...event, tools, latest, notes, version, published: false, ...(release && { id: release.id }) };
 }

@@ -48,7 +48,7 @@ export function checkStableRelease(release: Release, version: string, notes: str
         id < 1 ||
         release.id !== id ||
         release.tag_name !== version ||
-        // Для существующего тега GitHub игнорирует target_commitish. Снимок доказывает guard по Git-объекту.
+        // Для существующего тега GitHub игнорирует target_commitish. Цель проверяем по самой ссылке.
         release.name !== version ||
         release.body !== notes ||
         release.prerelease !== false ||
@@ -56,25 +56,30 @@ export function checkStableRelease(release: Release, version: string, notes: str
         release.draft !== draft ||
         (draft && release.immutable)
     )
-        throw new Error(`Не подтверждены владелец, снимок, описание или статус выпуска ${version}`);
+        throw new Error(`Не подтверждены владелец, описание или статус выпуска ${version}`);
 }
 
 export async function publishDraft(
     api: GitHub,
     version: string,
-    snapshot: string,
+    after: string,
     notes: string,
     files: ReadonlyMap<string, Buffer>,
     guard: (stage: 'create' | 'upload' | 'publish' | 'complete' | 'cleanup') => Promise<void>
 ): Promise<Release> {
-    if (!stableVersion.test(version) || !/^[0-9a-f]{40}$/.test(snapshot) || !notes.trim() || !files.size)
-        throw new Error('Нужны стабильный номер, SHA снимка, заметки и проверенные архивы');
+    if (!stableVersion.test(version) || !/^[0-9a-f]{40}$/.test(after) || !notes.trim() || !files.size)
+        throw new Error('Нужны стабильный номер, SHA слияния, заметки и проверенные архивы');
     checkBodyLength(notes);
+
+    function checkOwner(release: Release) {
+        if (release.draft && release.target_commitish !== after) throw new Error(`Чужой черновик ${version}`);
+    }
 
     async function reread(id: number, draft: boolean, expected: ReadonlyMap<string, Buffer>, response: Asset[]) {
         const current = await api.release(version);
         if (!current) throw new Error(`Исчез выпуск ${version}`);
         checkStableRelease(current, version, notes, draft, id);
+        checkOwner(current);
         const release = await withAssets(api, current, response);
         await verify(api, release, expected);
         return release;
@@ -85,6 +90,7 @@ export async function publishDraft(
     let id: number;
     if (previous) {
         checkStableRelease(previous, version, notes);
+        checkOwner(previous);
         const release = await withAssets(api, previous);
         if (!release.draft) {
             await verify(api, release, files);
@@ -107,6 +113,7 @@ export async function publishDraft(
             const current = await api.release(version);
             if (!current) throw new Error('Исчез черновик после незавершённой загрузки');
             checkStableRelease(current, version, notes, true, id);
+            checkOwner(current);
             const checked = await withAssets(api, current, release.assets);
             if (
                 checked.assets.length !== release.assets.length ||
@@ -121,13 +128,14 @@ export async function publishDraft(
         await guard('create');
         const created = await api.request<Release>('releases', 'POST', {
             tag_name: version,
-            target_commitish: snapshot,
+            target_commitish: after,
             name: version,
             body: notes,
             draft: true,
             prerelease: false
         });
         checkStableRelease(created, version, notes, true);
+        checkOwner(created);
         id = created.id;
         await reread(id, true, staged, created.assets);
     }
