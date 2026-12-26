@@ -7,6 +7,7 @@ import { labelDigest, latestStable, nextVersion, previewPattern, previewTag, pre
 import { createTemporary } from './temporary.ts';
 
 const labels = (...names: string[]) => names.map(name => ({ name }));
+const branchVersion = (...names: string[]) => previewVersion('1.1.2', labels(...names), 'feature/branch');
 
 test('последний выпуск требует доступного стабильного релиза и его тега', async () => {
     const stable = { tag_name: '1.1.2', draft: false, prerelease: false };
@@ -126,11 +127,10 @@ describe('Версия Pre-release', () => {
     });
 
     test('учитывает метки и не подменяет пропуск повышением patch', () => {
-        const version = (...names: string[]) => previewVersion('1.1.2', labels(...names), 'feature/branch');
-        expect(version('release:minor')).toBe('1.2.0-branch');
-        expect(version('release:major')).toBe('2.0.0-branch');
-        expect(() => version('release:skip')).toThrow(/skip/);
-        expect(() => version('release:skip', 'release:minor')).toThrow(/Конфликт/);
+        expect(branchVersion('release:minor')).toBe('1.2.0-branch');
+        expect(branchVersion('release:major')).toBe('2.0.0-branch');
+        expect(() => branchVersion('release:skip')).toThrow(/skip/);
+        expect(() => branchVersion('release:skip', 'release:minor')).toThrow(/Конфликт/);
     });
 
     test.each([

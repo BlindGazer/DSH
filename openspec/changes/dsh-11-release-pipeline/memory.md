@@ -26,12 +26,12 @@
 - `[x] 4.2`: 119 stable history, draft, confirmation and integration tests passed locally with Git and simulated REST. Partial uploads, hidden draft, occupied tags, two merges and delayed retry covered.
 - `[x] 1.3`: 55 local checks cover trusted selection, skipped artifacts, no stable rebuild for light changes, full checks with skip, closing and bilingual instructions.
 - `[x] 4.3`: 47 local tests passed for confirmation, unavailable archives, cleanup-only retries, skip, close, base changes, reopen and RU/EN recovery guidance.
+- `[x] 5.1`: Fixed one test lint issue. Passed pnpm fix, check, build, test (1525), verify, verify:tree-shaking, verify:code-sharing and version:sync --check. OpenSpec: all 12 specs and strict DSH-11 passed. No package, version or migration diff.
 
 ## 4. Current State and Open Tasks
 - **Status:** in-progress
 - **Open Tasks:**
-  - `[ ] 5.1`: Run repository checks and strict validation.
   - `[ ] 5.2`: Independent opponent, quality and project rules reviews; recheck fixes.
 
 ## 5. Next Step for Resuming Agent
-- Continue 5.1: Run repository checks and strict validation. Request permission before push and PR with release:skip. Ask separately before merge. GitHub rollout and PR #10 remain untested.
+- Continue 5.2: Independent opponent, quality and project rules reviews; recheck fixes. Request permission before push and PR with release:skip. Ask separately before merge. GitHub rollout and PR #10 remain untested.
