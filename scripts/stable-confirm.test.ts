@@ -1,35 +1,29 @@
 import { createHash } from 'node:crypto';
-import { tmpdir } from 'node:os';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { GitHub, type Release } from './github-release.ts';
+import * as archives from './release-archives.ts';
 import { confirmStable } from './stable-confirm.ts';
-import * as plans from './stable-release.ts';
-import * as tags from './stable-tag.ts';
+import type { StablePlan } from './stable-release.ts';
 
-const plan: plans.StablePlan = {
+const plan: StablePlan = {
     repository: 'example/repo',
-    number: 12,
-    labels: [{ name: 'release:minor' }],
-    before: 'a'.repeat(40),
+    number: 10,
+    labels: [],
     after: 'b'.repeat(40),
-    snapshot: 'c'.repeat(40),
-    previous: '1.1.2',
-    version: '1.2.0'
+    tools: 'c'.repeat(40),
+    latest: '1.1.2',
+    version: '1.1.3',
+    notes: '## Русский\n\n### Hub\n- Исправление\n\n## English\n\n### Hub\n- Fix',
+    published: false
 };
-const notes = '## Русский\n\n### Hub\n- Исправление\n\n## English\n\n### Hub\n- Fix';
-const files = new Map([
-    ['dsh-logger.tgz', Buffer.from('лог')],
-    ['dsh-core.tgz', Buffer.from('ядро')]
-]);
-const hashes = Object.fromEntries([...files].map(([name, bytes]) => [name, createHash('sha256').update(bytes).digest('hex')]));
-const proof = tags.releaseProof(plan, files);
-const oid = 'd'.repeat(40);
+const files = new Map(
+    ['core', 'logger-core', 'logger', 'agents-router', 'openai-hub', 'proxy-provider', 'workspace-manager'].map(name => [
+        `dsh-${name}.tgz`,
+        Buffer.from(name)
+    ])
+);
 
 function fixture() {
-    // Подменяем только локальный Git. REST, пагинацию, доказательство владельца и SHA-256 проверяем вместе.
-    vi.spyOn(plans, 'checkPlan').mockReturnValue({ names: ['dsh-core', 'dsh-logger'], notes });
-    vi.spyOn(tags, 'tagObject').mockReturnValue(oid);
-    const tag = { tag: plan.version, sha: oid, object: { type: 'commit', sha: plan.snapshot }, message: `${proof}\n` };
     const release: Release = {
         id: 31,
         name: plan.version,
@@ -37,179 +31,76 @@ function fixture() {
         target_commitish: 'main',
         draft: false,
         prerelease: false,
-        body: notes,
-        assets: []
+        body: plan.notes,
+        assets: [...files].map(([name, bytes], i) => ({
+            id: i + 1,
+            name,
+            state: 'uploaded',
+            digest: `sha256:${createHash('sha256').update(bytes).digest('hex')}`
+        }))
     };
-    const core = { id: 1, name: 'dsh-core.tgz', state: 'uploaded', digest: `sha256:${hashes['dsh-core.tgz']}` };
-    const logger: Release['assets'][number] = { id: 2, name: 'dsh-logger.tgz', state: 'uploaded', digest: null };
-    const state = {
-        tagged: true,
-        releases: [release],
-        assets: [core, logger],
-        bytes: 'лог',
-        downloads: [] as number[],
-        unexpected: [] as string[],
-        dropTag: false
-    };
+    const tag = { ref: `refs/tags/${plan.version}`, object: { type: 'commit', sha: plan.after } };
+    const state = { main: plan.tools, fault: '', downloaded: [] as number[], tags: [tag] };
     const api = new GitHub(plan.repository, 'fixture', async (url, init) => {
-        const { pathname, searchParams } = new URL(String(url));
-        const path = pathname.slice(`/repos/${plan.repository}/`.length);
-        if ((init?.method ?? 'GET') === 'GET') {
-            if (path === `git/matching-refs/tags/${plan.version}`)
-                return Response.json(state.tagged ? [{ ref: `refs/tags/${plan.version}`, object: { sha: tag.sha, type: 'tag' } }] : []);
-            if (path === `git/tags/${tag.sha}`) return Response.json(tag);
-            if (path === 'releases') return Response.json(state.releases);
-            if (path === 'releases/31/assets') {
-                const page = Number(searchParams.get('page'));
-                const link = `<https://api.github.com/repos/${plan.repository}/${path}?page=2>; rel="next"`;
-                if (page === 1 && state.assets.length > 1) return Response.json(state.assets.slice(0, 1), { headers: { link } });
-                return Response.json(state.assets.slice(page - 1));
+        expect(init?.method ?? 'GET').toBe('GET');
+        const path = new URL(String(url)).pathname.slice(`/repos/${plan.repository}/`.length);
+        if (path === 'git/ref/heads/main') return Response.json({ ref: 'refs/heads/main', object: { type: 'commit', sha: state.main } });
+        if (path === `git/matching-refs/tags/${plan.version}`) return Response.json(state.tags);
+        if (path === `git/ref/tags/${plan.version}`) return Response.json(tag);
+        if (path === 'releases/latest') return Response.json(release);
+        if (path === 'releases') return Response.json([release]);
+        if (path === 'releases/31/assets') return Response.json(release.assets);
+        for (const asset of release.assets) {
+            if (path !== `releases/assets/${asset.id}`) continue;
+            state.downloaded.push(asset.id);
+            if (asset.id === 7) {
+                if (state.fault === 'disappear') return new Response(null, { status: 404 });
+                if (state.fault === 'corrupt') return new Response('не тот архив');
+                if (state.fault === 'retag') state.tags = [];
+                if (state.fault === 'replace') release.assets.pop();
+                if (state.fault === 'edit') release.body = '';
             }
-            if (path === 'releases/assets/2') {
-                state.downloads.push(2);
-                if (state.dropTag) state.tagged = false;
-                return new Response(state.bytes);
-            }
+            return new Response(new Uint8Array(files.get(asset.name) ?? Buffer.alloc(0)));
         }
-        state.unexpected.push(`${init?.method} ${path}`);
         throw new Error(`Неожиданный запрос: ${path}`);
     });
-    const confirm = (record = hashes, owner = plan) => confirmStable(api, owner, record, tmpdir());
-    return { tag, release, core, logger, state, confirm };
+    const validation = vi.spyOn(archives, 'checkedSourceArchives').mockImplementation(async input => {
+        expect(input).toEqual(files);
+        return files;
+    });
+    return { tag, release, state, validation, confirm: () => confirmStable(api, plan, 31, files) };
 }
 
 afterEach(() => vi.restoreAllMocks());
 
-describe('Сверка выпуска с журналом без пересборки', () => {
-    test('допускает восстановление пустого starter только в своём черновике', async () => {
-        const { release, logger, confirm } = fixture();
-        Object.assign(logger, { state: 'starter', size: 0 });
-        await expect(confirm()).rejects.toThrow();
-        release.draft = true;
-        expect(await confirm()).toBeUndefined();
-        logger.size = 1;
-        await expect(confirm()).rejects.toThrow();
+describe('Подтверждение выпуска до очистки', () => {
+    test('скачивает все семь файлов даже при наличии digest и сверяет с манифестами слияния', async () => {
+        const { confirm, state, validation } = fixture();
+        await confirm();
+        expect(state.downloaded).toEqual([1, 2, 3, 4, 5, 6, 7]);
+        expect(validation).toHaveBeenCalledWith(files, '1.1.3', plan.after, process.cwd());
     });
-    test.each([
-        {},
-        { ...hashes, extra: '0'.repeat(64) },
-        { 'dsh-core.tgz': '0'.repeat(64), 'dsh-other.tgz': '1'.repeat(64) },
-        { ...hashes, 'dsh-core.tgz': `sha256:${'0'.repeat(64)}` },
-        { ...hashes, 'dsh-core.tgz': 'z'.repeat(64) }
-    ])('до создания тега не принимает неверную запись: %j', async record => {
-        const { state, confirm } = fixture();
-        state.tagged = false;
-        state.releases = [];
-        await expect(confirm(record)).rejects.toThrow(/архив|SHA-256/);
-    });
-
-    test('не выбирает между черновиком и открытым выпуском с тем же тегом', async () => {
-        const { state, release, confirm } = fixture();
-        state.releases.push({ ...release, draft: true, id: 32 });
-        await expect(confirm()).rejects.toThrow(/Несколько/);
-        expect(state.downloads).toEqual([]);
-    });
-
-    test('не считает пропавший тег разрешением продолжить выпуск или черновик', async () => {
-        const { state, release, confirm } = fixture();
-        state.tagged = false;
-        await expect(confirm()).rejects.toThrow(/тег/);
-        release.draft = true;
-        await expect(confirm()).rejects.toThrow(/тег/);
-    });
-
-    test('сверяет сам тег, его аннотацию, владельца и снимок, даже пока нет выпуска', async () => {
-        const { tag, state, confirm } = fixture();
-        state.releases = [];
-        state.tagged = false;
-        await expect(confirm(hashes, { ...plan, repository: 'fork/repo' })).rejects.toThrow();
-        await expect(confirm(hashes, { ...plan, number: 0 })).rejects.toThrow();
-        state.tagged = true;
-        await expect(confirm(hashes, { ...plan, number: 13 })).rejects.toThrow();
-        await expect(confirm(hashes, { ...plan, labels: [...plan.labels, { name: 'new' }] })).rejects.toThrow();
-        await expect(confirm({ ...hashes, 'dsh-core.tgz': '0'.repeat(64) })).rejects.toThrow();
-        tag.message = `${proof} `;
+    test.each(['disappear', 'corrupt', 'retag', 'replace', 'edit'])('ошибка при последней загрузке: %s', async fault => {
+        const { confirm, state } = fixture();
+        state.fault = fault;
         await expect(confirm()).rejects.toThrow();
-        tag.message = proof;
-        tag.sha = 'f'.repeat(40);
-        await expect(confirm()).rejects.toThrow();
-        tag.sha = oid;
-        tag.object.sha = plan.after;
-        await expect(confirm()).rejects.toThrow();
+        expect(state.downloaded).toHaveLength(7);
     });
-
-    test.each([{ id: 0 }, { name: 'v1.2.0' }, { body: `${notes}\n` }, { prerelease: true }, { draft: true, immutable: true }])(
-        'останавливается на чужом или изменённом выпуске: %j',
-        async mismatch => {
-            const { release, confirm, state } = fixture();
-            Object.assign(release, mismatch);
-            await expect(confirm()).rejects.toThrow();
-            expect(state.unexpected).toEqual([]);
-        }
-    );
-
-    test.each(['лишний', 'дубликат', 'id', 'starter', 'digest', 'байты', 'расхождение списков'])(
-        'не подтверждает и не предлагает продолжить при ошибке архива: %s',
+    test.each(['draft', 'tag', 'alias', 'branch', 'body', 'digest', 'id', 'duplicate'])(
+        'отвергает неподтверждённое состояние: %s',
         async fault => {
-            const { state, release, core, logger, confirm } = fixture();
-            if (fault === 'лишний') state.assets.push({ ...core, id: 3, name: 'manual' });
-            if (fault === 'дубликат') state.assets.push({ ...core, id: 3 });
-            if (fault === 'id') core.id = logger.id;
-            if (fault === 'starter') core.state = 'starter';
-            if (fault === 'digest') core.digest = `sha256:${'0'.repeat(64)}`;
-            if (fault === 'байты') state.bytes = 'подмена';
-            if (fault === 'расхождение списков') release.assets.push({ ...core, name: 'manual' });
+            const { confirm, release, state, tag } = fixture();
+            const [asset] = release.assets;
+            if (!asset) throw new Error('Нет архива в примере');
+            if (fault === 'draft') release.draft = true;
+            if (fault === 'tag') tag.object.sha = plan.tools;
+            if (fault === 'alias') tag.object.type = 'tag';
+            if (fault === 'branch') state.main = plan.after;
+            if (fault === 'body') release.body = 'подмена';
+            if (fault === 'digest') asset.digest = 'sha256:wrong';
+            if (fault === 'id') release.id++;
+            if (fault === 'duplicate') release.assets.push({ ...asset, id: 8 });
             await expect(confirm()).rejects.toThrow();
-            release.draft = true;
-            await expect(confirm()).rejects.toThrow();
-            expect(state.unexpected).toEqual([]);
         }
     );
-
-    test('возобновляет только согласованные этапы, не принимает неполный открытый выпуск', async () => {
-        const { state, release, core, logger, confirm } = fixture();
-        state.tagged = false;
-        state.releases = [];
-        await expect(confirm()).resolves.toBeUndefined();
-        state.tagged = true;
-        await expect(confirm()).resolves.toBeUndefined();
-        state.releases.push(release);
-        state.assets = [];
-        release.draft = true;
-        await expect(confirm()).resolves.toBeUndefined();
-        state.assets.push(core);
-        await expect(confirm()).resolves.toBeUndefined();
-        release.draft = false;
-        await expect(confirm()).rejects.toThrow();
-        state.assets.push(logger);
-        release.draft = true;
-        await expect(confirm()).resolves.toBeUndefined();
-        expect(state.downloads).toEqual([2]);
-        expect(state.unexpected).toEqual([]);
-    });
-
-    test('возвращает id по всем страницам и проверяет байты только без digest, даже если target_commitish = main', async () => {
-        const { state, release, core, confirm } = fixture();
-        release.assets.push(core);
-        release.immutable = true;
-        await expect(confirm()).resolves.toBe(31);
-        expect(plans.checkPlan).toHaveBeenCalledWith(plan, tmpdir());
-        expect(tags.tagObject).toHaveBeenCalledWith(plan, proof, tmpdir());
-        expect(state.downloads).toEqual([2]);
-        expect(state.unexpected).toEqual([]);
-    });
-
-    test('замечает исчезновение тега за время загрузки', async () => {
-        const { state, confirm } = fixture();
-        state.dropTag = true;
-        await expect(confirm()).rejects.toThrow(/тег/);
-        expect(state.downloads).toEqual([2]);
-    });
-
-    test('не заменяет ошибочный digest скачиванием даже при совпадении байтов', async () => {
-        const { state, logger, confirm } = fixture();
-        logger.digest = `sha512:${hashes[logger.name]}`;
-        await expect(confirm()).rejects.toThrow(/SHA-256/);
-        expect(state.downloads).toEqual([]);
-    });
 });

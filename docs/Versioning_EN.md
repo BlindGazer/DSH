@@ -63,6 +63,16 @@ File replacement is not atomic: some downloads may be unavailable after an inter
 
 After rollout, update PR #10's branch from `main` only with the owner's permission. Keep `pr-10` until the replacement is confirmed. Check the new tag `dsh-0.4.0`, version, description and every download, including [OpenAI Hub](https://github.com/BlindGazer/DSH/releases/download/dsh-0.4.0/dsh-openai-hub.tgz). Only then may automation remove the old `pr-10` release and tag after confirming that they belong to PR #10. On failure, keep the old URL and stop the transition.
 
+## Stable release and recovery
+
+The [stable release workflow](../.github/workflows/release.yml) handles PRs merged directly into `main`. For merge, squash and rebase, use the actual update range on `main`, not a count of PR commits. Direct `push` events and indirectly closed PRs produce no releases. The tag without `v` points directly to the merge result (`merge_commit_sha`), not a later tip. To verify, substitute the required version: `git fetch origin tag 1.1.3`, `git rev-parse refs/tags/1.1.3`. Check the RU/EN notes and all archives in **Assets**.
+
+Publications run sequentially. Do not publish manually in parallel. Retrying requires no separate branch, repository variables or new merge.
+
+1. **Failure before publication, draft or partial upload.** Leave the preview and tag in place. Fix the cause. In Actions, open the original **Стабильный выпуск** run for this merge and [rerun all jobs](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs). Do not move an occupied tag or manually increment the version. If ownership is unclear or the original run is unavailable, stop and reconcile with the owner.
+2. **Failure after publication.** Rerunning the original workflow verifies the tag, availability of the stable release, notes and full archive set for that merge. After confirmation, only cleanup remains, without rebuilding or incrementing the version. If even one archive is unavailable, the preview stays in place.
+3. **Closing without merging, retargeting away from `main` or merging with `release:skip`.** [Cleanup](../.github/workflows/pr-cleanup.yml) does not wait for a stable release but rechecks PR state and ownership of the release and tag. Adding the label alone never deletes anything. After reopening a PR, a successful full check without a skip can recreate the preview.
+
 ## Changelog
 
 For each independent OpenSpec change, add one regular UTF-8 file named `docs/changes/<change-id>.md`. Use lowercase ASCII letters, digits and hyphens before the extension. See the [sample note](changes/dsh-11-release-automation.md). Edit that file until merge. After merge, keep it unchanged and use a unique suffix on a new file for follow-up work. The shared changelog is no longer used. Do not reset it.
