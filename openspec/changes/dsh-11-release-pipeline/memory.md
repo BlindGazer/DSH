@@ -15,11 +15,11 @@
 ## 3. Progress and Completed Tasks
 - Apply requested. Worktree feature/dsh-11-pipeline from origin/main abcb3cf. Read-only GitHub check: latest 1.1.2, preview pr-10. No push or merge authorized. Do not start DSH-12.
 - `[x] 1.1`: Local Git fixture and path tests passed: merge base, earlier changes, rename, deletion, large and incomplete input.
+- `[x] 1.2`: 81 focused tests passed locally. YAML preserves independent notes and label checks, keeps failed metadata visible, and gates packaging separately.
 
 ## 4. Current State and Open Tasks
 - **Status:** in-progress
 - **Open Tasks:**
-  - `[ ] 1.2`: pr-validation.yml: conditional jobs.
   - `[ ] 1.3`: pr-preview.yml and release.yml: guard downloads and rebuilds.
   - `[ ] 2.1`: build-packages.yml: isolate main tooling.
   - `[ ] 2.2`: release-archives.ts: verify source requirements.
@@ -34,4 +34,4 @@
   - `[ ] 5.2`: Independent opponent, quality and project rules reviews; recheck fixes.
 
 ## 5. Next Step for Resuming Agent
-- Continue 1.2: pr-validation.yml: conditional jobs. Request permission before push and PR with release:skip. Ask separately before merge. GitHub rollout and PR #10 remain untested.
+- Continue 1.3: pr-preview.yml and release.yml: guard downloads and rebuilds. Request permission before push and PR with release:skip. Ask separately before merge. GitHub rollout and PR #10 remain untested.

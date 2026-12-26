@@ -18,27 +18,17 @@ jobs:
     outputs:
       stable: ${{ steps.previous.outputs.stable }}
       labels: ${{ steps.release.outputs.labels }}
+      project: ${{ steps.changes.outputs.project }}
+      publish: ${{ steps.previous.outputs.publish }}
     env:
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
       HEAD_SHA: ${{ github.event.pull_request.head.sha }}
     steps:
-      - name: Получить номер опубликованного Release для Pre-release до получения кода PR
-        id: previous
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PREVIEW: >-
-            ${{ github.event.pull_request.head.repo.full_name == github.repository &&
-                (startsWith(github.head_ref, 'feature/') || startsWith(github.head_ref, 'bugfix/')) }}
-        run: |
-          if [[ "$PREVIEW" == true ]]; then
-            tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq '.tag_name')
-            [[ "$tag" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
-            echo "stable=$tag" >> "$GITHUB_OUTPUT"
-          fi
-      - name: Получить предлагаемое слияние и обоих родителей
+      - name: Получить предлагаемое слияние с полной историей
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 2
+          fetch-depth: 0
           persist-credentials: false
       - &node
         name: Установить Node.js 26
@@ -47,28 +37,56 @@ jobs:
           node-version: '26.x'
           check-latest: true
           package-manager-cache: false
+      - name: Определить состав всего PR и объяснить выбор проверок
+        id: changes
+        run: node scripts/pr-changes.ts
+      - name: Перейти к инструментам проверенной базы main
+        run: git checkout --detach "$BASE_SHA"
       - name: Определить тип выпуска и проверить конфликт меток
         id: release
         run: node scripts/release-version.ts
-      - name: Проверить версии предлагаемого слияния
-        run: node scripts/version-sync.ts --check
       - name: Проверить заметки слияния и исходного коммита
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
           RELEASE_TYPE: ${{ steps.release.outputs.type }}
         run: node scripts/release-notes.ts "$BASE_SHA" "$GITHUB_SHA" "$HEAD_SHA" "$RELEASE_TYPE"
-      - name: Проверить согласованность версий в коммите PR
+      - name: Проверить версии предлагаемого слияния и коммита PR
+        if: steps.changes.outputs.project == 'true'
         run: |
-          git checkout --detach "$HEAD_SHA"
-          node scripts/version-sync.ts --check
+          for sha in "$GITHUB_SHA" "$HEAD_SHA"; do
+            git restore --source="$sha" --staged --worktree -- package.json packages
+            node scripts/version-sync.ts --check
+          done
+      - name: Проверить возможность публикации и получить стабильный выпуск
+        id: previous
+        if: steps.changes.outputs.project == 'true' && steps.release.outputs.type != 'skip'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TOOLING: ${{ steps.changes.outputs.tooling }}
+          PREVIEW: >-
+            ${{ github.event.pull_request.head.repo.full_name == github.repository &&
+                (startsWith(github.head_ref, 'feature/') || startsWith(github.head_ref, 'bugfix/')) }}
+        run: |
+          if [[ "$TOOLING" != false ]]; then
+            echo '::error::Изменения средств выпуска требуют отдельного PR с release:skip'
+            exit 1
+          fi
+          if [[ "$PREVIEW" == true ]]; then
+            tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq '.tag_name')
+            [[ "$tag" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+            echo "stable=$tag" >> "$GITHUB_OUTPUT"
+            echo 'publish=true' >> "$GITHUB_OUTPUT"
+          fi
 
   verify:
     name: Проверка коммита PR
-    if: github.event_name == 'pull_request'
+    if: >-
+      !cancelled() && github.event_name == 'pull_request' &&
+      needs.metadata.outputs.project != 'false'
     needs: metadata
     uses: ./.github/workflows/build-packages.yml
     with:
       sha: ${{ github.event.pull_request.head.sha }}
+      publish: ${{ needs.metadata.result == 'success' && needs.metadata.outputs.publish == 'true' }}
       stable: ${{ needs.metadata.outputs.stable }}
       labels: ${{ needs.metadata.outputs.labels }}
 

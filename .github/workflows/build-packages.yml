@@ -6,6 +6,9 @@ on:
       sha:
         type: string
         required: true
+      publish:
+        type: boolean
+        required: true
       stable:
         type: string
       labels:
@@ -102,6 +105,7 @@ jobs:
       - name: Проверить состав выпуска до передачи файлов
         run: node scripts/verify-release-content.ts
       - name: Сохранить результаты сборки для упаковки
+        if: inputs.publish
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: lib-${{ github.run_id }}-${{ github.run_attempt }}
@@ -112,6 +116,7 @@ jobs:
 
   pack:
     name: Упаковка проверенных пакетов [${{ inputs.labels }}]
+    if: inputs.publish
     needs: [analysis, build]
     runs-on: ubuntu-latest
     outputs:
