@@ -108,6 +108,24 @@ describe('Неизменный адрес предварительного вы�
             if (path === 'git/ref/heads/feature/test') return { ref: 'refs/heads/feature/test', object: { type: 'commit', sha: head } };
             return undefined;
         });
+        const select = () =>
+            publishRun(
+                api,
+                run,
+                undefined,
+                () => {
+                    throw new Error('Преждевременное получение слияния');
+                },
+                cwd
+            );
+        const real = structuredClone(pr);
+        pr.head.sha = run.head_sha = shifted;
+        await expect(select()).resolves.toBe(false);
+        pr.head.sha = run.head_sha = real.head.sha;
+        pr.labels = [{ name: 'release:skip' }];
+        await expect(select()).resolves.toBe(false);
+        expect(state.requests.some(path => path.includes('/jobs'))).toBe(false);
+        pr.labels = real.labels;
         let fetches = 0;
         const publish = () =>
             publishRun(
@@ -131,15 +149,18 @@ describe('Неизменный адрес предварительного вы�
         expect(state.writes).toEqual([]);
         run.pull_requests = [structuredClone(pr)];
         for (const job of jobs) job.name = job.name.replace(base, shifted);
+        await expect(select()).rejects.toThrow(/main/);
+        git('update-ref', 'refs/heads/main', shifted);
+        await expect(select()).resolves.toBe(true);
         await publish();
         expect(fetches).toBe(2);
         expect(state.releases[0]?.body).toBe(`<!-- ${message} -->\n\n${notes('B')}`);
         expect(state.target('test')).toBe(head);
         expect([...state.files.values()]).toEqual([readFileSync(file)]);
-        expect(git('rev-parse', 'HEAD')).toBe(base);
+        expect(git('rev-parse', 'HEAD')).toBe(shifted);
         state.writes = [];
         pr.labels = [{ name: 'release:skip' }];
-        await expect(publish()).rejects.toThrow(/метки/);
+        await expect(publish()).resolves.toBe(false);
         pr.labels = [];
         await expect(publish()).rejects.toThrow(/метки/);
         pr.labels = [{ name: 'release:minor' }];
@@ -157,7 +178,7 @@ describe('Неизменный адрес предварительного вы�
         run.pull_requests = [structuredClone(pr)];
         for (const job of jobs) job.head_sha = head;
         pr.merge_commit_sha = git('commit-tree', changed, '-p', shifted, '-p', head, '-m', 'merge');
-        await expect(publish()).rejects.toThrow(/Workflows: write/);
+        await expect(publish()).rejects.toThrow(/отдельного PR/);
         expect(state.writes).toEqual([]);
     }, 15000);
 });

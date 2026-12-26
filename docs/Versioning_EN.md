@@ -4,6 +4,22 @@
 
 Packages are published on [GitHub Releases](https://github.com/BlindGazer/DSH/releases), not npm. Locally, all packages share the version in the [root manifest](../package.json). Record `git rev-parse HEAD` as well: different builds can have the same number. For [local installation](README_EN.md#dsh-desktop), use the package directory containing the built `lib/`. Do not commit `lib/`.
 
+## PR checks
+
+Before opening a PR, prepare a [note](#changelog). In a clean checkout run `pnpm install --frozen-lockfile`, `pnpm version:sync --check`, `pnpm check`, `pnpm build`, `pnpm test` and `pnpm verify` in order. Tests and release verification need fresh `lib/` output. Skipping GitHub Actions jobs does not waive local checks of changed scripts.
+
+[PR validation](../.github/workflows/pr-validation.yml) compares all changes from the merge base to the branch tip before installing dependencies. Moving a file counts as a deletion and an addition. The entire PR matters even if the last commit only changes text.
+
+| PR contents | GitHub Actions jobs | Release |
+| --- | --- | --- |
+| Only documentation, scripts or both | Check changed paths, labels and applicable notes and explain the skip. No build dependency installation, tests, build or packaging | No waiting for archives, rebuild on merge or publication |
+| Code, package tests, resources, manifests, dependencies, project settings or an unrecognized path | Full analysis, tests and build, even alongside documentation | Normal release rules |
+| Project changes with `release:skip` | Analysis, tests and build still run | Neither preview nor stable release |
+
+Documentation includes Markdown, material in `docs/` and `openspec/`, and instructions in `agents/`. Scripts cover `scripts/`, `packages/*/scripts/` and `.github/workflows/`. An executable project example is not documentation just because of its directory name. If the full change set cannot be confirmed, do not treat this as a successful skip or publish packages.
+
+Check the result of `PR #N: pull_request`, not just the description update. On the full path, [analysis and build](../.github/workflows/build-packages.yml) must both pass before packaging. The publisher independently checks whether archives are needed before downloading them. Description updates and closing the PR do not depend on archives.
+
 ## Release tooling and permissions
 
 Use a dedicated OpenSpec change and a separate PR from current `main` with `release:skip` from the start for release tooling. Do not bump the version. If both plugins and release tooling change, split the PR: a combined release is not allowed. Merge the automation first with the owner's approval, then update the dependent branch from `main`.

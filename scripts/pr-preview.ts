@@ -1,10 +1,11 @@
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { appendFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { checkWorkflowAccess, GitHub } from './github-release.ts';
+import { selectChanges } from './pr-changes.ts';
 import { fetchMerge, internalPull, type Pull, type RunList } from './pr-description.ts';
 import { currentPreview, type JobResult, type PreviewRun, verifiedJobs } from './preview-run.ts';
 import { putPreview } from './preview-state.ts';
-import { checkedSourceArchives } from './release-archives.ts';
 import { releaseNotes } from './release-notes.ts';
 import { retireLegacy } from './release-tags.ts';
 import { latestStable, previewTag, previewVersion, releaseType } from './release-version.ts';
@@ -12,7 +13,7 @@ import { latestStable, previewTag, previewVersion, releaseType } from './release
 export async function publish(
     api: GitHub,
     run: PreviewRun,
-    dir: string,
+    dir: string | undefined,
     fetchHead: (number: number) => string | undefined,
     cwd = process.cwd()
 ) {
@@ -21,6 +22,17 @@ export async function publish(
         throw new Error('Не подтверждена связь запуска с PR');
     const workflow = await api.request<{ id: number }>('actions/workflows/pr-validation.yml');
     if (workflow.id !== run.workflow_id) throw new Error('Неизвестный процесс проверки PR');
+    const source = await api.request<Pull>(`pulls/${number}`);
+    if (!internalPull(source, api.repository, number, run.head_sha) || source.head.ref !== run.head_branch) throw new Error('Изменился PR');
+    const type = releaseType(source.labels);
+    const tools = execFileSync('git', ['rev-parse', 'HEAD'], { cwd, encoding: 'utf8' }).trim();
+    if (tools !== source.base.sha || tools !== run.pull_requests[0]?.base.sha) throw new Error('Изменилась main. Повторите проверку PR');
+    const changes = selectChanges(tools, run.head_sha, cwd);
+    if (type === 'skip' || !changes.project) {
+        console.log(`Архивы не нужны: ${type === 'skip' ? 'release:skip' : changes.reason}`);
+        return false;
+    }
+    if (changes.tooling) throw new Error('Средства выпуска требуют отдельного PR с release:skip');
     const results = await api.request<{ total_count: number; jobs: JobResult[] }>(
         `actions/runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=100`
     );
@@ -61,13 +73,16 @@ export async function publish(
         return latest;
     }
     const pr = await readCurrent();
+    checkWorkflowAccess(pr.base.sha, run.head_sha, cwd);
+    // До скачивания не загружаем зависимости проверки архивов. После скачивания вновь проверяем тот же запуск.
+    if (dir === undefined) return true;
     const merge = fetchHead(number);
     if (!merge || pr.mergeable !== true || merge !== pr.merge_commit_sha)
         throw new Error('Не подтверждён актуальный состав слияния. Повторите проверку PR');
     const notes = releaseNotes(pr.base.sha, merge, { cwd, head: run.head_sha });
-    checkWorkflowAccess(pr.base.sha, run.head_sha, cwd);
     const stable = await latestStable(api);
     const version = previewVersion(stable, pr.labels, pr.head.ref);
+    const { checkedSourceArchives } = await import('./release-archives.ts');
     const files = await checkedSourceArchives(dir, version, run.head_sha, cwd);
     const guard = async () => {
         const current = await readCurrent();
@@ -81,6 +96,7 @@ export async function publish(
     };
     const confirmed = await putPreview(api, number, run.head_sha, version, notes, files, guard, previewTag(pr.head.ref));
     await retireLegacy(api, number, confirmed);
+    return true;
 }
 
 if (import.meta.main) {
@@ -89,7 +105,15 @@ if (import.meta.main) {
         throw new Error('Ожидался доверенный запуск публикации PR');
     const { workflow_run, action } = JSON.parse(readFileSync(GITHUB_EVENT_PATH, 'utf8'));
     if (action !== 'completed') throw new Error('Проверка PR не завершена');
-    await publish(new GitHub(GITHUB_REPOSITORY, GH_TOKEN), workflow_run, join(RUNNER_TEMP, 'archives'), number =>
-        fetchMerge(number, GH_TOKEN, process.cwd())
+    const preflight = process.argv[2] === 'select';
+    const publishable = await publish(
+        new GitHub(GITHUB_REPOSITORY, GH_TOKEN),
+        workflow_run,
+        preflight ? undefined : join(RUNNER_TEMP, 'archives'),
+        number => fetchMerge(number, GH_TOKEN, process.cwd())
     );
+    if (preflight) {
+        if (!process.env.GITHUB_OUTPUT) throw new Error('Нет выходных данных отбора');
+        appendFileSync(process.env.GITHUB_OUTPUT, `publish=${publishable}\n`);
+    }
 }

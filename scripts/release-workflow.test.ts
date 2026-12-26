@@ -294,7 +294,15 @@ describe('Проверка PR и сборка пакетов', () => {
         ])
             expect(job.if).toContain(guard);
         expect(job.concurrency).toEqual({ group: 'dsh-releases', queue: 'max' });
-        expect(action(job.steps, 'actions/checkout')).toEqual({ ref: `\${{ github.sha }}`, 'persist-credentials': false });
+        expect(action(job.steps, 'actions/checkout')).toEqual({
+            ref: `\${{ github.sha }}`,
+            'fetch-depth': 0,
+            'persist-credentials': false
+        });
+        const selection = job.steps.findIndex(step => step.id === 'select');
+        expect(selection).toBe(2);
+        expect(job.steps[selection]?.run).toBe('node scripts/pr-preview.ts select');
+        for (const step of job.steps.slice(selection + 1)) expect(step.if).toBe("steps.select.outputs.publish == 'true'");
         const download = action(job.steps, 'actions/download-artifact');
         expect(download).toEqual({
             'github-token': `\${{ github.token }}`,
