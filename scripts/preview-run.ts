@@ -8,7 +8,7 @@ export interface PreviewRun extends DescriptionRun {
     head_repository: { full_name: string };
     head_sha: string;
     head_branch: string;
-    pull_requests: { number: number; head: { sha: string; ref: string }; base: { ref: string } }[];
+    pull_requests: { number: number; head: { sha: string; ref: string }; base: { ref: string; sha: string } }[];
 }
 
 export interface JobResult {
@@ -25,7 +25,7 @@ export function verifiedJobs(run: PreviewRun, pr: Pull, jobs: JobResult[]): bool
         'Проверка заметок и версий',
         'Анализ исходников',
         'Сборка и тестирование',
-        `Упаковка проверенных пакетов [${labelDigest(pr.labels)}]`
+        `Упаковка проверенных пакетов [${labelDigest(pr.labels)}] [${pr.base.sha}]`
     ];
     return stages.every(stage => {
         const matching = jobs.filter(job => job.name === stage || job.name === `Проверка коммита PR / ${stage}`);
@@ -57,6 +57,7 @@ export async function currentPreview(
             link.head.sha !== pr.head.sha ||
             link.head.ref !== pr.head.ref ||
             link.base.ref !== 'main' ||
+            link.base.sha !== pr.base.sha ||
             run.repository.full_name !== repository ||
             run.head_repository?.full_name !== repository ||
             run.head_sha !== pr.head.sha ||

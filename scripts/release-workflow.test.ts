@@ -1,7 +1,10 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { parse } from 'yaml';
 import { getReleaseViolation } from './release-content-policy.ts';
+import { createTemporary } from './temporary.ts';
 
 interface Step {
     id?: string;
@@ -48,13 +51,12 @@ function operations(job: Job) {
     expect(commands.slice(0, 4)).toEqual([
         'actions/checkout',
         'actions/setup-node',
-        'git merge-base --is-ancestor "$PARENT" HEAD git checkout --detach "$PARENT" node scripts/release-snapshot.ts "$PARENT" "$VERSION" "$SNAPSHOT"',
+        'test "$(git rev-parse HEAD)" = "$TOOLS" git merge-base --is-ancestor "$SOURCE" HEAD git checkout --detach "$SOURCE"',
         'pnpm/action-setup'
     ]);
     expect(job.steps[2]?.env).toEqual({
-        PARENT: `\${{ inputs.sha }}`,
-        VERSION: `\${{ inputs.version }}`,
-        SNAPSHOT: `\${{ inputs.snapshot }}`
+        SOURCE: `\${{ inputs.sha }}`,
+        TOOLS: `\${{ inputs.tools }}`
     });
     expect(commands.filter(name => name === install)).toHaveLength(1);
     return commands.slice(commands.indexOf(install) + 1);
@@ -67,6 +69,32 @@ function action(steps: Step[], name: string) {
 }
 
 describe('Проверка PR и сборка пакетов', () => {
+    test('при расхождении инструментов берёт только данные из коммита PR', () => {
+        using dir = createTemporary('tests');
+        const cwd = dir.path;
+        const git = (...args: string[]) =>
+            execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', ...args], {
+                cwd,
+                encoding: 'utf8'
+            }).trim();
+        git('init', '--template=', '-q', '-b', 'main');
+        mkdirSync(join(cwd, 'scripts'));
+        mkdirSync(join(cwd, 'packages'));
+        for (const branch of ['main', 'topic']) {
+            if (branch === 'topic') git('switch', '-qc', branch);
+            writeFileSync(join(cwd, 'scripts/pack-release.ts'), branch === 'main' ? `console.log('main')` : `throw Error('PR')`);
+            writeFileSync(join(cwd, 'package.json'), JSON.stringify({ name: branch, type: 'module' }));
+            writeFileSync(join(cwd, 'packages/input'), branch);
+            git('add', '-A');
+            git('commit', '-qm', branch);
+        }
+        git('switch', '-q', 'main');
+        const restore = packages().jobs.pack.steps.find(step => step.run?.startsWith('git restore'))?.run;
+        if (!restore) throw new Error('Нет команды получения пакетов');
+        git(...restore.replace('"$SOURCE"', git('rev-parse', 'topic')).split(' ').slice(1));
+        expect(readFileSync(join(cwd, 'packages/input'), 'utf8')).toBe('topic');
+        expect(execFileSync(process.execPath, ['scripts/pack-release.ts'], { cwd, encoding: 'utf8' }).trim()).toBe('main');
+    });
     test('не запускает прежнюю публикацию при прямом push', () => {
         for (const file of readdirSync(new URL('../.github/workflows/', import.meta.url)).filter(name => /\.ya?ml$/.test(name))) {
             const { on } = config<{ on: string | string[] | Record<string, object> }>(`workflows/${file}`);
@@ -120,6 +148,7 @@ describe('Проверка PR и сборка пакетов', () => {
         expect(needs(verify)).toEqual(['metadata']);
         expect(verify.uses).toBe('./.github/workflows/build-packages.yml');
         expect(compact(verify.with?.sha)).toBe(head);
+        expect(compact(verify.with?.tools)).toBe(base);
     });
 
     test('собирает только переданный коммит без прав записи', () => {
@@ -134,23 +163,19 @@ describe('Проверка PR и сборка пакетов', () => {
         }
         for (const job of [workflow.jobs.analysis, workflow.jobs.build]) {
             expect(action(job.steps, 'actions/checkout')).toMatchObject({
-                ref: `\${{ inputs.snapshot && 'main' || inputs.sha }}`,
-                'fetch-depth': `\${{ inputs.snapshot && '0' || '1' }}`
+                ref: `\${{ inputs.version && 'main' || inputs.sha }}`,
+                'fetch-depth': `\${{ inputs.version && '0' || '1' }}`
             });
         }
         const pack = workflow.jobs.pack.steps;
-        expect(action(pack, 'actions/checkout')).toMatchObject({
-            ref: `\${{ inputs.snapshot && 'main' || github.sha }}`,
-            'fetch-depth': `\${{ inputs.snapshot && '0' || '2' }}`
-        });
-        const select = pack.findIndex(step => step.run?.includes('git checkout --detach "$HEAD_SHA"'));
-        expect(select).toBeGreaterThan(0);
-        expect(select).toBeLessThan(pack.findIndex(step => step.run === 'pnpm install --frozen-lockfile'));
-        expect(pack[select]?.env).toEqual({ HEAD_SHA: `\${{ inputs.sha }}` });
-        expect(pack[select]?.run).toContain('git checkout --detach "$HEAD_SHA"');
-        expect(pack[select]?.run).toContain(
-            'git restore --source="$GITHUB_SHA" -- scripts/prepare-preview.ts scripts/pack-release.ts scripts/version-sync.ts scripts/release-version.ts'
-        );
+        expect(action(pack, 'actions/checkout')).toMatchObject({ ref: 'main', 'fetch-depth': 0 });
+        expect(pack[1]?.env).toEqual({ TOOLS: `\${{ inputs.tools }}` });
+        expect(pack[1]?.run).toBe('test "$(git rev-parse HEAD)" = "$TOOLS"');
+        const install = pack.findIndex(step => step.run === 'pnpm --filter @kalex/dsh-plugins install --ignore-scripts --frozen-lockfile');
+        expect(install).toBeGreaterThan(1);
+        expect(pack[install + 1]?.env).toEqual({ SOURCE: `\${{ inputs.sha }}` });
+        expect(pack[install + 1]?.run).toBe('git restore --source="$SOURCE" --staged --worktree -- packages package.json');
+        expect(pack.map(command).join(' ')).not.toContain('git checkout');
     });
 
     test('подготовка не требует наличия новых локальных действий в старой ветке PR', () => {
@@ -195,16 +220,18 @@ describe('Проверка PR и сборка пакетов', () => {
         expect(upload).toMatchObject({ path: 'packages/*/lib/**', 'if-no-files-found': 'error' });
         expect(upload?.name).toBeTruthy();
         expect(compact(build.outputs?.artifact)).toBe(compact(upload?.name));
-        expect(operations(pack)).toEqual([
+        expect(pack.steps.slice(-4).map(command)).toEqual([
             'actions/download-artifact',
-            'node scripts/prepare-preview.ts',
+            'if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then test -n "$STABLE_TAG" node scripts/prepare-preview.ts else node scripts/version-sync.ts --stable "$VERSION" fi',
             'node scripts/pack-release.ts',
             'actions/upload-artifact'
         ]);
-        expect(pack.steps.find(step => command(step) === 'node scripts/prepare-preview.ts')?.env).toEqual({
-            STABLE_TAG: `\${{ inputs.stable }}`
+        expect(pack.steps.at(-3)?.env).toEqual({
+            STABLE_TAG: `\${{ inputs.stable }}`,
+            VERSION: `\${{ inputs.version }}`
         });
         expect(pack.name).toContain(`\${{ inputs.labels }}`);
+        expect(pack.name).toContain(`\${{ inputs.tools }}`);
         expect(pr().jobs.verify.with).toMatchObject({
             stable: `\${{ needs.metadata.outputs.stable }}`,
             labels: `\${{ needs.metadata.outputs.labels }}`
@@ -309,8 +336,8 @@ describe('Проверка PR и сборка пакетов', () => {
                 expect(condition).toMatch(/^steps.changes.outputs.project == 'true'( && steps.release.outputs.type != 'skip')?$/);
             } else if ((id === 'pack' && stage === jobs.pack) || (id === 'build' && command(stage) === 'actions/upload-artifact')) {
                 expect(condition).toBe('inputs.publish');
-            } else if (command(stage)?.includes('node scripts/release-snapshot.ts ')) {
-                expect(condition).toBe("inputs.snapshot != ''");
+            } else if (command(stage)?.includes('git merge-base --is-ancestor')) {
+                expect(condition).toBe("inputs.version != ''");
             } else if (id === 'build' && command(stage) === 'node scripts/version-sync.ts --check') {
                 expect(condition).toBe("github.event_name != 'pull_request'");
             } else expect(condition, stage.name).toMatch(/^success\s*\(\s*\)$/i);

@@ -88,25 +88,27 @@ export function checkVersions(root: string, preview?: string) {
 }
 
 export function syncVersions(root: string, args: readonly string[]): void {
-    const [mode, preview] = args;
+    const [mode, target] = args;
     if (mode === '--preview') {
-        if (args.length !== 2 || !preview || !previewPattern.test(preview)) {
+        if (args.length !== 2 || !target || !previewPattern.test(target)) {
             throw new Error('Expected --preview VERSION (x.y.z-branch)');
         }
+    } else if (mode === '--stable') {
+        if (args.length !== 2 || !target || !stableVersion.test(target)) throw new Error('Expected --stable VERSION (x.y.z)');
     } else if (args.length > 1 || (mode !== undefined && mode !== '--sync-only' && mode !== '--check')) {
-        throw new Error('Usage: pnpm version:sync [--sync-only | --check | --preview VERSION]');
+        throw new Error('Usage: pnpm version:sync [--sync-only | --check | --preview VERSION | --stable VERSION]');
     }
 
     // Предварительная сборка не должна скрывать рассинхронизацию исходных стабильных версий.
     const { rootManifest, packages } = readVersions(root);
-    if (mode === '--check' || mode === '--preview') checkManifests(rootManifest, packages);
+    if (mode === '--check' || target !== undefined) checkManifests(rootManifest, packages);
     else checkBase(rootManifest, packages);
     if (mode === '--check') {
         console.log(`All ${packages.length} package versions match ${rootManifest.version}.`);
         return;
     }
 
-    const version = preview ?? (mode === '--sync-only' ? rootManifest.version : nextVersion(rootManifest.version, 'patch'));
+    const version = target ?? (mode === '--sync-only' ? rootManifest.version : nextVersion(rootManifest.version, 'patch'));
     if (!version) throw new Error('Missing package version');
     const mismatches = packages.filter(manifest => manifest.version !== version);
     const updates = (mode === '--sync-only' ? mismatches : [rootManifest, ...mismatches]).map(manifest => ({

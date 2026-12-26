@@ -50,6 +50,13 @@ beforeEach(() => {
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 describe('version:sync', () => {
+    test('prepares an exact stable release only from consistent input versions', () => {
+        expect(run('--stable', '1.1.3').status).toBe(1);
+        write(plugin, manifest('2.0.9'));
+        expect(run('--stable', preview).status).toBe(1);
+        expect(run('--stable', '1.1.3').status).toBe(0);
+        for (const path of ['package.json', library, plugin]) expect(read(path)).toBe(manifest('1.1.3'));
+    });
     test('bumps the patch and updates only top-level package versions', () => {
         write(nested, manifest('1.0.0'));
         mkdirSync(join(root, 'packages', 'not-a-package'));

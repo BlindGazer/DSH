@@ -37,7 +37,7 @@ const jobs = [
     'Проверка заметок и версий',
     'Анализ исходников',
     'Сборка и тестирование',
-    `Упаковка проверенных пакетов [${labelDigest(pr.labels)}]`
+    `Упаковка проверенных пакетов [${labelDigest(pr.labels)}] [${base.sha}]`
 ].map((name, i) => ({
     name: i ? `Проверка коммита PR / ${name}` : name,
     conclusion: 'success',
@@ -89,10 +89,12 @@ describe('Владелец и актуальность сборки', () => {
             await currentPreview(repository, run, { ...run, ...change }, pr, async () => ({ total_count: 1, workflow_runs: [run] }))
         ).toBe(false);
     });
-    test('после смены базы с тем же head требует свежих заметок, но не пересборки; уход с main запрещает запись', async () => {
+    test('после смены базы с тем же head требует новой проверки и не доверяет старой упаковке', async () => {
         const check = (pull: typeof pr) =>
             currentPreview(repository, run, run, pull, async () => ({ total_count: 1, workflow_runs: [run] }));
-        expect(await check({ ...pr, base: { ...base, sha: 'e'.repeat(40) } })).toBe(true);
+        const shifted = { ...pr, base: { ...base, sha: 'e'.repeat(40) } };
+        expect(await check(shifted)).toBe(false);
+        expect(verifiedJobs(run, shifted, jobs)).toBe(false);
         for (const pull of [
             { ...pr, base: { ...base, ref: 'other' } },
             { ...pr, state: 'closed' },

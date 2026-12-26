@@ -19,12 +19,12 @@
 - `[x] 2.2`: 85 archive, policy and version tests passed locally. Both DSH minimum examples, mixed requirements, library boundaries and substituted files checked. Product manifests untouched.
 - `[x] 2.3`: Latest, missing, draft, prerelease, wrong tag, label combinations, version sync and both guides checked locally. Imported only the agreed release rules from 521cf00.
 - `[x] 3.1`: 87 focused tests passed: literal branch versions and Hub URL, bugfix and second branch, isolated preparation of seven packages, RU/EN examples.
+- `[x] 2.1`: 64 tests passed locally, including conflicting Git trees, changed base and read-only build permissions. Pack restores only package inputs and uses main dependencies. Workflow-token limitations documented.
 
 ## 4. Current State and Open Tasks
 - **Status:** in-progress
 - **Open Tasks:**
   - `[ ] 1.3`: pr-preview.yml and release.yml: guard downloads and rebuilds.
-  - `[ ] 2.1`: build-packages.yml: isolate main tooling.
   - `[ ] 3.2`: preview-state.ts: replace assets in place.
   - `[ ] 3.3`: release-tags.ts: retire old URL safely.
   - `[ ] 4.1`: stable.ts: remove ledger and snapshot.

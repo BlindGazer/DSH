@@ -4,6 +4,16 @@
 
 Packages are published on [GitHub Releases](https://github.com/BlindGazer/DSH/releases), not npm. Locally, all packages share the version in the [root manifest](../package.json). Record `git rev-parse HEAD` as well: different builds can have the same number. For [local installation](README_EN.md#dsh-desktop), use the package directory containing the built `lib/`. Do not commit `lib/`.
 
+## Release tooling and permissions
+
+Use a dedicated OpenSpec change and a separate PR from current `main` with `release:skip` from the start for release tooling. Do not bump the version. If both plugins and release tooling change, split the PR: a combined release is not allowed. Merge the automation first with the owner's approval, then update the dependent branch from `main`.
+
+Version calculation, packaging, archive verification and publication use one revision of `main`, not tools from a proposed merge. A base change requires fresh validation. PR sources, dependencies and tests run without write access. Jobs with `contents: write` treat outputs as data and do not run PR code. A separate job updates the description with `pull-requests: write`.
+
+**GitHub limitation.** If the target commit adds or changes `.github/workflows/` files relative to `main`, [creating](https://docs.github.com/en/rest/releases/releases#create-a-release) or [updating](https://docs.github.com/en/rest/releases/releases#update-a-release) a release may require `Workflows: write`. The built-in `GITHUB_TOKEN` cannot receive that permission. Do not add secrets, expand access or bypass protection. If the branch is behind, update it from `main`. Stop if `merge_group` is required: the workflow does not support GitHub's merge queue.
+
+**First run.** Before merging, check how the automation currently on `main` handled the tooling PR: the old publisher may expect old archives even with `release:skip`. Do not remove the label to bypass an error. Neither this run nor local tests exercise the new workflow on GitHub. After an approved merge, verify that no packages were published and no version changed. Check skipped jobs on a new run. Fix or roll back via a separate `release:skip` PR without rewriting published versions.
+
 ## Versions and labels
 
 **In source.** Only for release-bearing changes, the agent checks versions against current `origin/main` when merging it into the working branch and as the final task of the change. Update stale versions in the root manifest and every package even without a Git conflict. Never bump a correct version again. Further version edits after task completion belong to the owner. `pnpm version:sync --check` verifies consistency without writing.

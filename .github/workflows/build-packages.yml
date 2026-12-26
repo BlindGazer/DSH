@@ -13,8 +13,9 @@ on:
         type: string
       labels:
         type: string
-      snapshot:
+      tools:
         type: string
+        required: true
       version:
         type: string
     outputs:
@@ -36,8 +37,8 @@ jobs:
         with:
           # checkout v7 запрещает явный merge_commit_sha форка в pull_request_target.
           # После слияния берём только историю доверенной main, не ref из форка.
-          ref: ${{ inputs.snapshot && 'main' || inputs.sha }}
-          fetch-depth: ${{ inputs.snapshot && '0' || '1' }}
+          ref: ${{ inputs.version && 'main' || inputs.sha }}
+          fetch-depth: ${{ inputs.version && '0' || '1' }}
           persist-credentials: false
       - &node
         name: Установить Node.js 26
@@ -46,17 +47,16 @@ jobs:
           node-version: '26.x'
           check-latest: true
           package-manager-cache: false
-      - &snapshot
-        name: Воспроизвести стабильный снимок и сверить его SHA до установки
-        if: inputs.snapshot != ''
+      - &merged
+        name: Взять результат слияния из проверенной истории main
+        if: inputs.version != ''
         env:
-          PARENT: ${{ inputs.sha }}
-          VERSION: ${{ inputs.version }}
-          SNAPSHOT: ${{ inputs.snapshot }}
+          SOURCE: ${{ inputs.sha }}
+          TOOLS: ${{ inputs.tools }}
         run: |
-          git merge-base --is-ancestor "$PARENT" HEAD
-          git checkout --detach "$PARENT"
-          node scripts/release-snapshot.ts "$PARENT" "$VERSION" "$SNAPSHOT"
+          test "$(git rev-parse HEAD)" = "$TOOLS"
+          git merge-base --is-ancestor "$SOURCE" HEAD
+          git checkout --detach "$SOURCE"
       - &pnpm
         name: Установить pnpm 12
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -87,7 +87,7 @@ jobs:
     steps:
       - *checkout
       - *node
-      - *snapshot
+      - *merged
       - *pnpm
       - *versions
       - *install
@@ -115,41 +115,48 @@ jobs:
           if-no-files-found: error
 
   pack:
-    name: Упаковка проверенных пакетов [${{ inputs.labels }}]
+    name: Упаковка проверенных пакетов [${{ inputs.labels }}] [${{ inputs.tools }}]
     if: inputs.publish
     needs: [analysis, build]
     runs-on: ubuntu-latest
     outputs:
       artifact: packages-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
-      - name: Получить инструменты упаковки и проверенный коммит
+      - name: Получить инструменты упаковки из main и историю коммитов
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.snapshot && 'main' || github.sha }}
-          fetch-depth: ${{ inputs.snapshot && '0' || '2' }}
+          ref: main
+          fetch-depth: 0
           persist-credentials: false
+      - name: Остановиться при изменении ревизии инструментов
+        env:
+          TOOLS: ${{ inputs.tools }}
+        run: test "$(git rev-parse HEAD)" = "$TOOLS"
       - *node
-      - *snapshot
       - *pnpm
       - *versions
-      - name: Взять пакеты из проверенного коммита и инструменты из предлагаемого слияния
+      - name: Установить только зависимости инструментов main без скриптов
+        run: pnpm --filter @kalex/dsh-plugins install --ignore-scripts --frozen-lockfile
+      - name: Подставить только данные пакетов проверенного коммита
         env:
-          HEAD_SHA: ${{ inputs.sha }}
-        run: |
-          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
-            git checkout --detach "$HEAD_SHA"
-            git restore --source="$GITHUB_SHA" -- scripts/prepare-preview.ts scripts/pack-release.ts scripts/version-sync.ts scripts/release-version.ts
-          fi
-      - *install
+          SOURCE: ${{ inputs.sha }}
+        run: git restore --source="$SOURCE" --staged --worktree -- packages package.json
       - name: Восстановить проверенные результаты сборки
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ needs.build.outputs.artifact }}
           path: packages
-      - name: Подготовить предварительные номера только для внутреннего PR
+      - name: Подготовить версии только в одноразовой копии для упаковки
         env:
           STABLE_TAG: ${{ inputs.stable }}
-        run: node scripts/prepare-preview.ts
+          VERSION: ${{ inputs.version }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            test -n "$STABLE_TAG"
+            node scripts/prepare-preview.ts
+          else
+            node scripts/version-sync.ts --stable "$VERSION"
+          fi
       - name: Создать архивы пакетов
         run: node scripts/pack-release.ts
       - name: Сохранить архивы для публикации
