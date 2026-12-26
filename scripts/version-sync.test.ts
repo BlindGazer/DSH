@@ -7,7 +7,7 @@ import { testTempDir } from '../packages/test-temp.ts';
 const plugin = 'packages/example-plugin/package.json';
 const library = 'packages/example-library/package.json';
 const nested = 'packages/example-plugin/nested/package.json';
-const preview = '1.2.0-pr.8.42.1';
+const preview = '1.2.0-dsh-0.4.0';
 const manifest = (version: string) => `{\n\t"version": "${version}",\n\t"metadata": { "version": "2.0.9" }\n}\n`;
 
 let root: string;
@@ -184,7 +184,7 @@ describe('pack-release version preflight', () => {
     test('requires the exact preview in the environment, root and every package', () => {
         for (const path of ['package.json', library, plugin]) write(path, manifest(preview));
         expect(pack().status).toBe(1);
-        expect(pack('1.2.0-pr.8.42.2').status).toBe(1);
+        expect(pack('1.2.0-other').status).toBe(1);
         expect(pack(preview).status).toBe(0);
         write(plugin, manifest('2.0.9'));
         expect(pack(preview).stderr).toContain(plugin);

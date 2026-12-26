@@ -91,7 +91,7 @@ export function syncVersions(root: string, args: readonly string[]): void {
     const [mode, preview] = args;
     if (mode === '--preview') {
         if (args.length !== 2 || !preview || !previewPattern.test(preview)) {
-            throw new Error('Expected --preview VERSION (x.y.z-pr.N.RUN.ATTEMPT)');
+            throw new Error('Expected --preview VERSION (x.y.z-branch)');
         }
     } else if (args.length > 1 || (mode !== undefined && mode !== '--sync-only' && mode !== '--check')) {
         throw new Error('Usage: pnpm version:sync [--sync-only | --check | --preview VERSION]');

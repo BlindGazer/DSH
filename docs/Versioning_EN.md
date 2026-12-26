@@ -19,6 +19,20 @@ Packages are published on [GitHub Releases](https://github.com/BlindGazer/DSH/re
 
 Multiple release labels block publication. Wait for fresh validation after changing labels, even without a new commit. For a combined PR, keep notes separate and select one label for the largest compatibility impact. Nested PR labels do not accumulate. Automation changes versions only in a temporary packaging copy, never creating commits or writing versions to branches.
 
+## Preview release
+
+For an internal PR from `feature/` or `bugfix/` into `main` without a skip, wait for full validation and [publication](../.github/workflows/pr-preview.yml). Forks do not receive previews. The tag is the lowercase branch name after the prefix. The release title matches the version in all packages. Example from `1.1.2` without a release label:
+
+| Branch | Tag | Version |
+| --- | --- | --- |
+| `feature/DSH-0.4.0` | `dsh-0.4.0` | `1.1.3-dsh-0.4.0` |
+| `feature/dsh-unused-code` | `dsh-unused-code` | `1.1.3-dsh-unused-code` |
+| `bugfix/router` | `router` | `1.1.3-router` |
+
+PR, run and attempt numbers are not part of the URL or version. On a new commit the publisher checks the full set of archives and updates the same release in place. URLs stay the same and the tag points to the verified commit. Failed builds and stale runs do not replace the previous release. Never move someone else's tag or disable protection to update an immutable release.
+
+File replacement is not atomic: some downloads may be unavailable after an interruption. Retry publication for the current successful run. If labels, base or stable version changed, wait for fresh full validation. To rebuild, rerun **all jobs** of the current validation: checks and packaging must pass in the same attempt.
+
 ## Changelog
 
 For each independent OpenSpec change, add one regular UTF-8 file named `docs/changes/<change-id>.md`. Use lowercase ASCII letters, digits and hyphens before the extension. See the [sample note](changes/dsh-11-release-automation.md). Edit that file until merge. After merge, keep it unchanged and use a unique suffix on a new file for follow-up work. The shared changelog is no longer used. Do not reset it.
@@ -66,3 +80,22 @@ The trusted `pull_request_target` job checks notes from Git objects without chec
 For damaged boundaries, save a copy of the description. Keep one pair in the order shown, each marker on its own unindented line outside quotes, lists and code. Move manual text outside the pair and remove stray markers. After saving, wait for `PR #N: pull_request_target` for that PR. If needed, rerun its latest applicable attempt, not `PR #N: pull_request`, which skips the description job.
 
 Writes are serialized per PR. Before writing, the job checks the current attempt, PR state, labels, SHAs and latest body. Its own edit using the built-in token does not trigger a loop. **Wait for the block to update before editing manually:** GitHub [does not guarantee conditional writes](https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api#use-conditional-requests) for [PR updates](https://docs.github.com/en/rest/pulls/pulls#update-a-pull-request). A save between the final read and `PATCH` can be lost even if the response matches. In that case, recover the text from the PR edit history.
+
+## Choose a DSH install reference
+
+Use the `.tgz` from the release's **Assets**. GitHub's **Source code** archives are not installable packages. If the required `.tgz` is missing, [build and install the package locally](README_EN.md#dsh-desktop).
+
+| What to install | Example URL |
+| --- | --- |
+| Latest stable release | `https://github.com/BlindGazer/DSH/releases/latest/download/dsh-agents-router.tgz` |
+| Specific stable release or rollback | `https://github.com/BlindGazer/DSH/releases/download/1.1.2/dsh-agents-router.tgz` |
+| Agents Router from `feature/DSH-0.4.0` | `https://github.com/BlindGazer/DSH/releases/download/dsh-0.4.0/dsh-agents-router.tgz` |
+| OpenAI Hub from `feature/DSH-0.4.0` | `https://github.com/BlindGazer/DSH/releases/download/dsh-0.4.0/dsh-openai-hub.tgz` |
+
+`latest` selects the latest stable release at install time but does not enable automatic updates. URLs illustrate the format, not the availability of any particular build. Check the tagged commit before downloading and the version on the plugin card after installation. To roll back, install a compatible stable release by its exact URL.
+
+In DSH Desktop, open **Plugins** > **Add plugin**, paste the full URL without quotes, select **Install**, and then select **Enable now**. Restart if DSH prompts you. Example for the separate `web` CLI profile:
+
+```powershell
+dsh plugin --profile web add 'https://github.com/BlindGazer/DSH/releases/download/1.1.2/dsh-agents-router.tgz'
+```

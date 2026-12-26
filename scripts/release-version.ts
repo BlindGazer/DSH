@@ -10,7 +10,16 @@ export interface Label {
 
 const versionCore = /(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)/;
 export const stableVersion = new RegExp(`^${versionCore.source}$`);
-export const previewPattern = new RegExp(String.raw`^${versionCore.source}-pr(?:\.[1-9]\d*){3}$`);
+const identifier = /(?:0|[1-9]\d*|[a-z0-9-]*[a-z-][a-z0-9-]*)/;
+const suffix = String.raw`(?!pr-\d+$|pr\.\d+\.\d+\.\d+$|${versionCore.source}$)${identifier.source}(?:\.${identifier.source})*`;
+export const previewPattern = new RegExp(`^${versionCore.source}-${suffix}$`);
+const branch = new RegExp(`^(?:feature|bugfix)/(${suffix})$`);
+
+export function previewTag(ref: string): string {
+    const tag = branch.exec(ref.toLowerCase())?.[1];
+    if (!tag || !/^(?:feature|bugfix)\//.test(ref) || tag.endsWith('.lock')) throw new Error(`Недопустимое имя ветки для выпуска: ${ref}`);
+    return tag;
+}
 
 function labelNames(labels: readonly Label[]): string[] {
     if (!Array.isArray(labels) || labels.some(label => typeof label?.name !== 'string' || !label.name)) {
@@ -55,13 +64,10 @@ export function nextVersion(previous: string, type: ReleaseType): string | undef
     return `${major}.${minor}.${BigInt(patch) + 1n}`;
 }
 
-export function previewVersion(previous: string, labels: readonly Label[], number: number, run: number, attempt: number): string {
-    if (![number, run, attempt].every(value => Number.isSafeInteger(value) && value > 0)) {
-        throw new Error('Ожидаются положительные целые номера PR, запуска и попытки');
-    }
-    const type = releaseType(labels);
-    const base = nextVersion(previous, type === 'skip' ? 'patch' : type);
-    return `${base}-pr.${number}.${run}.${attempt}`;
+export function previewVersion(previous: string, labels: readonly Label[], ref: string): string {
+    const base = nextVersion(previous, releaseType(labels));
+    if (!base) throw new Error('Метка release:skip запрещает предварительный выпуск');
+    return `${base}-${previewTag(ref)}`;
 }
 
 if (import.meta.main && process.argv[2] === 'latest') {

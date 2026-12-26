@@ -8,7 +8,7 @@ import { putPreview } from './preview-state.ts';
 import { checkedSourceArchives } from './release-archives.ts';
 import { MergeParentsChanged, releaseNotes } from './release-notes.ts';
 import { cleanupPreview } from './release-tags.ts';
-import { latestStable, previewVersion, releaseType } from './release-version.ts';
+import { latestStable, previewTag, previewVersion, releaseType } from './release-version.ts';
 
 class ChangedBase extends Error {}
 
@@ -68,14 +68,14 @@ export async function publish(
         try {
             const notes = releaseNotes(pr.base.sha, merge, { cwd, head: run.head_sha, skip: releaseType(pr.labels) === 'skip' });
             checkWorkflowAccess(pr.base.sha, run.head_sha, cwd);
-            const version = previewVersion(stable, pr.labels, number, run.run_number, run.run_attempt);
+            const version = previewVersion(stable, pr.labels, pr.head.ref);
             const files = await checkedSourceArchives(dir, version, run.head_sha, cwd);
             const guard = async () => {
                 const current = await readCurrent();
                 if (current.base.sha !== pr.base.sha || current.merge_commit_sha !== merge || current.mergeable !== true)
                     throw new ChangedBase();
             };
-            await putPreview(api, number, run.head_sha, version, notes, files, guard);
+            await putPreview(api, number, run.head_sha, version, notes, files, guard, previewTag(pr.head.ref));
             return number;
         } catch (error) {
             if (!(error instanceof MergeParentsChanged || error instanceof ChangedBase)) throw error;

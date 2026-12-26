@@ -67,19 +67,20 @@ The Desktop app manages the `desktop` profile; do not pass it to `dsh plugin`.
 
 ### Versions from GitHub
 
-These Agents Router URLs select the latest stable release (`latest`), a specific stable release (`1.1.2`), and the latest published preview for PR number `8` (`pr-8`), respectively. The numbers are examples. `latest` excludes previews and does not automatically update an installed plugin.
+The first two URLs show how to install Agents Router from the latest stable release (`latest`) or a specific release (`1.1.2`). The next two illustrate Agents Router and OpenAI Hub previews from `feature/DSH-0.4.0`. Check **Assets** for the archive you need. `latest` excludes previews and does not automatically update an installed plugin.
 
 ```text
 https://github.com/BlindGazer/DSH/releases/latest/download/dsh-agents-router.tgz
 https://github.com/BlindGazer/DSH/releases/download/1.1.2/dsh-agents-router.tgz
-https://github.com/BlindGazer/DSH/releases/download/pr-8/dsh-agents-router.tgz
+https://github.com/BlindGazer/DSH/releases/download/dsh-0.4.0/dsh-agents-router.tgz
+https://github.com/BlindGazer/DSH/releases/download/dsh-0.4.0/dsh-openai-hub.tgz
 ```
 
-Copy the archive URL from **Assets** on the release page and paste it into **Package name or address**. After the PR checks pass, you can also find the preview URL in the separate [Публикация Pre-release](https://github.com/BlindGazer/DSH/actions/workflows/pr-preview.yml) workflow. Open the **Публикация проверенных архивов PR** job log.
+Copy the archive URL from **Assets** and paste it into **Package name or address**. For previews, wait for successful [publication](https://github.com/BlindGazer/DSH/actions/workflows/pr-preview.yml): not every PR check produces a release.
 
-The archive URL depends on the PR number and plugin name. It stays the same when the version changes from `1.1.3-pr.8.42.1` to `1.1.3-pr.8.42.2`. After installation, compare the version on **Plugins** with the one in the pre-release title.
+The tag `dsh-0.4.0` comes from the branch name. A new commit can keep both the URL and the version, for example `1.1.3-dsh-0.4.0`. Check the tagged commit on GitHub before downloading and the version on **Plugins** after installation. Downloads may be temporarily unavailable during replacement.
 
-Downloads may be temporarily unavailable while the archive is being replaced. Automatic cleanup removes the pre-release when the PR closes or its target branch changes from `main` to another branch.
+On a regular merge the preview stays available until the stable release is confirmed. Closing without merging, changing the target away from `main` or merging with `release:skip` removes the preview without a stable release.
 
 Libraries are available under **Assets** in the stable release. Add them to a project, not to DSH.
 
