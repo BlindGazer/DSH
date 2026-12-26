@@ -293,7 +293,7 @@ describe('Проверка PR и сборка пакетов', () => {
             'workflow_run.head_repository.full_name == github.repository'
         ])
             expect(job.if).toContain(guard);
-        expect(job.concurrency).toEqual({ group: `pr-preview-\${{ github.event.workflow_run.pull_requests[0].number }}`, queue: 'max' });
+        expect(job.concurrency).toEqual({ group: 'dsh-releases', queue: 'max' });
         expect(action(job.steps, 'actions/checkout')).toEqual({ ref: `\${{ github.sha }}`, 'persist-credentials': false });
         const download = action(job.steps, 'actions/download-artifact');
         expect(download).toEqual({
@@ -315,8 +315,8 @@ describe('Проверка PR и сборка пакетов', () => {
         const job = cleanup.jobs.cleanup;
         expect(job.if).toContain("changes.base.ref.from == 'main'");
         expect(job.permissions).toEqual({ contents: 'write', 'pull-requests': 'read' });
-        expect(job.concurrency).toEqual({ group: `pr-preview-\${{ github.event.number }}`, queue: 'max' });
-        expect(action(job.steps, 'actions/checkout')).toEqual({ ref: `\${{ github.sha }}`, 'persist-credentials': false });
+        expect(job.concurrency).toEqual({ group: 'dsh-releases', queue: 'max' });
+        expect(action(job.steps, 'actions/checkout')).toEqual({ ref: 'main', 'persist-credentials': false });
         expect(job.steps.map(command)).toEqual(['actions/checkout', 'actions/setup-node', 'node scripts/pr-cleanup.ts']);
     });
 

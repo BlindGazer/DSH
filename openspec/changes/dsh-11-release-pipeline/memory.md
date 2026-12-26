@@ -20,12 +20,12 @@
 - `[x] 2.3`: Latest, missing, draft, prerelease, wrong tag, label combinations, version sync and both guides checked locally. Imported only the agreed release rules from 521cf00.
 - `[x] 3.1`: 87 focused tests passed: literal branch versions and Hub URL, bugfix and second branch, isolated preparation of seven packages, RU/EN examples.
 - `[x] 2.1`: 64 tests passed locally, including conflicting Git trees, changed base and read-only build permissions. Pack restores only package inputs and uses main dependencies. Workflow-token limitations documented.
+- `[x] 3.2`: 53 local tests passed. Git and REST models check unchanged ID and URL, tag movement, partial replacement, skip, reopen, stale and foreign results.
 
 ## 4. Current State and Open Tasks
 - **Status:** in-progress
 - **Open Tasks:**
   - `[ ] 1.3`: pr-preview.yml and release.yml: guard downloads and rebuilds.
-  - `[ ] 3.2`: preview-state.ts: replace assets in place.
   - `[ ] 3.3`: release-tags.ts: retire old URL safely.
   - `[ ] 4.1`: stable.ts: remove ledger and snapshot.
   - `[ ] 4.2`: stable-integration.test.ts: verify retries and ownership.

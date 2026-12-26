@@ -1,16 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { setTimeout as delay } from 'node:timers/promises';
 import { checkWorkflowAccess, GitHub } from './github-release.ts';
 import { fetchMerge, internalPull, type Pull, type RunList } from './pr-description.ts';
 import { currentPreview, type JobResult, type PreviewRun, verifiedJobs } from './preview-run.ts';
 import { putPreview } from './preview-state.ts';
 import { checkedSourceArchives } from './release-archives.ts';
-import { MergeParentsChanged, releaseNotes } from './release-notes.ts';
-import { cleanupPreview } from './release-tags.ts';
+import { releaseNotes } from './release-notes.ts';
 import { latestStable, previewTag, previewVersion, releaseType } from './release-version.ts';
-
-class ChangedBase extends Error {}
 
 export async function publish(
     api: GitHub,
@@ -37,7 +33,7 @@ export async function publish(
                 `actions/workflows/pr-validation.yml/runs?event=pull_request&per_page=100&page=${page}&created=${encodeURIComponent(`>=${created}`)}`
             )
         );
-        if (!current || !verifiedJobs(run, pr, results.jobs))
+        if (!current || releaseType(pr.labels) === 'skip' || !verifiedJobs(run, pr, results.jobs))
             throw new Error(
                 'PR, метки или попытка изменились либо полная проверка не подтверждена. Повторите все задания последнего запуска'
             );
@@ -54,34 +50,35 @@ export async function publish(
         )
             throw new Error('Перед записью изменились PR или метки');
         if (latest.mergeable === false) throw new Error('Конфликт слияния PR');
-        if (base.ref !== 'refs/heads/main' || base.object.type !== 'commit' || base.object.sha !== latest.base.sha)
-            return { ...latest, mergeable: null };
+        if (
+            base.ref !== 'refs/heads/main' ||
+            base.object.type !== 'commit' ||
+            base.object.sha !== latest.base.sha ||
+            latest.base.sha !== pr.base.sha
+        )
+            throw new Error('Изменилась main. Нужна свежая проверка PR');
         return latest;
     }
+    const pr = await readCurrent();
+    const merge = fetchHead(number);
+    if (!merge || pr.mergeable !== true || merge !== pr.merge_commit_sha)
+        throw new Error('Не подтверждён актуальный состав слияния. Повторите проверку PR');
+    const notes = releaseNotes(pr.base.sha, merge, { cwd, head: run.head_sha });
+    checkWorkflowAccess(pr.base.sha, run.head_sha, cwd);
     const stable = await latestStable(api);
-    for (let attempt = 0; attempt < 3; attempt++) {
-        if (attempt) await delay(1000);
-        const pr = await readCurrent();
-        if (pr.mergeable !== true || !pr.merge_commit_sha) continue;
-        const merge = fetchHead(number);
-        if (!merge || merge !== pr.merge_commit_sha) continue;
-        try {
-            const notes = releaseNotes(pr.base.sha, merge, { cwd, head: run.head_sha, skip: releaseType(pr.labels) === 'skip' });
-            checkWorkflowAccess(pr.base.sha, run.head_sha, cwd);
-            const version = previewVersion(stable, pr.labels, pr.head.ref);
-            const files = await checkedSourceArchives(dir, version, run.head_sha, cwd);
-            const guard = async () => {
-                const current = await readCurrent();
-                if (current.base.sha !== pr.base.sha || current.merge_commit_sha !== merge || current.mergeable !== true)
-                    throw new ChangedBase();
-            };
-            await putPreview(api, number, run.head_sha, version, notes, files, guard, previewTag(pr.head.ref));
-            return number;
-        } catch (error) {
-            if (!(error instanceof MergeParentsChanged || error instanceof ChangedBase)) throw error;
-        }
-    }
-    throw new Error('Не подтверждён актуальный состав слияния. Повторите проверку PR');
+    const version = previewVersion(stable, pr.labels, pr.head.ref);
+    const files = await checkedSourceArchives(dir, version, run.head_sha, cwd);
+    const guard = async () => {
+        const current = await readCurrent();
+        if (
+            current.base.sha !== pr.base.sha ||
+            current.merge_commit_sha !== merge ||
+            current.mergeable !== true ||
+            (await latestStable(api)) !== stable
+        )
+            throw new Error('Изменился состав слияния или стабильный выпуск. Повторите проверку PR');
+    };
+    await putPreview(api, number, run.head_sha, version, notes, files, guard, previewTag(pr.head.ref));
 }
 
 if (import.meta.main) {
@@ -90,8 +87,7 @@ if (import.meta.main) {
         throw new Error('Ожидался доверенный запуск публикации PR');
     const { workflow_run, action } = JSON.parse(readFileSync(GITHUB_EVENT_PATH, 'utf8'));
     if (action !== 'completed') throw new Error('Проверка PR не завершена');
-    const published = await publish(new GitHub(GITHUB_REPOSITORY, GH_TOKEN), workflow_run, join(RUNNER_TEMP, 'archives'), number =>
+    await publish(new GitHub(GITHUB_REPOSITORY, GH_TOKEN), workflow_run, join(RUNNER_TEMP, 'archives'), number =>
         fetchMerge(number, GH_TOKEN, process.cwd())
     );
-    cleanupPreview(String(published), GITHUB_REPOSITORY, workflow_run.head_sha);
 }

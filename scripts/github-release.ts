@@ -71,7 +71,7 @@ export class GitHub {
     }
 
     // REST может вернуть файл напрямую или перенаправить на временную ссылку хранилища без авторизации.
-    async assetHash(id: number): Promise<string> {
+    async assetBytes(id: number): Promise<Buffer> {
         if (!Number.isSafeInteger(id) || id < 1) throw new Error('Не подтверждён идентификатор архива');
         const signal = AbortSignal.timeout(60000);
         let response = await this.#fetch(`https://api.github.com/repos/${this.repository}/releases/assets/${id}`, {
@@ -86,14 +86,20 @@ export class GitHub {
             response = await this.#fetch(target, { signal, redirect: 'error' });
         }
         if (response.status !== 200 || !response.body) throw new Error(`Не удалось скачать архив ${id}: HTTP ${response.status}`);
-        const hash = createHash('sha256');
+        const chunks: Uint8Array[] = [];
         let offset = 0;
         for await (const chunk of response.body) {
             offset += chunk.length;
             if (offset > 16 * 1024 * 1024) throw new Error(`Архив ${id} превышает 16 МиБ`);
-            hash.update(chunk);
+            chunks.push(chunk);
         }
-        return hash.digest('hex');
+        return Buffer.concat(chunks);
+    }
+
+    async assetHash(id: number): Promise<string> {
+        return createHash('sha256')
+            .update(await this.assetBytes(id))
+            .digest('hex');
     }
 
     async assetMatches(id: number, expected: Buffer) {
@@ -118,7 +124,9 @@ export class GitHub {
 
     // Поиск по тегу не видит все черновики. При неоднозначном владельце не меняем ничего.
     async release(tag: string): Promise<Release | undefined> {
-        const found = (await this.list<Release>('releases')).filter(release => release.tag_name === tag);
+        const releases = await this.list<Release>('releases');
+        if (releases.some(item => !item || typeof item.tag_name !== 'string' || !item.tag_name)) throw new Error('Нет тега выпуска');
+        const found = releases.filter(release => release.tag_name === tag);
         if (found.length > 1) throw new Error(`Несколько выпусков для ${tag}`);
         return found[0];
     }
