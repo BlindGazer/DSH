@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -6,7 +5,7 @@ import { checkWorkflowAccess, GitHub, type Release } from './github-release.ts';
 import { fetchMerge, internalPull, type Pull, type RunList } from './pr-description.ts';
 import { currentPreview, type JobResult, type PreviewRun, verifiedJobs } from './preview-run.ts';
 import { putPreview } from './preview-state.ts';
-import { checkedArchives } from './release-archives.ts';
+import { checkedSourceArchives } from './release-archives.ts';
 import { MergeParentsChanged, releaseNotes } from './release-notes.ts';
 import { cleanupPreview } from './release-tags.ts';
 import { previewVersion, releaseType, stableVersion } from './release-version.ts';
@@ -74,13 +73,7 @@ export async function publish(
             const notes = releaseNotes(pr.base.sha, merge, { cwd, head: run.head_sha, skip: releaseType(pr.labels) === 'skip' });
             checkWorkflowAccess(pr.base.sha, run.head_sha, cwd);
             const version = previewVersion(stable.tag_name, pr.labels, number, run.run_number, run.run_attempt);
-            const packages = execFileSync('git', ['--no-replace-objects', 'ls-tree', '-d', '--name-only', `${run.head_sha}:packages`], {
-                cwd,
-                encoding: 'utf8'
-            })
-                .split('\n')
-                .filter(name => /^dsh-[a-z0-9-]+$/.test(name));
-            const files = await checkedArchives(dir, version, packages);
+            const files = await checkedSourceArchives(dir, version, run.head_sha, cwd);
             const guard = async () => {
                 const current = await readCurrent();
                 if (current.base.sha !== pr.base.sha || current.merge_commit_sha !== merge || current.mergeable !== true)

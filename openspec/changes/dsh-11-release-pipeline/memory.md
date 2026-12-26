@@ -16,13 +16,13 @@
 - Apply requested. Worktree feature/dsh-11-pipeline from origin/main abcb3cf. Read-only GitHub check: latest 1.1.2, preview pr-10. No push or merge authorized. Do not start DSH-12.
 - `[x] 1.1`: Local Git fixture and path tests passed: merge base, earlier changes, rename, deletion, large and incomplete input.
 - `[x] 1.2`: 81 focused tests passed locally. YAML preserves independent notes and label checks, keeps failed metadata visible, and gates packaging separately.
+- `[x] 2.2`: 85 archive, policy and version tests passed locally. Both DSH minimum examples, mixed requirements, library boundaries and substituted files checked. Product manifests untouched.
 
 ## 4. Current State and Open Tasks
 - **Status:** in-progress
 - **Open Tasks:**
   - `[ ] 1.3`: pr-preview.yml and release.yml: guard downloads and rebuilds.
   - `[ ] 2.1`: build-packages.yml: isolate main tooling.
-  - `[ ] 2.2`: release-archives.ts: verify source requirements.
   - `[ ] 2.3`: release-version.ts: latest stable release and labels.
   - `[ ] 3.1`: prepare-preview.ts: branch names and links.
   - `[ ] 3.2`: preview-state.ts: replace assets in place.

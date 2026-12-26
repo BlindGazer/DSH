@@ -1,9 +1,11 @@
 import { constants } from 'node:fs';
 import { lstat, open, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { gunzipSync } from 'node:zlib';
 import { Header } from 'tar';
-import { checkArchive } from './release-content-policy.ts';
+import { checkArchive, checkPluginMinimum, type ReleaseManifest } from './release-content-policy.ts';
+import { sourceManifests } from './release-manifests.ts';
 
 const mib = 1024 * 1024;
 const block = 512;
@@ -68,25 +70,46 @@ function archiveFiles(name: string, bytes: Buffer) {
     return files;
 }
 
-export async function checkedArchives(dir: string, version: string, packages: readonly string[]): Promise<Map<string, Buffer>> {
+export async function checkedSourceArchives(dir: string | ReadonlyMap<string, Buffer>, version: string, sha: string, cwd = process.cwd()) {
+    const source = sourceManifests(sha, cwd);
+    return checkedArchives(dir, version, [...source.keys()], source);
+}
+
+export async function checkedArchives(
+    dir: string | ReadonlyMap<string, Buffer>,
+    version: string,
+    packages: readonly string[],
+    source?: ReadonlyMap<string, ReleaseManifest>
+): Promise<Map<string, Buffer>> {
     const expected = new Set(packages.map(name => `${name}.tgz`));
     if (!version || !packages.length || packages.length !== expected.size || packages.some(name => !/^dsh-[a-z0-9-]+$/.test(name))) {
         throw new Error('Нужны версия и уникальные имена пакетов выпуска');
     }
-    if (!(await lstat(dir)).isDirectory()) throw new Error('Ожидается каталог архивов без ссылок');
-    const files = await readdir(dir, { withFileTypes: true });
-    if (files.length !== expected.size || files.some(file => !file.isFile() || !expected.has(file.name))) {
-        throw new Error('Набор файлов не совпадает с ожидаемыми архивами выпуска');
+    if (typeof dir === 'string') {
+        if (!(await lstat(dir)).isDirectory()) throw new Error('Ожидается каталог архивов без ссылок');
+        const files = await readdir(dir, { withFileTypes: true });
+        if (files.length !== expected.size || files.some(file => !file.isFile() || !expected.has(file.name))) {
+            throw new Error('Набор файлов не совпадает с ожидаемыми архивами выпуска');
+        }
+    } else if (dir.size !== expected.size) {
+        throw new Error('Неверное число архивов выпуска');
     }
     const archives = new Map<string, Buffer>();
+    const manifests: ReleaseManifest[] = [];
     for (const name of packages) {
         const filename = `${name}.tgz`;
-        const bytes = await archiveBytes(dir, filename);
+        const bytes = typeof dir === 'string' ? await archiveBytes(dir, filename) : dir.get(filename);
+        if (!bytes || bytes.length > 16 * mib) throw new Error(`${filename}: нет файла или превышен размер архива`);
         const contents = archiveFiles(name, bytes);
         const decoder = new TextDecoder('utf-8', { fatal: true });
         const manifest = checkArchive(name, [...contents.keys()], file => decoder.decode(contents.get(file)));
         if (manifest.version !== version) throw new Error(`${filename}: ожидалась версия ${version}`);
+        if (source && !isDeepStrictEqual(manifest, { ...source.get(name), version })) {
+            throw new Error(`${filename}: манифест отличается от исходного коммита`);
+        }
+        manifests.push(manifest);
         archives.set(filename, bytes);
     }
+    checkPluginMinimum(manifests);
     return archives;
 }

@@ -7,6 +7,8 @@ const assets = /\.(?:avif|gif|ico|jpe?g|png|svg|webp|woff2?|ttf|otf|wasm)$/i;
 const metadata = /^(?:package\.json|README\.md|LICEN[CS]E(?:\.md)?|cordis\.patch\.yml)$/i;
 const declaration = /\.d\.[cm]?ts$/i;
 const mapComment = /\/\/[#@]\s*sourceMappingURL\s*=|\/\*[#@]\s*sourceMappingURL\s*=/;
+const number = /(?:0|[1-9]\d*)/;
+const minimum = new RegExp(`^>=${number.source}\\.${number.source}\\.${number.source}(?:-rc\\.${number.source})?$`);
 
 interface ConditionalEntry {
     default?: string;
@@ -19,7 +21,7 @@ function matchesEntry(entry: string | ConditionalEntry | undefined, path: string
     return entry?.default === path && (entry.import === undefined || entry.import === path);
 }
 
-interface ReleaseManifest {
+export interface ReleaseManifest {
     readonly name: string;
     readonly version: string;
     readonly main: string;
@@ -27,6 +29,14 @@ interface ReleaseManifest {
     readonly exports?: Record<string, string | ConditionalEntry>;
     readonly engines?: { dsh?: string };
     readonly dsh?: { bundle?: { patch?: string }; client?: { platform?: string } };
+}
+
+export function checkPluginMinimum(manifests: Iterable<ReleaseManifest>) {
+    const requirements = new Set<string>();
+    for (const manifest of manifests) {
+        if (manifest.engines?.dsh !== undefined) requirements.add(manifest.engines.dsh);
+    }
+    if (requirements.size > 1) throw new Error('Плагины требуют разные минимальные версии DSH');
 }
 
 export function checkArchive(packageName: string, files: readonly string[], read: (path: string) => string): ReleaseManifest {
@@ -52,7 +62,8 @@ export function checkArchive(packageName: string, files: readonly string[], read
         requireFile('lib/index.d.ts');
     } else {
         if (
-            manifest.engines?.dsh !== '>=0.3.0-rc.5' ||
+            typeof manifest.engines?.dsh !== 'string' ||
+            !minimum.test(manifest.engines.dsh) ||
             manifest.dsh?.client?.platform !== 'web' ||
             manifest.types !== undefined ||
             (typeof root === 'object' && root.types !== undefined)

@@ -34,7 +34,13 @@ describe('archive contract', () => {
         expect(inspect(plugin(name, entry), name).name).toBe(`@kalex/${name}`);
     });
 
-    it.each(['>=0.2.2-rc.5', '>=0.3.0-rc.1', '>=0.3.0-rc.2', '>=0.3.0-rc.4', '>=0.3.0', '*'])('rejects engine %s', range => {
+    it.each(['>=0.3.0-rc.5', '>=0.4.0-rc.1', '>=1.0.0'])('accepts the minimum version format %s', range => {
+        const files = plugin();
+        const manifest = files['package.json'].replace('>=0.3.0-rc.5', range);
+        expect(inspect({ ...files, 'package.json': manifest }).engines?.dsh).toBe(range);
+    });
+
+    it.each(['', '*', '^0.3.0', '0.3.0', '>=0.3', '>=0.03.0', '>=0.3.0-rc.05', '>=0.3.0 || >=0.1.0'])('rejects engine %s', range => {
         const files = plugin();
         expect(() => inspect({ ...files, 'package.json': files['package.json'].replace('>=0.3.0-rc.5', range) })).toThrow(
             'invalid plugin manifest'
@@ -75,6 +81,8 @@ describe('archive contract', () => {
         };
         expect(() => inspect(files, name)).toThrow('missing lib/index.d.ts');
         expect(inspect({ ...files, 'lib/index.d.ts': 'export {};' }, name).types).toBe(types);
+        const manifest = JSON.stringify({ ...JSON.parse(files['package.json']), engines: { dsh: '>=0.3.0-rc.5' } });
+        expect(() => inspect({ ...files, 'package.json': manifest, 'lib/index.d.ts': 'export {};' }, name)).toThrow('invalid library');
     });
 
     it('checks embedded source maps in the packed runtime', () => {
