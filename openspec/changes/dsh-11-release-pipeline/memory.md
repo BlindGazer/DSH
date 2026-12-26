@@ -1,0 +1,37 @@
+# Session Memory: dsh-11-release-pipeline
+
+## 1. Initial Command and Goal
+- **User Command:** Fix release automation first, separately from the DSH 0.4 migration. Skip GitHub tests and builds for script-only and documentation-only PRs.
+- **Goal:** Make publication use trusted main tooling and the requested branch URLs. Merge automation separately without releasing packages.
+
+## 2. Clarifications and Decisions
+- **Q:** Bootstrap and journal? -> **A:** No service branch, stored hashes, repository variables or extra credentials. GitHub Releases is the published version source.
+- **Q:** Version selection? -> **A:** Default patch, minor/major labels, release:skip suppresses both releases. Check project changes even with skip. Filter the whole PR independently of labels.
+- **Q:** Who updates sources? -> **A:** Agent uses origin/main at the end of release-bearing changes and after integrating main if stale. Owner handles later corrections. CI creates no commits, including snapshot commits.
+- **Q:** Preview identity and updates? -> **A:** Branch suffix only. Keep the release and URLs, update assets and tag after success. No PR/run suffix. Keep pr-10 until the replacement works.
+- **Q:** Cleanup? -> **A:** Only after stable success for normal merges. Clean on unmerged close or skip merge. Recreate on successful reopen.
+- **Q:** Trust and rollout? -> **A:** Release tooling from main, PR code read-only. Document workflow permission limits. Separate OpenSpec change and release:skip PR first, then refresh PR #10. No GitHub actions authorized by planning.
+
+## 3. Progress and Completed Tasks
+- Apply requested. Worktree feature/dsh-11-pipeline from origin/main abcb3cf. Read-only GitHub check: latest 1.1.2, preview pr-10. No push or merge authorized. Do not start DSH-12.
+- `[x] 1.1`: Local Git fixture and path tests passed: merge base, earlier changes, rename, deletion, large and incomplete input.
+
+## 4. Current State and Open Tasks
+- **Status:** in-progress
+- **Open Tasks:**
+  - `[ ] 1.2`: pr-validation.yml: conditional jobs.
+  - `[ ] 1.3`: pr-preview.yml and release.yml: guard downloads and rebuilds.
+  - `[ ] 2.1`: build-packages.yml: isolate main tooling.
+  - `[ ] 2.2`: release-archives.ts: verify source requirements.
+  - `[ ] 2.3`: release-version.ts: latest stable release and labels.
+  - `[ ] 3.1`: prepare-preview.ts: branch names and links.
+  - `[ ] 3.2`: preview-state.ts: replace assets in place.
+  - `[ ] 3.3`: release-tags.ts: retire old URL safely.
+  - `[ ] 4.1`: stable.ts: remove ledger and snapshot.
+  - `[ ] 4.2`: stable-integration.test.ts: verify retries and ownership.
+  - `[ ] 4.3`: pr-cleanup.ts: gate removal on outcome.
+  - `[ ] 5.1`: Run repository checks and strict validation.
+  - `[ ] 5.2`: Independent opponent, quality and project rules reviews; recheck fixes.
+
+## 5. Next Step for Resuming Agent
+- Continue 1.2: pr-validation.yml: conditional jobs. Request permission before push and PR with release:skip. Ask separately before merge. GitHub rollout and PR #10 remain untested.
