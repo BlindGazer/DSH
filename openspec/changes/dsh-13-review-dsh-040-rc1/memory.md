@@ -10,6 +10,7 @@
 - **Q:** Workspace permissions UI? -> **A:** Option B, an adjacent workspace menu action, not a second editor or per-folder settings. Added after the first review; verify all three perspectives on M2 tasks 2.6-2.7.
 
 ## 3. Progress and Completed Tasks
+- `[x] 3.4`: Final local no-go verdict for ee6c93d. Three reviews confirmed the fixes. 1696 tests and 12 specs plus both strict deltas passed. The old release policy rejects the agreed floor. PR 11 remains open; PR 10 is on 521cf00. GitHub confirmation 1.0 remains mandatory.
 - `[x] 3.3`: No changes to effective specs, Proxy client or existing Proxy entry checks. DSH-12 6.1-6.4 remain open. Separate unimplemented requirements before any future archive, never sync as accepted.
 - `[x] 3.2`: Product ee6c93d: independent clean build matched all 102 files, 1696 tests passed twice, 12/12 installations and six byte-verified restorations, modes, protected writes and four combinations of proxy failure confirmed. Release remains stopped at verify.
 - `[x] 3.1`: All reviewers confirmed the 10 decisions on ee6c93df9e1fd9270b2a94b6870598052351a589. Router explanations now agree with selection; interruption test order and dialog accessibility issues resolved. Only Router changed its build fingerprint since 6d2ed58.
@@ -25,7 +26,6 @@
 - **Status:** in-progress
 - **Open Tasks:**
   - `[ ] 1.0`: confirm technical rollout and actual refreshed preview.
-  - `[ ] 3.4`: repeat after fixes and record a separate release decision.
 
 ## 5. Next Step for Resuming Agent
-- Use candidate.md for the implementation review. Recheck the GitHub gate after DSH-11 and authorized integration. Keep post-merge checks separate from pre-merge approval.
+- Use candidate.md for the local no-go decision on ee6c93d. Recheck 1.0 after DSH-11 and separately authorized integration and publication. Repeat affected review for any product changes and record a new decision. Keep post-merge checks separate from pre-merge approval.
