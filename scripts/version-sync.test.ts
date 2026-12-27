@@ -183,7 +183,8 @@ describe('version:sync --preview', () => {
 
 describe('pack-release version preflight', () => {
     beforeEach(() => {
-        for (const file of ['pack-release.ts', 'temporary.ts', 'release-content-policy.ts']) {
+        mkdirSync(join(root, 'scripts', 'release-project'), { recursive: true });
+        for (const file of ['pack-release.ts', 'temporary.ts', 'release-content-policy.ts', 'release-project/files.ts']) {
             copyFileSync(join(import.meta.dirname, file), join(root, 'scripts', file));
         }
     });

@@ -24,6 +24,9 @@ describe('Примеры в инструкциях по выпуску', () => {
         expect(pr.jobs.description.if).toContain("github.event_name == 'pull_request_target'");
         expect(guide).toContain('`PR #N: pull_request_target`');
         expect(guide).toContain(`**${stable.name}**`);
+        for (const job of Object.values<{ name: string }>({ ...pr.jobs, ...stable.jobs })) expect(guide).toContain(`**${job.name}**`);
+        for (const action of ['project', 'pack']) expect(guide).toContain(`(../scripts/release-${action}/action.yml)`);
+        expect(guide).toContain('20%');
         expect(guide).toContain('/re-run-workflows-and-jobs');
         expect(guide).toContain('`merge_commit_sha`');
         expect(guide).toContain('`Workflows: write`');

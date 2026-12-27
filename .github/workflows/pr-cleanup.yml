@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   cleanup:
-    name: Очистка предварительных выпусков
+    name: Очистка
     if: >-
       ${{ github.event_name == 'pull_request_target' &&
           github.event.pull_request.head.repo.full_name == github.repository &&
@@ -34,7 +34,7 @@ jobs:
           node-version: '26.x'
           check-latest: true
           package-manager-cache: false
-      - name: Удалить предварительные выпуски завершённого PR
+      - name: Сверить состояние PR и удалить только его предварительный выпуск с вложениями и тегом
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/pr-cleanup.ts

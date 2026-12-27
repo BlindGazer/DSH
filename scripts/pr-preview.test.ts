@@ -88,12 +88,15 @@ describe('Неизменный адрес предварительного вы�
             repository: repo,
             created_at: '2026-01-01T00:00:00Z'
         };
-        const jobs = [
-            'Проверка заметок и версий',
-            'Анализ исходников',
-            'Сборка и тестирование',
-            `Упаковка проверенных пакетов [${labelDigest(pr.labels)}] [${base}]`
-        ].map(name => ({ name, run_id: 50, run_attempt: 1, head_sha: head, conclusion: 'success' }));
+        const snapshot = { name: `Сверить базу [${labelDigest(pr.labels)}] [${base}]`, conclusion: 'success' };
+        const jobs = ['Проверка изменений', 'Статические проверки', 'Сборка', 'Тесты', 'Проверка пакетов', 'Упаковка'].map(name => ({
+            name,
+            steps: name === 'Упаковка' ? [snapshot] : [],
+            run_id: 50,
+            run_attempt: 1,
+            head_sha: head,
+            conclusion: 'success'
+        }));
         let stale = true;
         const { api, state } = fixture(path => {
             if (path === 'actions/workflows/pr-validation.yml') return { id: 7 };
@@ -148,7 +151,7 @@ describe('Неизменный адрес предварительного вы�
         await expect(publish()).rejects.toThrow(/попытка/);
         expect(state.writes).toEqual([]);
         run.pull_requests = [structuredClone(pr)];
-        for (const job of jobs) job.name = job.name.replace(base, shifted);
+        snapshot.name = snapshot.name.replace(base, shifted);
         await expect(select()).rejects.toThrow(/main/);
         git('update-ref', 'refs/heads/main', shifted);
         await expect(select()).resolves.toBe(true);

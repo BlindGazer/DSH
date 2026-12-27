@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { cleanup, cleanupEvent } from './pr-cleanup.ts';
 import { fixture } from './preview-fixture.ts';
 
@@ -36,6 +36,23 @@ function model(mode: 'merged' | 'skip' | 'closed' | 'edited' | 'labeled', before
 }
 
 describe('Очистка только после подтверждения результата PR', () => {
+    test('сводка показывает проверенное число вложений, пропуск и повтор без удаления', async () => {
+        const { api, close, release } = model('merged');
+        release.assets.push({ id: 7, name: '::notice::[foreign](https://example.invalid)', state: 'uploaded', digest: null });
+        using log = vi.spyOn(console, 'log').mockImplementation(() => {});
+        await close();
+        expect(log).toHaveBeenCalledWith(expect.stringContaining('только после проверки стабильного выпуска'));
+        expect(log).not.toHaveBeenCalledWith(expect.stringContaining('Удалён'));
+        await cleanup(api, 10, merged);
+        expect(log).toHaveBeenCalledWith(expect.stringContaining('Удалён предварительный выпуск `dsh-0.4.0`'));
+        expect(log).toHaveBeenCalledWith(expect.stringContaining('Вложений удалено вместе с ним: 1'));
+        expect(log).toHaveBeenCalledWith('Удалён тег `dsh-0.4.0`.');
+        expect(log).not.toHaveBeenCalledWith(expect.stringContaining('foreign'));
+        log.mockClear();
+        await cleanup(api, 10, merged);
+        expect(log).toHaveBeenCalledWith(expect.stringContaining('Выпуск и тег `dsh-0.4.0` отсутствуют'));
+        expect(log).not.toHaveBeenCalledWith(expect.stringContaining('Удалён'));
+    });
     test('при обычном слиянии выпуск остаётся до подтверждения именно этого слияния; повтор безопасен', async () => {
         const { api, state, close, release } = model('merged');
         await close();
@@ -51,20 +68,32 @@ describe('Очистка только после подтверждения ре
     });
     test('при сбое после удаления выпуска повтор завершает только удаление тега', async () => {
         const { api, state, release } = model('merged');
+        using log = vi.spyOn(console, 'log').mockImplementation(() => {});
         state.fail = `DELETE git/refs/tags/${tag}`;
         await expect(cleanup(api, 10, merged)).rejects.toThrow(/503/);
+        expect(log).toHaveBeenCalledWith(expect.stringContaining('Удалён предварительный выпуск `dsh-0.4.0`'));
+        expect(log).toHaveBeenCalledWith(expect.stringContaining('Не удалось завершить очистку `dsh-0.4.0`'));
+        expect(log).not.toHaveBeenCalledWith('Удалён тег `dsh-0.4.0`.');
         expect(state.releases).not.toContain(release);
         expect(state.target(tag)).toBe(head);
         state.fail = '';
         state.writes = [];
+        log.mockClear();
         await cleanup(api, 10, merged);
         expect(state.writes).toEqual([`DELETE git/refs/tags/${tag}`]);
+        expect(log).toHaveBeenCalledWith('Удалён тег `dsh-0.4.0`.');
+        expect(log).not.toHaveBeenCalledWith(expect.stringContaining('Удалён предварительный выпуск'));
     });
     test.each(['closed', 'edited', 'skip'] as const)('без ожидания архивов удаляет только свои адреса: %s', async mode => {
         const { state, close, release } = model(mode);
         const legacy = state.seed('pr-10', 10, other);
         const foreign = state.seed('pr-100', 100, other);
+        using log = vi.spyOn(console, 'log').mockImplementation(() => {});
         await close();
+        const reason = { closed: 'закрыт без слияния', edited: 'изменилась целевая ветка', skip: 'метка `release:skip`' };
+        expect(log).toHaveBeenCalledWith(expect.stringContaining(reason[mode]));
+        expect(log).toHaveBeenCalledWith('Удалён тег `pr-10`.');
+        expect(log).not.toHaveBeenCalledWith(expect.stringContaining('pr-100'));
         await close();
         expect(state.writes).toEqual([
             `DELETE releases/${release.id}`,

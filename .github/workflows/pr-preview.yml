@@ -9,7 +9,7 @@ permissions: {}
 
 jobs:
   preview:
-    name: Публикация проверенных архивов PR
+    name: Публикация
     if: >-
       github.event.workflow_run.event == 'pull_request' &&
       github.event.workflow_run.conclusion == 'success' &&
@@ -58,7 +58,7 @@ jobs:
           run-id: ${{ github.event.workflow_run.id }}
           name: packages-${{ github.event.workflow_run.id }}-${{ github.event.workflow_run.run_attempt }}
           path: ${{ runner.temp }}/archives
-      - name: Сверить попытку, архивы и заметки и опубликовать Pre-release
+      - name: Сверить архивы .tgz и заметки, опубликовать в GitHub Releases и проверить ссылки
         if: steps.select.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}

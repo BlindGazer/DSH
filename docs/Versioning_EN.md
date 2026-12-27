@@ -13,12 +13,20 @@ Before opening a PR, prepare a [note](#changelog). In a clean checkout run `pnpm
 | PR contents | GitHub Actions jobs | Release |
 | --- | --- | --- |
 | Only documentation, scripts or both | Check changed paths, labels and applicable notes and explain the skip. No build dependency installation, tests, build or packaging | No waiting for archives, rebuild on merge or publication |
-| Code, package tests, resources, manifests, dependencies, project settings or an unrecognized path | Full analysis, tests and build, even alongside documentation | Normal release rules |
-| Project changes with `release:skip` | Analysis, tests and build still run | Neither preview nor stable release |
+| Code, package tests, resources, manifests, dependencies, project settings or an unrecognized path | Static checks, build, tests and package checks, even alongside documentation | Normal release rules |
+| Project changes with `release:skip` | All four jobs still run | Neither preview nor stable release |
 
 Documentation includes Markdown, material in `docs/` and `openspec/`, and instructions in `agents/`. Scripts cover `scripts/`, `packages/*/scripts/` and `.github/workflows/`. An executable project example is not documentation just because of its directory name. If the full change set cannot be confirmed, do not treat this as a successful skip or publish packages.
 
-Check the result of `PR #N: pull_request`, not just the description update. On the full path, [analysis and build](../.github/workflows/build-packages.yml) must both pass before packaging. The publisher independently checks whether archives are needed before downloading them. Description updates and closing the PR do not depend on archives.
+### Reading the Actions graph
+
+In `PR #N: pull_request`, open **Проверка изменений** (change checks). Its summary explains whether a build is needed and why. **Обновление описания** (description update) edits only the notes block of an internal PR in a separate `PR #N: pull_request_target` run. Its success does not replace code validation.
+
+1. **Статические проверки** (encoding, TypeScript types without emitting files, Oxlint, Biome and dependencies) and **Сборка** (build) run independently.
+2. After a successful build, **Тесты** (tests) and **Проверка пакетов** (package checks) run in parallel. The latter checks entry points, dependencies, tree-shaking and file contents. Both jobs receive the same `lib/` output. This is an internal artifact, not a release.
+3. **Упаковка** (packaging) creates `.tgz` files only for publication and only after all checks pass. **Публикация** (publication) independently checks whether archives are needed before downloading them for GitHub Releases. For a preview after a partial rerun, rerun all PR validation jobs: results from different attempts cannot be combined.
+
+The common jobs use the same names and order before and after merge. Shared actions handle [project setup](../scripts/release-project/action.yml) and [packaging](../scripts/release-pack/action.yml). Each job has its own status. Combine independent operations only if measurements under identical conditions show a time reduction of more than 20%.
 
 ## Release tooling and permissions
 
@@ -66,6 +74,8 @@ After rollout, update PR #10's branch from `main` only with the owner's permissi
 ## Stable release and recovery
 
 The [stable release workflow](../.github/workflows/release.yml) handles PRs merged directly into `main`. For merge, squash and rebase, use the actual update range on `main`, not a count of PR commits. Direct `push` events and indirectly closed PRs produce no releases. The tag without `v` points directly to the merge result (`merge_commit_sha`), not a later tip. To verify, substitute the required version: `git fetch origin tag 1.1.3`, `git rev-parse refs/tags/1.1.3`. Check the RU/EN notes and all archives in **Assets**.
+
+**Расчёт версии** (version calculation) selects a version without writing it. Packaging applies the version to a temporary copy. After publication is confirmed, **Очистка** (cleanup) independently rechecks the stable release. The summary shows whether the preview, its assets and tag were deleted or why deletion was skipped.
 
 Publications run sequentially. The previous PR's labels at merge time count: editing labels after closing neither cancels nor triggers a release. If the previous release is incomplete, retry it first. Do not publish manually in parallel. Retrying requires no separate branch, repository variables or new merge.
 

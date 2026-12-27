@@ -22,7 +22,10 @@ function model(get?: (path: string) => object | undefined) {
 describe('Неизменный адрес предварительного выпуска', () => {
     test('меняет файлы, описание и тег без замены выпуска и без записи при повторе', async () => {
         const { state, publish } = model();
+        using log = vi.spyOn(console, 'log').mockImplementation(() => {});
         await publish();
+        expect(log).toHaveBeenCalledWith(expect.stringContaining('`1.1.3-dsh-0.4.0` опубликован в GitHub Releases'));
+        expect(log).toHaveBeenCalledWith(expect.stringContaining('загружено в этом запуске: 2, проверено по публичным ссылкам: 2'));
         const first = structuredClone(state.releases[0]);
         expect(first).toMatchObject({
             draft: false,
@@ -34,8 +37,12 @@ describe('Неизменный адрес предварительного вы�
         state.writes = [];
         await publish();
         expect(state.writes).toEqual([]);
+        expect(log).toHaveBeenCalledWith(expect.stringContaining('уже актуален'));
+        expect(log).toHaveBeenCalledWith(expect.stringContaining('загружено в этом запуске: 0, проверено по публичным ссылкам: 2'));
         const updated = new Map(files).set('dsh-logger.tgz', Buffer.from('новый'));
         await publish(next, updated, 'Другие заметки');
+        expect(log).toHaveBeenCalledWith(expect.stringContaining('обновлён в GitHub Releases'));
+        expect(log).toHaveBeenCalledWith(expect.stringContaining('загружено в этом запуске: 1, проверено по публичным ссылкам: 2'));
         expect(state.releases).toHaveLength(1);
         expect(state.releases[0]).toMatchObject({
             id: first?.id,
@@ -60,7 +67,9 @@ describe('Неизменный адрес предварительного вы�
         if (!first) throw new Error();
         state.fail = `POST releases/${first.id}/assets`;
         const updated = new Map(files).set('dsh-core.tgz', Buffer.from('исправлено'));
+        using log = vi.spyOn(console, 'log').mockImplementation(() => {});
         await expect(publish(next, updated)).rejects.toThrow(/503/);
+        expect(log).not.toHaveBeenCalledWith(expect.stringContaining('обновлён'));
         expect(state.releases[0]).toBe(first);
         expect(first.assets.map(asset => asset.name)).toEqual(['dsh-logger.tgz']);
         expect(state.target(tag)).toBe(head);

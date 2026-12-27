@@ -7,6 +7,7 @@ import { fetchMerge, internalPull, type Pull, type RunList } from './pr-descript
 import { currentPreview, type JobResult, type PreviewRun, verifiedJobs } from './preview-run.ts';
 import { putPreview } from './preview-state.ts';
 import { releaseNotes } from './release-notes.ts';
+import { report } from './release-summary.ts';
 import { retireLegacy } from './release-tags.ts';
 import { latestStable, previewTag, previewVersion, releaseType } from './release-version.ts';
 
@@ -20,6 +21,11 @@ export async function publish(
     const number = run.pull_requests?.[0]?.number;
     if (!number || !Number.isSafeInteger(number) || number < 1 || !Number.isSafeInteger(run.id) || !Number.isSafeInteger(run.run_attempt))
         throw new Error('Не подтверждена связь запуска с PR');
+    report(
+        dir === undefined
+            ? `**PR #${number}.** Проверяем состав изменений, метки и результат сборки перед скачиванием архивов для GitHub Releases.`
+            : `**PR #${number}.** Сверяем заметки, версии и содержимое архивов \`.tgz\` перед публикацией предварительного выпуска в GitHub Releases.`
+    );
     const workflow = await api.request<{ id: number }>('actions/workflows/pr-validation.yml');
     if (workflow.id !== run.workflow_id) throw new Error('Неизвестный процесс проверки PR');
     const source = await api.request<Pull>(`pulls/${number}`);
@@ -29,7 +35,11 @@ export async function publish(
     if (tools !== source.base.sha || tools !== run.pull_requests[0]?.base.sha) throw new Error('Изменилась main. Повторите проверку PR');
     const changes = selectChanges(tools, run.head_sha, cwd);
     if (type === 'skip' || !changes.project) {
-        console.log(`Архивы не нужны: ${type === 'skip' ? 'release:skip' : changes.reason}`);
+        report(
+            type === 'skip'
+                ? 'Публикация пропущена: метка `release:skip` запрещает выпуск пакетов.'
+                : `Публикация пропущена. ${changes.reason}`
+        );
         return false;
     }
     if (changes.tooling) throw new Error('Средства выпуска требуют отдельного PR с release:skip');
@@ -75,7 +85,10 @@ export async function publish(
     const pr = await readCurrent();
     checkWorkflowAccess(pr.base.sha, run.head_sha, cwd);
     // До скачивания не загружаем зависимости проверки архивов. После скачивания вновь проверяем тот же запуск.
-    if (dir === undefined) return true;
+    if (dir === undefined) {
+        report(`Проверка PR пройдена. Получим архивы запуска ${run.id}, попытка ${run.run_attempt}.`);
+        return true;
+    }
     const merge = fetchHead(number);
     if (!merge || pr.mergeable !== true || merge !== pr.merge_commit_sha)
         throw new Error('Не подтверждён актуальный состав слияния. Повторите проверку PR');
@@ -84,6 +97,9 @@ export async function publish(
     const version = previewVersion(stable, pr.labels, pr.head.ref);
     const { checkedSourceArchives } = await import('./release-archives.ts');
     const files = await checkedSourceArchives(dir, version, run.head_sha, cwd);
+    report(
+        `Заметки и архивы проверены. Версия: \`${version}\`. Архивов: ${files.size}. После публикации проверим каждую ссылку на скачивание.`
+    );
     const guard = async () => {
         const current = await readCurrent();
         if (
@@ -94,7 +110,10 @@ export async function publish(
         )
             throw new Error('Изменился состав слияния или стабильный выпуск. Повторите проверку PR');
     };
-    const confirmed = await putPreview(api, number, run.head_sha, version, notes, files, guard, previewTag(pr.head.ref));
+    const confirmed = await putPreview(api, number, run.head_sha, version, notes, files, guard, previewTag(pr.head.ref)).catch(error => {
+        report(`Не удалось подтвердить публикацию и доступность архивов. Прежний выпуск \`pr-${number}\` не удаляли.`);
+        throw error;
+    });
     await retireLegacy(api, number, confirmed);
     return true;
 }
@@ -111,7 +130,14 @@ if (import.meta.main) {
         workflow_run,
         preflight ? undefined : join(RUNNER_TEMP, 'archives'),
         number => fetchMerge(number, GH_TOKEN, process.cwd())
-    );
+    ).catch(error => {
+        report(
+            preflight
+                ? 'Не удалось подтвердить условия публикации. Архивы не скачаны.'
+                : 'Задание остановлено. Проверьте последний результат и ошибку в журнале шага.'
+        );
+        throw error;
+    });
     if (preflight) {
         if (!process.env.GITHUB_OUTPUT) throw new Error('Нет выходных данных отбора');
         appendFileSync(process.env.GITHUB_OUTPUT, `publish=${publishable}\n`);

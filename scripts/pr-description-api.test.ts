@@ -4,9 +4,11 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, expect, test, vi } from 'vitest';
 import { currentDescriptionRun, type DescriptionRun, describePull, type Pull, type RunList } from './pr-description.ts';
+import { report } from './release-summary.ts';
 import { createTemporary } from './temporary.ts';
 
 vi.mock('node:timers/promises', () => ({ setTimeout: vi.fn(async () => {}) }));
+vi.mock('./release-summary.ts', () => ({ report: vi.fn() }));
 
 const run: DescriptionRun = {
     id: 700,
@@ -74,6 +76,7 @@ describe('Актуальность доверенной попытки обно�
         'база догнала main',
         'сдвиг head после расчёта'
     ])('%s: без смены checkout, по свежему GET передаёт только body, повтор не пишет', async scenario => {
+        vi.mocked(report).mockClear();
         using tmp = createTemporary('tests');
         const cwd = join(tmp.path, 'origin');
         const trusted = join(tmp.path, 'trusted');
@@ -189,6 +192,11 @@ describe('Актуальность доверенной попытки обно�
             await describePull(env, trusted);
             await describePull(env, trusted);
             expect(writes).toEqual([`edited\n\n<!-- dsh-notes:start -->\n${notes}\n<!-- dsh-notes:end -->`]);
+            expect(report).toHaveBeenNthCalledWith(
+                1,
+                expect.stringMatching(/описании PR #12.*docs\/changes\/.*изменении коммитов или меток.*ручной текст вне блока/)
+            );
+            expect(vi.mocked(report).mock.calls.flat().join('\n')).not.toMatch(/edited|feature\/a#test|exit 1|echo \$HOME/);
             expect(git('-C', trusted, 'rev-parse', 'HEAD')).toBe(base);
             expect(git('-C', trusted, 'status', '--porcelain')).toBe('');
             await expect(describePull({ ...env, GITHUB_EVENT_NAME: 'pull_request' }, trusted)).rejects.toThrow();

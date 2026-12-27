@@ -38,4 +38,5 @@ export async function confirmStable(api: GitHub, plan: StablePlan, id: number, f
     if (assets.length !== fresh.assets.length || (await latestStable(api)) !== (plan.published ? plan.latest : version))
         throw new Error('Изменились архивы или последний стабильный выпуск');
     await checkMain(api, plan.tools);
+    return downloaded.size;
 }

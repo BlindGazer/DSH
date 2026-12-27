@@ -29,6 +29,9 @@ describe('Переход с pr-10 на dsh-0.4.0', () => {
         using links = vi.spyOn(console, 'log').mockImplementation(() => {});
         await replace();
         expect(links).toHaveBeenCalledWith('https://github.com/BlindGazer/DSH/releases/download/dsh-0.4.0/dsh-openai-hub.tgz');
+        expect(links).toHaveBeenCalledWith(expect.stringContaining('проверено по публичным ссылкам: 7'));
+        expect(links).toHaveBeenCalledWith(expect.stringContaining('Удалён предварительный выпуск `pr-10`'));
+        expect(links).toHaveBeenCalledWith('Удалён тег `pr-10`.');
         const deleteOld = `DELETE releases/${old.release.id}`;
         const before = state.requests.slice(0, state.requests.indexOf(deleteOld));
         expect(before.filter(request => request.startsWith('GET /BlindGazer/DSH/releases/download/dsh-0.4.0/'))).toHaveLength(7);
@@ -46,10 +49,13 @@ describe('Переход с pr-10 на dsh-0.4.0', () => {
     });
     test.each(['недоступна', 'устарела'])('при исправном API публичная ссылка %s: прежний адрес остаётся', async reason => {
         const { state, replace, old } = transition();
+        using log = vi.spyOn(console, 'log').mockImplementation(() => {});
         const path = '/BlindGazer/DSH/releases/download/dsh-0.4.0/dsh-openai-hub.tgz';
         if (reason === 'недоступна') state.fail = `GET ${path}`;
         else state.staleLink = path;
         await expect(replace()).rejects.toThrow(/dsh-openai-hub/);
+        expect(log).not.toHaveBeenCalledWith(expect.stringContaining('опубликован'));
+        expect(log).not.toHaveBeenCalledWith(expect.stringContaining('Удалён'));
         expect(state.requests).toContain(`GET ${path}`);
         expect(state.releases).toContain(old.release);
         expect(state.target('pr-10')).toBe('b'.repeat(40));

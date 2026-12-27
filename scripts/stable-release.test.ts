@@ -3,9 +3,11 @@ import { describe, expect, test, vi } from 'vitest';
 import { parse } from 'yaml';
 import { GitHub } from './github-release.ts';
 import * as changes from './pr-changes.ts';
+import * as summary from './release-summary.ts';
 import { closedEvent, mainHistory, planStable } from './stable-release.ts';
 
 const repository = 'example/repo';
+const download = (step: { uses?: string }) => step.uses?.startsWith('actions/download-artifact@');
 const anchor = 'a'.repeat(40),
     before = 'b'.repeat(40),
     after = 'c'.repeat(40);
@@ -39,8 +41,12 @@ describe('Подтверждение прямого слияния перед с
             throw new Error(`Неожиданный запрос ${path}`);
         });
         using select = vi.spyOn(changes, 'selectChanges').mockReturnValue(changes.classifyPaths(Buffer.from(paths)));
+        using report = vi.spyOn(summary, 'report').mockImplementation(() => {});
         if (scenario === 'mixed') await expect(planStable(api, input, after)).rejects.toThrow(/отдельным PR/);
-        else await expect(planStable(api, input, after)).resolves.toBeUndefined();
+        else {
+            await expect(planStable(api, input, after)).resolves.toBeUndefined();
+            expect(report).toHaveBeenCalledWith(expect.stringContaining(scenario === 'skip' ? 'release:skip' : 'документации и скриптов'));
+        }
         expect(select).toHaveBeenCalledWith(before, after, process.cwd());
     });
     test('пропускает push, закрытие, другую базу и не доверяет чужому событию', () => {
@@ -90,34 +96,47 @@ describe('Подтверждение прямого слияния перед с
         expect(workflow.on.push).toBeUndefined();
         expect(workflow.permissions).toEqual({});
         expect(workflow.concurrency).toEqual({ group: 'dsh-stable-release', queue: 'max' });
-        const { plan, verify, publish } = workflow.jobs;
-        expect(Object.keys(workflow.jobs)).toEqual(['plan', 'verify', 'publish']);
+        const { plan, pack, publish, cleanup } = workflow.jobs;
+        expect([plan.name, publish.name, cleanup.name]).toEqual(['Расчёт версии', 'Публикация', 'Очистка']);
         expect(plan.if).toBe('github.event.pull_request.merged == true');
         expect(plan.permissions).toEqual({ contents: 'read', 'pull-requests': 'read' });
         expect(plan.steps[0].with).toEqual({ ref: 'main', 'fetch-depth': 0, 'persist-credentials': false });
         expect(plan.steps.at(-1).run).toBe('node scripts/stable.ts plan');
-        expect(verify.uses).toBe('./.github/workflows/build-packages.yml');
-        expect(verify.permissions).toEqual({ contents: 'read' });
-        expect(verify.needs).toBe('plan');
-        expect(verify.if).toBe("needs.plan.outputs.published == 'false'");
-        expect(verify.with).toEqual({
+        expect(plan.outputs.release_id).toBe(`\${{ steps.plan.outputs.release_id }}`);
+        expect(pack.permissions).toEqual({ contents: 'read' });
+        expect(pack.needs).toEqual(['plan', 'analysis', 'build', 'tests', 'packages']);
+        expect(pack.if).toBe("needs.plan.outputs.published == 'false'");
+        expect(pack.steps.at(-1).with).toEqual({
             sha: `\${{ needs.plan.outputs.sha }}`,
-            tools: `\${{ needs.plan.outputs.tools }}`,
             version: `\${{ needs.plan.outputs.version }}`,
-            publish: true
+            artifact: `\${{ needs.build.outputs.artifact }}`
         });
-        expect(publish.needs).toEqual(['plan', 'verify']);
-        expect(publish.if).toContain("needs.plan.result == 'success'");
-        expect(publish.if).toContain("needs.plan.outputs.published == 'true' && needs.verify.result == 'skipped'");
-        expect(publish.if).toContain("needs.plan.outputs.published == 'false' && needs.verify.result == 'success'");
-        expect(publish.permissions).toEqual({ contents: 'write', 'pull-requests': 'read' });
-        expect(publish.concurrency).toEqual({ group: 'dsh-releases', queue: 'max' });
-        expect(publish.steps[0]).toEqual(plan.steps[0]);
-        expect(publish.steps[1].run).toContain('git rev-parse HEAD');
-        expect(publish.env.TOOLS).toBe(verify.with.tools);
+        expect(publish.needs).toEqual(['plan', 'pack']);
+        expect(publish.if).toContain("needs.plan.outputs.published == 'false' && needs.pack.result == 'success'");
+        expect(publish.outputs.release_id).toBe(`\${{ steps.publish.outputs.release_id }}`);
+        expect(cleanup.needs).toEqual(['plan', 'pack', 'publish']);
+        expect(cleanup.if).toContain("!cancelled() && needs.plan.result == 'success'");
+        expect(cleanup.if).toContain(
+            "needs.plan.outputs.published == 'true' && needs.pack.result == 'skipped' && needs.publish.result == 'skipped'"
+        );
+        expect(cleanup.if).toContain(
+            "needs.plan.outputs.published == 'false' && needs.pack.result == 'success' && needs.publish.result == 'success'"
+        );
+        for (const job of [publish, cleanup]) {
+            expect(job.permissions).toEqual({ contents: 'write', 'pull-requests': 'read' });
+            expect(job.concurrency).toEqual({ group: 'dsh-releases', queue: 'max' });
+            expect(job.steps[0]).toEqual(plan.steps[0]);
+            expect(job.steps[1].run).toContain('git rev-parse HEAD');
+            expect(job.env).toEqual({
+                TOOLS: `\${{ needs.plan.outputs.tools }}`,
+                VERSION: `\${{ needs.plan.outputs.version }}`,
+                MERGE_SHA: `\${{ needs.plan.outputs.sha }}`
+            });
+        }
         expect(publish.steps.at(-1).run).toBe('node scripts/stable.ts publish');
-        const download = publish.steps.find((step: { uses?: string }) => step.uses?.startsWith('actions/download-artifact@'));
-        expect(download.with.name).toBe(`\${{ needs.verify.outputs.artifact }}`);
-        expect(download.if).toBe(verify.if);
+        expect(cleanup.steps.at(-1).run).toBe('node scripts/stable.ts cleanup');
+        expect(cleanup.steps.at(-1).env.RELEASE_ID).toContain('needs.plan.outputs.release_id || needs.publish.outputs.release_id');
+        expect(publish.steps.find(download).with.name).toBe(`\${{ needs.pack.outputs.artifact }}`);
+        expect(cleanup.steps.some(download)).toBe(false);
     });
 });

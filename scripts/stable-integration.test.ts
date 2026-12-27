@@ -3,9 +3,10 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { create } from 'tar';
-import { assert, describe, expect, test } from 'vitest';
+import { assert, describe, expect, test, vi } from 'vitest';
 import { GitHub, type Release } from './github-release.ts';
-import { publishStable } from './stable.ts';
+import * as summary from './release-summary.ts';
+import { runStable } from './stable.ts';
 import { type MergeEvent, planStable } from './stable-release.ts';
 import { createTemporary } from './temporary.ts';
 
@@ -67,7 +68,7 @@ function history(cwd: string, method: string) {
 }
 
 async function pack(cwd: string, version: string, empty = false) {
-    const dir = join(cwd, version);
+    const dir = join(cwd, version, 'stable-archives');
     mkdirSync(dir, { recursive: true });
     const pkg = join(cwd, 'pack');
     mkdirSync(join(pkg, 'lib'), { recursive: true });
@@ -194,15 +195,82 @@ function model(cwd: string, strategy = 'merge') {
         throw new Error(`Неожиданный запрос ${method} ${path}`);
     });
     const plan = (event = first, stage: 'plan' | 'publish' = 'publish') => planStable(api, event, second, cwd, stage);
-    const run = async (event = first) => {
-        const result = await plan(event);
-        assert(result);
-        await publishStable(api, result, result.published ? 'must-not-read' : join(cwd, result.version), cwd);
+    const start = async (event = first) => {
+        const output = join(cwd, 'outputs');
+        const read = () =>
+            Object.fromEntries(
+                readFileSync(output, 'utf8')
+                    .trim()
+                    .split('\n')
+                    .map(line => line.split('='))
+            );
+        writeFileSync(output, '');
+        await runStable(api, event, 'plan', { GITHUB_OUTPUT: output }, cwd);
+        const result = read();
+        assert(result.version);
+        const target = { TOOLS: result.tools, VERSION: result.version, MERGE_SHA: result.sha, RELEASE_ID: result.release_id };
+        if (result.published === 'true') return target;
+        writeFileSync(output, '');
+        await runStable(api, event, 'publish', { ...target, GITHUB_OUTPUT: output, RUNNER_TEMP: join(cwd, result.version) }, cwd);
+        return { ...target, RELEASE_ID: read().release_id };
     };
-    return { first, next, git, before, after, second, state, tags, releases, bytes, writes, activity, events, pulls, plan, run };
+    const finish = (target: NodeJS.ProcessEnv, event = first) => runStable(api, event, 'cleanup', target, cwd);
+    const run = async (event = first) => finish(await start(event), event);
+    return {
+        first,
+        next,
+        git,
+        before,
+        after,
+        second,
+        state,
+        tags,
+        releases,
+        bytes,
+        writes,
+        activity,
+        events,
+        pulls,
+        plan,
+        start,
+        finish,
+        run
+    };
 }
 
 describe('Стабильный выпуск по фактическим данным GitHub', () => {
+    test('раздельные задания сверяют выпуск перед очисткой, повтор не запускает публикацию', async () => {
+        using tmp = createTemporary('tests');
+        using report = vi.spyOn(summary, 'report').mockImplementation(() => {});
+        const { state, releases, after, second, writes, start, finish, run } = model(tmp.path);
+        await pack(tmp.path, '1.1.3');
+        const target = await start();
+        expect(target).toEqual({ TOOLS: second, MERGE_SHA: after, VERSION: '1.1.3', RELEASE_ID: '55' });
+        expect(report).toHaveBeenCalledWith(expect.stringContaining('выбрана версия `1.1.3`'));
+        expect(report).toHaveBeenCalledWith(expect.stringContaining('При сбое обязательной проверки публикация и очистка не запускаются'));
+        expect(report).toHaveBeenCalledWith(expect.stringContaining('Архивов по проверенным ссылкам: 2'));
+        expect(state.cleanups).toBe(0);
+        writes.length = 0;
+        const [release] = releases;
+        assert(release);
+        release.id = 56;
+        await expect(finish(target)).rejects.toThrow(/изменилось/);
+        release.id = 55;
+        await expect(finish({ ...target, RELEASE_ID: '' })).rejects.toThrow(/очистки/);
+        await expect(finish({ ...target, TOOLS: after })).rejects.toThrow(/изменилось/);
+        state.failure = 'download';
+        await expect(finish(target)).rejects.toThrow(/503/);
+        expect(state.cleanups).toBe(0);
+        state.failure = '';
+        report.mockClear();
+        await run();
+        expect(report).toHaveBeenCalledWith(expect.stringContaining('уже опубликована'));
+        expect(report).toHaveBeenCalledWith(expect.stringContaining('доступность всех архивов (2)'));
+        expect(report).not.toHaveBeenCalledWith(expect.stringContaining('публикуем архивы'));
+        expect(state.cleanups).toBeGreaterThan(0);
+        expect(writes).toEqual([]);
+    }, 45000);
+
     test.each(['merge', 'squash', 'rebase'])(
         '%s: один прямой тег, неизменные ветки и точные границы заметок',
         async strategy => {

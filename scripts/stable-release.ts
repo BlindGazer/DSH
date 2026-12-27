@@ -3,6 +3,7 @@ import { checkWorkflowAccess, type GitHub } from './github-release.ts';
 import { selectChanges } from './pr-changes.ts';
 import { type Activity, directOwner, historyPath } from './release-history.ts';
 import { releaseNotes } from './release-notes.ts';
+import { report } from './release-summary.ts';
 import { type Label, latestStable, nextVersion, releaseType } from './release-version.ts';
 import { releaseState, verifyTarget } from './stable-tag.ts';
 
@@ -157,13 +158,15 @@ export async function planStable(
     const [merge] = await mainHistory(api, tools, event.after);
     if (!merge || merge.after !== event.after) throw new Error('Нет результата слияния в main');
     if ((await directOwner(api, merge)) !== event.number) {
-        console.log('Прямой push или косвенное закрытие PR: нет выпуска');
+        report('Выпуск пропущен: прямой push или косвенное закрытие PR.');
         return;
     }
     const { before, after } = merge;
     const changes = selectChanges(before, after, cwd);
     if (type === 'skip' || !changes.project) {
-        console.log(`Стабильная сборка не нужна: ${type === 'skip' ? 'release:skip' : changes.reason}`);
+        report(
+            type === 'skip' ? 'Сборка и выпуск пропущены: при слиянии была метка `release:skip`.' : `Выпуск пропущен. ${changes.reason}`
+        );
         return;
     }
     if (changes.tooling) throw new Error('Изменения средств выпуска должны идти отдельным PR с release:skip');

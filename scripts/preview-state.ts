@@ -1,5 +1,6 @@
 import { type GitHub, type Release, sameAssets } from './github-release.ts';
 import { checkBodyLength } from './release-notes.ts';
+import { report } from './release-summary.ts';
 import { previewTag, stableVersion } from './release-version.ts';
 import { withAssets } from './stable-draft.ts';
 
@@ -53,20 +54,32 @@ async function owned(api: GitHub, number: number, tag: string) {
 }
 
 export async function removePreview(api: GitHub, number: number, obsolete: () => Promise<boolean>, tag: string) {
-    if (!(await obsolete())) return;
-    const initial = await owned(api, number, tag);
-    if (!initial) return;
-    const latest = await owned(api, number, tag);
-    if (latest?.oid !== initial.oid || latest.release?.id !== initial.release?.id) throw new Error(`Изменился владелец ${tag}`);
-    if (!(await obsolete())) return;
-    if (initial.release) {
-        await api.request(`releases/${initial.release.id}`, 'DELETE');
-        const current = await owned(api, number, tag);
-        if (!current) return;
-        if (current.release || current.oid !== initial.oid) throw new Error(`После удаления выпуска изменился владелец ${tag}`);
-        if (!(await obsolete())) return;
+    owner(number, tag);
+    const changed = () => report(`Очистка \`${tag}\` остановлена: состояние PR изменилось.`);
+    try {
+        if (!(await obsolete())) return changed();
+        const initial = await owned(api, number, tag);
+        if (!initial) return report(`Выпуск и тег \`${tag}\` отсутствуют. Удалять нечего.`);
+        const attachments = initial.release ? await withAssets(api, initial.release) : undefined;
+        const latest = await owned(api, number, tag);
+        if (latest?.oid !== initial.oid || latest.release?.id !== initial.release?.id) throw new Error(`Изменился владелец ${tag}`);
+        if (!(await obsolete())) return changed();
+        if (attachments) {
+            await api.request(`releases/${attachments.id}`, 'DELETE');
+            report(
+                `Удалён ${attachments.draft ? 'черновик' : 'предварительный выпуск'} \`${tag}\` в GitHub Releases. Вложений удалено вместе с ним: ${attachments.assets.length}.`
+            );
+            const current = await owned(api, number, tag);
+            if (!current) return report(`Тег \`${tag}\` уже отсутствует.`);
+            if (current.release || current.oid !== initial.oid) throw new Error(`После удаления выпуска изменился владелец ${tag}`);
+            if (!(await obsolete())) return changed();
+        } else report(`Выпуск \`${tag}\` отсутствует. Остался только тег.`);
+        await api.request(`git/refs/tags/${tag}`, 'DELETE');
+        report(`Удалён тег \`${tag}\`.`);
+    } catch (error) {
+        report(`Не удалось завершить очистку \`${tag}\`. Подробности ошибки приведены в журнале шага.`);
+        throw error;
     }
-    await api.request(`git/refs/tags/${tag}`, 'DELETE');
 }
 
 export async function putPreview(
@@ -132,6 +145,7 @@ export async function putPreview(
     const before = await withAssets(api, await current(target.oid));
     if (before.assets.some(asset => !files.has(asset.name))) throw new Error(`Посторонний файл в выпуске ${tag}`);
     // Замена файлов не атомарна. При повторе оставляем успешно заменённые и восстанавливаем отсутствующие.
+    let uploaded = 0;
     for (const [name, bytes] of files) {
         const asset = before.assets.find(item => item.name === name);
         if (asset && (await sameAssets(api, { ...before, assets: [asset] }, new Map([[name, bytes]])))) continue;
@@ -139,6 +153,7 @@ export async function putPreview(
         await guard();
         if (asset) await api.request(`releases/assets/${asset.id}`, 'DELETE');
         await api.request(`releases/${release.id}/assets?name=${encodeURIComponent(name)}`, 'POST', bytes);
+        uploaded++;
     }
     const ready = await withAssets(api, await current(target.oid));
     if (!(await sameAssets(api, ready, files))) throw new Error(`Не подтверждены архивы ${tag}`);
@@ -152,7 +167,8 @@ export async function putPreview(
         oid = sha;
     }
     const updated = await current(oid);
-    if (updated.draft || updated.name !== version || updated.body !== body) {
+    const edit = updated.draft || updated.name !== version || updated.body !== body;
+    if (edit) {
         await guard();
         await api.request(`releases/${release.id}`, 'PATCH', { name: version, body, draft: false, prerelease: true, make_latest: 'false' });
     }
@@ -167,7 +183,13 @@ export async function putPreview(
         links.push(await api.verifyDownload(tag, asset.name, bytes));
     }
     await guard();
-    for (const link of links) console.log(link);
+    const result =
+        !target.release || target.release.draft ? 'опубликован' : edit || uploaded || target.head !== head ? 'обновлён' : 'уже актуален';
+    report(
+        `Предварительный выпуск \`${version}\` ${result} в GitHub Releases. Тег \`${tag}\` указывает на коммит \`${head.slice(0, 12)}\`.`
+    );
+    report(`Архивы \`.tgz\` - загружено в этом запуске: ${uploaded}, проверено по публичным ссылкам: ${links.length}.`);
+    for (const link of links) report(link);
     // Старый адрес можно удалить, только пока доступны те же выпуск, тег и проверенные файлы.
     return async () => {
         const live = await withAssets(api, await current(oid), published.assets);

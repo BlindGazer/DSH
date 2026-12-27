@@ -17,25 +17,33 @@ export interface JobResult {
     run_id: number;
     run_attempt: number;
     head_sha: string;
+    steps?: { name: string; conclusion: string | null }[];
 }
 
 // Успех запуска с пропущенной сборкой недостаточен. Полный повтор обязателен после частичного перезапуска.
-export function verifiedJobs(run: PreviewRun, pr: Pull, jobs: JobResult[]): boolean {
-    const stages = [
-        'Проверка заметок и версий',
-        'Анализ исходников',
-        'Сборка и тестирование',
-        `Упаковка проверенных пакетов [${labelDigest(pr.labels)}] [${pr.base.sha}]`
-    ];
+export function verifiedJobs(
+    run: Pick<PreviewRun, 'id' | 'run_attempt' | 'head_sha'>,
+    pr: { labels: Pull['labels']; base: { sha: string } },
+    jobs: JobResult[]
+): boolean {
+    const stages = ['Проверка изменений', 'Статические проверки', 'Сборка', 'Тесты', 'Проверка пакетов', 'Упаковка'];
     return stages.every(stage => {
-        const matching = jobs.filter(job => job.name === stage || job.name === `Проверка коммита PR / ${stage}`);
+        const matching = jobs.filter(job => job.name === stage);
         const [job] = matching;
+        if (
+            matching.length !== 1 ||
+            job?.conclusion !== 'success' ||
+            job.run_id !== run.id ||
+            job.run_attempt !== run.run_attempt ||
+            job.head_sha !== run.head_sha
+        )
+            return false;
+        if (stage !== 'Упаковка') return true;
+        const checks = job.steps?.filter(step => step.name.startsWith('Сверить базу '));
         return (
-            matching.length === 1 &&
-            job?.conclusion === 'success' &&
-            job.run_id === run.id &&
-            job.run_attempt === run.run_attempt &&
-            job.head_sha === run.head_sha
+            checks?.length === 1 &&
+            checks[0]?.conclusion === 'success' &&
+            checks[0].name === `Сверить базу [${labelDigest(pr.labels)}] [${pr.base.sha}]`
         );
     });
 }

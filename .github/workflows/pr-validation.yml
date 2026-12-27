@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   metadata:
-    name: Проверка заметок и версий
+    name: Проверка изменений
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     outputs:
@@ -24,6 +24,9 @@ jobs:
       BASE_SHA: ${{ github.event.pull_request.base.sha }}
       HEAD_SHA: ${{ github.event.pull_request.head.sha }}
     steps:
+      - name: Когда нужна сборка
+        run: |
+          echo 'Сравниваем все файлы с общей базой, проверяем метки и заметки. Если изменились только документация или скрипты, сборки и тестов не будет. Для изменений проекта сверяем версии пакетов. Метка release:skip отключает публикацию, но не проверки проекта.' | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Получить предлагаемое слияние с полной историей
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -90,22 +93,158 @@ jobs:
             node scripts/release-version.ts latest
           fi
 
-  verify:
-    name: Проверка коммита PR
-    if: >-
+      - name: Результат проверки изменений
+        if: always()
+        env:
+          STATUS: ${{ job.status }}
+          PROJECT: ${{ steps.changes.outputs.project }}
+          TYPE: ${{ steps.release.outputs.type }}
+          PUBLISH: ${{ steps.previous.outputs.publish }}
+        run: |
+          if [[ "$STATUS" != success ]]; then
+            echo 'Проверка не завершена успешно. Публикация запрещена. Подробности в журнале задания.'
+          elif [[ "$PROJECT" == false ]]; then
+            echo 'Изменений проекта нет. Статические проверки, сборка, тесты, проверка пакетов и публикация пропущены.'
+          elif [[ "$TYPE" == skip ]]; then
+            echo 'Проект изменён. Все проверки и сборка нужны, упаковка и публикация отключены меткой release:skip.'
+          elif [[ "$PUBLISH" == true ]]; then
+            echo 'Проект изменён. Упаковка разрешена только после успешной сборки и всех проверок.'
+          else
+            echo 'Проект изменён. Сборка и проверки нужны, но для этой ветки предварительного выпуска нет.'
+          fi | tee -a "$GITHUB_STEP_SUMMARY"
+          if [[ "$PROJECT" != false ]]; then
+            echo 'Тесты и проверка пакетов ждут успешной сборки. При сбое обязательной проверки упаковка и публикация не запускаются.' | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
+  analysis:
+    name: Статические проверки
+    if: &check >-
       !cancelled() && github.event_name == 'pull_request' &&
       needs.metadata.outputs.project != 'false'
     needs: metadata
-    uses: ./.github/workflows/build-packages.yml
-    with:
-      sha: ${{ github.event.pull_request.head.sha }}
-      tools: ${{ github.event.pull_request.base.sha }}
-      publish: ${{ needs.metadata.result == 'success' && needs.metadata.outputs.publish == 'true' }}
-      stable: ${{ needs.metadata.outputs.stable }}
-      labels: ${{ needs.metadata.outputs.labels }}
+    runs-on: ubuntu-latest
+    steps:
+      - &tools
+        name: Получить инструменты из основной ветки
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: tools
+          sparse-checkout: scripts/release-project
+          persist-credentials: false
+      - &prepare
+        name: Подготовить проект
+        uses: ./tools/scripts/release-project
+        with:
+          sha: ${{ github.event.pull_request.head.sha }}
+          tools: ${{ github.event.pull_request.base.sha }}
+      - name: Проверить кодировки и расширения файлов
+        working-directory: project
+        run: node scripts/check.ts --source-only
+      - name: Проверить типы TypeScript без генерации файлов
+        working-directory: project
+        run: pnpm typecheck
+      - name: Проверить ошибки, стиль и форматирование с Oxlint и Biome
+        working-directory: project
+        run: pnpm lint
+      - name: Проверить повторное включение кода и внешние зависимости
+        working-directory: project
+        run: pnpm verify:code-sharing
+      - name: Результат статических проверок
+        if: always()
+        run: |
+          echo 'Ищем ошибки в исходниках без запуска пакетов. Проверяем кодировки, расширения файлов, типы TypeScript без генерации файлов, стиль и ошибки (Oxlint, Biome), дублирование кода и внешние зависимости. Статус: ${{ job.status }}.' | tee -a "$GITHUB_STEP_SUMMARY"
+
+  build:
+    name: Сборка
+    if: *check
+    needs: metadata
+    runs-on: ubuntu-latest
+    outputs:
+      artifact: lib-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - *tools
+      - *prepare
+      - name: Собрать пакеты
+        working-directory: project
+        run: pnpm build
+      - name: Исключить передачу служебных файлов и ссылок
+        working-directory: project
+        run: node ../tools/scripts/release-project/check-output.ts
+      - name: Передать сборку для проверок
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lib-${{ github.run_id }}-${{ github.run_attempt }}
+          path: project/packages/*/lib/**
+          include-hidden-files: true
+          if-no-files-found: error
+
+  tests:
+    name: Тесты
+    needs: build
+    if: &built "!cancelled() && needs.build.result == 'success'"
+    runs-on: ubuntu-latest
+    steps:
+      - *tools
+      - &restore
+        name: Подготовить проект и получить сборку
+        uses: ./tools/scripts/release-project
+        with:
+          sha: ${{ github.event.pull_request.head.sha }}
+          tools: ${{ github.event.pull_request.base.sha }}
+          artifact: ${{ needs.build.outputs.artifact }}
+      - name: Выполнить тесты
+        working-directory: project
+        run: pnpm test
+
+  packages:
+    name: Проверка пакетов
+    needs: build
+    if: *built
+    runs-on: ubuntu-latest
+    steps:
+      - *tools
+      - *restore
+      - name: Проверить точки входа и зависимости
+        working-directory: project
+        run: pnpm -r run verify
+      - name: Проверить удаление неиспользуемого кода
+        working-directory: project
+        run: pnpm verify:tree-shaking
+      - name: Сверить файлы сборки и состав npm-пакетов
+        working-directory: project
+        run: node scripts/verify-release-content.ts
+      - name: Результат проверки пакетов
+        if: always()
+        run: |
+          echo 'Проверяем точки входа, зависимости, удаление неиспользуемого кода (tree-shaking) и набор файлов, чтобы пакет загружался без лишнего кода и служебных файлов. Статус: ${{ job.status }}.' | tee -a "$GITHUB_STEP_SUMMARY"
+
+  pack:
+    name: Упаковка
+    needs: [metadata, analysis, build, tests, packages]
+    if: needs.metadata.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Получить инструменты упаковки из main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      # Издатель сверяет снимок меток и базу именно по этому успешному шагу.
+      - name: Сверить базу [${{ needs.metadata.outputs.labels }}] [${{ github.event.pull_request.base.sha }}]
+        env:
+          TOOLS: ${{ github.event.pull_request.base.sha }}
+        run: test "$(git rev-parse HEAD)" = "$TOOLS"
+      - name: Собрать архивы для публикации
+        uses: ./scripts/release-pack
+        with:
+          sha: ${{ github.event.pull_request.head.sha }}
+          artifact: ${{ needs.build.outputs.artifact }}
+          stable: ${{ needs.metadata.outputs.stable }}
 
   description:
-    name: Обновление описания внутреннего PR
+    name: Обновление описания
     if: >-
       github.event_name == 'pull_request_target' &&
       github.event.pull_request.head.repo.full_name == github.repository

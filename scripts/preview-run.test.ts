@@ -33,13 +33,10 @@ const run = {
     pull_requests: [pr],
     created_at: '2026-01-01T00:00:00Z'
 };
-const jobs = [
-    'Проверка заметок и версий',
-    'Анализ исходников',
-    'Сборка и тестирование',
-    `Упаковка проверенных пакетов [${labelDigest(pr.labels)}] [${base.sha}]`
-].map((name, i) => ({
-    name: i ? `Проверка коммита PR / ${name}` : name,
+const check = { name: `Сверить базу [${labelDigest(pr.labels)}] [${base.sha}]`, conclusion: 'success' };
+const jobs = ['Проверка изменений', 'Статические проверки', 'Сборка', 'Тесты', 'Проверка пакетов', 'Упаковка'].map(name => ({
+    name,
+    steps: name === 'Упаковка' ? [check] : [],
     conclusion: 'success',
     run_id: 12,
     run_attempt: 2,
@@ -47,6 +44,36 @@ const jobs = [
 }));
 
 describe('Владелец и актуальность сборки', () => {
+    test('каждое задание уникально, а метки и база проверены только в шаге упаковки', () => {
+        for (const job of jobs) {
+            expect(
+                verifiedJobs(
+                    run,
+                    pr,
+                    jobs.filter(row => row !== job)
+                )
+            ).toBe(false);
+            expect(verifiedJobs(run, pr, [...jobs, job])).toBe(false);
+        }
+        for (const steps of [
+            undefined,
+            [],
+            [check, check],
+            [check, { ...check, name: 'Сверить базу [другая]' }],
+            [{ ...check, conclusion: 'skipped' }],
+            [{ ...check, name: `${check.name} ещё` }]
+        ]) {
+            expect(
+                verifiedJobs(
+                    run,
+                    pr,
+                    jobs.map(({ steps: original, ...row }) =>
+                        row.name === 'Упаковка' ? (steps ? { ...row, steps } : row) : { ...row, steps: [...original, check] }
+                    )
+                )
+            ).toBe(false);
+        }
+    });
     test('требует всю проверку именно этой попытки и снимка меток', () => {
         expect(verifiedJobs(run, pr, jobs)).toBe(true);
         for (const job of jobs)
@@ -90,10 +117,10 @@ describe('Владелец и актуальность сборки', () => {
         ).toBe(false);
     });
     test('после смены базы с тем же head требует новой проверки и не доверяет старой упаковке', async () => {
-        const check = (pull: typeof pr) =>
+        const current = (pull: typeof pr) =>
             currentPreview(repository, run, run, pull, async () => ({ total_count: 1, workflow_runs: [run] }));
         const shifted = { ...pr, base: { ...base, sha: 'e'.repeat(40) } };
-        expect(await check(shifted)).toBe(false);
+        expect(await current(shifted)).toBe(false);
         expect(verifiedJobs(run, shifted, jobs)).toBe(false);
         for (const pull of [
             { ...pr, base: { ...base, ref: 'other' } },
@@ -101,13 +128,13 @@ describe('Владелец и актуальность сборки', () => {
             { ...pr, head: { ...head, sha: base.sha } },
             { ...pr, head: { ...head, repo: { ...repo, full_name: 'fork/repo' } } }
         ])
-            expect(await check(pull)).toBe(false);
+            expect(await current(pull)).toBe(false);
     });
     test('более новый запуск того же PR исключает старый даже после повторного открытия или смены метки без смены SHA', async () => {
         const next = { ...run, id: 13, run_number: 31, status: 'queued' };
-        const check = (other: typeof run) =>
+        const isCurrent = (other: typeof run) =>
             currentPreview(repository, run, run, pr, async () => ({ total_count: 2, workflow_runs: [other, run] }));
-        expect(await check(next)).toBe(false);
-        expect(await check({ ...next, display_title: 'PR #43: pull_request', pull_requests: [{ ...pr, number: 43 }] })).toBe(true);
+        expect(await isCurrent(next)).toBe(false);
+        expect(await isCurrent({ ...next, display_title: 'PR #43: pull_request', pull_requests: [{ ...pr, number: 43 }] })).toBe(true);
     });
 });
