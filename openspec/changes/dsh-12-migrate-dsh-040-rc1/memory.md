@@ -13,6 +13,7 @@
 - **Decision:** No release automation edits here. Confirm integration of origin/main and the support floor separately. Commit each verified task locally with its checklist and memory update. Ask before push, merge or publication.
 
 ## 3. Progress and Completed Tasks
+- `[x] 5.3`: Product 8578ce6: Real Desktop Host presets, controlled local adapter. Chat: no four tools or hints. Standard: all four, one active instruction during and after a same-step retry with cwd change and controlled message replacement. Linked read succeeded, write blocked, contents preserved.
 - `[x] 5.2`: Product 8578ce6: 12/12 real Desktop Host scenarios (five separate plus combined, clean and migrated) passed without exemptions. Six rc.5 restorations, six files each. Separate real permission run denied write, edit and apply_patch while allowing read and a project write before and after restart. See verification.md.
 - `[x] 5.4`: 606 focused tests passed. Four scenarios repeated after the full build: each provider assigned alone, with Logger and without. One loopback CONNECT refused (407), no direct fallback, one other synthetic SSE stream completed; no proxy or account secrets or prompt markers in JSONL.
 - `[x] 2.7`: Workspace 234/234; both themes in jsdom, cancellation, access loss, disabled enforcement, changed resources, preserved metadata and guarded write/edit/apply_patch. Live isolated Desktop rc.1 Host: changed a native folder flag, stale save 409, reopened from another session after restart, read allowed, write denied, project write allowed, restored six files. Updated RU/EN. pnpm fix also normalized two target sources and the recovery test.
@@ -39,7 +40,6 @@
 - **Open Tasks:**
   - `[ ] 1.0`: integrate separate DSH-11 after approval and verify the PR #10 preview.
   - `[ ] 5.1`: project checks.
-  - `[ ] 5.3`: Chat and Standard.
   - `[ ] 5.5`: final independent review and release notes.
   - `[ ] 6.1-6.4`: optional settings work and checks.
   - `[ ] 7.1`: update all package versions from origin/main last, even if UI work is deferred.
