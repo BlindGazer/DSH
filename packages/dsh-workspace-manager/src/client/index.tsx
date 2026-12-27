@@ -22,11 +22,6 @@ import type { WorkspaceManagerClientContext } from './models/WorkspaceManagerCli
 export * from './features/manage-workspaces/components/SettingsSection.tsx';
 export * from './features/manage-workspaces/services/addirApi.ts';
 
-function workspacePathKey(path: string): string {
-    if (/^(?:[A-Za-z]:[\\/]|\\\\)/.test(path)) return path.replaceAll('\\', '/').replace(/\/+$/, '');
-    return path.replace(/\/+$/, '');
-}
-
 const vscodeIconKey = '@kalex/dsh-workspace-manager.vscode';
 
 export const inject = ['slots', 'locale', 'theme', 'workspaces', 'uiWorkspace', 'sessions', 'contextMenus', 'remoteAccess'];
@@ -149,22 +144,7 @@ export function apply(context: WorkspaceManagerClientContext): void {
                     deleteRequest.set({
                         target,
                         repository,
-                        onDeleted: async (gitWarnings, checkoutPath) => {
-                            const warnings = gitWarnings.map<CopyKey>(code =>
-                                code === 'mergeCleanupFailed' ? 'worktreeMergeCleanupFailed' : 'worktreeBranchDeleteFailed'
-                            );
-                            try {
-                                const path = workspacePathKey(checkoutPath);
-                                const selected = context.workspaces.list
-                                    .getSnapshot()
-                                    .items.find(item => workspacePathKey(item.path) === path);
-                                if (selected && selected.workspaceId !== target.workspaceId && path !== workspacePathKey(target.path)) {
-                                    await context.workspaces.delete(selected.workspaceId);
-                                }
-                            } catch (error) {
-                                console.error('[workspace-manager] Workspace removal failed', error);
-                                warnings.push('worktreeWorkspaceDeleteFailed');
-                            }
+                        onDeleted: warnings => {
                             deleteWarnings.set(warnings);
                             deleteRequest.set(undefined);
                         }

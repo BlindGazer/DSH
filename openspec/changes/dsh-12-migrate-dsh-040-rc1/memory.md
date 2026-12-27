@@ -13,6 +13,7 @@
 - **Decision:** No release automation edits here. Confirm integration of origin/main and the support floor separately. Commit each verified task locally with its checklist and memory update. Ask before push, merge or publication.
 
 ## 3. Progress and Completed Tasks
+- `[x] 2.5`: 180 combined tests passed including real Git cases with unique, absent, conflicting, nested, changed and unavailable owners. Confirmed retention before mutation, partial-result warnings after Git and no client-side path deletion. RU/EN updated; Git and the registry are not one transaction.
 - `[x] 2.4`: 180 mixed tests and a targeted rerun passed. Checked shared main paths, unowned sessions, temporary links, live cwd, role changes and saved restrictions. Real Cordis returned distinct wrappers per get; retaining one scoped registry fixed migration. Repeated clean, rc.5 and permission runs in isolated Desktop rc.1 Host: 3/3, with restart, actual read, blocked write and restored files.
 - `[x] 2.3`: 107 tests passed including 11 migration cases. Preserved metadata, restrictions and empty lists across restart. Ambiguous, missing and unavailable owners remain unresolved until confirmation. Tested corrupted files, interrupted rename, locking, stale concurrent writes, exact owner routes and rejected path-only requests. Server bundle and Workspace type checks passed.
 - `[x] 4.3`: 341 Hub tests and bundle verification passed, repeated 3 controlled streaming tests: high reached POST, off rejected before dispatch, limits 64000/4096 and explicit 2048 passed separately. One physical pi-ai 1.11.0. No live provider contacted.
@@ -34,7 +35,6 @@
 - **Status:** in-progress
 - **Open Tasks:**
   - `[ ] 1.0`: integrate separate DSH-11 after approval and verify the PR #10 preview.
-  - `[ ] 2.5`: verified worktree removal.
   - `[ ] 2.7`: permissions and write protection.
   - `[ ] 5.1`: project checks.
   - `[ ] 5.2`: fresh and migrated profiles.

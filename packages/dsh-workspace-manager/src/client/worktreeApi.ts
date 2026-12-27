@@ -89,7 +89,7 @@ interface DeleteWorktreeRequest {
 }
 
 function isDeletionWarning(value: Json): value is WorktreeDeletionWarning {
-    return value === 'branchDeleteFailed' || value === 'mergeCleanupFailed';
+    return value === 'branchDeleteFailed' || value === 'mergeCleanupFailed' || value === 'workspaceDeleteFailed';
 }
 
 export async function deleteWorktree(workspaceId: string, input: DeleteWorktreeRequest): Promise<readonly WorktreeDeletionWarning[]> {

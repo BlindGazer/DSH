@@ -33,7 +33,7 @@ function setup() {
         },
         slots: { inject: (_name, install) => install(), register: vi.fn(() => () => undefined) },
         locale,
-        workspaces: { list, create: vi.fn(), delete: vi.fn() },
+        workspaces: { list, create: vi.fn() },
         uiWorkspace: { openSession: vi.fn() },
         sessions: { create: vi.fn() },
         remoteAccess: { source, whenAccess },

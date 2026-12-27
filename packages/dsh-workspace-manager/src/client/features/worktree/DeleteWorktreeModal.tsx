@@ -1,6 +1,6 @@
 import { Button, Checkbox, Modal, Notification, Spinner, ThemedSelect } from '@kalex/dsh-core';
 import { useId } from 'react';
-import type { Translate } from '../../../shared/constants/localizations/WorkspaceManagerLocalization.ts';
+import type { CopyKey, Translate } from '../../../shared/constants/localizations/WorkspaceManagerLocalization.ts';
 import type { WorktreeInspection } from '../../../shared/models/Worktree.ts';
 import type { WorkspaceEditTarget } from '../manage-workspaces/models/WorkspaceEditTarget.ts';
 import { useDeleteWorktree } from './hooks/useDeleteWorktree.ts';
@@ -12,7 +12,7 @@ export interface DeleteWorktreeModalProps {
     readonly repository: WorktreeInspection;
     readonly t: Translate;
     readonly onClose: () => void;
-    readonly onDeleted: (warnings: readonly string[], checkoutPath: string) => Promise<void>;
+    readonly onDeleted: (warnings: readonly CopyKey[]) => void;
 }
 
 export function DeleteWorktreeModal({ target, repository, t, onClose, onDeleted }: DeleteWorktreeModalProps) {

@@ -23,7 +23,6 @@ export interface WorkspaceManagerClientContext extends DshLocalizedClientContext
     readonly workspaces: {
         readonly list: { getSnapshot(): WorkspaceSnapshot; subscribe(listener: () => void): () => void };
         create(input: { path: string }): Promise<WorkspaceView>;
-        delete(workspaceId: string): Promise<void>;
     };
     readonly uiWorkspace: {
         openSession(sessionId: string): void;

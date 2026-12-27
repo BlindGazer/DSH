@@ -2,13 +2,9 @@ import { useState } from 'react';
 import type { CopyKey } from '../../../../shared/constants/localizations/WorkspaceManagerLocalization.ts';
 import type { WorktreeInspection } from '../../../../shared/models/Worktree.ts';
 import { deleteWorktree } from '../../../worktreeApi.ts';
-import { getWorktreeErrorKey } from '../worktreeError.ts';
+import { getWorktreeErrorKey, worktreeErrorKeys } from '../worktreeError.ts';
 
-export function useDeleteWorktree(
-    workspaceId: string,
-    repository: WorktreeInspection,
-    onDeleted: (warnings: readonly string[], checkoutPath: string) => Promise<void>
-) {
+export function useDeleteWorktree(workspaceId: string, repository: WorktreeInspection, onDeleted: (warnings: readonly CopyKey[]) => void) {
     const checkouts = repository.deletableCheckouts ?? [];
     const [path, setPath] = useState('');
     const checkout = checkouts.find(item => item.path === path);
@@ -44,7 +40,7 @@ export function useDeleteWorktree(
                 deleteBranch: canUseBranch && branch,
                 ...(merge ? { mergeInto } : {})
             });
-            await onDeleted(warnings, checkout.path);
+            onDeleted(warnings.map(code => worktreeErrorKeys[code]));
         } catch (failure) {
             console.error('[workspace-manager] Worktree deletion failed', failure);
             setError(getWorktreeErrorKey(failure instanceof Error ? failure : undefined, 'worktreeDeleteFailed'));

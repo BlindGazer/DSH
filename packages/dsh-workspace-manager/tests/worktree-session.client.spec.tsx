@@ -76,9 +76,10 @@ it('starts one inspection only while allowed and ignores the result after revoca
     expect(inspect).toHaveBeenCalledTimes(2);
 });
 
-it.each([true, false])('deletes only the selected linked checkout record (registered: %s)', async registered => {
+it.each([true, false])('shows server warnings without deleting a registration on the client (registered: %s)', async registered => {
     const { apply } = await import('../src/client/index.tsx');
     const { inspectWorktrees, deleteWorktree } = await import('../src/client/worktreeApi.ts');
+    if (registered) vi.mocked(deleteWorktree).mockResolvedValueOnce(['workspaceDeleteFailed']);
     const target = { workspaceId: 'root', path: 'D:\\repo', displayTitle: 'Repo' };
     const checkout = { path: 'D:/repo-worktrees/work', branch: 'work' };
     const other = { path: 'D:/repo-worktrees/other', branch: 'other' };
@@ -139,12 +140,11 @@ it.each([true, false])('deletes only the selected linked checkout record (regist
     fireEvent.click(screen.getByRole('button', { name: `work (${checkout.path})` }));
     fireEvent.click(screen.getByRole('checkbox', { name: en.worktreeDeleteBranch }));
     fireEvent.click(screen.getByRole('button', { name: en.worktreeDelete }));
-    expect(await screen.findByText(en.worktreeBranchDeleteFailed)).toBeTruthy();
+    expect(await screen.findByText(registered ? en.worktreeWorkspaceDeleteFailed : en.worktreeBranchDeleteFailed)).toBeTruthy();
     expect(deleteWorktree).toHaveBeenCalledExactlyOnceWith(target.workspaceId, {
         targetToken: 'inspection', worktreePath: checkout.path, expectedBranch: checkout.branch, deleteBranch: true
     });
-    if (registered) expect(context.workspaces.delete).toHaveBeenCalledExactlyOnceWith('work');
-    else expect(context.workspaces.delete).not.toHaveBeenCalled();
+    expect(context.workspaces.delete).not.toHaveBeenCalled();
     expect(screen.queryByText(en.worktreeDeleteFolder)).toBeNull();
 });
 

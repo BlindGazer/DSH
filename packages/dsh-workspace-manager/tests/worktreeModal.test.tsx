@@ -269,7 +269,7 @@ function renderDeletion() {
         { path: '/linked/feature', branch: 'feature' },
         { path: '/linked/detached', branch: null }
     ];
-    const onDeleted = vi.fn().mockResolvedValue(undefined);
+    const onDeleted = vi.fn();
     const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
         Response.json({ ok: true, result: { worktreeRemoved: true, warnings: [] } })
     );
@@ -286,6 +286,24 @@ function renderDeletion() {
     return { fetch, onDeleted };
 }
 
+it('keeps the dialog open on an ownership conflict and reports partial success separately', async () => {
+    const { fetch, onDeleted } = renderDeletion();
+    fetch.mockResolvedValueOnce(Response.json({ ok: false, code: 'ownershipConflict' }, { status: 409 }))
+        .mockResolvedValueOnce(Response.json({ ok: true, result: { worktreeRemoved: true, warnings: ['branchDeleteFailed', 'workspaceDeleteFailed'] } }));
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+        fireEvent.click(button(ru.worktreeCheckout));
+        fireEvent.click(button('feature (/linked/feature)'));
+        fireEvent.click(button(ru.worktreeDelete));
+        expect(await screen.findByText(ru.worktreeOwnershipConflict)).toBeTruthy();
+        expect(onDeleted).not.toHaveBeenCalled();
+        fireEvent.click(button(ru.worktreeDelete));
+        await waitFor(() => expect(onDeleted).toHaveBeenCalledExactlyOnceWith(['worktreeBranchDeleteFailed', 'worktreeWorkspaceDeleteFailed']));
+    } finally {
+        error.mockRestore();
+    }
+});
+
 it('requires an explicit linked checkout and submits its path and branch options under the root workspace ID', async () => {
     const { fetch, onDeleted } = renderDeletion();
     expect(button(ru.worktreeDelete)).toHaveProperty('disabled', true);
@@ -298,7 +316,7 @@ it('requires an explicit linked checkout and submits its path and branch options
     expect(screen.queryByRole('button', { name: 'feature' })).toBeNull();
     fireEvent.click(button('busy'));
     fireEvent.click(button(ru.worktreeDelete));
-    await waitFor(() => expect(onDeleted).toHaveBeenCalledExactlyOnceWith([], '/linked/feature'));
+    await waitFor(() => expect(onDeleted).toHaveBeenCalledExactlyOnceWith([]));
     expect(fetch.mock.calls[0]?.[1]?.body).toBe(JSON.stringify({
         workspaceId: 'project', targetToken: 'inspection', worktreePath: '/linked/feature', expectedBranch: 'feature', deleteBranch: true, mergeInto: 'busy'
     }));
@@ -318,7 +336,7 @@ it('resets destructive options when the target changes and submits detached HEAD
     }
     expect(screen.queryByLabelText(ru.worktreeMergeInto)).toBeNull();
     fireEvent.click(button(ru.worktreeDelete));
-    await waitFor(() => expect(onDeleted).toHaveBeenCalledExactlyOnceWith([], '/linked/detached'));
+    await waitFor(() => expect(onDeleted).toHaveBeenCalledExactlyOnceWith([]));
     expect(fetch.mock.calls[0]?.[1]?.body).toBe(JSON.stringify({
         workspaceId: 'project', targetToken: 'inspection', worktreePath: '/linked/detached', expectedBranch: null, deleteBranch: false
     }));
