@@ -1,66 +1,128 @@
+// @vitest-environment jsdom
 import type { DshLocaleSnapshot } from '@kalex/dsh-core';
-import { expect, it, vi } from 'vitest';
+import { afterEach, expect, it, onTestFinished, vi } from 'vitest';
+import type { PermissionsRequest } from '../src/client/features/manage-workspaces/models/PermissionsRequest.ts';
 import { createSnapshotStore } from '../src/client/features/manage-workspaces/services/snapshotStore.ts';
 import { installWorkspaceMenu } from '../src/client/features/manage-workspaces/services/workspaceMenuAdapter.ts';
 import type { WorkspaceManagerClientContext } from '../src/client/models/WorkspaceManagerClientContext.ts';
 import { en, ru } from '../src/shared/constants/localizations/WorkspaceManagerLocalization.ts';
 
-const target = Object.freeze({ workspaceId: 'one', path: '/one', displayTitle: 'One' });
+const target = Object.freeze({ workspaceId: 'one', path: '/shared', displayTitle: 'Project' });
+type Menu = Parameters<WorkspaceManagerClientContext['contextMenus']['register']>[0];
 
 function setup() {
     const access = createSnapshotStore(true);
     const source = vi.fn(() => access);
+    const whenAccess = vi.fn<WorkspaceManagerClientContext['remoteAccess']['whenAccess']>((_action, install) => install());
     const language = createSnapshotStore<DshLocaleSnapshot>({ active: 'en', revision: 0 });
-    const locale = { ...language, getLocale: language.getSnapshot, register: vi.fn(), bind: vi.fn() };
+    const locale = {
+        ...language,
+        getLocale: language.getSnapshot,
+        register: () => () => undefined,
+        bind: () => (key: string) => Object.entries(language.getSnapshot().active === 'ru' ? ru : en).find(([name]) => name === key)?.[1] ?? key
+    };
     const item = { ...target, title: 'Updated', sessionIds: [], createdAt: '', updatedAt: '' };
-    const list = createSnapshotStore({ items: [{ ...item, workspaceId: 'two', path: '/two' }, item] });
-    const open = vi.fn();
+    const list = createSnapshotStore({ items: [{ ...item, workspaceId: 'two' }, item] });
     const release = vi.fn();
-    const register = vi.fn<WorkspaceManagerClientContext['contextMenus']['register']>(() => release);
-    const adapter = installWorkspaceMenu({
-        locale, workspaces: { list, create: vi.fn(), rename: vi.fn(), delete: vi.fn() },
-        remoteAccess: { source }, contextMenus: { register }
-    }, () => language.getSnapshot().active === 'ru' ? ru.edit : en.edit, open);
-    const dispose = adapter.register();
-    const menu = register.mock.calls[0]?.[0];
-    if (!menu) throw new Error('Missing workspace menu');
-    return { access, language, list, source, menu, open, register, release, dispose, openEdit: adapter.openEdit };
+    const menus: Menu[] = [];
+    const context: WorkspaceManagerClientContext = {
+        effect: start => {
+            const dispose = start() ?? (() => undefined);
+            onTestFinished(dispose);
+            return dispose;
+        },
+        slots: { inject: (_name, install) => install(), register: vi.fn(() => () => undefined) },
+        locale,
+        workspaces: { list, create: vi.fn(), delete: vi.fn() },
+        uiWorkspace: { openSession: vi.fn() },
+        sessions: { create: vi.fn() },
+        remoteAccess: { source, whenAccess },
+        contextMenus: { register: menu => { menus.push(menu); return release; } }
+    };
+    return { access, language, list, source, menus, release, context, whenAccess };
 }
 
-it('contributes a single Edit beside native Rename, never to session menus', () => {
-    const { menu, register, dispose, release, open, list } = setup();
-    expect(register).toHaveBeenCalledTimes(1);
-    expect(menu).toMatchObject({ target: 'workspace', id: '@kalex/dsh-workspace-manager.edit', order: 110 });
-    const actions = menu.resolve(target);
-    expect(actions.map(item => item.label)).toEqual([en.edit]);
-    actions[0]?.run();
-    expect(open).toHaveBeenCalledExactlyOnceWith({ ...target, displayTitle: 'Updated' });
-    list.set({ items: [] });
-    actions[0]?.run();
-    expect(open).toHaveBeenCalledTimes(1);
-    dispose();
-    expect(release).toHaveBeenCalledTimes(1);
+afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.resetModules();
 });
 
-it('refreshes localized labels and access in an open menu and rechecks stale actions and settings', () => {
-    const { menu, source, access, language, open, openEdit, dispose } = setup();
+it('places one permissions command between native workspace.edit and Git/VS Code, never in the session menu', async () => {
+    const { context, menus } = setup();
+    const config = { enableTools: true, enableContextInjection: true, enforceReadOnly: true, vscodeEnabled: true };
+    vi.stubGlobal('fetch', async () => Response.json({ ok: true, config }));
+    const { apply } = await import('../src/client/index.tsx');
+    apply(context);
+
+    expect(menus.every(menu => menu.target === 'workspace')).toBe(true);
+    // Штатные команды DSH 0.4.0-rc.1 используют порядок 100 и 300.
+    const native = [{ id: 'workspace.edit', order: 100 }, { id: 'workspace.delete', order: 300 }];
+    const commands = [...native, ...menus].toSorted((a, b) => a.order - b.order || a.id.localeCompare(b.id));
+    expect(commands.map(command => command.id)).toEqual([
+        'workspace.edit', '@kalex/dsh-workspace-manager.permissions', '@kalex/dsh-workspace-manager.worktree',
+        'workspace.delete', '@kalex/dsh-workspace-manager.delete-worktree'
+    ]);
+    expect(menus.flatMap(menu => menu.resolve(target).map(action => action.label))).toEqual([en.permissions, en.worktreeTitle, en.vscodeTitle]);
+    const slots = vi.mocked(context.slots.register).mock.calls.map(([slot]) => slot);
+    expect(slots.filter(slot => slot.name === 'shell.overlay').map(slot => slot.id)).toEqual([
+        '@kalex/dsh-workspace-manager.picker', '@kalex/dsh-workspace-manager.permissions', '@kalex/dsh-workspace-manager.worktree',
+        '@kalex/dsh-workspace-manager.delete-worktree', '@kalex/dsh-workspace-manager.vscode'
+    ]);
+    expect(slots.filter(slot => slot.name === 'settings.section')).toHaveLength(1);
+    expect(slots.filter(slot => slot.name === 'plugins.bundle.config')).toHaveLength(1);
+});
+
+function menuSetup() {
+    const fixture = setup();
+    const request = createSnapshotStore<PermissionsRequest | undefined>(undefined);
+    const dispose = installWorkspaceMenu(fixture.context, () => fixture.context.locale.bind('dsh-workspace-manager')('permissions'), request);
+    const [menu] = fixture.menus;
+    if (!menu) throw new Error('Missing workspace menu');
+    return { ...fixture, menu, request, dispose };
+}
+
+it('uses the captured workspace id for both DSH triggers even with identical names and paths', () => {
+    const { menu, request, list, dispose, release } = menuSetup();
+    // Rows.tsx передаёт один и тот же вид цели в contextMenu.button и getTriggerProps.
+    const button = { kind: 'workspace', value: target };
+    const gesture = { kind: 'workspace', value: { ...target, workspaceId: 'two' } };
+    for (const trigger of [button, gesture]) {
+        expect(menu.target).toBe(trigger.kind);
+        const actions = menu.resolve(trigger.value);
+        expect(actions.map(action => action.id)).toEqual(['permissions']);
+        actions[0]?.run();
+        expect(request.getSnapshot()).toMatchObject({ workspaceId: trigger.value.workspaceId, displayTitle: 'Updated' });
+        request.set(undefined);
+    }
+    const [action] = menu.resolve(target);
+    list.set({ items: [] });
+    action?.run();
+    expect(request.getSnapshot()).toBeUndefined();
+    dispose();
+    expect(release).toHaveBeenCalledOnce();
+});
+
+it('updates language and rechecks both workspace and global access for stale callbacks', () => {
+    const { menu, source, access, language, request, dispose, whenAccess } = menuSetup();
     const refresh = vi.fn(() => menu.resolve(target).map(item => item.label));
     const detach = menu.observe(target).map(store => store.subscribe(refresh));
     const [action] = menu.resolve(target);
     expect(source).toHaveBeenCalledWith('workspace', 'one', 'workspace/rename');
+    expect(whenAccess).toHaveBeenCalledWith('workspace/updateEnvironment', expect.any(Function));
     language.set({ active: 'ru', revision: 1 });
-    expect(refresh).toHaveLastReturnedWith(['Изменить']);
+    expect(refresh).toHaveLastReturnedWith(['Права доступа']);
     access.set(false);
     expect(refresh).toHaveLastReturnedWith([]);
     action?.run();
-    openEdit('one');
-    expect(open).not.toHaveBeenCalled();
+    expect(request.getSnapshot()).toBeUndefined();
     access.set(true);
-    expect(refresh).toHaveLastReturnedWith([ru.edit]);
-    openEdit('two');
-    expect(open).toHaveBeenCalledExactlyOnceWith({ workspaceId: 'two', path: '/two', displayTitle: 'Updated' });
+    expect(refresh).toHaveLastReturnedWith([ru.permissions]);
+    action?.run();
+    expect(request.getSnapshot()?.workspaceId).toBe('one');
     for (const release of detach) release();
     dispose();
+    action?.run();
+    expect(request.getSnapshot()).toBeUndefined();
     access.set(false);
     language.set({ active: 'en', revision: 2 });
     expect(refresh).toHaveBeenCalledTimes(3);

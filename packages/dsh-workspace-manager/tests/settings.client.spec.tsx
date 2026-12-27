@@ -1,8 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import styles from '../src/client/features/manage-workspaces/WorkspaceManager.module.scss';
-import { createSnapshotStore } from '../src/client/features/manage-workspaces/services/snapshotStore.ts';
 import { ru } from '../src/shared/constants/localizations/WorkspaceManagerLocalization.ts';
 
 const api = '../src/client/features/manage-workspaces/services/addirApi.ts';
@@ -12,7 +11,7 @@ afterEach(() => {
     vi.resetModules();
 });
 
-describe('settings editor fallback', () => {
+describe('workspace settings', () => {
     it('limits the full-width settings layout to the VS Code features section', async () => {
         vi.resetModules();
         vi.doMock(api, () => ({
@@ -26,25 +25,28 @@ describe('settings editor fallback', () => {
         expect(label.closest(`.${styles.setting}`)?.querySelector('button')?.getAttribute('data-checked')).toBe('true');
     });
 
-    it('opens the selected workspace editor from the settings section', async () => {
+    it('saves all global options without presenting a second editor or folder permission controls', async () => {
         vi.resetModules();
+        const saveGlobalConfig = vi.fn(async () => undefined);
         vi.doMock(api, () => ({
             fetchGlobalConfig: vi.fn(async () => ({ enableTools: false, enableContextInjection: true, enforceReadOnly: true })),
-            saveGlobalConfig: vi.fn(async () => undefined)
+            saveGlobalConfig
         }));
         const { AddirSettingsSection } = await import('../src/client/features/manage-workspaces/components/SettingsSection.tsx');
-        const workspace = { workspaceId: 'one', title: 'Project One', path: '/one', sessionIds: [], createdAt: '', updatedAt: '' };
-        const workspaceItems = createSnapshotStore([workspace]);
-        const openEdit = vi.fn();
-        render(<AddirSettingsSection t={key => ru[key]} workspaceItems={workspaceItems} openEdit={openEdit} />);
+        render(<AddirSettingsSection t={key => ru[key]} />);
         const context = await screen.findByText(ru.context);
         expect(context.closest(`.${styles.setting}`)?.querySelector('button')?.getAttribute('data-checked')).toBe('true');
         expect(context.closest(`.dsh-core-root.${styles.settings}`)?.matches(`.${styles.features}`)).toBe(false);
-        expect(screen.getByText('Project One')).toBeTruthy();
-        act(() => workspaceItems.set([{ ...workspace, title: 'Updated Project' }]));
-        expect(screen.getByText('Updated Project')).toBeTruthy();
-        expect(screen.queryByText('Project One')).toBeNull();
-        fireEvent.click(screen.getByRole('button', { name: 'Изменить' }));
-        expect(openEdit).toHaveBeenCalledWith('one');
+        expect(screen.queryByRole('button', { name: /Изменить|Права доступа/ })).toBeNull();
+        expect(screen.queryByRole('textbox')).toBeNull();
+        expect(screen.queryByText(ru.readOnly)).toBeNull();
+        for (const label of [ru.tools, ru.context, ru.guard]) {
+            const toggle = screen.getByText(label).closest(`.${styles.setting}`)?.querySelector('button');
+            if (!toggle) throw new Error(`Missing setting: ${label}`);
+            fireEvent.click(toggle);
+        }
+        fireEvent.click(screen.getByRole('button', { name: ru.save }));
+        await waitFor(() => expect(saveGlobalConfig).toHaveBeenCalledExactlyOnceWith({ enableTools: true, enableContextInjection: false, enforceReadOnly: false }));
+        expect(await screen.findByText(ru.saved)).toBeTruthy();
     });
 });

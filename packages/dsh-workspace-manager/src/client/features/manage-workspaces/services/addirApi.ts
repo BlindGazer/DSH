@@ -1,20 +1,12 @@
+import type { WorkspacePermissions } from '../../../../shared/models/WorkspacePermissions.ts';
 import { createSnapshotStore } from './snapshotStore.ts';
 
-/** Same-origin HTTP requests; reject HTTP and non-JSON failures before reading results. */
-export interface ClientLinkedDirectory {
-    path: string;
-    alias: string;
-    description?: string | undefined;
-    readOnly: boolean;
-    addedAt?: number;
-    source?: 'primary' | 'config' | 'dynamic';
-}
 export interface GlobalConfig {
     enableTools: boolean;
     enableContextInjection: boolean;
     enforceReadOnly: boolean;
 }
-async function request<T>(action: string, body?: object, signal?: AbortSignal): Promise<T> {
+async function request<T>(action: 'config' | 'permissions', body?: GlobalConfig | { vscodeEnabled: boolean } | { workspaceId: string }, signal?: AbortSignal): Promise<T> {
     const method = body === undefined ? 'GET' : 'POST';
     let status: number | undefined;
     let failure = 'request failed';
@@ -31,25 +23,36 @@ async function request<T>(action: string, body?: object, signal?: AbortSignal): 
             throw new Error(`Addir API: HTTP ${status}`);
         }
         failure = 'invalid JSON response';
-        const result = (await response.json()) as T & { ok?: boolean; error?: string };
-        if (action === 'config' && (typeof result !== 'object' || result === null || typeof result.ok !== 'boolean')) {
-            throw new Error('Invalid configuration response');
+        const result = (await response.json()) as T & { ok?: boolean };
+        if (typeof result !== 'object' || result === null || typeof result.ok !== 'boolean') {
+            throw new Error(`Invalid ${action} response`);
         }
         failure = 'server rejected the request';
-        if (!response.ok || result.ok === false) throw new Error(action === 'config' ? `HTTP ${status}` : result.error || `HTTP ${status}`);
+        if (!response.ok || !result.ok) throw new Error(`HTTP ${status}`);
         return result;
     } catch (error) {
-        if (action === 'config' && !signal?.aborted) {
-            console.error(`[workspace-manager] ${method} config: ${failure}`, { status });
+        if (!signal?.aborted) {
+            console.error(`[workspace-manager] ${method} ${action}: ${failure}`, { status });
         }
         throw error;
     }
 }
-export async function fetchWorkspaceDirectories(workspacePath: string, signal?: AbortSignal): Promise<ClientLinkedDirectory[]> {
-    return (await request<{ directories: ClientLinkedDirectory[] }>('list', { workspacePath }, signal)).directories;
-}
-export async function replaceWorkspaceDirectories(workspacePath: string, directories: readonly ClientLinkedDirectory[]): Promise<void> {
-    await request('replace', { workspacePath, directories });
+export async function fetchWorkspacePermissions(workspaceId: string, signal: AbortSignal): Promise<WorkspacePermissions> {
+    const { permissions } = await request<{ permissions: WorkspacePermissions }>('permissions', { workspaceId }, signal);
+    if (
+        permissions?.workspaceId !== workspaceId ||
+        typeof permissions.revision !== 'string' || !permissions.revision ||
+        typeof permissions.enforceReadOnly !== 'boolean' ||
+        !Array.isArray(permissions.conflicts) || !permissions.conflicts.every(path => typeof path === 'string' && path.length > 0) ||
+        !Array.isArray(permissions.folders) ||
+        !permissions.folders.every(folder => typeof folder?.path === 'string' && folder.path.length > 0 && typeof folder.primary === 'boolean' && typeof folder.readOnly === 'boolean') ||
+        permissions.folders.filter(folder => folder.primary).length !== 1 ||
+        new Set(permissions.folders.map(folder => folder.path)).size !== permissions.folders.length
+    ) {
+        if (!signal.aborted) console.error('[workspace-manager] POST permissions: invalid permissions payload');
+        throw new Error('Invalid permissions payload');
+    }
+    return permissions;
 }
 export const vscodeEnabled = createSnapshotStore(true);
 let vscodeRevision = 0;

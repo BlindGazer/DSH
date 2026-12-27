@@ -13,6 +13,7 @@
 - **Decision:** No release automation edits here. Confirm integration of origin/main and the support floor separately. Commit each verified task locally with its checklist and memory update. Ask before push, merge or publication.
 
 ## 3. Progress and Completed Tasks
+- `[x] 2.6`: Both DSH menu triggers use workspaceId. Permissions order 101 after native edit 100. Checked settings, picker, Git, VS Code and access revocation. 53/53 client tests, client build and bundle verification passed. Combined rerun: 78/78. Saving follows in 2.7.
 - `[x] 2.2`: Real Git and controlled VS Code spawn: 63/63 cases. Verified environment, directory and file identities, stale and missing targets, profile and external links, rechecks before actions. Combined rerun: 78/78. ID persistence follows in 2.3.
 - `[x] 3.2`: pnpm typecheck passed for all 15 projects. Compile-time assertions cover registered and undeclared sources; context test confirms a single unchanged block per turn. Repeated together with menu and target checks: 78/78.
 - `[x] 4.2`: 105 catalog and runtime tests passed; repeated the 3 new cases. Synthetic registry/API responses verify dynamic versions, disabled models, response-only models, limits, empty response and preserved settings on failure. No bundled catalog update warranted.
@@ -33,7 +34,6 @@
   - `[ ] 2.3`: ID storage and safe migration.
   - `[ ] 2.4`: session ownership and restrictions.
   - `[ ] 2.5`: verified worktree removal.
-  - `[ ] 2.6`: menu and single editor.
   - `[ ] 2.7`: permissions and write protection.
   - `[ ] 4.3`: model transport.
   - `[ ] 5.1`: project checks.

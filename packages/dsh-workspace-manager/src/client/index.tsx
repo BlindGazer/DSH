@@ -1,24 +1,25 @@
-import { type DshLocalizedSlotProps, type DshResponsiveProps, Notification, useEffectiveTheme, withDshTheme } from '@kalex/dsh-core';
+import { type DshLocalizedSlotProps, Notification, useEffectiveTheme, withDshTheme } from '@kalex/dsh-core';
 import { useSyncExternalStore } from 'react';
 import { type CopyKey, en, ru } from '../shared/constants/localizations/WorkspaceManagerLocalization.ts';
 import { DirectoryPicker, type DirectoryPickerProps } from './features/manage-workspaces/components/DirectoryPicker.tsx';
+import { PermissionsMenuIcon } from './features/manage-workspaces/components/PermissionsMenuIcon.tsx';
+import { PermissionsModal } from './features/manage-workspaces/components/PermissionsModal.tsx';
 import { AddirSettingsSection } from './features/manage-workspaces/components/SettingsSection.tsx';
-import { WorkspaceEditOverlay } from './features/manage-workspaces/components/WorkspaceEditOverlay.tsx';
+import type { PermissionsRequest } from './features/manage-workspaces/models/PermissionsRequest.ts';
 import type { WorkspaceEditTarget } from './features/manage-workspaces/models/WorkspaceEditTarget.ts';
 import { fetchGlobalConfig, vscodeEnabled } from './features/manage-workspaces/services/addirApi.ts';
 import { createDirectoryPicker } from './features/manage-workspaces/services/directoryPicker.ts';
 import { createSnapshotStore } from './features/manage-workspaces/services/snapshotStore.ts';
-import { installWorkspaceMenu } from './features/manage-workspaces/services/workspaceMenuAdapter.ts';
+import { installWorkspaceMenu, permissionsId } from './features/manage-workspaces/services/workspaceMenuAdapter.ts';
 import { VscodeMenuIcon } from './features/vscode/VscodeMenuIcon.tsx';
 import { VscodeOverlay } from './features/vscode/VscodeOverlay.tsx';
 import { WorkspaceFeaturesSettings } from './features/vscode/WorkspaceFeaturesSettings.tsx';
 import { DeleteWorktreeModal, type DeleteWorktreeModalProps } from './features/worktree/DeleteWorktreeModal.tsx';
 import { WorktreeOverlay, type WorktreeRequest } from './features/worktree/WorktreeOverlay.tsx';
 import { createWorktreeMenuSource } from './features/worktree/worktreeMenuSource.ts';
-import type { WorkspaceItemsSource, WorkspaceManagerClientContext } from './models/WorkspaceManagerClientContext.ts';
+import type { WorkspaceManagerClientContext } from './models/WorkspaceManagerClientContext.ts';
 
 export * from './features/manage-workspaces/components/SettingsSection.tsx';
-export * from './features/manage-workspaces/components/WorkspaceAddirModal.tsx';
 export * from './features/manage-workspaces/services/addirApi.ts';
 
 function workspacePathKey(path: string): string {
@@ -28,12 +29,12 @@ function workspacePathKey(path: string): string {
 
 const vscodeIconKey = '@kalex/dsh-workspace-manager.vscode';
 
-export const inject = ['slots', 'locale', 'theme', 'uiResponsive', 'workspaces', 'uiWorkspace', 'sessions', 'contextMenus', 'remoteAccess'];
+export const inject = ['slots', 'locale', 'theme', 'workspaces', 'uiWorkspace', 'sessions', 'contextMenus', 'remoteAccess'];
 
 const namespace = 'dsh-workspace-manager';
 
 export function apply(context: WorkspaceManagerClientContext): void {
-    const editRequest = createSnapshotStore<WorkspaceEditTarget | undefined>(undefined);
+    const permissionsRequest = createSnapshotStore<PermissionsRequest | undefined>(undefined);
     const worktreeRequest = createSnapshotStore<WorktreeRequest | undefined>(undefined);
     const deleteRequest = createSnapshotStore<Omit<DeleteWorktreeModalProps, 't' | 'onClose'> | undefined>(undefined);
     const deleteWarnings = createSnapshotStore<readonly CopyKey[]>([]);
@@ -46,7 +47,6 @@ export function apply(context: WorkspaceManagerClientContext): void {
         return source;
     };
     const translateLabel = context.locale.bind(namespace);
-    const editor = installWorkspaceMenu(context, () => translateLabel('edit'), editRequest.set);
     const picker = createDirectoryPicker();
 
     context.effect(() => context.locale.register(namespace, 'en', en), 'workspace-manager: localized copy (en)');
@@ -56,7 +56,10 @@ export function apply(context: WorkspaceManagerClientContext): void {
         void fetchGlobalConfig(controller.signal).catch(() => undefined);
         return () => controller.abort();
     }, 'workspace-manager: initial settings');
-    context.effect(editor.register, 'workspace-manager: edit workspace');
+    context.effect(
+        () => installWorkspaceMenu(context, () => translateLabel('permissions'), permissionsRequest),
+        'workspace-manager: access permissions'
+    );
     context.effect(() => picker.dispose, 'workspace-manager: directory picker');
     const { pick } = picker;
 
@@ -128,6 +131,9 @@ export function apply(context: WorkspaceManagerClientContext): void {
     context.slots.inject('contextMenu.icon', () =>
         context.slots.register({ name: 'contextMenu.icon', key: vscodeIconKey, id: vscodeIconKey }, VscodeMenuIcon)
     );
+    context.slots.inject('contextMenu.icon', () =>
+        context.slots.register({ name: 'contextMenu.icon', key: permissionsId, id: permissionsId }, PermissionsMenuIcon)
+    );
 
     function deleteMenuActions(target: WorkspaceEditTarget) {
         const repository = worktreeSource(target).getRepository();
@@ -176,24 +182,14 @@ export function apply(context: WorkspaceManagerClientContext): void {
     );
 
     context.slots.inject('shell.overlay', () =>
-        context.slots.register<DshResponsiveProps>(
-            {
-                name: 'shell.overlay',
-                id: '@kalex/dsh-workspace-manager.editor',
-                locale: namespace
-            },
-            withDshTheme(({ useMobile, t }) => (
-                <WorkspaceEditOverlay
-                    mobile={useMobile()}
-                    editRequest={editRequest}
-                    t={t}
-                    rename={async (workspaceId, title) => {
-                        await context.workspaces.rename(workspaceId, title);
-                    }}
-                    removeWorkspace={workspaceId => context.workspaces.delete(workspaceId)}
-                    pick={pick}
-                />
-            ))
+        context.slots.register(
+            { name: 'shell.overlay', id: permissionsId, locale: namespace },
+            withDshTheme<DshLocalizedSlotProps>(({ t }) => {
+                const request = useSyncExternalStore(permissionsRequest.subscribe, permissionsRequest.getSnapshot);
+                return request ? (
+                    <PermissionsModal key={request.workspaceId} request={request} onClose={() => permissionsRequest.set(undefined)} t={t} />
+                ) : null;
+            })
         )
     );
 
@@ -251,11 +247,6 @@ export function apply(context: WorkspaceManagerClientContext): void {
         )
     );
 
-    const list = context.workspaces.list;
-    const workspaceItems: WorkspaceItemsSource = {
-        subscribe: listener => list.subscribe(listener),
-        getSnapshot: () => list.getSnapshot().items
-    };
     context.slots.inject('settings.section', () =>
         context.slots.register(
             {
@@ -265,9 +256,7 @@ export function apply(context: WorkspaceManagerClientContext): void {
                 locale: namespace,
                 label: () => translateLabel('globalTitle')
             },
-            withDshTheme<DshLocalizedSlotProps>(({ t }) => (
-                <AddirSettingsSection t={t} workspaceItems={workspaceItems} openEdit={editor.openEdit} />
-            ))
+            withDshTheme<DshLocalizedSlotProps>(({ t }) => <AddirSettingsSection t={t} />)
         )
     );
 }
