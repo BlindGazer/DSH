@@ -1,16 +1,19 @@
 import { readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { expect, it, onTestFinished, vi } from 'vitest';
+import { afterAll, expect, it, onTestFinished, vi } from 'vitest';
 import { testTempDir } from '../../../test-temp.ts';
 import { AddirStorage } from '../../src/host/services/AddirStorage.ts';
 import { WorkspaceLinks } from '../../src/host/services/WorkspaceLinks.ts';
 import { createRc5Profile } from './rc5Profile.ts';
 import { testRegistry } from './registry.ts';
 
+// При общем процессе хранилище могло получить настоящий renameSync в предыдущем файле.
+vi.hoisted(() => { vi.resetModules(); });
 vi.mock(import('node:fs'), async original => {
     const fs = await original();
     return { ...fs, renameSync: vi.fn(fs.renameSync) };
 });
+afterAll(() => { vi.resetModules(); });
 
 function profile() {
     const { project, other, home, links } = createRc5Profile(testTempDir());
@@ -103,6 +106,7 @@ it('preserves every byte and cleans temporary files on interrupted replacement',
     const paths = readdirSync(stores);
     vi.mocked(renameSync).mockImplementationOnce(() => { throw new Error('interrupted'); });
     await expect(restart().migrate()).rejects.toThrow('interrupted');
+    expect(renameSync).toHaveBeenLastCalledWith(expect.stringMatching(/\.tmp$/), file);
     expect(readFileSync(file)).toEqual(before);
     expect(readdirSync(stores)).toEqual(paths);
     await restart().migrate();
