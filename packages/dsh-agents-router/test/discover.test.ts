@@ -102,6 +102,24 @@ test('loads only the rules matching each file and the full area-parent chain', a
     assert.equal(privateDiagnosis.applies, true);
 });
 
+test('explains global path selection, exclusion and misses consistently with the active rules', async () => {
+    const project = await discoverProject(demo);
+    const source = project.rules.find(rule => rule.sourcePath === 'agents/rules/typescript.md');
+    assert.ok(source);
+    const snapshot = { ...project, rules: [{ ...source, path: ['src/**', '!src/blocked/**'] }] };
+    for (const [file, applies, reason] of [
+        ['src/code.ts', true, 'rule path matched'],
+        ['src/blocked/code.ts', false, 'excluded by rule pattern !src/blocked/**'],
+        ['docs/code.ts', false, 'rule path did not match']
+    ] as const) {
+        const [diagnosis] = diagnosePath(snapshot, file);
+        assert.ok(diagnosis);
+        assert.equal(selectRules(snapshot, [file]).length, applies ? 1 : 0);
+        assert.equal(diagnosis.applies, applies);
+        assert.equal(diagnosis.reason, reason);
+    }
+});
+
 test('routes paths through positive and negative area filters with precise diagnostics', async () => {
     const project = await mkdtemp(path.join(testTempDir(), `dsh-router-negation-${randomUUID()}-`));
     try {

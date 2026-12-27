@@ -96,7 +96,7 @@ If you add or remove a skill file without changing isolation settings, refresh t
 ## Diagnostics
 
 - In the session, open **Router** > **Memory and Workset** > **Connected rules** to see the active rules.
-- Use the **Diagnostics** tab to see which rules would apply to a path without adding it to the workset.
+- Use the **Diagnostics** tab to see which rules would apply to a path without adding it to the workset. For global rules with path filters, the explanation shows whether the path matched or which pattern excluded it.
 - If a skill folder has no `SKILL.md`, Router skips that skill. The log warning shows a project-relative path such as `agents/skills/review`. Open **Diagnostics** for the full path and details.
 
 ## Audit log

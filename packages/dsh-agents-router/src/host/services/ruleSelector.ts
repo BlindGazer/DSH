@@ -163,6 +163,7 @@ function explainAreaPathMatch(
 }
 
 function explainFilterReason(result: { matched: boolean; reason: string }, kind: 'area' | 'rule'): string {
+    if (result.matched) return `${kind} path matched`;
     if (result.reason.startsWith('excluded by ')) return `excluded by ${kind} pattern ${result.reason.slice('excluded by '.length)}`;
     return `${kind} path did not match`;
 }
