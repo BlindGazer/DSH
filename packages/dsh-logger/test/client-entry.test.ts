@@ -27,10 +27,26 @@ describe('logger settings client', () => {
             updated
         );
     });
-    it('mounts the remote contribution and registers the settings section', async () => {
-        const dispose = vi.fn();
-        const register = vi.fn(() => () => undefined);
-        const mount = vi.fn(async () => dispose);
+    function client() {
+        let mounted = false;
+        const dispose = vi.fn(() => {
+            mounted = false;
+        });
+        const mount = vi.fn(async () => {
+            if (mounted) throw new Error('Duplicate Logger mount');
+            await Promise.resolve();
+            mounted = true;
+            return dispose;
+        });
+        const get = vi.fn((key: string) => (mounted && key === 'remote:loggerSettings' ? wire : undefined));
+        const effects: (() => void)[] = [];
+        function track(callback: () => () => void) {
+            const remove = callback();
+            effects.push(remove);
+            return remove;
+        }
+        const unregisterSlot = vi.fn();
+        const register = vi.fn(() => unregisterSlot);
         const unregister = vi.fn();
         const registerDictionary = vi.fn(() => unregister);
         const context: LoggerClientContext = {
@@ -42,23 +58,68 @@ describe('logger settings client', () => {
                 getSnapshot,
                 subscribe: () => unregister
             },
-            slots: { inject: (_name, callback) => callback(), register },
-            get: () => wire,
-            effect: callback => {
-                callback();
-            }
+            slots: { inject: (_name, callback) => track(callback), register },
+            get,
+            effect: track
         };
-        const cleanup = await apply(context);
-        expect(mount).toHaveBeenCalledWith(TYPERT_REMOTE);
-        expect(register).toHaveBeenCalledWith(
-            expect.objectContaining({ name: 'settings.section', id: 'dsh-logger', locale: 'settings.logger' }),
-            expect.any(Function)
-        );
-        expect(registerDictionary.mock.calls).toEqual([
-            ['settings.logger', 'en', expect.objectContaining({ save: 'Save' })],
-            ['settings.logger', 'ru', expect.objectContaining({ save: 'Сохранить' })]
-        ]);
-        await cleanup();
+        function releaseEffects() {
+            for (const remove of effects.splice(0).toReversed()) remove();
+        }
+        return { context, mount, get, register, unregisterSlot, registerDictionary, unregister, dispose, releaseEffects };
+    }
+    it('does not look up or register settings if the mount fails', async () => {
+        const { context, mount, get, register, dispose } = client();
+        mount.mockRejectedValueOnce(new Error('Mount failed'));
+        await expect(apply(context)).rejects.toThrow('Mount failed');
+        expect(get).not.toHaveBeenCalled();
+        expect(register).not.toHaveBeenCalled();
+        expect(dispose).not.toHaveBeenCalled();
+    });
+    it('releases the mounted service on lookup and registration failures', async () => {
+        const { context, get, register, dispose, releaseEffects } = client();
+        get.mockReturnValueOnce(undefined);
+        await expect(apply(context)).rejects.toThrow('Logger remote service unavailable');
+        expect(get).toHaveBeenCalledExactlyOnceWith('remote:loggerSettings');
+        expect(register).not.toHaveBeenCalled();
         expect(dispose).toHaveBeenCalledOnce();
+
+        get.mockImplementationOnce(() => {
+            throw new Error('Lookup failed');
+        });
+        await expect(apply(context)).rejects.toThrow('Lookup failed');
+        expect(dispose).toHaveBeenCalledTimes(2);
+
+        register.mockImplementationOnce(() => {
+            throw new Error('Slot failed');
+        });
+        await expect(apply(context)).rejects.toThrow('Slot failed');
+        releaseEffects();
+        expect(dispose).toHaveBeenCalledTimes(3);
+    });
+    it('registers exactly one settings section per activation and releases it before remounting', async () => {
+        const { context, mount, get, register, unregisterSlot, registerDictionary, unregister, dispose, releaseEffects } = client();
+        for (const activation of [1, 2]) {
+            const cleanup = await apply(context);
+            try {
+                expect(mount).toHaveBeenNthCalledWith(activation, TYPERT_REMOTE);
+                expect(get).toHaveBeenCalledTimes(activation);
+                expect(get).toHaveBeenLastCalledWith('remote:loggerSettings');
+                expect(register).toHaveBeenCalledTimes(activation);
+                expect(register).toHaveBeenLastCalledWith(
+                    expect.objectContaining({ name: 'settings.section', id: 'dsh-logger', locale: 'settings.logger' }),
+                    expect.any(Function)
+                );
+                expect(registerDictionary.mock.calls.slice(-2)).toEqual([
+                    ['settings.logger', 'en', expect.objectContaining({ save: 'Save' })],
+                    ['settings.logger', 'ru', expect.objectContaining({ save: 'Сохранить' })]
+                ]);
+            } finally {
+                releaseEffects();
+                await cleanup();
+            }
+            expect(unregisterSlot).toHaveBeenCalledTimes(activation);
+            expect(unregister).toHaveBeenCalledTimes(activation * 2);
+            expect(dispose).toHaveBeenCalledTimes(activation);
+        }
     });
 });

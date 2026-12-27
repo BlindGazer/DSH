@@ -12,11 +12,21 @@ export const name = '@kalex/dsh-openai-hub';
 export const inject: readonly string[] = ['slots', 'locale', 'theme', 'remote', 'modelDirectories'];
 export async function apply(context: OpenAICodexClientContext): Promise<() => Promise<void>> {
     const disposeRemote = await context.remote.$mount(TYPERT_REMOTE);
-    const wire = context.get('remote.openaiHub');
-    if (!wire) {
+    try {
+        const controller = registerSettings(context);
+        return async () => {
+            disposeQuotaPolling(controller);
+            await disposeRemote();
+        };
+    } catch (error) {
         await disposeRemote();
-        throw new Error('OpenAI Hub Remote service did not mount');
+        throw error;
     }
+}
+
+function registerSettings(context: OpenAICodexClientContext): OpenAICodexController {
+    const wire = context.get('remote:openaiHub');
+    if (!wire) throw new Error('OpenAI Hub Remote service did not mount');
     const remote = createOpenAIHubRemote(wire);
     const namespace = 'settings.openai-hub';
     for (const [language, dictionary] of Object.entries(openAICodexLocaleDictionaries)) {
@@ -48,8 +58,5 @@ export async function apply(context: OpenAICodexClientContext): Promise<() => Pr
         error => remote.reportUiError(error),
         componentId => remote.reportUiReady(componentId)
     );
-    return async () => {
-        disposeQuotaPolling(controller);
-        await disposeRemote();
-    };
+    return controller;
 }

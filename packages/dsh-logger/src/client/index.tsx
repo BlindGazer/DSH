@@ -15,11 +15,18 @@ export const name = '@kalex/dsh-logger';
 export const inject = ['slots', 'locale', 'theme', 'remote'];
 export async function apply(context: LoggerClientContext): Promise<() => void | Promise<void>> {
     const dispose = await context.remote.$mount(TYPERT_REMOTE);
-    const wire = context.get('remote.loggerSettings');
-    if (!wire) {
+    try {
+        registerSettings(context);
+        return dispose;
+    } catch (error) {
         await dispose();
-        throw new Error('Logger remote service unavailable');
+        throw error;
     }
+}
+
+function registerSettings(context: LoggerClientContext): void {
+    const wire = context.get('remote:loggerSettings');
+    if (!wire) throw new Error('Logger remote service unavailable');
     context.effect(() => context.locale.register(namespace, 'en', loggerDictionaries.en), 'logger locales (en)');
     context.effect(() => context.locale.register(namespace, 'ru', loggerDictionaries.ru), 'logger locales (ru)');
     const translateLabel = context.locale.bind(namespace);
@@ -30,5 +37,4 @@ export async function apply(context: LoggerClientContext): Promise<() => void | 
             withDshTheme<DshLocalizedSlotProps>(({ t }) => <LoggerSettingsSection remote={remote} text={t} />)
         )
     );
-    return dispose;
 }
