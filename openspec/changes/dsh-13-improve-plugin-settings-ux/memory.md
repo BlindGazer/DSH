@@ -12,13 +12,12 @@
 - **Decision:** Review the implemented UX on the same build after checks. Previous findings belong to DSH-12 item 5.5, not to this checklist.
 
 ## 3. Progress and Completed Tasks
-- Planning only. Two Workspace Manager dialog mockups approved and added to the delta and tasks. This is not approval or independent review of the full five-plugin set. No implementation tasks completed.
+- `[x] 0.1`: [R1](../../../docs/dsh-13/index.html) (2026-12-28, SHA-256 fcabf747aa7acad56ed6afdc3c2bcb63b4046d9967c75398ce17369ff07c67ac). Standalone preview with all five plugins, DSH comparison and the four approved Workspace Manager images. Edge opened 32 scenarios in RU/EN, light/dark, 770/360 px panels without page errors or horizontal overflow. Checked dialog focus return, draft protection, save failure, import, Models, permissions and empty search. Synthetic data only, not the running plugins.
 
 ## 4. Current State and Open Tasks
-- **Status:** planning
+- **Status:** in-progress
 - **Open Tasks:**
-  - `[ ] 0.1`: Designer prepares a standalone preview under docs/ for all five plugins using the DSH shell, Material 3 and Core references in design.md.
-  - `[ ] 0.2`: Show the set to the owner, wait for explicit approval and record the link, revision and decision here.
+  - `[ ] 0.2`: R1 ready for owner approval. Only the two Workspace Manager dialogs were approved earlier. Record the owner's explicit decision and revision here.
   - `[ ] 0.3`: Independently review only the approved revision against DSH, project rules, scenarios and feasibility. Record findings per plugin.
   - `[ ] 0.4`: Reconcile tasks and acceptance criteria, update artifacts as needed or record why no change is needed. Resolve findings and run strict validation before coding.
   - `[ ] 1.1`: Extract the shared editor from ProxySettingsContent.tsx. Add one keyed page in src/client/app/index.tsx. Update test/shell-locale.test.tsx (currently rejects the slot) and scripts/verify-release.ts in dsh-proxy-provider.
@@ -30,4 +29,4 @@
   - `[ ] 3.1`: Run project checks, verify transitions and persistence, obtain independent review and repeat affected checks and review after fixes.
 
 ## 5. Next Step for Resuming Agent
-- When asked to start DSH-13, read its apply context and use the designer skill for 0.1 only. Include the approved Workspace Manager dialogs unchanged. Present the full set in 0.2 and wait for approval. Do not start at 1.1.
+- Wait for the owner's response to R1. Revise and present again if requested. Do not start 0.3 without explicit approval of the full set or change plugin code before 0.4.
