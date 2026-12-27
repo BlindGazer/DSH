@@ -13,6 +13,7 @@
 - **Decision:** No release automation edits here. Confirm integration of origin/main and the support floor separately. Commit each verified task locally with its checklist and memory update. Ask before push, merge or publication.
 
 ## 3. Progress and Completed Tasks
+- `[x] 4.2`: 105 catalog and runtime tests passed; repeated the 3 new cases. Synthetic registry/API responses verify dynamic versions, disabled models, response-only models, limits, empty response and preserved settings on failure. No bundled catalog update warranted.
 - `[x] 2.1`: Synthetic rc.5 recovery tests 2/2. Restored six files after clearing originals, compared bytes, workspace/session IDs, paused schedule, aliases and permissions. RU/EN rollback guides. JSON and JSONL only, not a live upgrade.
 - `[x] 4.1`: 484 tests for Hub and Logger twice; 25 client and bundle cases repeated. Checked lookup after mount, read, save, failures and one subscription per activation. Both builds and four type checks passed.
 - `[x] 3.1`: Router suite 197/197, 10 request-finish cases repeated on rc.1. One continuation, immediate/deferred compaction, success, errors, cancellation, unload and non-merge pass. RU/EN updated.
@@ -34,7 +35,6 @@
   - `[ ] 2.6`: menu and single editor.
   - `[ ] 2.7`: permissions and write protection.
   - `[ ] 3.2`: Workspace LLM augmentation.
-  - `[ ] 4.2`: Hub catalog.
   - `[ ] 4.3`: model transport.
   - `[ ] 5.1`: project checks.
   - `[ ] 5.2`: fresh and migrated profiles.
