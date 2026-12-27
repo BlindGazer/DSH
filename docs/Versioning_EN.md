@@ -2,80 +2,78 @@
 
 [Русский](Versioning.md)
 
-In a working branch, all packages share the technical version in the [root manifest](../package.json). It does not predict the next release. To install locally, run `pnpm install --frozen-lockfile` and `pnpm build`, then select the [package directory](README_EN.md#dsh-desktop) containing the built `lib/`. Record `git rev-parse HEAD` as well: different builds may have the same number. Do not commit `lib/`. [GitHub Actions](../.github/workflows/build-packages.yml) prepares a separate `.tgz` for each package in [GitHub Releases](https://github.com/BlindGazer/DSH/releases). Nothing is published to npm.
+Packages are published on [GitHub Releases](https://github.com/BlindGazer/DSH/releases), not npm. Locally, all packages share the version in the [root manifest](../package.json). Record `git rev-parse HEAD` as well: different builds can have the same number. For [local installation](README_EN.md#dsh-desktop), use the package directory containing the built `lib/`. Do not commit `lib/`.
 
-Before opening a PR, add a [note](#changelog). In a clean checkout run `pnpm install --frozen-lockfile`, `pnpm version:sync --check`, `pnpm check`, `pnpm build`, `pnpm test` and `pnpm verify` in order. Tests and release verification need fresh `lib/` output. For a combined PR, keep the files separate and review the combined translation. Choose the release type on the PR targeting `main`. Labels on nested PRs do not accumulate.
+## PR checks
 
-## Set up GitHub Actions
+Before opening a PR, prepare a [note](#changelog). In a clean checkout run `pnpm install --frozen-lockfile`, `pnpm version:sync --check`, `pnpm check`, `pnpm build`, `pnpm test` and `pnpm verify` in order. Tests and release verification need fresh `lib/` output. Skipping GitHub Actions jobs does not waive local checks of changed scripts.
 
-[PR validation](../.github/workflows/pr-validation.yml) checks the proposed merge and the head commit before installing dependencies. The [shared build](../.github/workflows/build-packages.yml) runs source analysis in parallel with the build and tests. Packaging downloads the tested `lib/` outputs only after both jobs pass. Archives are transferred as `packages-<run_id>-<run_attempt>`. Validation grants no write permissions to PR code.
+[PR validation](../.github/workflows/pr-validation.yml) compares all changes from the merge base to the branch tip before installing dependencies. Moving a file counts as a deletion and an addition. The entire PR matters even if the last commit only changes text.
 
-### First run and rollback
+| PR contents | GitHub Actions jobs | Release |
+| --- | --- | --- |
+| Only documentation, scripts or both | Check changed paths, labels and applicable notes and explain the skip. No build dependency installation, tests, build or packaging | No waiting for archives, rebuild on merge or publication |
+| Code, package tests, resources, manifests, dependencies, project settings or an unrecognized path | Full analysis, tests and build, even alongside documentation | Normal release rules |
+| Project changes with `release:skip` | Analysis, tests and build still run | Neither preview nor stable release |
 
-1. With the owner's approval, use a separate repository to verify the default branch `main`, an existing stable Release with a numeric tag without `v`, and the labels `release:minor`, `release:major`, `release:skip`. If there is no initial Release, do not guess a starting version. Stop legacy publication on `push` before the first merge. Never run both publishers together.
-2. Protect `main` without granting direct write exceptions. Trusted jobs use `contents: write` for the service ledger, tags and releases, not to update `main`. The permission is not path-scoped: check branch and tag rules and restrict workflow edits. Do not grant write permissions or secrets to forks. Do not enable publication if the [ledger](#queue-and-recovery) cannot be protected or the constraints below cannot be met.
-3. Land the workflows through an approved PR. Do not assume they will process their own rollout. Before the next merge, record the verified post-rollout `main` SHA as the [starting boundary](#verify-the-merge-result). A run without `DSH_RELEASE_BASE_SHA` stops. After configuration, request an empty continuation on `main`: an unchanged base must produce no new releases. If the rollout itself needs to be released, agree on that separately before selecting the boundary.
-4. Use a test PR to confirm actual `pull_request` check names: `Проверка заметок и версий`, then `Проверка коммита PR` with `Анализ исходников`, `Сборка и тестирование` and `Упаковка проверенных пакетов`. The packaging suffix contains a changing label hash. Do not require a name with a specific hash. Verify that failure of each job blocks the merge even after a label change and a successful `pull_request_target`: a skipped job can count as successful. If the complete workflow cannot be required, agree on a separate fixed-name final check before rollout. Do not substitute publication or description edits for validation.
-5. Check the first release as described below and replay it without new writes. To roll back, pause merges and publication, then wait for active jobs to stop. Reconcile and preserve the ledger, tags, drafts, archives and starting boundary. Keep required checks working for the rollback PR: agree on any name changes and verify replacements before retiring previous checks. Restore code via PR without automatically reactivating legacy publication. Do not release PR #8 retroactively or remove its tags without a separate decision.
+Documentation includes Markdown, material in `docs/` and `openspec/`, and instructions in `agents/`. Scripts cover `scripts/`, `packages/*/scripts/` and `.github/workflows/`. An executable project example is not documentation just because of its directory name. If the full change set cannot be confirmed, do not treat this as a successful skip or publish packages.
 
-If `main` requires a [GitHub merge queue](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks#status-checks-with-github-actions-and-a-merge-queue), stop: this workflow does not handle `merge_group`. This is separate from the release queue. Keep protection in place and agree on event support and merge ownership checks before rollout.
+Check the result of `PR #N: pull_request`, not just the description update. On the full path, [analysis and build](../.github/workflows/build-packages.yml) must both pass before packaging. The publisher independently checks whether archives are needed before downloading them. Description updates and closing the PR do not depend on archives.
 
-For internal PR descriptions, allow the trusted job to read contents and Actions runs and edit pull requests (`pull-requests: write`). No branch write access is needed. Before rollout, use a separate repository to check that `main` is the default branch, policy allows these permissions and GitHub returns the run name, number and attempt. The trusted job is unavailable until the workflow lands on the default branch.
+## Release tooling and permissions
 
-Allow only trusted contributors to push to internal branches. Publication and cleanup use code from `main`. If the trusted workflow is not yet on `main` or policy blocks cleanup, coordinate with the owner before removing only the verified preview release and tag of a closed or retargeted PR.
+Use a dedicated OpenSpec change and a separate PR from current `main` with `release:skip` from the start for release tooling. Do not bump the version. If both plugins and release tooling change, split the PR: a combined release is not allowed. Merge the automation first with the owner's approval, then update the dependent branch from `main`.
 
-**GitHub limitation.** If the target commit adds or modifies `.github/workflows/` files relative to `main`, [creating](https://docs.github.com/en/rest/releases/releases#create-a-release) or [updating](https://docs.github.com/en/rest/releases/releases#update-a-release) a release requires `Workflows: write`, which `GITHUB_TOKEN` cannot receive (`404` or `403`). Validation still runs. Publication fails before removing the previous release. If the branch is simply behind, update it from `main`. Intentional workflow changes require a separate owner decision on publisher privileges. Never pass that access to validation or builds.
+Version calculation, packaging, archive verification and publication use one revision of `main`, not tools from a proposed merge. A base change requires fresh validation. PR sources, dependencies and tests run without write access. Jobs with `contents: write` treat outputs as data and do not run PR code. A separate job updates the description with `pull-requests: write`.
 
-## Preview a branch
+**GitHub limitation.** If the target commit adds or changes `.github/workflows/` files relative to `main`, [creating](https://docs.github.com/en/rest/releases/releases#create-a-release) or [updating](https://docs.github.com/en/rest/releases/releases#update-a-release) a release may require `Workflows: write`. The built-in `GITHUB_TOKEN` cannot receive that permission. Do not add secrets, expand access or bypass protection. If the branch is behind, update it from `main`. Stop if `merge_group` is required: the workflow does not support GitHub's merge queue.
 
-1. Push a `feature/` or `bugfix/` branch to this repository and open a PR into `main`. Do not bump the version just for a preview. PRs from forks and branches in other categories do not get a preview release.
-2. Wait for full [PR validation](../.github/workflows/pr-validation.yml) and [preview publication](../.github/workflows/pr-preview.yml). From stable Release `1.1.2`, run 42 for PR 8 with no release label or with `release:skip` packs `1.1.3-pr.8.42.1` on its first attempt. Only the packaging copy changes. All validation jobs including packaging must pass in the same attempt. If labels or the latest Release changed, or a build was skipped, rerun **all jobs** of the newest validation with current labels. If its label snapshot is stale, trigger a new validation rather than replaying the old event.
-3. Copy the URL from the last publication step: `https://github.com/BlindGazer/DSH/releases/download/pr-<PR-number>/<package-directory>.tgz`. The exact bytes are published without rebuilding. Installed plugins do not auto-update. Failed PR checks leave the previous release in place. During replacement the URL is unavailable: the previous preview is removed and the draft is published only after every archive SHA-256 matches. If interrupted, rerun publication for the current run. For `release:skip` without notes the description links to the PR.
+**First run.** Before merging, check how the automation currently on `main` handled the tooling PR: the old publisher may expect old archives even with `release:skip`. Do not remove the label to bypass an error. Neither this run nor local tests exercise the new workflow on GitHub. After an approved merge, verify that no packages were published and no version changed. Check skipped jobs on a new run. Fix or roll back via a separate `release:skip` PR without rewriting published versions.
 
-[Cleanup](../.github/workflows/pr-cleanup.yml) on closure or retargeting away from `main` rechecks the PR and ownership of both tag and release. Legacy names with and without task numbers are also cleaned up after successful migration. Do not create `pr-<number>` manually. Publication and cleanup share a per-PR queue and require `contents: write` and `pull-requests: read`; publication also needs `actions: read`. External edits between verification and a write are not atomic. [Immutable releases](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases) prevent tag reuse: do not disable protection for automation. Check policy, permissions and repeat publication in a separate repository before rollout.
+## Versions and labels
 
-If uploading fails after the previous version has been removed, the URL stays unavailable until a successful retry. If GitHub omits the digest, the publisher downloads the asset and compares its bytes. Archives must contain regular npm files in ustar format without extended headers: up to 16 MiB per `.tgz`, 32 MiB uncompressed and 4,096 entries.
+**In source.** Only for release-bearing changes, the agent checks versions against current `origin/main` when merging it into the working branch and as the final task of the change. Update stale versions in the root manifest and every package even without a Git conflict. Never bump a correct version again. Further version edits after task completion belong to the owner. `pnpm version:sync --check` verifies consistency without writing.
 
-For legacy names of the form `<name>-v<version>`, cleanup looks through tag refs instead of guessing the name from the current branch. Deletion requires the exact owner annotation and, if a release exists, its own marker for the same PR. If access is denied or ownership is unclear, reconcile leftovers with the owner rather than deleting by name alone.
-
-## Publish a stable version
-
-Do not bump the branch version. `pnpm version:sync --check` checks local manifests for consistency without writing. PR labels at merge determine the release type, not commit messages or the local version. For example, starting from the last confirmed stable release `1.1.2`:
+**At publication.** The latest stable [GitHub Release](https://github.com/BlindGazer/DSH/releases/latest) and the label on the PR into `main` determine the version, not local manifests. Drafts and previews do not count. If there is no stable release, stop rather than guessing a version. Example starting at `1.1.2`:
 
 | PR label | Result |
 | --- | --- |
 | No release label | `patch`: `1.1.3` |
 | `release:minor` | `1.2.0` |
 | `release:major` | `2.0.0` |
-| `release:skip` | No stable release. Checks still run, notes are optional, and future builds include the code. |
+| `release:skip` | No version bump or publication; notes are optional |
 
-Other labels do not affect the version. For combined changes, select one label for the largest compatibility impact. Two or three release labels block publication. On a PR without merge conflicts, manually add or remove a label and wait for the new check. No new commit is needed. GitHub does not start this check when a workflow changes labels using the [built-in `GITHUB_TOKEN`](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow#triggering-a-workflow-from-a-workflow).
+Multiple release labels block publication. Wait for fresh validation after changing labels, even without a new commit. For a combined PR, keep notes separate and select one label for the largest compatibility impact. Nested PR labels do not accumulate. Automation changes versions only in a temporary packaging copy, never creating commits or writing versions to branches.
 
-### Verify the merge result
+## Preview release
 
-The [stable release workflow](../.github/workflows/release.yml) has no `push` trigger. Closing without merging does not start a build. Before enabling it, the owner must verify with real events in a separate repository that [activity on `main`](https://docs.github.com/en/rest/repos/repos#list-repository-activities) distinguishes `push` from `pr_merge` and the [commit lookup](https://docs.github.com/en/rest/commits/commits#list-pull-requests-associated-with-a-commit) returns the single PR that introduced the final commit to the default branch. Compare its number and `merge_commit_sha` with the closing event. For merge, squash and rebase, compare `before..after` with the actual branch update. Do not count PR commits to derive this range. Three nested PRs merged through one umbrella PR must have one owner. A direct push indirectly closing PRs must have none. Stop on ambiguity.
+For an internal PR from `feature/` or `bugfix/` into `main` without a skip, wait for full validation and [publication](../.github/workflows/pr-preview.yml). Forks do not receive previews. The tag is the lowercase branch name after the prefix. The release title matches the version in all packages. Example from `1.1.2` without a release label:
 
-Only after verification, set the Actions variable `DSH_RELEASE_BASE_SHA` to the full `main` SHA immediately before the first update to process. Do not backdate it to release PR 8. Checks, build and packaging reproduce one SHA in separate checkouts. The publisher sends only an annotated tag with archive SHA-256 hashes, without updating working branches. Publication requires `contents: write` and permission to create numeric tags. If workflows have since changed on `main`, check the `Workflows: write` limitation above.
+| Branch | Tag | Version |
+| --- | --- | --- |
+| `feature/DSH-0.4.0` | `dsh-0.4.0` | `1.1.3-dsh-0.4.0` |
+| `feature/dsh-unused-code` | `dsh-unused-code` | `1.1.3-dsh-unused-code` |
+| `bugfix/router` | `router` | `1.1.3-router` |
 
-After publication, substitute the actual release number for `1.2.0`. In a verification clone, run `git fetch origin tag 1.2.0`, `git rev-list --parents -1 1.2.0`, `git diff 1.2.0~1 1.2.0`. The sole parent must be `after`, and only root and package `version` fields may change. Verify the full package set, every embedded version and the RU/EN notes.
+PR, run and attempt numbers are not part of the URL or version. On a new commit the publisher checks the full set of archives and updates the same release in place. URLs stay the same and the tag points to the verified commit. Failed builds and stale runs do not replace the previous release. Never move someone else's tag or disable protection to update an immutable release.
 
-### Queue and recovery
+File replacement is not atomic: some downloads may be unavailable after an interruption. Retry publication for the current successful run. If labels, base or stable version changed, wait for fresh full validation. To rebuild, rerun **all jobs** of the current validation: checks and packaging must pass in the same attempt.
 
-The workflow stores original labels and boundaries **before entering the queue**. On the first event it creates an orphan service branch `dsh-release-ledger` unrelated to `main`. The owner must first check that the name is free, allow creation and fast-forward updates by the workflow, and prevent manual writes, deletion and force pushes. Do not merge it into working branches. Its only file, `journal.json`, stores the source event (`event`), assignment (`plan`), pre-tag SHA-256 hashes (`assets`) and published release ID (`done`) by PR number. A skip needs only `event`. No entry replaces a previous one, even after labels change.
+## Replacing the old URL
 
-The [queue processor](../.github/workflows/release-queue.yml) follows updates from the rollout boundary, not delivery time. Each pass builds at most one release. If further merges remain, a separate job with `actions: write` sends `workflow_dispatch` to continue on `main`. The built-in token [can trigger that event](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow#triggering-a-workflow-from-a-workflow). There is no automatic retry loop without a successful release. Starting at `1.1.2`, A (`minor`), direct push, S (`skip`), B (`patch`) yield A `1.2.0` and B `1.2.1` even if B registers first.
+After rollout, update PR #10's branch from `main` only with the owner's permission. Keep `pr-10` until the replacement is confirmed. Check the new tag `dsh-0.4.0`, version, description and every download, including [OpenAI Hub](https://github.com/BlindGazer/DSH/releases/download/dsh-0.4.0/dsh-openai-hub.tgz). Only then may automation remove the old `pr-10` release and tag after confirming that they belong to PR #10. On failure, keep the old URL and stop the transition.
 
-1. **Missing source event.** Find the first affected range and PR in the Actions log. Rerun the entire original closing workflow. Absence does not prove a direct push. If the original run is unavailable, an administrator must verify both boundaries, the direct owner and **all labels at merge time** from preserved evidence. Current labels are insufficient. Do not guess missing data.
-2. **Confirmed manual reconciliation.** In Actions → «Стабильный выпуск» → Run workflow, select `main` and provide `recovery` on one line, replacing placeholders with verified values: `{"number":42,"before":"<40 hex>","after":"<40 hex>","labels":["release:minor"],"reason":"Archived closing event, record 42"}`. Use `[]` if there were no labels. Do not include secrets: the journal records the reason and reviewer. Existing event data cannot be overridden.
-3. **Registered event, failed operation.** Fix the cause and run the same workflow on `main` with **empty** `recovery`, without merging again. Check the recorded number, snapshot, annotated tag and hashes. A finished release is verified without a rebuild. For a partial draft the rebuilt archives must be byte-identical; only missing files are uploaded. Stop and agree on recovery with the owner if a foreign tag, corrupted data or persistent failure blocks progress. Never move the tag, delete the ledger or manually increment the version.
+## Stable release and recovery
 
-If publication succeeded but the job stopped before passing `more`, replaying the publisher confirms that same snapshot and signals any following merges. If run artifacts are unavailable, use an empty continuation.
+The [stable release workflow](../.github/workflows/release.yml) handles PRs merged directly into `main`. For merge, squash and rebase, use the actual update range on `main`, not a count of PR commits. Direct `push` events and indirectly closed PRs produce no releases. The tag without `v` points directly to the merge result (`merge_commit_sha`), not a later tip. To verify, substitute the required version: `git fetch origin tag 1.1.3`, `git rev-parse refs/tags/1.1.3`. Check the RU/EN notes and all archives in **Assets**.
 
-After an [HTTP 502 upload failure](https://docs.github.com/en/rest/releases/assets#upload-a-release-asset), GitHub may leave an empty `starter` entry. On retry the workflow removes only a single such entry in a verified draft after rechecking its ID, expected name, zero size and absent digest. It never deletes uploaded files. Unexplained data requires manual reconciliation.
+Publications run sequentially. The previous PR's labels at merge time count: editing labels after closing neither cancels nor triggers a release. If the previous release is incomplete, retry it first. Do not publish manually in parallel. Retrying requires no separate branch, repository variables or new merge.
 
-An empty continuation compares the full history against the protected ledger but remotely audits only the last completed release and the pending item. To check an older PR, rerun its original workflow if [still available](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs) (within 30 days, at most 50 reruns). Otherwise manually check the assignment and release ID against the ledger, tag annotation and parent, body and SHA-256 of downloaded archives without writing anything.
+Before removing an old URL or preview, automation checks each archive through the API and the public install URL without a token. When retrying cleanup it also checks that stable assets were uploaded no later than publication. If verification fails, do not replace assets manually: review the release with the owner.
 
-REST checks and writes are not atomic. Avoid concurrent manual publication. Monitor [API limits](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api), activity history availability and the 4 MiB journal limit. Before reaching any limit agree on a verified new boundary and journal preservation. Changing the variable alone is not recovery.
+1. **Failure before publication, draft or partial upload.** Leave the preview and tag in place. Fix the cause. In Actions, open the original **Стабильный выпуск** run for this merge and [rerun all jobs](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs). Do not move an occupied tag or manually increment the version. If ownership is unclear or the original run is unavailable, stop and reconcile with the owner.
+2. **Failure after publication.** Rerunning the original workflow verifies the tag, availability of the stable release, notes and full archive set for that merge. After confirmation, only cleanup remains, without rebuilding or incrementing the version. If even one archive is unavailable, the preview stays in place.
+3. **Closing without merging, retargeting away from `main` or merging with `release:skip`.** [Cleanup](../.github/workflows/pr-cleanup.yml) does not wait for a stable release but rechecks PR state and ownership of the release and tag. Adding the label alone never deletes anything. After reopening a PR, a successful full check without a skip can recreate the preview.
 
 ## Changelog
 
@@ -129,13 +127,14 @@ Writes are serialized per PR. Before writing, the job checks the current attempt
 
 Use the `.tgz` from the release's **Assets**. GitHub's **Source code** archives are not installable packages. If the required `.tgz` is missing, [build and install the package locally](README_EN.md#dsh-desktop).
 
-| What to install | Example URL for Router |
+| What to install | Example URL |
 | --- | --- |
 | Latest stable release | `https://github.com/BlindGazer/DSH/releases/latest/download/dsh-agents-router.tgz` |
 | Specific stable release or rollback | `https://github.com/BlindGazer/DSH/releases/download/1.1.2/dsh-agents-router.tgz` |
-| Latest published build of an open PR (example number: 8) | `https://github.com/BlindGazer/DSH/releases/download/pr-8/dsh-agents-router.tgz` |
+| Agents Router from `feature/DSH-0.4.0` | `https://github.com/BlindGazer/DSH/releases/download/dsh-0.4.0/dsh-agents-router.tgz` |
+| OpenAI Hub from `feature/DSH-0.4.0` | `https://github.com/BlindGazer/DSH/releases/download/dsh-0.4.0/dsh-openai-hub.tgz` |
 
-`latest` selects the latest stable release at install time but does not enable automatic updates. URLs illustrate the format, not the availability of any particular build. Copy the actual URL from the release or the final step of [preview publication](../.github/workflows/pr-preview.yml). It stays the same until the PR closes or changes base. After installation, compare the package version with the intended attempt. To roll back, install a compatible stable release by its exact URL.
+`latest` selects the latest stable release at install time but does not enable automatic updates. URLs illustrate the format, not the availability of any particular build. Check the tagged commit before downloading and the version on the plugin card after installation. To roll back, install a compatible stable release by its exact URL.
 
 In DSH Desktop, open **Plugins** > **Add plugin**, paste the full URL without quotes, select **Install**, and then select **Enable now**. Restart if DSH prompts you. Example for the separate `web` CLI profile:
 

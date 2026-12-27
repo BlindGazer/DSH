@@ -7,7 +7,7 @@ import { testTempDir } from '../packages/test-temp.ts';
 const plugin = 'packages/example-plugin/package.json';
 const library = 'packages/example-library/package.json';
 const nested = 'packages/example-plugin/nested/package.json';
-const preview = '1.2.0-pr.8.42.1';
+const preview = '1.2.0-dsh-0.4.0';
 const manifest = (version: string) => `{\n\t"version": "${version}",\n\t"metadata": { "version": "2.0.9" }\n}\n`;
 
 let root: string;
@@ -50,6 +50,13 @@ beforeEach(() => {
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 describe('version:sync', () => {
+    test('prepares an exact stable release only from consistent input versions', () => {
+        expect(run('--stable', '1.1.3').status).toBe(1);
+        write(plugin, manifest('2.0.9'));
+        expect(run('--stable', preview).status).toBe(1);
+        expect(run('--stable', '1.1.3').status).toBe(0);
+        for (const path of ['package.json', library, plugin]) expect(read(path)).toBe(manifest('1.1.3'));
+    });
     test('bumps the patch and updates only top-level package versions', () => {
         write(nested, manifest('1.0.0'));
         mkdirSync(join(root, 'packages', 'not-a-package'));
@@ -184,7 +191,7 @@ describe('pack-release version preflight', () => {
     test('requires the exact preview in the environment, root and every package', () => {
         for (const path of ['package.json', library, plugin]) write(path, manifest(preview));
         expect(pack().status).toBe(1);
-        expect(pack('1.2.0-pr.8.42.2').status).toBe(1);
+        expect(pack('1.2.0-other').status).toBe(1);
         expect(pack(preview).status).toBe(0);
         write(plugin, manifest('2.0.9'));
         expect(pack(preview).stderr).toContain(plugin);

@@ -34,7 +34,13 @@ describe('archive contract', () => {
         expect(inspect(plugin(name, entry), name).name).toBe(`@kalex/${name}`);
     });
 
-    it.each(['>=0.2.2-rc.5', '>=0.3.0-rc.1', '>=0.3.0-rc.2', '>=0.3.0-rc.4', '>=0.3.0', '*'])('rejects engine %s', range => {
+    it.each(['>=0.3.0-rc.5', '>=0.4.0-rc.1', '>=1.0.0'])('accepts the minimum version format %s', range => {
+        const files = plugin();
+        const manifest = files['package.json'].replace('>=0.3.0-rc.5', range);
+        expect(inspect({ ...files, 'package.json': manifest }).engines?.dsh).toBe(range);
+    });
+
+    it.each(['', '*', '^0.3.0', '0.3.0', '>=0.3', '>=0.03.0', '>=0.3.0-rc.05', '>=0.3.0 || >=0.1.0'])('rejects engine %s', range => {
         const files = plugin();
         expect(() => inspect({ ...files, 'package.json': files['package.json'].replace('>=0.3.0-rc.5', range) })).toThrow(
             'invalid plugin manifest'
@@ -66,6 +72,22 @@ describe('archive contract', () => {
         expect(() => inspect(files)).toThrow(`missing ${path}`);
     });
 
+    it.each(['lib/index.js', 'lib/client.js'])('rejects empty %s', path => {
+        expect(() => inspect({ ...plugin(), [path]: '   \n' })).toThrow(`empty ${path}`);
+    });
+
+    it('requires additional runtime exports from the Hub manifest', () => {
+        const name = 'dsh-openai-hub';
+        const files = plugin(name, '@kalex/dsh-openai-hub');
+        const manifest = JSON.parse(files['package.json']);
+        manifest.exports['./remote'] = './lib/remote.js';
+        manifest.exports['./typert'] = { default: './lib/remote.js' };
+        files['package.json'] = JSON.stringify(manifest);
+        expect(() => inspect(files, name)).toThrow('missing lib/remote.js');
+        expect(() => inspect({ ...files, 'lib/remote.js': '' }, name)).toThrow('empty lib/remote.js');
+        expect(inspect({ ...files, 'lib/remote.js': 'export {};' }, name).name).toBe('@kalex/dsh-openai-hub');
+    });
+
     it.each(['dsh-core', 'dsh-logger-core'])('requires public declarations from %s', name => {
         const types = './lib/index.d.ts';
         const main = './lib/index.js';
@@ -74,7 +96,10 @@ describe('archive contract', () => {
             'lib/index.js': 'export {};'
         };
         expect(() => inspect(files, name)).toThrow('missing lib/index.d.ts');
+        expect(() => inspect({ ...files, 'lib/index.d.ts': '' }, name)).toThrow('empty lib/index.d.ts');
         expect(inspect({ ...files, 'lib/index.d.ts': 'export {};' }, name).types).toBe(types);
+        const manifest = JSON.stringify({ ...JSON.parse(files['package.json']), engines: { dsh: '>=0.3.0-rc.5' } });
+        expect(() => inspect({ ...files, 'package.json': manifest, 'lib/index.d.ts': 'export {};' }, name)).toThrow('invalid library');
     });
 
     it('checks embedded source maps in the packed runtime', () => {

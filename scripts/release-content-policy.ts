@@ -7,6 +7,8 @@ const assets = /\.(?:avif|gif|ico|jpe?g|png|svg|webp|woff2?|ttf|otf|wasm)$/i;
 const metadata = /^(?:package\.json|README\.md|LICEN[CS]E(?:\.md)?|cordis\.patch\.yml)$/i;
 const declaration = /\.d\.[cm]?ts$/i;
 const mapComment = /\/\/[#@]\s*sourceMappingURL\s*=|\/\*[#@]\s*sourceMappingURL\s*=/;
+const number = /(?:0|[1-9]\d*)/;
+const minimum = new RegExp(`^>=${number.source}\\.${number.source}\\.${number.source}(?:-rc\\.${number.source})?$`);
 
 interface ConditionalEntry {
     default?: string;
@@ -19,7 +21,7 @@ function matchesEntry(entry: string | ConditionalEntry | undefined, path: string
     return entry?.default === path && (entry.import === undefined || entry.import === path);
 }
 
-interface ReleaseManifest {
+export interface ReleaseManifest {
     readonly name: string;
     readonly version: string;
     readonly main: string;
@@ -29,10 +31,20 @@ interface ReleaseManifest {
     readonly dsh?: { bundle?: { patch?: string }; client?: { platform?: string } };
 }
 
+export function checkPluginMinimum(manifests: Iterable<ReleaseManifest>) {
+    const requirements = new Set<string>();
+    for (const manifest of manifests) {
+        if (manifest.engines?.dsh !== undefined) requirements.add(manifest.engines.dsh);
+    }
+    if (requirements.size > 1) throw new Error('Плагины требуют разные минимальные версии DSH');
+}
+
 export function checkArchive(packageName: string, files: readonly string[], read: (path: string) => string): ReleaseManifest {
     function requireFile(path: string) {
         if (!files.includes(path)) throw new Error(`${packageName}: missing ${path}`);
-        return read(path);
+        const content = read(path);
+        if (!content.trim()) throw new Error(`${packageName}: empty ${path}`);
+        return content;
     }
     const manifest: ReleaseManifest = JSON.parse(requireFile('package.json'));
     const main = packageName === 'dsh-logger' ? './lib/plugin.js' : './lib/index.js';
@@ -49,10 +61,10 @@ export function checkArchive(packageName: string, files: readonly string[], read
         ) {
             throw new Error(`${packageName}: invalid library manifest`);
         }
-        requireFile('lib/index.d.ts');
     } else {
         if (
-            manifest.engines?.dsh !== '>=0.3.0-rc.5' ||
+            typeof manifest.engines?.dsh !== 'string' ||
+            !minimum.test(manifest.engines.dsh) ||
             manifest.dsh?.client?.platform !== 'web' ||
             manifest.types !== undefined ||
             (typeof root === 'object' && root.types !== undefined)
@@ -76,9 +88,15 @@ export function checkArchive(packageName: string, files: readonly string[], read
             throw new Error(`${packageName}: invalid Cordis entry`);
         }
         if (!matchesEntry(manifest.exports?.['./client'], './lib/client.js')) throw new Error(`${packageName}: invalid client entry`);
-        requireFile('lib/client.js');
     }
-    requireFile(main.slice(2));
+    // Проверяем также дополнительные точки входа, например remote и host.
+    const required = new Set<string>();
+    for (const entry of Object.values(manifest.exports ?? {})) {
+        for (const path of typeof entry === 'string' ? [entry] : Object.values(entry)) {
+            if (path.startsWith('./lib/')) required.add(path.slice(2));
+        }
+    }
+    for (const path of required) requireFile(path);
     for (const path of files) {
         const violation = getReleaseViolation(packageName, path, isReleaseText(path) ? read(path) : '');
         if (violation) throw new Error(`${packageName}: ${path}: ${violation}`);

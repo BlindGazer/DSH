@@ -22,13 +22,14 @@ jobs:
       actions: read
       pull-requests: read
     concurrency:
-      group: pr-preview-${{ github.event.workflow_run.pull_requests[0].number }}
+      group: dsh-releases
       queue: max
     steps:
       - name: Получить доверенный код основной ветки
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
+          fetch-depth: 0
           persist-credentials: false
       - name: Установить Node.js 26
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -36,13 +37,21 @@ jobs:
           node-version: '26.x'
           check-latest: true
           package-manager-cache: false
+      - name: Перепроверить состав PR, метки и успешную попытку до скачивания
+        id: select
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/pr-preview.ts select
       - name: Установить pnpm 12
+        if: steps.select.outputs.publish == 'true'
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: latest-12
       - name: Установить зависимости проверяющего кода без скриптов
+        if: steps.select.outputs.publish == 'true'
         run: pnpm --filter @kalex/dsh-plugins install --ignore-scripts --frozen-lockfile
       - name: Скачать архивы успешной попытки вне рабочего каталога
+        if: steps.select.outputs.publish == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           github-token: ${{ github.token }}
@@ -50,6 +59,7 @@ jobs:
           name: packages-${{ github.event.workflow_run.id }}-${{ github.event.workflow_run.run_attempt }}
           path: ${{ runner.temp }}/archives
       - name: Сверить попытку, архивы и заметки и опубликовать Pre-release
+        if: steps.select.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/pr-preview.ts
