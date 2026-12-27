@@ -4,9 +4,9 @@ import { GitHub, type Release } from './github-release.ts';
 import { publishDraft } from './stable-draft.ts';
 
 const version = '1.2.0';
-const snapshot = 'a'.repeat(40);
+const after = 'a'.repeat(40);
 const notes = '## Русский\n\n### Hub\n- Исправление\n\n## English\n\n### Hub\n- Fix';
-const fields = { tag_name: version, target_commitish: snapshot, name: version, body: notes, prerelease: false };
+const fields = { tag_name: version, target_commitish: after, name: version, body: notes, prerelease: false };
 const files = new Map<string, Buffer>([
     ['dsh-core.tgz', Buffer.from('ядро')],
     ['dsh-logger.tgz', Buffer.from('лог')]
@@ -77,11 +77,11 @@ function fixture() {
         state.afterWrite?.(operation);
         return Response.json(result);
     });
-    const publish = (archives = files) => publishDraft(api, version, snapshot, notes, archives, guard);
+    const publish = (archives = files) => publishDraft(api, version, after, notes, archives, guard);
     return { release, state, publish };
 }
 
-describe('Публикация стабильного выпуска из проверенного снимка', () => {
+describe('Публикация стабильного выпуска для проверенного слияния', () => {
     test('не удаляет starter, если за время повторного чтения списка сменился владелец тега', async () => {
         const { state, release, publish } = fixture();
         release.assets.push({ id: 102, name: 'dsh-logger.tgz', digest: null, size: 0, state: 'starter' });
@@ -144,11 +144,14 @@ describe('Публикация стабильного выпуска из про
         expect(state.writes).toEqual(['POST releases', 'dsh-core.tgz', 'dsh-logger.tgz', 'PATCH releases/31']);
     });
 
-    test('при существующем проверенном теге GitHub может игнорировать target_commitish', async () => {
+    test('не дополняет черновик с чужой целью, при опубликованном теге GitHub может игнорировать target_commitish', async () => {
         const { state, release, publish } = fixture();
-        state.releases = [];
         release.target_commitish = 'main';
+        await expect(publish()).rejects.toThrow(/Чужой/);
+        expect(state.writes).toEqual([]);
+        release.target_commitish = after;
         expect((await publish()).draft).toBe(false);
+        release.target_commitish = 'main';
         state.writes = [];
         await publish();
         expect(state.writes).toEqual([]);

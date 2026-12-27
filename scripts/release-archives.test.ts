@@ -1,12 +1,13 @@
+import { execFileSync } from 'node:child_process';
 import { linkSync, mkdirSync, readdirSync, truncateSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { Header } from 'tar';
 import { describe, expect, test } from 'vitest';
-import { checkedArchives } from './release-archives.ts';
+import { checkedArchives, checkedSourceArchives } from './release-archives.ts';
 import { createTemporary } from './temporary.ts';
 
-const preview = '1.1.3-pr.8.42.1';
+const preview = '1.1.3-dsh-0.4.0';
 const core = 'dsh-core';
 const logger = 'dsh-logger-core';
 const asset = `${core}.tgz`;
@@ -40,6 +41,66 @@ async function inspect(bytes: Buffer) {
     writeFileSync(join(run.path, asset), bytes);
     return await checkedArchives(run.path, preview, [core]);
 }
+
+function plugin(name: string, dsh: string, target?: string) {
+    const main = name === 'dsh-logger' ? './lib/plugin.js' : './lib/index.js';
+    const patch = './cordis.patch.yml';
+    const manifest = {
+        name: `@kalex/${name}`,
+        version: '1.1.2',
+        main,
+        engines: { dsh },
+        dsh: { bundle: { patch }, client: { platform: 'web' } },
+        exports: { '.': main, './client': './lib/client.js', [patch]: patch }
+    };
+    const bytes = gzipSync(
+        tar(
+            entry('package/package.json', JSON.stringify({ ...manifest, version: preview })),
+            entry(`package/${main.slice(2)}`, 'throw new Error("не исполнять");'),
+            entry('package/lib/client.js', 'export {};'),
+            entry('package/cordis.patch.yml', `- insert:\n    - id: ${name}\n      name: '${target ?? main}'`)
+        )
+    );
+    return { manifest, bytes };
+}
+
+describe('Требование DSH из проверенного коммита', () => {
+    test.each(['>=0.3.0-rc.5', '>=0.4.0-rc.1'])('сверяет минимум %s с коммитом, допускает изменение версии пакета', async dsh => {
+        using run = createTemporary('tests');
+        const cwd = run.path;
+        const git = (...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+        git('init', '-q', '--template=', '-b', 'main');
+        const name = 'dsh-workspace-manager';
+        const source = join(cwd, 'packages', name);
+        const dir = join(cwd, 'archives');
+        mkdirSync(source, { recursive: true });
+        mkdirSync(dir);
+        const { manifest, bytes } = plugin(name, dsh);
+        writeFileSync(join(source, 'package.json'), JSON.stringify(manifest));
+        git('add', 'packages');
+        const sha = git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit-tree', git('write-tree'), '-m', 'test');
+        const other = plugin(name, '>=0.2.2-rc.5');
+        writeFileSync(join(source, 'package.json'), JSON.stringify(other.manifest));
+        const file = `${name}.tgz`;
+        writeFileSync(join(dir, file), bytes);
+        const checked = await checkedSourceArchives(dir, preview, sha, cwd);
+        expect(checked.get(file)).toEqual(bytes);
+        await expect(checkedSourceArchives(checked, preview, sha, cwd)).resolves.toEqual(checked);
+        await expect(checkedSourceArchives(new Map([[file, other.bytes]]), preview, sha, cwd)).rejects.toThrow('исходного коммита');
+        await expect(checkedSourceArchives(new Map(), preview, sha, cwd)).rejects.toThrow('число архивов');
+        await expect(checkedSourceArchives(dir, preview, 'HEAD', cwd)).rejects.toThrow('полный SHA');
+    });
+
+    test('не допускает разные минимумы плагинов даже при верном формате каждого', async () => {
+        const first = 'dsh-workspace-manager';
+        const second = 'dsh-proxy-provider';
+        const files = new Map([
+            [`${first}.tgz`, plugin(first, '>=0.3.0-rc.5').bytes],
+            [`${second}.tgz`, plugin(second, '>=0.4.0-rc.1').bytes]
+        ]);
+        await expect(checkedArchives(files, preview, [first, second])).rejects.toThrow('разные минимальные версии');
+    });
+});
 
 describe('Проверка полученных архивов выпуска', () => {
     test.each([preview, '1.1.3'])('возвращает исходные байты %s без извлечения, импорта и повторного чтения', async version => {
@@ -80,9 +141,9 @@ describe('Проверка полученных архивов выпуска', 
         await expect(checkedArchives(linked, preview, [logger])).rejects.toThrow();
     });
 
-    test('отклоняет подмену имени, стабильную версию и другую попытку при том же имени файла', async () => {
+    test('отклоняет подмену имени, стабильную версию и другую ветку при том же имени файла', async () => {
         await expect(inspect(gzipSync(tar(...library(logger))))).rejects.toThrow(/name/);
-        for (const version of ['1.1.3', '1.1.3-pr.8.42.2']) {
+        for (const version of ['1.1.3', '1.1.3-dsh-unused-code']) {
             await expect(inspect(gzipSync(tar(...library(core, version))))).rejects.toThrow(/верси/);
         }
     });
@@ -103,29 +164,11 @@ describe('Проверка полученных архивов выпуска', 
     });
 
     test('проверяет фактическую точку входа Cordis у плагина', async () => {
-        using run = createTemporary('tests');
-        const main = './lib/plugin.js';
-        const patch = './cordis.patch.yml';
-        const manifest = {
-            name: '@kalex/dsh-logger',
-            version: preview,
-            engines: { dsh: '>=0.3.0-rc.5' },
-            dsh: { bundle: { patch }, client: { platform: 'web' } },
-            main,
-            exports: { '.': main, './client': './lib/client.js', [patch]: patch }
-        };
-        const plugin = (name: string) => {
-            const raw = tar(
-                entry('package/package.json', JSON.stringify(manifest)),
-                entry('package/lib/plugin.js'),
-                entry('package/lib/client.js'),
-                entry('package/cordis.patch.yml', `- insert:\n    - id: dsh-logger\n      name: '${name}'`)
-            );
-            writeFileSync(join(run.path, 'dsh-logger.tgz'), gzipSync(raw));
-            return checkedArchives(run.path, preview, ['dsh-logger']);
-        };
-        expect((await plugin(manifest.name)).has('dsh-logger.tgz')).toBe(true);
-        await expect(plugin('./lib/client.js')).rejects.toThrow('invalid Cordis entry');
+        const name = 'dsh-logger';
+        const file = `${name}.tgz`;
+        const check = (target: string) => checkedArchives(new Map([[file, plugin(name, '>=0.3.0-rc.5', target).bytes]]), preview, [name]);
+        expect((await check('@kalex/dsh-logger')).has(file)).toBe(true);
+        await expect(check('./lib/client.js')).rejects.toThrow('invalid Cordis entry');
     });
 
     test.each([

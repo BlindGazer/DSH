@@ -1,5 +1,11 @@
-import { describe, expect, test, vi } from 'vitest';
+import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { type Pull, syncDescription } from './pr-description.ts';
+import { report } from './release-summary.ts';
+
+vi.mock('./release-summary.ts', () => ({ report: vi.fn() }));
+beforeEach(() => {
+    vi.mocked(report).mockClear();
+});
 
 const repository = 'owner/project';
 const head = { sha: 'a'.repeat(40), ref: 'feature/one', repo: { full_name: repository } };
@@ -28,6 +34,10 @@ describe('Согласование описания PR перед записью
         await api.run();
         await api.run();
         expect(api.write.mock.calls).toEqual([[block(notes)]]);
+        expect(vi.mocked(report).mock.calls).toEqual([
+            ['В конец описания добавлен блок заметок.'],
+            ['Описание не изменено: заметки уже актуальны.']
+        ]);
     });
 
     test('после проверки запуска накладывает заметки на свежий текст с обеих сторон блока', async () => {
@@ -40,6 +50,8 @@ describe('Согласование описания PR перед записью
         await api.run();
         expect(api.render).toHaveBeenCalledBefore(api.current);
         expect(api.write.mock.calls).toEqual([[`Правка\n${block(notes)}\nПодпись`]]);
+        expect(api.write).toHaveBeenCalledBefore(vi.mocked(report));
+        expect(report).toHaveBeenCalledExactlyOnceWith('В описании обновлён блок заметок.');
     });
 
     test('безусловный PATCH теряет правку после последнего чтения, даже если затем GET подтверждает запись', async () => {
@@ -62,6 +74,7 @@ describe('Согласование описания PR перед записью
         });
         await expect(api.run()).rejects.toThrow(/границ/);
         expect(api.write).not.toHaveBeenCalled();
+        expect(report).not.toHaveBeenCalled();
     });
 
     test('при смене базы с тем же head записывает только результат повторного расчёта', async () => {
@@ -89,6 +102,10 @@ describe('Согласование описания PR перед записью
             [skip, true]
         ]);
         expect(api.write.mock.calls).toEqual([['Текст\n\nПодпись']]);
+        expect(report).toHaveBeenCalledExactlyOnceWith('Из описания удалён блок заметок: при `release:skip` нет новых заметок.');
+        await api.run();
+        expect(api.write).toHaveBeenCalledOnce();
+        expect(report).toHaveBeenLastCalledWith('Описание не изменено: нет новых заметок и блока для удаления.');
     });
 
     test('при непрерывном смещении базы останавливается после трёх расчётов без PATCH', async () => {
@@ -125,6 +142,8 @@ describe('Согласование описания PR перед записью
         await late.run();
         expect(late.render).toHaveBeenCalledOnce();
         expect(late.write).not.toHaveBeenCalled();
+        expect(report).toHaveBeenCalledTimes(2);
+        expect(report).toHaveBeenCalledWith(expect.stringMatching(/^Описание не изменено: .+\.$/));
     });
 
     test('устаревший запуск не заменяет результат нового на том же head', async () => {
@@ -136,6 +155,7 @@ describe('Согласование описания PR перед записью
         await api.run();
         expect(api.write).not.toHaveBeenCalled();
         expect((await api.read()).body).toBe(block('новее'));
+        expect(report).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('запуск устарел'));
     });
 
     test('повторно проверяет актуальность запуска после пересчёта', async () => {
@@ -166,6 +186,7 @@ describe('Согласование описания PR перед записью
         api[method].mockRejectedValueOnce(new Error('Ошибка API'));
         await expect(api.run()).rejects.toThrow('Ошибка API');
         expect(api.write).toHaveBeenCalledTimes(method === 'write' ? 1 : 0);
+        expect(report).not.toHaveBeenCalled();
     });
 
     test('при отказе последнего GET не использует первый снимок как запасной', async () => {

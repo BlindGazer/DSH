@@ -1,0 +1,72 @@
+name: Подготовить проект
+description: Получить проверяемый коммит отдельно от инструментов и установить его зависимости без прав записи
+inputs:
+    sha:
+        description: Проверяемый коммит
+        required: true
+    tools:
+        description: Ревизия инструментов основной ветки
+        required: true
+    artifact:
+        description: Готовая сборка для тестов или проверки пакетов
+        required: false
+        default: "none"
+runs:
+    using: composite
+    steps:
+        - name: Сверить ревизию инструментов
+          shell: bash
+          env:
+              TOOLS: ${{ inputs.tools }}
+          run: test "$(git -C tools rev-parse HEAD)" = "$TOOLS"
+        - name: Получить исходники
+          uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+          with:
+              path: project
+              # После слияния проверяем только подтверждённый коммит из истории main, не ветку форка.
+              ref: ${{ github.event_name == 'pull_request' && inputs.sha || 'main' }}
+              fetch-depth: ${{ github.event_name == 'pull_request' && '1' || '0' }}
+              persist-credentials: false
+        - name: Сверить результат слияния с историей main
+          if: github.event_name != 'pull_request'
+          shell: bash
+          working-directory: project
+          env:
+              SOURCE: ${{ inputs.sha }}
+              TOOLS: ${{ inputs.tools }}
+          run: |
+              test "$(git rev-parse HEAD)" = "$TOOLS"
+              git merge-base --is-ancestor "$SOURCE" HEAD
+              git checkout --detach "$SOURCE"
+        - name: Сверить коммит проекта и наличие имени сборки
+          shell: bash
+          env:
+              SOURCE: ${{ inputs.sha }}
+              ARTIFACT: ${{ inputs.artifact }}
+          run: |
+              test "$(git -C project rev-parse HEAD)" = "$SOURCE"
+              test -n "$ARTIFACT"
+        - name: Установить Node.js 26
+          uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+          with:
+              node-version: "26.x"
+              check-latest: true
+              package-manager-cache: false
+        - name: Установить pnpm 12
+          uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+          with:
+              version: latest-12
+              package_json_file: project/package.json
+        - name: Установить зависимости проекта
+          shell: bash
+          working-directory: project
+          run: |
+              node --version
+              pnpm --version
+              pnpm install --frozen-lockfile
+        - name: Получить результаты сборки
+          if: inputs.artifact != 'none'
+          uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+          with:
+              name: ${{ inputs.artifact }}
+              path: project/packages

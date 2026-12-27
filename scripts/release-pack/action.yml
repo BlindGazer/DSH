@@ -1,0 +1,67 @@
+name: Упаковка
+description: Упаковать проверенную сборку средствами основной ветки
+inputs:
+    sha:
+        description: Коммит с исходными манифестами
+        required: true
+    artifact:
+        description: Имя проверенной сборки
+        required: true
+    stable:
+        description: Последний стабильный выпуск для расчёта предварительной версии
+        required: false
+        default: ""
+    version:
+        description: Рассчитанная стабильная версия
+        required: false
+        default: ""
+runs:
+    using: composite
+    steps:
+        - name: Установить Node.js 26
+          uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+          with:
+              node-version: "26.x"
+              check-latest: true
+              package-manager-cache: false
+        - name: Установить pnpm 12
+          uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+          with:
+              version: latest-12
+        - name: Установить зависимости инструментов main без скриптов
+          shell: bash
+          run: pnpm --filter @kalex/dsh-plugins install --ignore-scripts --frozen-lockfile
+        - name: Получить только данные проверенных пакетов
+          shell: bash
+          env:
+              SOURCE: ${{ inputs.sha }}
+              ARTIFACT: ${{ inputs.artifact }}
+          run: |
+              test -n "$ARTIFACT"
+              git restore --source="$SOURCE" --staged --worktree -- packages package.json
+        - name: Восстановить результаты сборки
+          uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+          with:
+              name: ${{ inputs.artifact }}
+              path: packages
+        - name: Применить версию во временной копии
+          shell: bash
+          env:
+              STABLE_TAG: ${{ inputs.stable }}
+              VERSION: ${{ inputs.version }}
+          run: |
+              if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+                test -n "$STABLE_TAG"
+                node scripts/prepare-preview.ts
+              else
+                node scripts/version-sync.ts --stable "$VERSION"
+              fi
+        - name: Создать архивы пакетов
+          shell: bash
+          run: node scripts/pack-release.ts
+        - name: Сохранить архивы для публикации
+          uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+          with:
+              name: packages-${{ github.run_id }}-${{ github.run_attempt }}
+              path: artifacts/release/*.tgz
+              if-no-files-found: error
