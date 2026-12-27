@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { GitHub } from './github-release.ts';
+import { attemptJobs, isRunning, matchesRun } from './release-run-job.ts';
 import { runStep } from './release-summary.ts';
 
 interface Run {
@@ -10,15 +11,8 @@ interface Run {
     path: string;
     event: string;
     status: string;
-    head_sha: string;
-}
-
-interface Job {
-    run_id: number;
-    run_attempt: number;
-    name: string;
-    head_sha: string;
     conclusion: string | null;
+    head_sha: string;
 }
 
 const checks = ['Расчёт версии', 'Статические проверки', 'Сборка', 'Тесты', 'Проверка пакетов'];
@@ -37,10 +31,10 @@ export async function verifyAttempt(
     }
     const workflow = stable ? 'release.yml' : 'pr-validation.yml';
     const path = `actions/runs/${id}`;
-    const [definition, run, result] = await Promise.all([
+    const [definition, run, jobs] = await Promise.all([
         api.request<{ id: number }>(`actions/workflows/${workflow}`),
         api.request<Run>(path),
-        api.request<{ total_count: number; jobs: Job[] }>(`${path}/attempts/${attempt}/jobs?per_page=100`)
+        attemptJobs(api, id, attempt)
     ]);
     if (
         !Number.isSafeInteger(definition.id) ||
@@ -49,25 +43,18 @@ export async function verifyAttempt(
         run.repository.full_name !== api.repository ||
         run.path !== `.github/workflows/${workflow}` ||
         run.event !== 'pull_request_target' ||
-        run.status !== 'in_progress' ||
         run.id !== id ||
         run.run_attempt !== attempt ||
         run.head_sha !== head ||
-        result.total_count !== result.jobs.length
+        !(await isRunning(api, run, stage === 'pack' ? 'Упаковка' : 'Публикация', jobs))
     )
         throw new Error('Не подтверждены процесс, попытка или полный список заданий');
     const required = stable ? [...checks] : ['Проверка изменений', 'Обновление описания', ...checks];
     if (stage === 'publish') required.push('Упаковка');
     for (const name of required) {
-        const matches = result.jobs.filter(job => job.name === name);
+        const matches = jobs.filter(job => job.name === name);
         const job = matches[0];
-        if (
-            matches.length !== 1 ||
-            job?.run_id !== id ||
-            job.run_attempt !== attempt ||
-            job.head_sha !== head ||
-            job.conclusion !== 'success'
-        ) {
+        if (matches.length !== 1 || !job || !matchesRun(job, run) || job.conclusion !== 'success') {
             throw new Error(`Не подтверждено задание «${name}» текущей попытки. Повторите все задания`);
         }
     }
