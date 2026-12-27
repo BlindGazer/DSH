@@ -13,6 +13,7 @@
 - **Decision:** No release automation edits here. Confirm integration of origin/main and the support floor separately. Commit each verified task locally with its checklist and memory update. Ask before push, merge or publication.
 
 ## 3. Progress and Completed Tasks
+- `[x] 5.5`: Reviewed ee6c93df9e1fd9270b2a94b6870598052351a589 after the fixes. All 102 build files matched, 1696 tests and 12/12 isolated installations passed, three reviewers cleared the product findings. Local renderNotes verified 9 items per language against stable tag 1.1.2. This is not release approval. See DSH-13 candidate.md and verification.md. Gates 1.0, 5.1 and final 7.1 remain open.
 - `[x] 3.3`: Found in 5.2. Reproduced false negative explanation on old code. Changed only the formatter, tested a match, exclusion and miss against actual selection. 192 tests, fix/check/build and the real Host before and after restart passed; the selected case.ts rule now reports rule path matched. RU/EN updated.
 - `[x] 2.9`: Reproduced 89/90 on a shared worker before the fix. Module reset before and after the mock and an assertion on the actual rename target: 90/90, four independent shuffled runs covering both file orders 90/90 each, fix/check and all 1695 tests passed. Product remains 6d2ed58.
 - `[x] 2.8`: Four assertions failed before the change. After opt-in Core dialog focus and named switches, 80/80 targeted tests, fix, check, build, four initial renderings of the actual client with synthetic shell and API in headless Edge passed. Verified initial focus, long paths, visible labels at 410 and 860 px, light and dark RU/EN and accessible state.
@@ -42,10 +43,9 @@
 - **Status:** in-progress
 - **Open Tasks:**
   - `[ ] 1.0`: integrate separate DSH-11 after approval and verify the PR #10 preview.
-  - `[ ] 5.1`: project checks.
-  - `[ ] 5.5`: final independent review and release notes.
+  - `[ ] 5.1`: rerun project checks after DSH-11. On ee6c93d all 1696 tests, fix/check/build and strict validation passed; verify rejects the new minimum at release-content-policy.ts:55.
   - `[ ] 6.1-6.4`: optional settings work and checks.
   - `[ ] 7.1`: update all package versions from origin/main last, even if UI work is deferred.
 
 ## 5. Next Step for Resuming Agent
-- Work on 1.1 onward in parallel. Once DSH-11 lands with release:skip, verify no publication, obtain approval to integrate origin/main, reconcile product compatibility data and repeat 1.0 on the updated PR before acceptance.
+- Once DSH-11 lands with release:skip, verify no publication and obtain explicit approval before integrating origin/main. Reconcile versions without a double bump, repeat 5.1 and affected checks, ask separately before push or any publication, and verify 1.0 on the real PR including the proposed merge notes. Revisit the verdict for changes to the reviewed product. Finish 7.1 last using origin/main and pnpm version:sync --check. Do not implement or archive U1/U2.
