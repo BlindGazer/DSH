@@ -10,6 +10,7 @@
 - **Q:** Workspace permissions UI? -> **A:** Option B, an adjacent workspace menu action, not a second editor or per-folder settings. Added after the first review; verify all three perspectives on M2 tasks 2.6-2.7.
 
 ## 3. Progress and Completed Tasks
+- `[x] 2.1`: Skeptic reviewed all ten rows on 8578ce6, 196/196 targeted tests, no-emit checks, two activation cycles and real Git. Dotted keys still work; path-only ownership and early retry refresh are not sufficient.
 - `[x] 1.2`: Linked reproducible tests for ownership, same-step retry, 407 isolation and six-file recovery. Real Host profiles used isolated homes, loopback endpoints and synthetic accounts only.
 - `[x] 1.1`: Product 8578ce693c6eabc9221b26fcf7ea89365a94364f against 521cf00. Recorded versions, scope and seven build fingerprints. PR 11 open with release:skip, PR 10 still on 521cf00. No approval to integrate, publish or change versions.
 - Plan review complete in results.md. The owner subsequently allowed parallel implementation and approved the five-plugin floor >=0.4.0-rc.1. Review local evidence separately from rollout. The GitHub gate stays open.
@@ -18,7 +19,6 @@
 - **Status:** in-progress
 - **Open Tasks:**
   - `[ ] 1.0`: confirm technical rollout and actual refreshed preview.
-  - `[ ] 2.1`: necessity assessment.
   - `[ ] 2.2`: quality assessment.
   - `[ ] 2.3`: project rules assessment.
   - `[ ] 2.4`: three independent assessments of the access dialog.
