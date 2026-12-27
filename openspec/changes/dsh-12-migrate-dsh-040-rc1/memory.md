@@ -6,14 +6,15 @@
 
 ## 2. Clarifications and Decisions
 - **Q:** Support floor? -> **A:** Owner approved >=0.4.0-rc.1 for all five plugins, not libraries. Keep older releases intact.
-- **Q:** Wait for DSH-11? -> **A:** No. Owner is handling DSH-11 separately and requested parallel implementation. Leave 1.0 open until the real preview passes. No change to release tooling here.
+- **Decision:** The owner handles publication separately. DSH-12 covers the local product, not release automation.
 - **Q:** Source version ownership? -> **A:** Use origin/main when merging main and as the last task of a package release, not GitHub Releases. Do not bump a correct number again. Later edits belong to the owner.
 - **Decision:** Preserve workspace identity, restrictions and retry ordering. Defer U1/U2. See the companion review for evidence.
 - **Q:** Where should folder permissions live? -> **A:** Option B, mandatory M2. Replace the plugin Edit action with Access permissions immediately after native workspace.edit. DSH owns the folder list; this dialog only changes readOnly. No per-folder settings page or second editor. Keep global settings, old metadata, agent tools, Git worktrees and VS Code fixes.
 - **Decision:** No release automation edits here. Confirm integration of origin/main and the support floor separately. Commit each verified task locally with its checklist and memory update. Ask before push, merge or publication.
 
 ## 3. Progress and Completed Tasks
-- `[x] 5.5`: Reviewed ee6c93df9e1fd9270b2a94b6870598052351a589 after the fixes. All 102 build files matched, 1696 tests and 12/12 isolated installations passed, three reviewers cleared the product findings. Local renderNotes verified 9 items per language against stable tag 1.1.2. This is not release approval. See DSH-13 candidate.md and verification.md. Gates 1.0, 5.1 and final 7.1 remain open.
+- `[x] 5.1`: On feature/DSH-0.4.0 at 0b4b580, pnpm fix, check, build, test (1631/1631 in 150 files), verify, version:sync --check, all 12 specs and both strict OpenSpec validations passed. Seven build digests covering 102 files match ee6c93d. All 45 files normalized to LF match HEAD byte for byte. Reviewed branch scope and excluded unrelated working changes.
+- `[x] 5.5`: Reviewed ee6c93df9e1fd9270b2a94b6870598052351a589 after the fixes. All 102 build files matched, 1696 tests and 12/12 isolated installations passed, three reviewers cleared the product findings. Local renderNotes verified 9 items per language against stable tag 1.1.2. This is not release approval. See DSH-13 candidate.md and verification.md.
 - `[x] 3.3`: Found in 5.2. Reproduced false negative explanation on old code. Changed only the formatter, tested a match, exclusion and miss against actual selection. 192 tests, fix/check/build and the real Host before and after restart passed; the selected case.ts rule now reports rule path matched. RU/EN updated.
 - `[x] 2.9`: Reproduced 89/90 on a shared worker before the fix. Module reset before and after the mock and an assertion on the actual rename target: 90/90, four independent shuffled runs covering both file orders 90/90 each, fix/check and all 1695 tests passed. Product remains 6d2ed58.
 - `[x] 2.8`: Four assertions failed before the change. After opt-in Core dialog focus and named switches, 80/80 targeted tests, fix, check, build, four initial renderings of the actual client with synthetic shell and API in headless Edge passed. Verified initial focus, long paths, visible labels at 410 and 860 px, light and dark RU/EN and accessible state.
@@ -35,17 +36,13 @@
 - `[x] 1.2`: Clean frozen install (Node 26.15.1, pnpm 12.30.1), 46 unique DSH/Cordis/Schemastery packages, exact fs peer and shared physical fs pair for Router and Workspace. 83 library and manifest tests passed. pnpm generated 50 exact age exceptions for the requested release; without those a clean install rejected the new SDK within its first 24 hours.
 - `[x] 1.1`: Updated five manifests and RU/EN instructions. Seven product checks passed. Desktop app-boot 0.4.0-rc.1 evaluatePluginCompatibility with no exemptions rejected each plugin at 0.3.0-rc.5 and 0.4.0-alpha.3, accepted at 0.4.0-rc.1; neither library declares engines.dsh. Release fixtures remain with DSH-11; recheck its product data on integration.
 - Planning review used cf3f40f. On 2026-12-27 checked the project rules, apply context, DSH-13 protocol and installed Desktop 0.4.0-rc.1 guides. Both changes pass strict OpenSpec 2.4.2 validation. No implementation item completed.
-- 1.0 blocked: origin/main abcb3cf (PR #9, feature/dsh-11-release-automation, no release:skip event) is already the parent of PR #10 at 521cf00. The required dsh-11-release-pipeline plan is in #10, not implemented in main. Its archive policy still requires >=0.3.0-rc.5. Latest stable 1.1.2; root and all seven packages already 1.1.3 in #10.
-- GitHub runs 52024722416 and 52024938181 succeeded on the old workflow. The preview for 521cf00 is 1.1.3-pr.10.8.1 under pr-10, not 1.1.3-dsh-0.4.0 under dsh-0.4.0. This does not verify the requested migration.
-- Independent preflight only (2026-12-27): skeptic found no release from #9 but runs 51668510675 and 51675128630 failed, not a proven skip. Quality checked HTTP HEAD: 7/7 old URLs returned 200, 7/7 expected URLs returned 404. Rules found read-only PR builds but legacy stable ledger writes and skip treated as patch for previews. Keep pr-10 until the replacement is verified. No candidate review yet.
+- Integrated origin/main 108d467 at 0b4b580 with owner approval. The packages and dependency lockfile are unchanged from ee6c93d. The root and seven packages matched 1.1.3 at integration.
 
 ## 4. Current State and Open Tasks
 - **Status:** in-progress
 - **Open Tasks:**
-  - `[ ] 1.0`: integrate separate DSH-11 after approval and verify the PR #10 preview.
-  - `[ ] 5.1`: rerun project checks after DSH-11. On ee6c93d all 1696 tests, fix/check/build and strict validation passed; verify rejects the new minimum at release-content-policy.ts:55.
   - `[ ] 6.1-6.4`: optional settings work and checks.
   - `[ ] 7.1`: update all package versions from origin/main last, even if UI work is deferred.
 
 ## 5. Next Step for Resuming Agent
-- Once DSH-11 lands with release:skip, verify no publication and obtain explicit approval before integrating origin/main. Reconcile versions without a double bump, repeat 5.1 and affected checks, ask separately before push or any publication, and verify 1.0 on the real PR including the proposed merge notes. Revisit the verdict for changes to the reviewed product. Finish 7.1 last using origin/main and pnpm version:sync --check. Do not implement or archive U1/U2.
+- Finish 7.1 last using current origin/main and pnpm version:sync --check. Confirm the intended source version before changing it. Do not implement or archive U1/U2. Ask separately before push, merge or publication.
