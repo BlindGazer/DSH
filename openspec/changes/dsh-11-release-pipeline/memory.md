@@ -20,10 +20,11 @@
 - `[x] 2.2`: Current versus cumulative Git ranges, strict version-only exception, protected history and manual text. Rechecked 109 note and block tests plus 9 packaging tests.
 - `[x] 3.1`: Verified historical boundaries, direct merges, skip decisions at merge, queued recovery, drafts and downloads before cleanup. 139 tests including 12 Git histories with simulated API. Five historical releases matched first-parent order. A main change after planning requires a full retry.
 
+- `[x] 3.2`: 56 recovery and cleanup tests. Modeled PR 15 with its empty owned draft, matching annotated tag and note text. Original failure predicate not established. Live releases untouched. Reused names require proven ownership and a closed unmerged request.
+
 ## 4. Current State and Open Tasks
 - **Status:** in-progress
 - **Open Tasks:**
-  - `[ ] 3.2`: Recover preview writes and defer cleanup. An observed empty owned draft had a matching annotated tag and exact note text. Original failure predicate not established. Do not modify live releases.
   - `[ ] 3.3`: Trusted metadata, description, attempt and artifact checks without display-title identity.
   - `[ ] 3.4`: Two workflows, isolated checks, cancellation and safe job wiring.
   - `[ ] 4.1`: Local acceptance, packaging, docs, scope and strict validation.

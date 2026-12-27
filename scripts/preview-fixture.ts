@@ -80,7 +80,7 @@ export function fixture(get?: (path: string) => object | undefined, repository =
         }
         if (method === 'GET' && get) {
             const value = get(path);
-            if (value !== undefined) return Response.json(value);
+            if (value !== undefined) return value instanceof Response ? value : Response.json(value);
         }
         if (path.startsWith('git/matching-refs/tags/')) {
             const prefix = path.slice('git/matching-refs/tags/'.length);
@@ -107,7 +107,9 @@ export function fixture(get?: (path: string) => object | undefined, repository =
             refs.set(name, { type: 'tag', sha: body.sha });
             return Response.json({ ref: `refs/tags/${name}`, object: refs.get(name) });
         }
-        if (request === 'GET releases') return Response.json(state.releases);
+        const page = (Number(searchParams.get('page') ?? 1) - 1) * 100;
+        if (request === 'GET tags') return Response.json([...refs.keys()].slice(page, page + 100).map(name => ({ name })));
+        if (request === 'GET releases') return Response.json(state.releases.slice(page, page + 100));
         if (request === 'POST releases') {
             expect(body).toMatchObject({ draft: true, prerelease: true, target_commitish: state.target(body.tag_name) });
             const release = { ...body, id: ++id, assets: [] };
@@ -138,11 +140,13 @@ export function fixture(get?: (path: string) => object | undefined, repository =
             const name = String(searchParams.get('name'));
             if (release.assets.some(asset => asset.name === name)) return new Response(null, { status: 422 });
             const bytes = Buffer.from(await new Response(init?.body).arrayBuffer());
+            if (state.corrupt && bytes.length) bytes[0] = (bytes[0] ?? 0) ^ 1;
             const asset = {
                 id: ++id,
                 name,
                 state: 'uploaded',
-                digest: state.corrupt ? 'bad' : `sha256:${createHash('sha256').update(bytes).digest('hex')}`
+                size: bytes.length,
+                digest: `sha256:${createHash('sha256').update(bytes).digest('hex')}`
             };
             state.files.set(asset.id, bytes);
             release.assets.push(asset);
