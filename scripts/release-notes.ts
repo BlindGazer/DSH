@@ -1,4 +1,7 @@
 import { execFileSync } from 'node:child_process';
+import { sourceVersion } from './release-manifests.ts';
+import { compareVersions } from './release-version.ts';
+import { parseManifest, replaceVersion } from './version-sync.ts';
 
 const languages = ['## Русский', '## English'] as const;
 const directory = 'docs/changes';
@@ -122,9 +125,13 @@ interface NoteOptions {
 
 export class MergeParentsChanged extends Error {}
 
-export function releaseNotes(base: string, result: string, { cwd = process.cwd(), head, skip }: NoteOptions = {}): string {
-    const git = (...args: string[]) =>
+function repository(cwd: string) {
+    return (...args: string[]) =>
         execFileSync('git', ['--no-replace-objects', ...args], { cwd, stdio: 'pipe', maxBuffer: 16 * 1024 * 1024 });
+}
+
+export function releaseNotes(base: string, result: string, { cwd = process.cwd(), head, skip }: NoteOptions = {}): string {
+    const git = repository(cwd);
     const inputs = head === undefined ? [base] : [base, head];
     const isCommit = (sha: string) => git('cat-file', '-t', sha).toString().trim() === 'commit';
     if (![result, ...inputs].every(sha => /^[a-f0-9]{40}$/.test(sha)) || !isCommit(result)) {
@@ -164,6 +171,9 @@ export function releaseNotes(base: string, result: string, { cwd = process.cwd()
     for (const [path, entry] of before) {
         if (after.get(path) !== entry) throw new Error(`${JSON.stringify(path)}: нельзя менять историческую заметку`);
     }
+    for (const [path, entry] of source ?? []) {
+        if (after.get(path) !== entry) throw new Error(`${JSON.stringify(path)}: заметка исходной ветки потеряна или изменена при слиянии`);
+    }
     const files: Fragment[] = [];
     for (const [path, entry] of after) {
         if (before.has(path)) continue;
@@ -183,11 +193,60 @@ export function releaseNotes(base: string, result: string, { cwd = process.cwd()
     return renderNotes(files, skip);
 }
 
-if (import.meta.main) {
-    const [base = '', result = '', head, type] = process.argv.slice(2);
-    if (head !== undefined && (!type || !['patch', 'minor', 'major', 'skip'].includes(type))) {
-        throw new Error('Укажите тип выпуска PR: patch, minor, major или skip');
+// Допускается только замена значения version, без изменения режима и остальных байтов каждого файла.
+function versionBump(base: string, result: string, cwd: string): string | undefined {
+    const git = repository(cwd);
+    const decoder = new TextDecoder('utf8', { fatal: true, ignoreBOM: true });
+    const diff = git('diff', '--raw', '-z', '--no-abbrev', '--no-renames', '--no-ext-diff', '--ignore-submodules=none', base, result, '--');
+    const entries = decoder.decode(diff).split('\0');
+    if (entries.pop() !== '' || !entries.length) return;
+    const paths: string[] = [];
+    for (let i = 0; i < entries.length; i += 2) {
+        const path = entries[i + 1];
+        if (!path || !/^(?:packages\/dsh-[a-z0-9-]+\/)?package\.json$/.test(path)) return;
+        if (!/^:(100644|100755) \1 [a-f0-9]{40} [a-f0-9]{40} M$/.test(entries[i] ?? '')) return;
+        paths.push(path);
     }
-    const text = releaseNotes(base, result, head === undefined ? {} : { head, skip: type === 'skip' });
+    const next = sourceVersion(result, cwd);
+    if (compareVersions(next, sourceVersion(base, cwd)) <= 0) return;
+    for (const path of paths) {
+        const before = git('cat-file', 'blob', `${base}:${path}`);
+        const manifest = parseManifest(path, decoder.decode(before));
+        if (!git('cat-file', 'blob', `${result}:${path}`).equals(Buffer.from(replaceVersion(manifest, next)))) return;
+    }
+    return next;
+}
+
+interface CurrentOptions extends NoteOptions {
+    previous?: string | undefined;
+}
+
+export function currentNotes(base: string, result: string, options: CurrentOptions = {}): string {
+    const { cwd = process.cwd(), head, skip, previous } = options;
+    const notes = releaseNotes(base, result, { ...options, skip: true });
+    if (notes || skip) return notes;
+    const next = previous && versionBump(base, result, cwd);
+    if (!previous || !next) throw new Error(`Добавьте новую двуязычную заметку этого запроса в ${directory}/`);
+    if (head !== undefined) {
+        // Ветка могла отстать от main. Проверяем также её собственный состав, до пробного слияния.
+        const git = repository(cwd);
+        const ancestor = git('merge-base', '--all', base, head).toString().trim();
+        const [source, merged] = git('rev-parse', `${head}^{tree}`, `${result}^{tree}`).toString().trim().split('\n');
+        const sameChange = ancestor === base && source !== undefined && source === merged;
+        if (!/^[a-f0-9]{40}$/.test(ancestor) || (!sameChange && versionBump(ancestor, head, cwd) !== next)) {
+            throw new Error(`Исходная ветка меняет не только версию. Добавьте двуязычную заметку в ${directory}/`);
+        }
+    }
+    // Проверяем, что есть что выпустить, но не копируем накопленные записи в описание запроса.
+    releaseNotes(previous, base, { cwd });
+    return '';
+}
+
+if (import.meta.main) {
+    const [base, result, head, type, previous, extra] = process.argv.slice(2);
+    if (!base || !result || extra !== undefined || (head !== undefined && type !== 'publish' && type !== 'skip')) {
+        throw new Error('Укажите <previous> <after> или <base> <merge> <head> <publish|skip> [previous]');
+    }
+    const text = head === undefined ? releaseNotes(base, result) : currentNotes(base, result, { head, skip: type === 'skip', previous });
     console.log(`Проверены заметки: ${text.length} символов`);
 }
