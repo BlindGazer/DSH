@@ -13,6 +13,7 @@
 - **Decision:** No release automation edits here. Confirm integration of origin/main and the support floor separately. Commit each verified task locally with its checklist and memory update. Ask before push, merge or publication.
 
 ## 3. Progress and Completed Tasks
+- `[x] 1.2`: Clean frozen install (Node 26.15.1, pnpm 12.30.1), 46 unique DSH/Cordis/Schemastery packages, exact fs peer and shared physical fs pair for Router and Workspace. 83 library and manifest tests passed. pnpm generated 50 exact age exceptions for the requested release; without those a clean install rejected the new SDK within its first 24 hours.
 - `[x] 1.1`: Updated five manifests and RU/EN instructions. Seven product checks passed. Desktop app-boot 0.4.0-rc.1 evaluatePluginCompatibility with no exemptions rejected each plugin at 0.3.0-rc.5 and 0.4.0-alpha.3, accepted at 0.4.0-rc.1; neither library declares engines.dsh. Release fixtures remain with DSH-11; recheck its product data on integration.
 - Planning review used cf3f40f. On 2026-12-27 checked the project rules, apply context, DSH-13 protocol and installed Desktop 0.4.0-rc.1 guides. Both changes pass strict OpenSpec 2.4.2 validation. No implementation item completed.
 - 1.0 blocked: origin/main abcb3cf (PR #9, feature/dsh-11-release-automation, no release:skip event) is already the parent of PR #10 at 521cf00. The required dsh-11-release-pipeline plan is in #10, not implemented in main. Its archive policy still requires >=0.3.0-rc.5. Latest stable 1.1.2; root and all seven packages already 1.1.3 in #10.
@@ -23,12 +24,23 @@
 - **Status:** in-progress
 - **Open Tasks:**
   - `[ ] 1.0`: integrate separate DSH-11 after approval and verify the PR #10 preview.
-  - `[ ] 1.2`: SDK, Cordis, Schemastery and lockfile.
-  - `[ ] 2.1-2.5`: workspace registry, identity, storage, permissions, Git and VS Code.
-  - `[ ] 2.6-2.7`: replace workspaceMenuAdapter and editor UI, remove settings editor links, verify native folders and host write protection.
-  - `[ ] 3.1-3.2`: Router request finish and Workspace LLM augmentation.
-  - `[ ] 4.1-4.3`: service keys, Hub catalog and transport.
-  - `[ ] 5.1-5.5`: integrated checks, rollback and release review.
+  - `[ ] 2.1`: synthetic profile and rollback.
+  - `[ ] 2.2`: Git and VS Code targets.
+  - `[ ] 2.3`: ID storage and safe migration.
+  - `[ ] 2.4`: session ownership and restrictions.
+  - `[ ] 2.5`: verified worktree removal.
+  - `[ ] 2.6`: menu and single editor.
+  - `[ ] 2.7`: permissions and write protection.
+  - `[ ] 3.1`: Router retry order.
+  - `[ ] 3.2`: Workspace LLM augmentation.
+  - `[ ] 4.1`: Hub and Logger service keys.
+  - `[ ] 4.2`: Hub catalog.
+  - `[ ] 4.3`: model transport.
+  - `[ ] 5.1`: project checks.
+  - `[ ] 5.2`: fresh and migrated profiles.
+  - `[ ] 5.3`: Chat and Standard.
+  - `[ ] 5.4`: proxy isolation.
+  - `[ ] 5.5`: final independent review and release notes.
   - `[ ] 6.1-6.4`: optional settings work and checks.
   - `[ ] 7.1`: update all package versions from origin/main last, even if UI work is deferred.
 
