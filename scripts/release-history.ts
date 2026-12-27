@@ -59,7 +59,7 @@ interface Pull {
     merged?: boolean;
     merged_at: string | null;
     merge_commit_sha?: string | null;
-    head: { sha: string };
+    head: { sha: string; ref: string; repo: { full_name: string } | null };
     base: { ref: string; sha: string; repo: { full_name: string } };
 }
 
@@ -75,11 +75,14 @@ function matches(pr: Pull, repository: string, after: string): boolean {
         pr.base?.ref === 'main' &&
         pr.base.repo?.full_name === repository &&
         fullSha(pr.base.sha) &&
-        fullSha(pr.head?.sha)
+        fullSha(pr.head?.sha) &&
+        typeof pr.head.ref === 'string' &&
+        !!pr.head.ref &&
+        !!pr.head.repo?.full_name
     );
 }
 
-export async function directOwner(api: GitHub, activity: Activity): Promise<number | undefined> {
+export async function directOwner(api: GitHub, activity: Activity): Promise<Pull | undefined> {
     checkUpdate(activity);
     if (activity.activity_type === 'push') return undefined;
 
@@ -99,8 +102,10 @@ export async function directOwner(api: GitHub, activity: Activity): Promise<numb
         pr.merged !== true ||
         pr.merge_commit_sha !== after ||
         pr.merged_at !== owner.merged_at ||
-        pr.head.sha !== owner.head.sha
+        pr.head.sha !== owner.head.sha ||
+        pr.head.ref !== owner.head.ref ||
+        pr.head.repo?.full_name !== owner.head.repo?.full_name
     )
         throw new Error(`PR #${owner.number} не подтверждает слияние в main ${before}..${after}`);
-    return owner.number;
+    return pr;
 }

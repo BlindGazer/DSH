@@ -3,19 +3,20 @@ import { appendFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { GitHub } from './github-release.ts';
 import { report } from './release-summary.ts';
-import { latestStable, releaseType } from './release-version.ts';
-import { publishDraft } from './stable-draft.ts';
-import { checkMain, closedEvent, type MergeEvent, planStable, type StablePlan } from './stable-release.ts';
+import { latestStable } from './release-version.ts';
+import { type DraftGuard, publishDraft } from './stable-draft.ts';
+import { checkMain, closedEvent, type MergeEvent, planStable, type StablePlan, selectStable } from './stable-release.ts';
 import { verifyTarget } from './stable-tag.ts';
 
 const purpose = {
-    plan: 'Проверяем, какой PR вошёл в main, что изменилось и нужен ли новый выпуск.',
+    select: 'Проверяем источник и состав слияния в main.',
+    plan: 'Сверяем выбранный в исходниках номер с предыдущим подтверждённым выпуском.',
     publish: 'Сверяем сборку с результатом слияния, публикуем архивы .tgz в GitHub Releases и проверяем ссылки для скачивания.',
     cleanup: 'Повторно проверяем стабильный выпуск и все его архивы перед удалением предварительной версии этого PR.'
 };
 
 async function publishStable(api: GitHub, plan: StablePlan, dir: string, cwd: string) {
-    // Планирование и короткий путь обходятся без установки зависимостей.
+    // Отбор по составу изменений выполняется до установки средств проверки архивов.
     const { checkedSourceArchives } = await import('./release-archives.ts');
     const { confirmStable } = await import('./stable-confirm.ts');
     const { version, after, notes } = plan;
@@ -26,8 +27,9 @@ async function publishStable(api: GitHub, plan: StablePlan, dir: string, cwd: st
         return plan.id;
     }
     const files = await checkedSourceArchives(dir, version, after, cwd);
-    const release = await publishDraft(api, version, after, notes, files, async stage => {
-        if ((await latestStable(api)) !== plan.latest) throw new Error('Изменился предыдущий стабильный выпуск');
+    const guard: DraftGuard = async stage => {
+        if ((await latestStable(api)) !== plan.previous.version || !(await verifyTarget(api, plan.previous.version, plan.previous.sha)))
+            throw new Error('Изменился предыдущий стабильный выпуск');
         const tagged = await verifyTarget(api, version, after);
         await checkMain(api, plan.tools);
         if (stage === 'create' && (tagged || plan.id)) throw new Error(`Занят тег или исчез черновик ${version}`);
@@ -37,10 +39,14 @@ async function publishStable(api: GitHub, plan: StablePlan, dir: string, cwd: st
             if (!(await verifyTarget(api, version, after))) throw new Error(`Не подтверждён тег ${version}`);
             await checkMain(api, plan.tools);
         }
-    });
+    };
+    const release = await publishDraft(api, version, after, notes, files, guard, plan.id);
     const count = await confirmStable(api, plan, release.id, files, cwd);
     report(
-        `Опубликована версия \`${version}\` для PR #${plan.number}. Тег указывает на \`${after.slice(0, 12)}\`. Архивов по проверенным ссылкам: ${count}.`
+        `Опубликована версия \`${version}\` для PR #${plan.number}. Тег указывает на \`${after.slice(0, 12)}\`. Архивов по проверенным ссылкам: ${count}.\n\n` +
+            [...files.keys()]
+                .map(name => `- [${name}](https://github.com/${api.repository}/releases/download/${version}/${name})`)
+                .join('\n')
     );
     return release.id;
 }
@@ -49,6 +55,12 @@ export async function runStable(api: GitHub, event: MergeEvent, stage: keyof typ
     report(purpose[stage]);
     const { GITHUB_OUTPUT, TOOLS, MERGE_SHA, VERSION, RELEASE_ID, RUNNER_TEMP } = env;
     const tools = execFileSync('git', ['rev-parse', 'HEAD'], { cwd, encoding: 'utf8' }).trim();
+    if (stage === 'select') {
+        if (!GITHUB_OUTPUT) throw new Error('Нет выходных данных отбора');
+        const selected = await selectStable(api, event, tools, cwd);
+        appendFileSync(GITHUB_OUTPUT, `project=${Boolean(selected)}\n`);
+        return;
+    }
     const plan = await planStable(api, event, tools, cwd, stage === 'plan' ? 'plan' : 'publish');
     if (stage === 'plan') {
         if (!plan) return;
@@ -60,8 +72,8 @@ export async function runStable(api: GitHub, event: MergeEvent, stage: keyof typ
         report(
             plan.published
                 ? `Версия \`${plan.version}\` для PR #${plan.number} уже опубликована. Вместо сборки и публикации нужна только проверка перед очисткой.`
-                : `PR #${plan.number}: после \`${plan.latest}\` выбрана версия \`${plan.version}\` (${releaseType(plan.labels)}). ` +
-                      'Номер применяется только при упаковке. Тесты и проверка пакетов ждут успешной сборки. При сбое обязательной проверки публикация и очистка не запускаются.'
+                : `PR #${plan.number}: после \`${plan.latest}\` выбрана версия \`${plan.version}\` из исходников. ` +
+                      'Тесты и проверка пакетов ждут успешной сборки. При сбое обязательной проверки публикация и очистка этого запроса не запускаются.'
         );
         return;
     }
@@ -89,13 +101,14 @@ if (import.meta.main) {
         !GH_TOKEN ||
         !GITHUB_EVENT_PATH ||
         GITHUB_EVENT_NAME !== 'pull_request_target' ||
-        (stage !== 'plan' && stage !== 'publish' && stage !== 'cleanup')
+        (stage !== 'select' && stage !== 'plan' && stage !== 'publish' && stage !== 'cleanup')
     )
         throw new Error('Ожидается доверенное событие завершения PR');
     const event = closedEvent(GITHUB_REPOSITORY, JSON.parse(readFileSync(GITHUB_EVENT_PATH, 'utf8')));
-    if (!event) throw new Error('Нет слияния с main');
+    if (!event && stage !== 'select') throw new Error('Нет подходящего слияния с main');
     try {
-        await runStable(new GitHub(GITHUB_REPOSITORY, GH_TOKEN), event, stage, process.env);
+        if (event) await runStable(new GitHub(GITHUB_REPOSITORY, GH_TOKEN), event, stage, process.env);
+        else report('Выпуск пропущен: источник или метка не допускают публикацию.');
     } catch (error) {
         report('Задание остановлено. Причина указана в журнале этого шага.');
         throw error;

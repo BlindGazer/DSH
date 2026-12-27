@@ -77,11 +77,21 @@ function fixture() {
         state.afterWrite?.(operation);
         return Response.json(result);
     });
-    const publish = (archives = files) => publishDraft(api, version, after, notes, archives, guard);
+    const publish = (archives = files, expectedId?: number) => publishDraft(api, version, after, notes, archives, guard, expectedId);
     return { release, state, publish };
 }
 
 describe('Публикация стабильного выпуска для проверенного слияния', () => {
+    test('не заменяет согласованный черновик другим с тем же тегом и текстом, допускает эквивалентные переводы строк', async () => {
+        const { state, release, publish } = fixture();
+        release.body = notes.replaceAll('\n', '\r\n');
+        await expect(publish(files, 32)).rejects.toThrow(/идентификатор/);
+        expect(state.writes).toEqual([]);
+        await expect(publish(files, 31)).resolves.toMatchObject({
+            id: 31,
+            draft: false
+        });
+    });
     test('не удаляет starter, если за время повторного чтения списка сменился владелец тега', async () => {
         const { state, release, publish } = fixture();
         release.assets.push({ id: 102, name: 'dsh-logger.tgz', digest: null, size: 0, state: 'starter' });

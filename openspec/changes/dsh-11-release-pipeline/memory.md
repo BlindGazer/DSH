@@ -18,11 +18,11 @@
 - `[x] 1.1`: Four independent reviewers rechecked corrections: permitted paths (policy 40406), cancellation, attempt identity, isolation checks, note matrix, stable boundaries, drafts and branch reuse. Strict validation, all 12 specs, 15 guide tests, 62 links and both mockups passed. No Docker or WSL distribution here.
 - `[x] 2.1`: Source version and branch policy, skip label only, explicit sync, read-only default, warning versus invalid version, agent rules. 100 targeted tests passed. Root and all 7 packages unchanged at 1.1.2. Workflow consumers switch in section 3; do not deploy individual stages.
 - `[x] 2.2`: Current versus cumulative Git ranges, strict version-only exception, protected history and manual text. Rechecked 109 note and block tests plus 9 packaging tests.
+- `[x] 3.1`: Verified historical boundaries, direct merges, skip decisions at merge, queued recovery, drafts and downloads before cleanup. 139 tests including 12 Git histories with simulated API. Five historical releases matched first-parent order. A main change after planning requires a full retry.
 
 ## 4. Current State and Open Tasks
 - **Status:** in-progress
 - **Open Tasks:**
-  - `[ ] 3.1`: Stable queue, version decision and confirmation in scripts/stable*.
   - `[ ] 3.2`: Recover preview writes and defer cleanup. An observed empty owned draft had a matching annotated tag and exact note text. Original failure predicate not established. Do not modify live releases.
   - `[ ] 3.3`: Trusted metadata, description, attempt and artifact checks without display-title identity.
   - `[ ] 3.4`: Two workflows, isolated checks, cancellation and safe job wiring.

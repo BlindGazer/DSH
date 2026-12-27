@@ -50,7 +50,7 @@ export function checkStableRelease(release: Release, version: string, notes: str
         release.tag_name !== version ||
         // Для существующего тега GitHub игнорирует target_commitish. Цель проверяем по самой ссылке.
         release.name !== version ||
-        release.body !== notes ||
+        release.body?.replaceAll('\r\n', '\n') !== notes.replaceAll('\r\n', '\n') ||
         release.prerelease !== false ||
         typeof release.draft !== 'boolean' ||
         release.draft !== draft ||
@@ -59,13 +59,16 @@ export function checkStableRelease(release: Release, version: string, notes: str
         throw new Error(`Не подтверждены владелец, описание или статус выпуска ${version}`);
 }
 
+export type DraftGuard = (stage: 'create' | 'upload' | 'publish' | 'complete' | 'cleanup') => Promise<void>;
+
 export async function publishDraft(
     api: GitHub,
     version: string,
     after: string,
     notes: string,
     files: ReadonlyMap<string, Buffer>,
-    guard: (stage: 'create' | 'upload' | 'publish' | 'complete' | 'cleanup') => Promise<void>
+    guard: DraftGuard,
+    expectedId?: number
 ): Promise<Release> {
     if (!stableVersion.test(version) || !/^[0-9a-f]{40}$/.test(after) || !notes.trim() || !files.size)
         throw new Error('Нужны стабильный номер, SHA слияния, заметки и проверенные архивы');
@@ -86,6 +89,7 @@ export async function publishDraft(
     }
 
     const previous = await api.release(version);
+    if (expectedId !== undefined && previous?.id !== expectedId) throw new Error(`Изменился идентификатор выпуска ${version}`);
     const staged = new Map<string, Buffer>();
     let id: number;
     if (previous) {

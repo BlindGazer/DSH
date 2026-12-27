@@ -9,9 +9,12 @@ const plan: StablePlan = {
     repository: 'example/repo',
     number: 10,
     labels: [],
+    ref: 'feature/example',
+    head: 'a'.repeat(40),
     after: 'b'.repeat(40),
     tools: 'c'.repeat(40),
     latest: '1.1.2',
+    previous: { version: '1.1.2', sha: 'd'.repeat(40), id: 30 },
     version: '1.1.3',
     notes: '## Русский\n\n### Hub\n- Исправление\n\n## English\n\n### Hub\n- Fix',
     published: false
