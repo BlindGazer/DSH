@@ -78,8 +78,13 @@ export async function publishDraft(
         if (release.draft && release.target_commitish !== after) throw new Error(`Чужой черновик ${version}`);
     }
 
+    const previous = await api.release(version);
+    if (expectedId !== undefined && previous?.id !== expectedId) throw new Error(`Изменился идентификатор выпуска ${version}`);
+
     async function reread(id: number, draft: boolean, expected: ReadonlyMap<string, Buffer>, response: Asset[]) {
-        const current = await api.release(version);
+        let current = await api.release(version);
+        // Новый черновик может быть доступен по ID раньше, чем появится в списке.
+        if (!current && draft && !previous) current = await api.request<Release>(`releases/${id}`);
         if (!current) throw new Error(`Исчез выпуск ${version}`);
         checkStableRelease(current, version, notes, draft, id);
         checkOwner(current);
@@ -88,8 +93,6 @@ export async function publishDraft(
         return release;
     }
 
-    const previous = await api.release(version);
-    if (expectedId !== undefined && previous?.id !== expectedId) throw new Error(`Изменился идентификатор выпуска ${version}`);
     const staged = new Map<string, Buffer>();
     let id: number;
     if (previous) {
@@ -140,11 +143,11 @@ export async function publishDraft(
         });
         checkStableRelease(created, version, notes, true);
         checkOwner(created);
+        if (!Array.isArray(created.assets) || created.assets.length !== 0) throw new Error(`Не подтверждён пустой черновик ${version}`);
         id = created.id;
-        await reread(id, true, staged, created.assets);
     }
 
-    // После каждого изменения ещё раз доказываем точный состав того же черновика, в том числе перед открытием.
+    // После каждой загрузки сверяем состав того же черновика.
     for (const [name, bytes] of files) {
         if (staged.has(name)) continue;
         await guard('upload');

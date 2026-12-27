@@ -22,6 +22,8 @@ function fixture() {
         fail: '',
         denied: -1,
         assetReads: 0,
+        reads: [] as string[],
+        directStatus: 200,
         replaceTag: false,
         disagree: '',
         afterWrite: undefined as ((operation: string) => void) | undefined
@@ -34,6 +36,8 @@ function fixture() {
         const path = pathname.replace('/repos/example/repo/', '');
         const method = init?.method ?? 'GET';
         if (method === 'GET') {
+            state.reads.push(path);
+            if (path === 'releases/31') return Response.json(release, { status: state.directStatus });
             if (path === 'releases' || path === 'releases/31/assets') {
                 if (path === 'releases/31/assets') state.assetReads++;
                 expect(searchParams.get('per_page')).toBe('100');
@@ -82,6 +86,35 @@ function fixture() {
 }
 
 describe('Публикация стабильного выпуска для проверенного слияния', () => {
+    test('до первой загрузки достаточно ответа на создание, затем проверяет новый черновик по ID, пока список пуст', async () => {
+        const { state, release, publish } = fixture();
+        state.releases = [];
+        state.afterWrite = operation => {
+            if (operation === 'POST releases') state.releases = [];
+            if (operation === 'dsh-core.tgz') expect(state.reads).toEqual(['releases']);
+            if (operation === 'PATCH releases/31') state.releases = [release];
+        };
+        await expect(publish()).resolves.toMatchObject({ id: 31, draft: false });
+        expect(state.reads.filter(path => path === 'releases/31')).toHaveLength(3);
+        expect(state.writes).toEqual(['POST releases', 'dsh-core.tgz', 'dsh-logger.tgz', 'PATCH releases/31']);
+    });
+
+    test.each(['другой ID', 'дубликат', 'подмена', '403', '404'])('после первой загрузки останавливается без повторов: %s', async fault => {
+        const { state, release, publish } = fixture();
+        state.releases = [];
+        const conflict = fault === 'другой ID' || fault === 'дубликат';
+        state.afterWrite = operation => {
+            if (operation !== 'dsh-core.tgz') return;
+            state.releases = fault === 'дубликат' ? [release] : [];
+            if (conflict) state.releases.push({ ...release, id: 32 });
+            else if (fault === 'подмена') release.target_commitish = 'main';
+            else state.directStatus = Number(fault);
+        };
+        await expect(publish()).rejects.toThrow(/владелец|Несколько|Чужой|HTTP 40[34]/);
+        expect(state.reads.filter(path => path === 'releases/31')).toHaveLength(conflict ? 0 : 1);
+        expect(state.writes).toEqual(['POST releases', 'dsh-core.tgz']);
+    });
+
     test.each(['описание', 'цель', 'архив'])('не открывает изменённый при создании тега черновик: %s', async change => {
         const { api, state, release } = fixture();
         await expect(
