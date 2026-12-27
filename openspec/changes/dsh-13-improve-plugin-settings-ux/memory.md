@@ -27,17 +27,13 @@
   - Logger / Workspace: replace the general section contract, tests and instructions. Keep both masking lists at both levels and normative "Сменить". Keep native commands, conditional deletion and all Git and permission checks.
   - Visual: Edge 159 opened 35 scenes across 2 widths, 2 locales and 2 themes without horizontal overflow. DSH type scale 16/14/12, controls 32, switch 36 by 20, add button 44. A notice hid both Hub dialog actions at 420x640 and 780x640. Translate queued content on locale change and restore focus to the opener after Escape, not the body.
 
+- `[x] 0.4`: Strict validation passed. Added Logger and theme deltas, Proxy draft and filter scenarios. Engineering choice: DSH ModelCatalog.routableProviders, not proxy assignment or history. No separate owner decision on the API. The old 1.1 and 1.2 form one Proxy delivery (1.2), old 2.1 runs for each plugin, old 2.2-2.4 are one Workspace delivery (2.2).
+
 ## 4. Current State and Open Tasks
 - **Status:** in-progress
 - **Open Tasks:**
-  - `[ ] 0.4`: Reconcile tasks and acceptance criteria, update artifacts as needed or record why no change is needed. Resolve findings and run strict validation before coding.
-  - `[ ] 1.1`: Extract the shared editor from ProxySettingsContent.tsx. Add one keyed page in src/client/app/index.tsx. Update test/shell-locale.test.tsx (currently rejects the slot) and scripts/verify-release.ts in dsh-proxy-provider.
-  - `[ ] 1.2`: Verify parity and shared state, remove only the redundant detail action and its old assertions, update RU/EN instructions and test access loss and accessibility.
-  - `[ ] 2.1`: Verify the existing client registrations and navigation for Router, Workspace, Hub and Logger as listed in design.md. Document gaps, if any.
-  - `[ ] 2.2`: Update PermissionsModal.tsx and WorkspaceManager.module.scss. Restore explicit 12 px labels and keep the 36 by 20 switch. Test draft and save behavior.
-  - `[ ] 2.3`: Update WorktreeModal.tsx, WorktreeModal.module.scss and WorkspaceManagerLocalization.ts. Replace horizontal cards with stacked choices, scope typography and test all three modes.
-  - `[ ] 2.4`: Compare both dialogs with the approved references at normal and narrow widths in both themes and locales. Include results in 3.1.
-  - `[ ] 3.1`: Run project checks, verify transitions and persistence, obtain independent review and repeat affected checks and review after fixes.
+  - `[ ] 1.1-2.4`: Core, Proxy, Router, Workspace, Hub and Logger. Each needs implementation, tests, a real demo and independent browser review against R3.1.
+  - `[ ] 3.1-3.2`: Integrated checks, bilingual note, three independent reviews on one revision before push.
 
 ## 5. Next Step for Resuming Agent
-- Reconcile the plan and validate it before writing code.
+- Implement the [reconciled plan](tasks.md), recording review results here. Do not touch unrelated changes.
