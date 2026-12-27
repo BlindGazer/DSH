@@ -27,7 +27,7 @@ export async function describePull(env: NodeJS.ProcessEnv, cwd = process.cwd()) 
         'Сверяем блок заметок текущего запроса из `docs/changes/`. Сохраняем ручной текст вне блока. Дождитесь обновления перед ручной правкой.'
     );
     const { project } = changes(ctx);
-    const read = () => readChecked(ctx, project);
+    const read = () => readChecked(ctx, project, 'description');
     const { notes, merge } = await mergedNotes(ctx, read);
     // PATCH не поддерживает условную запись. После последнего GET не выполняем промежуточных запросов.
     const latest = await read();

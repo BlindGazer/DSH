@@ -6,10 +6,8 @@ import { describe, expect, test, vi } from 'vitest';
 import { cleanup, metadata, planPreview } from './pr-context.ts';
 import { publish } from './pr-preview.ts';
 import { fixture } from './preview-fixture.ts';
-import { report } from './release-summary.ts';
 import { createTemporary } from './temporary.ts';
 
-vi.mock('./release-summary.ts', () => ({ report: vi.fn() }));
 const notes = (name: string) => `## Русский\n\n### Hub\n- RU ${name}\n\n## English\n\n### Hub\n- EN ${name}`;
 
 async function setup(cwd: string, ref = 'feature/test', external = false) {
@@ -179,9 +177,15 @@ describe('Одна проверенная попытка и постоянный
         const previous = state.releases[0];
         if (!previous) throw new Error('Нет стабильной границы');
         previous.tag_name = live.tag;
-        const plan = await planPreview(ctx);
-        expect(plan.version).toBe('1.2.0-test');
-        expect(report).toHaveBeenCalledWith(expect.stringContaining('Версия не изменилась'));
+        const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+        try {
+            const plan = await planPreview(ctx);
+            expect(plan.version).toBe('1.2.0-test');
+            expect(log).toHaveBeenCalledWith(expect.stringContaining('Версия не изменилась'));
+            expect(log).toHaveBeenCalledWith(expect.stringContaining('::warning::Версия 1.2.0 не изменилась'));
+        } finally {
+            log.mockRestore();
+        }
         expect(state.writes).toEqual([]);
     }, 15000);
 

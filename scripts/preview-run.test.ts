@@ -32,6 +32,8 @@ function fixture() {
         current: structuredClone(run),
         pull: structuredClone(pr),
         recent: [run],
+        jobs: [] as object[],
+        jobTotal: undefined as number | undefined,
         active: [old],
         previous: structuredClone(old),
         writes: [] as string[],
@@ -56,6 +58,10 @@ function fixture() {
         }
         if (path === 'actions/workflows/pr-validation.yml') return Response.json({ id: 7 });
         if (path === 'actions/runs/12') return Response.json(state.current);
+        if (path === 'actions/runs/12/attempts/2/jobs') {
+            expect(searchParams.get('per_page')).toBe('100');
+            return Response.json({ total_count: state.jobTotal ?? state.jobs.length, jobs: state.jobs });
+        }
         if (path === 'actions/runs/11') {
             if (state.moved) state.pull.head.sha = old.head_sha;
             return Response.json(state.previous);
@@ -154,6 +160,47 @@ describe('Принадлежность, актуальность и адресн
         state.recent.push({ ...next, head_sha: old.head_sha });
         await cancelOlder(api, expected);
         expect(state.writes).toEqual(['POST actions/runs/11/cancel']);
+    });
+
+    test('состояние очереди допускается только с однозначным выполняемым заданием этой попытки', async () => {
+        const { api, state } = fixture();
+        const job = {
+            run_id: expected.id,
+            run_attempt: expected.attempt,
+            head_sha: expected.head,
+            name: 'Обновление описания',
+            status: 'in_progress',
+            conclusion: null
+        };
+        const check = () => currentPull(api, expected, 'description');
+        for (const status of ['requested', 'waiting', 'pending', 'queued']) {
+            state.current.status = status;
+            state.jobs = [job];
+            await expect(check()).resolves.toMatchObject({ pr });
+        }
+        for (const change of [
+            { name: 'Расчёт версии' },
+            { run_id: 44 },
+            { run_attempt: 1 },
+            { head_sha: base.sha },
+            { status: 'queued' },
+            { conclusion: 'cancelled' }
+        ]) {
+            state.jobs = [{ ...job, ...change }];
+            await expect(check()).rejects.toThrow(StaleAttempt);
+        }
+        state.jobs = [job, job];
+        await expect(check()).rejects.toThrow(StaleAttempt);
+        state.jobs = [job];
+        state.jobTotal = 2;
+        await expect(check()).rejects.toThrow(/полный список заданий/);
+        state.jobTotal = 1;
+        state.current.status = 'completed';
+        await expect(check()).rejects.toThrow(StaleAttempt);
+        state.current.status = 'queued';
+        state.recent.push(next);
+        await expect(check()).rejects.toThrow(/новая проверка/);
+        expect(state.writes).toEqual([]);
     });
 
     test('повтор с тем же коммитом не вытесняет новый запуск, даже со следующей страницы', async () => {

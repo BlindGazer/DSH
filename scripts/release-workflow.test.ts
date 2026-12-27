@@ -244,13 +244,21 @@ for (const flow of [preview, stable])
                 workflow_id: 77,
                 event: 'pull_request_target',
                 status: 'in_progress',
+                conclusion: null,
                 repository: { full_name: 'org/project' },
                 head_sha: 'a'.repeat(40),
                 path: `.github/workflows/${filename}`
             };
             const complete = Object.entries(jobs)
                 .filter(([key]) => !['cleanup', 'publish'].includes(key))
-                .map(([, job]) => ({ name: job.name, run_id: run.id, run_attempt: 3, head_sha: run.head_sha, conclusion: 'success' }));
+                .map(([, job]) => ({
+                    name: job.name,
+                    run_id: run.id,
+                    run_attempt: 3,
+                    head_sha: run.head_sha,
+                    status: 'completed',
+                    conclusion: 'success' as string | null
+                }));
             const verify = (items: typeof complete, expected = run, total = items.length, stage: 'pack' | 'publish' = 'publish') =>
                 verifyAttempt(
                     new GitHub('org/project', 'test', async url => {
@@ -269,6 +277,20 @@ for (const flow of [preview, stable])
             await expect(verify(complete)).resolves.toBeUndefined();
             const beforePack = complete.filter(job => job.name !== 'Упаковка');
             await expect(verify(beforePack, run, beforePack.length, 'pack')).resolves.toBeUndefined();
+            const queued = { ...run, status: 'queued' };
+            const running = {
+                name: 'Публикация',
+                run_id: run.id,
+                run_attempt: 3,
+                head_sha: run.head_sha,
+                status: 'in_progress',
+                conclusion: null
+            };
+            await expect(verify(complete, queued)).rejects.toThrow();
+            await expect(verify([...complete, running], queued)).resolves.toBeUndefined();
+            await expect(verify([...complete, { ...running, run_attempt: 2 }], queued)).rejects.toThrow();
+            const packing = [...beforePack, { ...running, name: 'Упаковка' }];
+            await expect(verify(packing, queued, packing.length, 'pack')).resolves.toBeUndefined();
             for (const required of beforePack) {
                 const mixed = beforePack.map(job => (job === required ? { ...job, run_attempt: 2 } : job));
                 await expect(verify(mixed, run, mixed.length, 'pack')).rejects.toThrow(required.name);

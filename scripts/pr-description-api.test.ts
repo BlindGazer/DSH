@@ -94,7 +94,7 @@ function fixture(root: string, scenario = '') {
         event: 'pull_request_target',
         run_number: 58,
         run_attempt: 2,
-        status: 'in_progress',
+        status: scenario === 'очередь' || scenario === 'задание завершилось' ? 'pending' : 'in_progress',
         conclusion: null,
         created_at: '2026-01-01T00:00:00Z',
         path: '.github/workflows/pr-validation.yml',
@@ -144,6 +144,23 @@ function fixture(root: string, scenario = '') {
         expect(init.method).toBe('GET');
         if (pathname.endsWith('/actions/workflows/pr-validation.yml')) return Response.json({ id: 22 });
         if (pathname.endsWith('/actions/runs/700')) return Response.json(run);
+        if (pathname.endsWith('/actions/runs/700/attempts/2/jobs')) {
+            expect(searchParams.get('per_page')).toBe('100');
+            const finished = scenario === 'задание завершилось' && reads > 0;
+            return Response.json({
+                total_count: 1,
+                jobs: [
+                    {
+                        name: 'Обновление описания',
+                        run_id: run.id,
+                        run_attempt: run.run_attempt,
+                        head_sha: run.head_sha,
+                        status: finished ? 'completed' : 'in_progress',
+                        conclusion: finished ? 'cancelled' : null
+                    }
+                ]
+            });
+        }
         const stable = { id: 1, tag_name: '1.1.2', prerelease: false, draft: false };
         const tag = { ref: 'refs/tags/1.1.2', object: { type: 'commit', sha: oldBase } };
         if (pathname.endsWith('/releases/latest')) return Response.json(stable);
@@ -159,7 +176,7 @@ function fixture(root: string, scenario = '') {
 }
 
 describe('Актуальность доверенного описания и отбора', () => {
-    test.each(['пересчёт', 'задержка ссылки', 'старые родители', 'несовпадение SHA', 'другая метка'])(
+    test.each(['пересчёт', 'задержка ссылки', 'старые родители', 'несовпадение SHA', 'другая метка', 'очередь'])(
         '%s: получает объекты без checkout и записывает один раз только body',
         async scenario => {
             using tmp = createTemporary('tests');
@@ -183,7 +200,8 @@ describe('Актуальность доверенного описания и о
         'закрытие',
         'нет ответа',
         'смена слияния',
-        'нет слияния'
+        'нет слияния',
+        'задание завершилось'
     ])(
         '%s: не пишет из устаревшего состояния',
         async scenario => {

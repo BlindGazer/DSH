@@ -1,4 +1,5 @@
 import type { GitHub } from './github-release.ts';
+import { isRunning, queuedRunStatuses } from './release-run-job.ts';
 import type { Label } from './release-version.ts';
 
 export interface Pull {
@@ -41,6 +42,14 @@ interface Run {
 
 export const commit = /^(?!0{40}$)[a-f0-9]{40}$/;
 const workflow = 'actions/workflows/pr-validation.yml';
+export const previewJob = {
+    metadata: 'Проверка изменений',
+    description: 'Обновление описания',
+    version: 'Расчёт версии',
+    publish: 'Публикация',
+    cleanup: 'Очистка'
+} as const;
+type PreviewStage = keyof typeof previewJob;
 export const positive = (value: number) => Number.isSafeInteger(value) && value > 0;
 
 export class StaleAttempt extends Error {}
@@ -84,7 +93,7 @@ async function listRuns(api: GitHub, filter: string) {
     throw new Error('Не удалось подтвердить полноту списка запусков Actions');
 }
 
-async function currentRun(api: GitHub, expected: Attempt) {
+async function currentRun(api: GitHub, expected: Attempt, stage: PreviewStage) {
     const [{ id }, run] = await Promise.all([api.request<{ id: number }>(workflow), api.request<Run>(`actions/runs/${expected.id}`)]);
     const [link] = run.pull_requests;
     // Для сторонней копии GitHub может не вернуть связь. У неё нет права изменять описание и выпуски.
@@ -98,8 +107,9 @@ async function currentRun(api: GitHub, expected: Attempt) {
             (!linked(run, expected) || link?.head.sha !== expected.head || link.base.sha !== expected.tools))
     )
         throw new Error('Не подтверждена принадлежность запуска проверяемому запросу');
-    if (run.run_attempt !== expected.attempt || run.status !== 'in_progress' || run.conclusion !== null)
-        throw new StaleAttempt('Попытка уже не выполняется');
+    if (run.run_attempt !== expected.attempt || !(await isRunning(api, run, previewJob[stage]))) {
+        throw new StaleAttempt(`Задание «${previewJob[stage]}» текущей попытки не выполняется (состояние запуска: ${run.status})`);
+    }
 
     const recent = await listRuns(api, `created=${encodeURIComponent(`>=${run.created_at}`)}`);
     const snapshot = recent.get(run.id);
@@ -125,10 +135,10 @@ async function branch(api: GitHub, name: string) {
     return ref.object.sha;
 }
 
-export async function currentPull(api: GitHub, expected: Attempt) {
+export async function currentPull(api: GitHub, expected: Attempt, stage: PreviewStage = 'metadata') {
     const internal = expected.source === api.repository;
     const [run, base, head] = await Promise.all([
-        currentRun(api, expected),
+        currentRun(api, expected, stage),
         branch(api, 'main'),
         internal ? branch(api, expected.ref) : expected.head
     ]);
@@ -152,7 +162,7 @@ export async function currentPull(api: GitHub, expected: Attempt) {
 // Вызывается только под общей блокировкой с пишущими заданиями. Не отменяем по одному названию ветки.
 export async function cancelOlder(api: GitHub, expected: Attempt) {
     const { run } = await currentPull(api, expected);
-    const statuses = ['requested', 'waiting', 'pending', 'queued', 'in_progress'];
+    const statuses = [...queuedRunStatuses, 'in_progress'];
     const cancelled = new Set<number>();
     const stale = (other: Run) =>
         other.run_number < run.run_number &&
