@@ -12,6 +12,7 @@ import { WorkingDirectoryService } from '@deepseek-ai/dsh-working-directory';
 import { expect, it, onTestFinished, vi } from 'vitest';
 import { WorkspaceDirectoriesProvider } from '../src/index.ts';
 import { AddirStorage, getDefaultStoragePath } from '../src/host/services/AddirStorage.ts';
+import { WorkspaceLinks } from '../src/host/services/WorkspaceLinks.ts';
 import { createAddTool, createListTool, createRemoveTool } from '../src/host/tools/workspaceDirectoryTools.ts';
 
 const patch = (body: string) => `*** Begin Patch\n${body}\n*** End Patch`;
@@ -90,7 +91,7 @@ async function setup(protectedLinks = true, enforceReadOnly = true) {
             expect(readFileSync(join(dir, 'source'), 'utf8')).toBe('old\n');
         }
     }
-    return { ctx, root, cwd, locked, worktree, agent, signal, ensure, next, dispatch, unchanged };
+    return { ctx, root, cwd, locked, worktree, agent, signal, ensure, next, dispatch, unchanged, ownership };
 }
 
 it.each([
@@ -163,7 +164,7 @@ it('does not infer a write from a similar name without a file tool origin', asyn
     expect(h.ensure).not.toHaveBeenCalled();
 });
 
-it('binds addir tools to the original root without a prompt and keeps session aliases through directory changes', async () => {
+it('resolves addir paths against the live cwd but keeps workspace ownership and aliases across directory changes', async () => {
     const h = await setup(false);
     const service = h.ctx['dsh-workspace-manager'];
     const exec = {
@@ -171,23 +172,99 @@ it('binds addir tools to the original root without a prompt and keeps session al
         agent: h.agent, signal: h.signal, name: 'addir_add', arguments: {}, deferContext() {}, concludeTurn() {}
     };
     await h.ctx.workingDirectory.set(h.agent, h.worktree);
-    mkdirSync(join(h.cwd, 'docs'));
+    mkdirSync(join(h.worktree, 'docs'));
     await createAddTool(service).execute({ path: 'docs', alias: 'ref', readOnly: true }, exec);
     const list = createListTool(service);
     const dirs = await list.execute({}, exec);
     expect(dirs).toEqual([
         expect.objectContaining({ source: 'primary', path: h.cwd }),
-        expect.objectContaining({ alias: 'ref', path: join(h.cwd, 'docs'), readOnly: true })
+        expect.objectContaining({ alias: 'ref', path: join(h.worktree, 'docs'), readOnly: true })
     ]);
     for (const path of ['[ref]/file', 'ref:file']) {
-        expect(service.resolvePath(path, h.agent.session.id)).toBe(join(h.cwd, 'docs', 'file'));
+        expect(service.resolvePath(path, h.agent.session.id)).toBe(join(h.worktree, 'docs', 'file'));
     }
-    await expect(h.dispatch('', { name: 'write', arguments: { file_path: 'docs/file' } })).resolves.toMatchObject({ value: 'accepted' });
-    await h.ctx.workingDirectory.set(h.agent, h.cwd);
     await expect(h.dispatch('', { name: 'write', arguments: { file_path: 'docs/file' } })).rejects.toThrow('read-only');
+    await h.ctx.workingDirectory.set(h.agent, h.cwd);
+    await expect(h.dispatch('', { name: 'write', arguments: { file_path: 'docs/file' } })).resolves.toMatchObject({ value: 'accepted' });
     expect(await list.execute({}, exec)).toEqual(dirs);
     expect(await createRemoveTool(service).execute({ pathOrAlias: 'ref' }, exec)).toBe(true);
     expect(await list.execute({}, exec)).toHaveLength(1);
+});
+
+it('keeps tools, context and write restrictions with the session owner, not a shared main folder or a display title', async () => {
+    const h = await setup(false);
+    const { directories, sessions } = h.ownership;
+    directories.set('two', [h.cwd, h.locked]);
+    sessions.set('other', 'two');
+    const service = h.ctx['dsh-workspace-manager'];
+    service.replaceWorkspaceDirectories('one', [{ path: h.locked, alias: 'first-owner', readOnly: true }]);
+    service.replaceWorkspaceDirectories('two', [{ path: h.locked, alias: 'second-owner', readOnly: false }]);
+    const second = service.getDirectoriesForWorkspace('two');
+    const temporary = join(h.cwd, 'temp');
+    mkdirSync(temporary);
+    await service.add({path: temporary, alias: 'temporary', readOnly: true}, h.agent.session.id);
+    await h.ctx.workingDirectory.set(h.agent, h.locked);
+    const exec = {
+        callId: 'list' as ToolCallId, rootCallId: 'list' as ToolCallId, token: Symbol('list') as ToolExecutionToken,
+        agent: h.agent, signal: h.signal, name: 'addir_list', arguments: {}, deferContext() {}, concludeTurn() {}
+    };
+    const list = createListTool(service);
+    const user = createUserMessage({ content: [{ type: 'text', text: 'Hello' }], source: { kind: 'user' } });
+    const step = (messages: UserMessage[]) => h.ctx.waterfall('agent/pre-step', {
+        agent: h.agent, messages, signal: h.signal, turn: 1, step: 1, modelSelection: { provider: 'test', model: 'test' }
+    }, async () => ({ kind: 'enter', messages, startsRequestSeries: true }));
+    const initial = await step([user]);
+    if (initial.kind !== 'enter') throw new Error('Expected workspace context');
+    expect(JSON.stringify(initial.messages)).toContain('first-owner');
+    expect(JSON.stringify(initial.messages)).not.toContain('second-owner');
+    expect(await list.execute({}, exec)).toContainEqual(expect.objectContaining({ alias: 'first-owner', readOnly: true }));
+    expect(service.list('other')).toContainEqual(expect.objectContaining({alias:'second-owner',readOnly:false}));
+    const edit = () => h.dispatch('', { name: 'edit', arguments: { file_path: 'source' } });
+    await expect(edit()).rejects.toThrow('read-only');
+    expect(service.isReadOnly(join(h.locked,'source'), 'other')).toBe(false);
+    sessions.delete('session');
+    const unowned = await step(initial.messages);
+    expect(JSON.stringify(unowned)).not.toContain('first-owner');
+    expect(JSON.stringify(unowned)).not.toContain('second-owner');
+    expect(await list.execute({}, exec)).toContainEqual(expect.objectContaining({alias:'temporary',readOnly:true}));
+    expect(service.get('first-owner', 'session')).toBeUndefined();
+    await expect(h.dispatch(patch(`*** Delete File: ${join(temporary, 'doc')}`))).rejects.toThrow('read-only');
+    sessions.set('session', 'one');
+    await expect(edit()).rejects.toThrow('read-only');
+    service.replaceWorkspaceDirectories('one', []);
+    await expect(edit()).resolves.toMatchObject({value:'accepted'});
+    expect(service.getDirectoriesForWorkspace('two')).toEqual(second);
+});
+
+it.each(['write', 'edit', 'apply_patch'])('keeps saved protection when an extra directory becomes primary: %s', async name => {
+    const h = await setup(false);
+    const { directories, registry } = h.ownership;
+    directories.set('one', [h.cwd, h.locked]);
+    const links = new WorkspaceLinks(new AddirStorage(), () => registry);
+    const {revision} = await links.permissions('one', true);
+    await links.permissions('one', true, {revision, folders:[{path:h.locked,readOnly:true}]});
+    const service = h.ctx['dsh-workspace-manager'];
+    await h.ctx.workingDirectory.set(h.agent, h.locked);
+    const call = () => name === 'apply_patch' ? h.dispatch(patch('*** Delete File: source')) : h.dispatch('', { name, arguments: { file_path:'source' } });
+    await expect(call()).rejects.toThrow('read-only');
+    directories.set('one', [h.locked, h.cwd]);
+    expect(service.list('session').filter(dir => dir.path === h.locked)).toMatchObject([{source:'primary',readOnly:true}]);
+    expect(service.isReadOnly(join(h.locked, 'source'), 'other')).toBe(true);
+    await expect(call()).rejects.toThrow('read-only');
+    directories.set('one', [h.cwd]);
+    expect(service.get(h.locked,'session')).toBeUndefined();
+    await expect(call()).rejects.toThrow('read-only');
+    h.unchanged();
+});
+
+it('does not lift global restrictions when an unowned session changes cwd or unlinks an alias', async () => {
+    const h = await setup();
+    h.ownership.sessions.clear();
+    const service = h.ctx['dsh-workspace-manager'];
+    await service.remove(h.locked, h.agent.session.id);
+    await h.ctx.workingDirectory.set(h.agent, h.locked);
+    await expect(h.dispatch(patch('*** Delete File: source'))).rejects.toThrow('read-only');
+    h.unchanged();
 });
 
 it.each([{}, { file_path: 42 }, { path: '  ' }, { target: 'bad\0path' }])('refuses an unverified write target %j', async args => {

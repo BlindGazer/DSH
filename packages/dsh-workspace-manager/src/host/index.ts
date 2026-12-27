@@ -45,10 +45,17 @@ export class AddirProvider extends Service implements AddirService {
     constructor(ctx: Context, config: Config = {}) {
         super(ctx, 'dsh-workspace-manager');
         const resolved = resolveConfig(config);
-        this.impl = new WorkspaceDirectoriesServiceImpl(resolved, undefined, undefined, () => ctx.get('workspaceRegistry'));
-        ctx.inject(['workspaceRegistry'], async () => {
+        // Cordis возвращает новую обёртку при каждом get. Храним одну на время подключения реестра.
+        let registry: Context['workspaceRegistry'] | undefined;
+        this.impl = new WorkspaceDirectoriesServiceImpl(resolved, undefined, undefined, () => registry);
+        ctx.inject(['workspaceRegistry'], async scope => {
+            const current = scope.workspaceRegistry;
+            registry = current;
+            scope.effect(() => () => {
+                if (registry === current) registry = undefined;
+            });
             try {
-                await this.impl.links.migrate();
+                await this.impl.links.migrate(() => registry === current);
             } catch {
                 console.error('[workspace-manager] Cannot migrate workspace storage. Check the backup before retrying.');
             }
@@ -72,7 +79,7 @@ export class AddirProvider extends Service implements AddirService {
                 const sessionId = agent.session.id;
                 // Infer nothing from the process working directory: on Desktop that is the Host's
                 // own profile directory, which is not a workspace.
-                const cwd = agent.session.header.cwd;
+                const cwd = ctx.get('workingDirectory')?.get(agent.session) ?? agent.session.header.cwd;
                 if (cwd !== undefined) this.setPrimary(cwd, sessionId);
 
                 let dirs: readonly LinkedDirectory[];
@@ -86,7 +93,10 @@ export class AddirProvider extends Service implements AddirService {
                     return { ...decision, messages: decision.messages.filter(m => !isWorkspaceDirectoriesMessage(m)) };
                 }
                 const contextMsg = createWorkspaceDirectoriesMessage(dirs);
-                if (!contextMsg) return decision;
+                if (!contextMsg) {
+                    this.contextState.delete(sessionId);
+                    return { ...decision, messages: decision.messages.filter(m => !isWorkspaceDirectoriesMessage(m)) };
+                }
 
                 const fingerprint = getWorkspaceDirectoriesFingerprint(dirs);
                 const previous = this.contextState.get(sessionId);

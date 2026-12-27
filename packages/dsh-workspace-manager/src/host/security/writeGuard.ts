@@ -5,11 +5,9 @@ import { ExecHostFiles } from '@deepseek-ai/dsh-fs-exec-host';
 import { parsePatch } from '@deepseek-ai/dsh-fs-patch';
 import type { ToolDispatchExecution } from '@deepseek-ai/dsh-tools';
 import type { WorkingDirectoryService } from '@deepseek-ai/dsh-working-directory';
-import type { LinkedDirectory, WorkspaceDirectoriesService } from '../../shared/models/WorkspaceDirectories.ts';
+import type { WorkspaceDirectoriesService, WriteDirectory } from '../../shared/models/WorkspaceDirectories.ts';
 
-interface WriteDirectories extends Pick<WorkspaceDirectoriesService, 'setPrimary'> {
-    listForWrite(sessionId?: string): readonly LinkedDirectory[];
-}
+type WriteDirectories = Pick<WorkspaceDirectoriesService, 'setPrimary' | 'listForWrite'>;
 
 function writePaths(exec: ToolDispatchExecution): string[] {
     // Реестр RC1 меняет имя при привязке машины. Суффикс имени сам по себе не определяет инструмент.
@@ -60,7 +58,7 @@ type TargetCheck = (target: FsTarget) => void;
 async function loadRestrictions(
     ctx: Context,
     exec: ToolDispatchExecution,
-    entries: readonly LinkedDirectory[]
+    entries: readonly WriteDirectory[]
 ): Promise<TargetCheck | undefined> {
     const protectedDirs = entries.filter(dir => dir.readOnly);
     if (!protectedDirs.length) return;
@@ -73,13 +71,16 @@ async function loadRestrictions(
         if (!root) throw new Error('Access Denied: cannot map workspace directory to the active filesystem.');
         return fs.resolve(root, { signal: exec.signal });
     };
-    const roots = await Promise.all(protectedDirs.map(dir => mapped(dir.path)));
+    const roots = await Promise.all(
+        protectedDirs.map(async dir => ({ root: await mapped(dir.path), allowNestedProject: dir.allowNestedProject }))
+    );
     const project = entries.find(dir => dir.source === 'primary');
     const primary = project ? await mapped(project.path) : undefined;
     return target => {
-        for (const root of roots) {
+        for (const { root, allowNestedProject } of roots) {
             if (!fs.contains(root, target)) continue;
-            if (primary && fs.contains(root, primary) && fs.contains(primary, target)) continue;
+            if (allowNestedProject && primary && !fs.contains(primary, root) && fs.contains(root, primary) && fs.contains(primary, target))
+                continue;
             throw new Error(`Access Denied: Path "${target.displayPath}" is inside a read-only workspace directory.`);
         }
     };
@@ -116,7 +117,8 @@ export function registerWriteGuard(ctx: Context, service: WriteDirectories): voi
         const paths = writePaths(execution);
         if (!paths.length) return next();
         const session = execution.agent?.session;
-        if (session?.header.cwd !== undefined) service.setPrimary(session.header.cwd, session.id);
+        const cwd = session && (ctx.get('workingDirectory')?.get(session) ?? session.header.cwd);
+        if (session && cwd !== undefined) service.setPrimary(cwd, session.id);
         const directories = () => service.listForWrite(session?.id);
         const initial = directories();
         if (execution.host) await checkRemote(ctx, execution, paths);

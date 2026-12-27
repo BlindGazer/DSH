@@ -38,11 +38,16 @@ export interface LinkedDirectory {
 
     /**
      * Origin of the directory link:
-     * - 'primary': Current session primary working directory (cwd)
+     * - 'primary': Main workspace folder, or cwd for an unowned session
      * - 'config': Pre-configured via Cordis configuration
      * - 'dynamic': Added dynamically at runtime by agent or user
      */
     readonly source: 'primary' | 'config' | 'dynamic';
+}
+
+export interface WriteDirectory extends LinkedDirectory {
+    /** Только временная привязка родителя допускает запись в строго вложенный проект. */
+    readonly allowNestedProject?: boolean;
 }
 
 /**
@@ -83,7 +88,7 @@ export interface WorkspaceDirectoriesService {
     list(sessionId?: string): readonly LinkedDirectory[];
 
     /** Учитывает также неразрешенные запреты. Этот список не предоставляет доступ к каталогам. */
-    listForWrite(sessionId?: string): readonly LinkedDirectory[];
+    listForWrite(sessionId?: string): readonly WriteDirectory[];
 
     /**
      * Find a linked directory by exact path or alias.
@@ -139,8 +144,7 @@ export interface WorkspaceDirectoriesService {
     isReadOnly(targetPath: string, sessionId?: string): boolean;
 
     /**
-     * Set or update the primary workspace directory (cwd).
-     * Automatically restores persisted directory associations for this workspace.
+     * Update the working directory for relative paths without changing workspace ownership.
      *
      * @param cwd - The working directory path.
      * @param sessionId - Optional session ID.

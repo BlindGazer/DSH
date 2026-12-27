@@ -1,6 +1,6 @@
 import type { DirectoryRegistry } from '../../src/host/services/WorkspaceLinks.ts';
 
-const owner = (id: string) => ({ id, defaultEnvironmentId: `env:${id}` });
+const owner = (id: string) => ({ id, title: 'Shared', defaultEnvironmentId: `env:${id}` });
 
 export function testRegistry(main: string, ...extra: string[]) {
     const directories = new Map([['one', [main, ...extra]]]);
