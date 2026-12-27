@@ -1,6 +1,6 @@
 # DSH 0.4.0-rc.1: что изменилось после 0.3.0-rc.5
 
-23-26 декабря 2026 года | [Для пользователя](#для-пользователя) | [Для разработчика](#для-разработчика-плагинов) | [План для @kalex](../openspec/changes/dsh-12-migrate-dsh-040-rc1/design.md) | [Итоги ревью](../openspec/changes/dsh-13-review-dsh-040-rc1/results.md)
+23-26 декабря 2026 года | [Для пользователя](#для-пользователя) | [Для разработчика](#для-разработчика-плагинов) | [План для @kalex](../openspec/changes/archive/2026-12-27-dsh-12-migrate-dsh-040-rc1/design.md) | [Итоги ревью плана](../openspec/changes/archive/2026-12-27-dsh-12-migrate-dsh-040-rc1/review-plan.md)
 
 **Главное за минуту.** Теперь можно найти старый диалог по фрагменту ответа, открыть несколько локальных папок в одном пространстве и отдельно выбрать модель для фоновых задач. Для плагинов важнее всего два изменения: путь больше не определяет пространство, а событие окончания запроса приходит не только при ошибке.
 
@@ -64,4 +64,4 @@ DSH показывает вкладку и список компонентов, 
 
 Сравнение исключает изменения самой [0.3.0-rc.5](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.5). Дальше по порядку: [alpha.1](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.4.0-alpha.1), [alpha.2](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.4.0-alpha.2), [alpha.3](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.4.0-alpha.3) и [rc.1](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.4.0-rc.1). Последняя публикация уже суммирует период, поэтому повторы не подсчитывались как новые функции. [Сравнение тегов](https://github.com/deepseek-ai/deepseek-harness/compare/dsh-v0.3.0-rc.5...dsh-v0.4.0-rc.1).
 
-Проверены работающая DSH Desktop 0.4.0-rc.1, её справочник и контракты Cordis, исходники @kalex на `cf3f40f`. Это обзор и план, не подтверждение работоспособности новой сборки. [Отбор руководств и сводная проверка](../openspec/changes/dsh-13-review-dsh-040-rc1/results.md).
+Проверены работающая DSH Desktop 0.4.0-rc.1, её справочник и контракты Cordis, исходники @kalex на `cf3f40f`. Это обзор и план, не подтверждение работоспособности новой сборки. [Отбор руководств и сводная проверка](../openspec/changes/archive/2026-12-27-dsh-12-migrate-dsh-040-rc1/review-plan.md#как-отобраны-руководства-dsh).

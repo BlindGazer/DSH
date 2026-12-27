@@ -5,17 +5,18 @@
 - **Goal:** Implement and independently verify sections 1-5 and 7 with a team. Defer U1/U2. Use isolated synthetic profiles only, never the working profile.
 
 ## 2. Clarifications and Decisions
+- **Q:** Fix the order-dependent Router demo tests before archiving? -> **A:** Yes, on the current branch. Then sync and archive DSH-12 and create a local commit.
 - **Q:** Support floor? -> **A:** Owner approved >=0.4.0-rc.1 for all five plugins, not libraries. Keep older releases intact.
 - **Decision:** The owner handles publication separately. DSH-12 covers the local product, not release automation.
 - **Q:** Source version ownership? -> **A:** The owner requested a check against the updated documentation and a push of feature/DSH-0.4.0. Under the rules in main 598a840 the owner selects the root version. Compare it with origin/main and the last stable release; labels do not select a version. Sync packages only if they differ from the root.
-- **Decision:** Preserve workspace identity, restrictions and retry ordering. Defer U1/U2. See the companion review for evidence.
+- **Decision:** Preserve workspace identity, restrictions and retry ordering. The owner moved U1/U2 (former 6.1-6.4) and the proxy-provider delta to dsh-13-improve-plugin-settings-ux. Keep permission controls in M2. Review is part of each implementation, not a product capability.
 - **Q:** Where should folder permissions live? -> **A:** Option B, mandatory M2. Replace the plugin Edit action with Access permissions immediately after native workspace.edit. DSH owns the folder list; this dialog only changes readOnly. No per-folder settings page or second editor. Keep global settings, old metadata, agent tools, Git worktrees and VS Code fixes.
 - **Decision:** No release automation edits here. Confirm integration of origin/main and the support floor separately. Commit each verified task locally with its checklist and memory update. Ask before push, merge or publication.
 
 ## 3. Progress and Completed Tasks
 - `[x] 7.1`: After merging origin/main 598a840 at 0cf3190, compared all eight manifests to main and the stable tag (both 1.1.2). The selected 1.1.3 was already consistent, so no bump or synchronization was needed. Frozen install, version:sync --check, check, build, all 1700 tests and verify passed.
 - `[x] 5.1`: On feature/DSH-0.4.0 at 0b4b580, pnpm fix, check, build, test (1631/1631 in 150 files), verify, version:sync --check, all 12 specs and both strict OpenSpec validations passed. Seven build digests covering 102 files match ee6c93d. All 45 files normalized to LF match HEAD byte for byte. Reviewed branch scope and excluded unrelated working changes.
-- `[x] 5.5`: Reviewed ee6c93df9e1fd9270b2a94b6870598052351a589 after the fixes. All 102 build files matched, 1696 tests and 12/12 isolated installations passed, three reviewers cleared the product findings. Local renderNotes verified 9 items per language against stable tag 1.1.2. This is not release approval. See DSH-13 candidate.md and verification.md.
+- `[x] 5.5`: Reviewed ee6c93df9e1fd9270b2a94b6870598052351a589 after the fixes. All 102 build files matched, 1696 tests and 12/12 isolated installations passed, three reviewers cleared the product findings. Local renderNotes verified 9 items per language against stable tag 1.1.2. See review.md for the original verdict and verification.md for later passing checks. This is not release approval.
 - `[x] 3.3`: Found in 5.2. Reproduced false negative explanation on old code. Changed only the formatter, tested a match, exclusion and miss against actual selection. 192 tests, fix/check/build and the real Host before and after restart passed; the selected case.ts rule now reports rule path matched. RU/EN updated.
 - `[x] 2.9`: Reproduced 89/90 on a shared worker before the fix. Module reset before and after the mock and an assertion on the actual rename target: 90/90, four independent shuffled runs covering both file orders 90/90 each, fix/check and all 1695 tests passed. Product remains 6d2ed58.
 - `[x] 2.8`: Four assertions failed before the change. After opt-in Core dialog focus and named switches, 80/80 targeted tests, fix, check, build, four initial renderings of the actual client with synthetic shell and API in headless Edge passed. Verified initial focus, long paths, visible labels at 410 and 860 px, light and dark RU/EN and accessible state.
@@ -36,13 +37,13 @@
 - `[x] 3.1`: Router suite 197/197, 10 request-finish cases repeated on rc.1. One continuation, immediate/deferred compaction, success, errors, cancellation, unload and non-merge pass. RU/EN updated.
 - `[x] 1.2`: Clean frozen install (Node 26.15.1, pnpm 12.30.1), 46 unique DSH/Cordis/Schemastery packages, exact fs peer and shared physical fs pair for Router and Workspace. 83 library and manifest tests passed. pnpm generated 50 exact age exceptions for the requested release; without those a clean install rejected the new SDK within its first 24 hours.
 - `[x] 1.1`: Updated five manifests and RU/EN instructions. Seven product checks passed. Desktop app-boot 0.4.0-rc.1 evaluatePluginCompatibility with no exemptions rejected each plugin at 0.3.0-rc.5 and 0.4.0-alpha.3, accepted at 0.4.0-rc.1; neither library declares engines.dsh. Release fixtures remain with DSH-11; recheck its product data on integration.
-- Planning review used cf3f40f. On 2026-12-27 checked the project rules, apply context, DSH-13 protocol and installed Desktop 0.4.0-rc.1 guides. Both changes pass strict OpenSpec 2.4.2 validation. No implementation item completed.
+- Plan review on cf3f40f is in review-plan.md. The ten completed checks are evidence for 5.5: build and fixtures, three independent assessments, the permissions follow-up, consolidated findings, recovery, scope and final retest. Publication checks were removed at the owner's request, not marked passed.
 - Integrated origin/main 108d467 at 0b4b580 with owner approval. The packages and dependency lockfile are unchanged from ee6c93d. The root and seven packages matched 1.1.3 at integration.
+- Final check on 04d4e36 plus the Router demo test fix: reset cached modules before installing the demo API in both suites. All 20 shuffled tests and 1703 repository tests passed, as did version, code, build and package checks. Synced five additions and one modification across module-architecture, router-core and workspace-manager. All 13 main specs passed strict validation.
 
 ## 4. Current State and Open Tasks
 - **Status:** ready-for-review
-- **Open Tasks:**
-  - `[ ] 6.1-6.4`: optional settings work and checks.
+- **Open Tasks:** None. All 23 migration tasks are complete.
 
 ## 5. Next Step for Resuming Agent
-- Keep U1/U2 deferred. Before any future archive, separate those requirements and tasks without accepting them as implemented. Do not create a PR, merge into main or publish without separate authorization.
+- No further migration work. The settings work remains in DSH-13. Publication is a separate owner decision.
