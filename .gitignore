@@ -21,6 +21,7 @@ artifacts/
 !.env.example
 **/appsettings.Development.json
 **/*.tsbuildinfo
+.vs
 
 # git workflow
 .worktrees/
