@@ -10,14 +10,22 @@
 - **Q:** Workspace permissions UI? -> **A:** Option B, an adjacent workspace menu action, not a second editor or per-folder settings. Added after the first review; verify all three perspectives on M2 tasks 2.6-2.7.
 
 ## 3. Progress and Completed Tasks
-- Plan review complete in results.md. Workspace identity and Router retry ordering are release risks. No candidate was implemented or exercised. No release verification tasks completed.
+- `[x] 1.1`: Product 8578ce693c6eabc9221b26fcf7ea89365a94364f against 521cf00. Recorded versions, scope and seven build fingerprints. PR 11 open with release:skip, PR 10 still on 521cf00. No approval to integrate, publish or change versions.
+- Plan review complete in results.md. The owner subsequently allowed parallel implementation and approved the five-plugin floor >=0.4.0-rc.1. Review local evidence separately from rollout. The GitHub gate stays open.
 
 ## 4. Current State and Open Tasks
-- **Status:** planning
+- **Status:** in-progress
 - **Open Tasks:**
-  - `[ ] 1.0-1.2`: verify rollout and preview, pin a candidate revision and synthetic data.
-  - `[ ] 2.1-2.4`: collect independent necessity, quality and policy reviews, including the native folder list and access dialog.
-  - `[ ] 3.1-3.4`: reconcile evidence, verify interactions and recovery, issue a separate release verdict.
+  - `[ ] 1.0`: confirm technical rollout and actual refreshed preview.
+  - `[ ] 1.2`: record synthetic inputs and expected outcomes.
+  - `[ ] 2.1`: necessity assessment.
+  - `[ ] 2.2`: quality assessment.
+  - `[ ] 2.3`: project rules assessment.
+  - `[ ] 2.4`: three independent assessments of the access dialog.
+  - `[ ] 3.1`: reconcile all decisions and residual risks.
+  - `[ ] 3.2`: compare integrated scenarios on the same product.
+  - `[ ] 3.3`: confirm deferred work stays out of acceptance.
+  - `[ ] 3.4`: repeat after fixes and record a separate release decision.
 
 ## 5. Next Step for Resuming Agent
-- After dsh-11-release-pipeline lands and an approved candidate exists, on request read `openspec instructions apply --change dsh-13-review-dsh-040-rc1 --json` and its context files. Keep post-merge checks separate from pre-merge approval.
+- Use candidate.md for the implementation review. Recheck the GitHub gate after DSH-11 and authorized integration. Keep post-merge checks separate from pre-merge approval.
