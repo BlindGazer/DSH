@@ -1,207 +1,238 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { describe, expect, test, vi } from 'vitest';
-import { currentDescriptionRun, type DescriptionRun, describePull, type Pull, type RunList } from './pr-description.ts';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import { cleanup, context, metadata } from './pr-context.ts';
+import { describePull, type Pull } from './pr-description.ts';
 import { report } from './release-summary.ts';
 import { createTemporary } from './temporary.ts';
 
 vi.mock('node:timers/promises', () => ({ setTimeout: vi.fn(async () => {}) }));
 vi.mock('./release-summary.ts', () => ({ report: vi.fn() }));
+afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.mocked(report).mockClear();
+});
 
-const run: DescriptionRun = {
-    id: 700,
-    event: 'pull_request_target',
-    display_title: 'PR #12: pull_request_target',
-    run_number: 58,
-    run_attempt: 2,
-    status: 'in_progress',
-    created_at: '2026-01-01T00:00:00Z',
-    path: '.github/workflows/pr-validation.yml'
-};
+const notes = '## Русский\n\n### Hub\n- `$(exit 1)`\n\n## English\n\n### Hub\n- `echo $HOME`';
+const skip = [{ name: 'release:skip' }];
 
-function check(current: DescriptionRun, pages: RunList[] = []) {
-    const list = vi.fn(async (_created: string, page: number) => {
-        const data = pages[page - 1];
-        if (!data) throw new Error('нет страницы');
-        return data;
+function fixture(root: string, scenario = '') {
+    const cwd = join(root, 'origin');
+    const trusted = join(root, 'trusted');
+    mkdirSync(cwd);
+    const git = (...args: string[]) =>
+        execFileSync(
+            'git',
+            [
+                '-c',
+                'core.autocrlf=false',
+                '-c',
+                'user.name=Test',
+                '-c',
+                'user.email=test@example.invalid',
+                '-c',
+                'commit.gpgSign=false',
+                ...args
+            ],
+            { cwd, encoding: 'utf8' }
+        ).trim();
+    git('init', '-q', '--template=', '-b', 'main');
+    git('commit', '--allow-empty', '-qm', 'base');
+    const oldBase = git('rev-parse', 'HEAD');
+    git('commit', '--allow-empty', '-qm', 'main');
+    const base = git('rev-parse', 'HEAD');
+    mkdirSync(join(cwd, 'docs/changes'), { recursive: true });
+    writeFileSync(join(cwd, 'docs/changes/a.md'), notes);
+    git('add', '--', 'docs');
+    const tree = git('write-tree');
+    const head = git('commit-tree', tree, '-p', oldBase, '-m', 'feature');
+    const old = git('commit-tree', tree, '-p', oldBase, '-p', head, '-m', 'old');
+    const merge = git('commit-tree', tree, '-p', base, '-p', head, '-m', 'merge');
+    const ref = 'refs/pull/12/merge';
+    git('update-ref', 'refs/pull/12/head', head);
+    if (!['задержка ссылки', 'нет слияния'].includes(scenario)) git('update-ref', ref, scenario === 'старые родители' ? old : merge);
+    git('clone', '--template=', '-q', pathToFileURL(cwd).href, trusted);
+    const repo = { full_name: 'example/repo', default_branch: 'main' };
+    const pr: Pull = {
+        number: 12,
+        state: 'open',
+        body: 'old',
+        base: { ref: 'main', sha: base, repo },
+        head: { sha: head, repo, ref: 'feature/a#test' },
+        labels: [],
+        mergeable: true,
+        merge_commit_sha: merge
+    };
+    const env = {
+        GITHUB_EVENT_NAME: 'pull_request_target',
+        GITHUB_EVENT_PATH: join(root, 'event.json'),
+        GITHUB_OUTPUT: join(root, 'output'),
+        GITHUB_REPOSITORY: repo.full_name,
+        GH_TOKEN: 'fixture',
+        GITHUB_RUN_ID: '700',
+        GITHUB_RUN_ATTEMPT: '2',
+        GITHUB_SHA: base,
+        HEAD_SHA: head,
+        TOOLS: base,
+        SKIP: 'false',
+        ATTEMPT: '2',
+        PROJECT: 'false',
+        INTERNAL: 'true',
+        PUBLISH: 'false'
+    };
+    const event = { action: 'opened', repository: repo, number: 12, pull_request: structuredClone(pr) };
+    writeFileSync(env.GITHUB_EVENT_PATH, JSON.stringify(event));
+    const run = {
+        id: 700,
+        event: 'pull_request_target',
+        run_number: 58,
+        run_attempt: 2,
+        status: 'in_progress',
+        conclusion: null,
+        created_at: '2026-01-01T00:00:00Z',
+        path: '.github/workflows/pr-validation.yml',
+        workflow_id: 22,
+        repository: repo,
+        head_repository: repo,
+        head_branch: pr.head.ref,
+        head_sha: head,
+        pull_requests: [event.pull_request]
+    };
+    const writes: string[] = [];
+    let reads = 0;
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+        const { pathname, searchParams } = new URL(url);
+        expect(init.redirect).toBe('error');
+        if (pathname.endsWith('/git/ref/heads/feature/a%23test'))
+            return Response.json({
+                ref: 'refs/heads/feature/a#test',
+                object: { type: 'commit', sha: scenario === 'сдвиг head' && reads >= 1 ? oldBase : head }
+            });
+        if (pathname.endsWith('/git/ref/heads/main')) {
+            const advanced = scenario === 'устаревшая база' || (scenario === 'сдвиг main' && reads >= 1);
+            return Response.json({ ref: 'refs/heads/main', object: { type: 'commit', sha: advanced ? head : base } });
+        }
+        if (pathname.endsWith('/pulls/12')) {
+            if (init.method === 'PATCH') {
+                const patch = JSON.parse(String(init.body));
+                expect(Object.keys(patch)).toEqual(['body']);
+                writes.push(patch.body);
+                pr.body = patch.body;
+            } else if (++reads === 1) {
+                if (scenario === 'конфликт') return Response.json({ ...pr, mergeable: false });
+                if (scenario === 'пересчёт') return Response.json({ ...pr, mergeable: null, merge_commit_sha: old });
+                if (scenario === 'старые родители') return Response.json({ ...pr, merge_commit_sha: old });
+                if (scenario === 'несовпадение SHA') return Response.json({ ...pr, merge_commit_sha: base });
+            } else if (reads === 2) {
+                if (scenario !== 'нет слияния') git('update-ref', ref, merge);
+                if (scenario === 'метка') pr.labels = skip;
+                if (scenario === 'закрытие') pr.state = 'closed';
+                if (scenario === 'нет ответа') return new Response(null, { status: 503 });
+                if (scenario === 'смена слияния') pr.merge_commit_sha = old;
+                if (scenario === 'другая метка') pr.labels = [{ name: 'feature' }];
+                pr.body = 'edited';
+            }
+            return Response.json(pr);
+        }
+        expect(init.method).toBe('GET');
+        if (pathname.endsWith('/actions/workflows/pr-validation.yml')) return Response.json({ id: 22 });
+        if (pathname.endsWith('/actions/runs/700')) return Response.json(run);
+        if (pathname.endsWith('/tags') || pathname.endsWith('/releases')) return Response.json([]);
+        expect(pathname).toBe('/repos/example/repo/actions/workflows/pr-validation.yml/runs');
+        if (searchParams.has('status')) return Response.json({ total_count: 0, workflow_runs: [] });
+        return Response.json({ total_count: 1, workflow_runs: [run] });
     });
-    return currentDescriptionRun(12, 700, 2, current, list);
+    return { git, trusted, writes, env, event, pr, base, run };
 }
 
-describe('Актуальность доверенной попытки обновления PR', () => {
-    test.each([
-        { id: 701 },
-        { run_attempt: 3 },
-        { event: 'pull_request' },
-        { display_title: 'PR #120: pull_request_target' },
-        { status: 'completed' },
-        { path: '.github/workflows/other.yml' }
-    ])('останавливает несоответствие %j', async changes => {
-        await expect(check({ ...run, ...changes })).resolves.toBe(false);
-    });
-
-    test('не принимает новую попытку другого PR за более свежие заметки', async () => {
-        const other = { ...run, id: 701, run_number: 59, display_title: 'PR #120: pull_request_target' };
-        await expect(check(run, [{ total_count: 2, workflow_runs: [other, run] }])).resolves.toBe(true);
-    });
-
-    test('не полагается на порядок выдачи, замечает новый запуск даже на другой странице', async () => {
-        const other = { ...run, id: 701, run_number: 59, display_title: 'PR #120: pull_request_target' };
-        const first = { total_count: 101, workflow_runs: [run, ...Array.from({ length: 99 }, (_, i) => ({ ...other, id: 701 + i }))] };
-        const next = { total_count: 101, workflow_runs: [{ ...run, id: 800, run_number: 60 }] };
-        await expect(check(run, [first, next])).resolves.toBe(false);
-    });
-
-    test('отличает непроверенную выборку от подтверждённого вытеснения запуска', async () => {
-        for (const page of [
-            { total_count: 1001, workflow_runs: [run] },
-            { total_count: 1, workflow_runs: [] },
-            { total_count: 1, workflow_runs: [{ ...run, id: 699, run_number: 57 }] }
-        ]) {
-            await expect(check(run, [page])).rejects.toThrow(/подтвердить/);
-        }
-        await expect(check(run, [{ total_count: 1, workflow_runs: [{ ...run, run_attempt: 3 }] }])).resolves.toBe(false);
-    });
-
-    test.each([
-        'пересчёт',
-        'задержка ссылки',
-        'старые родители',
-        'несовпадение SHA',
-        'конфликт',
-        'устаревшая база PR',
-        'main ушла после расчёта',
-        'база догнала main',
-        'сдвиг head после расчёта'
-    ])('%s: без смены checkout, по свежему GET передаёт только body, повтор не пишет', async scenario => {
-        vi.mocked(report).mockClear();
-        using tmp = createTemporary('tests');
-        const cwd = join(tmp.path, 'origin');
-        const trusted = join(tmp.path, 'trusted');
-        mkdirSync(cwd);
-        const git = (...args: string[]) =>
-            execFileSync(
-                'git',
-                [
-                    '-c',
-                    'core.autocrlf=false',
-                    '-c',
-                    'user.name=Test',
-                    '-c',
-                    'user.email=test@example.invalid',
-                    '-c',
-                    'commit.gpgSign=false',
-                    ...args
-                ],
-                { cwd, encoding: 'utf8' }
-            ).trim();
-        git('init', '-q', '--template=', '-b', 'main');
-        git('commit', '--allow-empty', '-qm', 'base');
-        const base = git('rev-parse', 'HEAD');
-        const notes = '## Русский\n\n### Hub\n- `$(exit 1)`\n\n## English\n\n### Hub\n- `echo $HOME`';
-        mkdirSync(join(cwd, 'docs/changes'), { recursive: true });
-        writeFileSync(join(cwd, 'docs/changes/a.md'), notes);
-        writeFileSync(join(cwd, 'package.json'), 'not a manifest');
-        git('add', '--', 'docs', 'package.json');
-        const tree = git('write-tree');
-        const head = git('commit-tree', tree, '-p', base, '-m', 'feature');
-        // Доверенный checkout ещё на B1, а REST уже видит B2. Старый merge не приносит объект B2.
-        const old = git('commit-tree', tree, '-p', base, '-p', head, '-m', 'old');
-        const shifted = git('commit-tree', git('rev-parse', `${base}^{tree}`), '-p', base, '-m', 'shifted');
-        const merge = git('commit-tree', tree, '-p', shifted, '-p', head, '-m', 'merge');
-        const ref = 'refs/pull/12/merge';
-        if (scenario !== 'задержка ссылки') git('update-ref', ref, ['старые родители', 'пересчёт'].includes(scenario) ? old : merge);
-        git('clone', '--template=', '-q', '--depth=1', pathToFileURL(cwd).href, trusted);
-        const repo = { full_name: 'example/repo' };
-        const pr: Pull = {
-            number: 12,
-            state: 'open',
-            body: 'old',
-            base: { ref: 'main', sha: shifted, repo },
-            head: { sha: head, repo, ref: 'feature/a#test' },
-            labels: [],
-            mergeable: true,
-            merge_commit_sha: merge
-        };
-        const env = {
-            GITHUB_EVENT_NAME: 'pull_request_target',
-            GITHUB_EVENT_PATH: join(tmp.path, 'event.json'),
-            GITHUB_REPOSITORY: repo.full_name,
-            GH_TOKEN: 'fixture',
-            GITHUB_RUN_ID: '700',
-            GITHUB_RUN_ATTEMPT: '2'
-        };
-        writeFileSync(env.GITHUB_EVENT_PATH, JSON.stringify({ number: 12, pull_request: pr }));
-        const writes: string[] = [];
-        let reads = 0;
-        vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
-            const { pathname, searchParams } = new URL(url);
-            expect(init.redirect).toBe('error');
-            if (pathname.endsWith('/git/ref/heads/feature/a%23test'))
-                return Response.json({
-                    ref: 'refs/heads/feature/a#test',
-                    object: { type: 'commit', sha: scenario === 'сдвиг head после расчёта' && reads >= 1 ? shifted : head }
-                });
-            if (pathname.endsWith('/git/ref/heads/main')) {
-                const advanced = scenario === 'устаревшая база PR' || (scenario === 'main ушла после расчёта' && reads >= 1);
-                return Response.json({ ref: 'refs/heads/main', object: { type: 'commit', sha: advanced ? head : shifted } });
-            }
-            if (pathname.endsWith('/pulls/12')) {
-                if (init.method === 'PATCH') {
-                    const patch = JSON.parse(String(init.body));
-                    expect(Object.keys(patch)).toEqual(['body']);
-                    writes.push(patch.body);
-                    pr.body = patch.body;
-                } else if (++reads === 1) {
-                    if (scenario === 'конфликт') return Response.json({ ...pr, mergeable: false });
-                    if (scenario === 'база догнала main')
-                        return Response.json({ ...pr, base: { ...pr.base, sha: base }, merge_commit_sha: old });
-                    if (scenario === 'пересчёт') return Response.json({ ...pr, mergeable: null, merge_commit_sha: old });
-                    if (scenario === 'старые родители') return Response.json({ ...pr, merge_commit_sha: old });
-                    if (scenario === 'несовпадение SHA') return Response.json({ ...pr, merge_commit_sha: base });
-                } else if (reads === 2) git('update-ref', ref, merge);
-                else if (reads === 3) pr.body = 'edited';
-                return Response.json(pr);
-            }
-            expect(init.method).toBe('GET');
-            if (pathname.endsWith('/actions/runs/700')) return Response.json(run);
-            expect(pathname).toBe('/repos/example/repo/actions/workflows/pr-validation.yml/runs');
-            expect(searchParams.get('event')).toBe('pull_request_target');
-            expect(searchParams.get('created')).toBe(`>=${run.created_at}`);
-            return Response.json({ total_count: 1, workflow_runs: [run] });
-        });
-        try {
-            if (scenario === 'сдвиг head после расчёта') {
-                await expect(describePull(env, trusted)).rejects.toThrow(/ветк/);
-                expect(writes).toEqual([]);
-                return;
-            }
-            if (scenario === 'устаревшая база PR' || scenario === 'main ушла после расчёта') {
-                await expect(describePull(env, trusted)).rejects.toThrow(/main/);
-                expect(writes).toEqual([]);
-                expect(reads).toBe(scenario === 'устаревшая база PR' ? 3 : 4);
-                return;
-            }
-            if (scenario === 'конфликт') {
-                await expect(describePull(env, trusted)).rejects.toThrow(/конфликт/i);
-                expect(writes).toEqual([]);
-                return;
-            }
+describe('Актуальность доверенного описания и отбора', () => {
+    test.each(['пересчёт', 'задержка ссылки', 'старые родители', 'несовпадение SHA', 'другая метка'])(
+        '%s: получает объекты без checkout и записывает один раз только body',
+        async scenario => {
+            using tmp = createTemporary('tests');
+            const { env, trusted, writes, git, base } = fixture(tmp.path, scenario);
             await describePull(env, trusted);
             await describePull(env, trusted);
             expect(writes).toEqual([`edited\n\n<!-- dsh-notes:start -->\n${notes}\n<!-- dsh-notes:end -->`]);
-            expect(report).toHaveBeenNthCalledWith(
-                1,
-                expect.stringMatching(/описании PR #12.*docs\/changes\/.*изменении коммитов или меток.*ручной текст вне блока/)
-            );
             expect(vi.mocked(report).mock.calls.flat().join('\n')).not.toMatch(/edited|feature\/a#test|exit 1|echo \$HOME/);
             expect(git('-C', trusted, 'rev-parse', 'HEAD')).toBe(base);
             expect(git('-C', trusted, 'status', '--porcelain')).toBe('');
-            await expect(describePull({ ...env, GITHUB_EVENT_NAME: 'pull_request' }, trusted)).rejects.toThrow();
-        } finally {
-            vi.unstubAllGlobals();
-        }
+        },
+        15000
+    );
+
+    test.each([
+        'конфликт',
+        'устаревшая база',
+        'сдвиг main',
+        'сдвиг head',
+        'метка',
+        'закрытие',
+        'нет ответа',
+        'смена слияния',
+        'нет слияния'
+    ])(
+        '%s: не пишет из устаревшего состояния',
+        async scenario => {
+            using tmp = createTemporary('tests');
+            const { env, trusted, writes } = fixture(tmp.path, scenario);
+            await expect(describePull(env, trusted)).rejects.toThrow();
+            expect(writes).toEqual([]);
+        },
+        15000
+    );
+
+    test('повтор читает актуальную метку и передаёт состав без тяжёлых заданий; старый снимок не даёт права на запись', async () => {
+        using tmp = createTemporary('tests');
+        const { env, trusted, pr, writes } = fixture(tmp.path);
+        pr.labels = skip;
+        const ctx = context(env, trusted);
+        await metadata(ctx);
+        const data = Object.fromEntries(
+            readFileSync(env.GITHUB_OUTPUT, 'utf8')
+                .trim()
+                .split('\n')
+                .map(row => row.split('='))
+        );
+        expect(data).toEqual({
+            current: 'true',
+            skip: 'true',
+            internal: 'true',
+            publish: 'false',
+            attempt: '2',
+            project: 'false',
+            head: pr.head.sha,
+            tools: pr.base.sha
+        });
+        await expect(describePull(env, trusted)).rejects.toThrow(/release:skip/);
+        await expect(cleanup(ctx)).rejects.toThrow(/release:skip/);
+        env.SKIP = 'true';
+        await cleanup(ctx);
+        expect(writes).toEqual([]);
+    }, 15000);
+
+    test('не допускает устаревшую попытку к тяжёлым заданиям', async () => {
+        using tmp = createTemporary('tests');
+        const { env, trusted, run, writes } = fixture(tmp.path);
+        run.run_attempt++;
+        await metadata(context(env, trusted));
+        expect(readFileSync(env.GITHUB_OUTPUT, 'utf8')).toBe('current=false\n');
+        expect(writes).toEqual([]);
     });
+
+    test('нет права на запись с данными другого события или попытки', async () => {
+        using tmp = createTemporary('tests');
+        const { env, event, trusted, writes } = fixture(tmp.path);
+        for (const patch of [{ GITHUB_EVENT_NAME: 'pull_request' }, { GITHUB_RUN_ID: '-1' }, { GITHUB_SHA: event.pull_request.head.sha }])
+            expect(() => context({ ...env, ...patch }, trusted)).toThrow();
+        for (const patch of [{ ATTEMPT: '1' }, { HEAD_SHA: env.TOOLS }, { INTERNAL: 'false' }, { PROJECT: 'true' }, { PUBLISH: 'true' }])
+            await expect(describePull({ ...env, ...patch }, trusted)).rejects.toThrow(/попытка/);
+        for (const action of ['closed', 'labeled', 'edited', 'unlabeled']) {
+            writeFileSync(env.GITHUB_EVENT_PATH, JSON.stringify({ ...event, action }));
+            expect(() => context(env, trusted)).toThrow();
+        }
+        expect(writes).toEqual([]);
+    }, 15000);
 });

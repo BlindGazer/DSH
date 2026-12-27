@@ -4,7 +4,16 @@ import { join } from 'node:path';
 import { describe, expect, test, vi } from 'vitest';
 import { GitHub } from './github-release.ts';
 import { sourceVersion } from './release-manifests.ts';
-import { canPublish, checkReleaseVersion, compareVersions, latestStable, previewPattern, previewTag, previewVersion, releaseType } from './release-version.ts';
+import {
+    canPublish,
+    checkReleaseVersion,
+    compareVersions,
+    latestStable,
+    previewPattern,
+    previewTag,
+    previewVersion,
+    releaseType
+} from './release-version.ts';
 import { createTemporary } from './temporary.ts';
 
 const labels = (...names: string[]) => names.map(name => ({ name }));
@@ -68,7 +77,8 @@ describe('Решение о выпуске', () => {
 test('проверяет версии корня и всех пакетов по точной ревизии без чтения рабочей копии', () => {
     using temp = createTemporary('tests');
     const cwd = temp.path;
-    const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', ...args], { cwd, encoding: 'utf8' }).trim();
+    const git = (...args: string[]) =>
+        execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', ...args], { cwd, encoding: 'utf8' }).trim();
     git('init', '-q', '--template=', '-b', 'main');
     const paths = ['', 'packages/dsh-core', 'packages/dsh-other'];
     for (const path of paths) {
@@ -101,11 +111,23 @@ describe('Версия Pre-release', () => {
         expect(expected).toMatch(previewPattern);
     });
 
-    test.each(['other/branch','feature/','feature/pr-10','feature/1.1.2','bugfix/a.01','feature/x/y','feature/z.lock','feature/a\nb'])('не превращает %j в неоднозначный тег', ref => {
+    test.each([
+        'other/branch',
+        'feature/',
+        'feature/pr-10',
+        'feature/1.1.2',
+        'bugfix/a.01',
+        'feature/x/y',
+        'feature/z.lock',
+        'feature/a\nb'
+    ])('не превращает %j в неоднозначный тег', ref => {
         expect(() => previewTag(ref)).toThrow();
     });
 
-    test.each(['1.2.0', '01.2.0-branch', '1.2.0-pr.8.42.1', '1.2.0-a.01', '1.2.0-b+extra', '1.2.0-b\n'])('не принимает %j за номер Pre-release', version => {
-        expect(previewPattern.test(version)).toBe(false);
-    });
+    test.each(['1.2.0', '01.2.0-branch', '1.2.0-pr.8.42.1', '1.2.0-a.01', '1.2.0-b+extra', '1.2.0-b\n'])(
+        'не принимает %j за номер Pre-release',
+        version => {
+            expect(previewPattern.test(version)).toBe(false);
+        }
+    );
 });
