@@ -17,6 +17,8 @@ export interface ModalProps {
     readonly footer?: ReactNode;
     readonly description?: ReactNode;
     readonly closeLabel?: string;
+    readonly initialFocus?: 'first' | 'dialog';
+    readonly 'aria-label'?: string;
     readonly backdropClassName?: string;
     readonly cardClassName?: string;
     readonly headerClassName?: string | undefined;
@@ -36,6 +38,8 @@ export function Modal({
     footer,
     description,
     closeLabel = 'Close',
+    initialFocus = 'first',
+    'aria-label': dialogLabel,
     backdropClassName,
     cardClassName,
     headerClassName,
@@ -72,7 +76,10 @@ export function Modal({
             if (!first || !last) {
                 event.preventDefault();
                 dialog.focus();
-            } else if (event.shiftKey && (document.activeElement === first || !dialog.contains(document.activeElement))) {
+            } else if (
+                event.shiftKey &&
+                (document.activeElement === first || document.activeElement === dialog || !dialog.contains(document.activeElement))
+            ) {
                 event.preventDefault();
                 last.focus();
             } else if (!event.shiftKey && (document.activeElement === last || !dialog.contains(document.activeElement))) {
@@ -80,13 +87,15 @@ export function Modal({
                 first.focus();
             }
         };
-        focusableElements()[0]?.focus();
+        // При асинхронной загрузке подсказка первой кнопки может перекрыть появившееся содержимое.
+        if (initialFocus === 'dialog') dialog?.focus();
+        else focusableElements()[0]?.focus();
         document.addEventListener('keydown', onKeyDown);
         return () => {
             document.removeEventListener('keydown', onKeyDown);
             if (previousFocus instanceof HTMLElement && previousFocus.isConnected) previousFocus.focus();
         };
-    }, [open]);
+    }, [open, initialFocus]);
 
     // Пустой фрагмент совместим с React 18, где компонент не может возвращать undefined.
     if (!open) return createElement(Fragment);
@@ -99,6 +108,7 @@ export function Modal({
                     dialogRef.current = element ?? undefined;
                 }}
                 tabIndex={-1}
+                {...(dialogLabel ? { role: 'dialog', 'aria-label': dialogLabel, 'aria-modal': true } : {})}
                 data-testid={TestId.Common.ModalCard}
                 className={cx(styles['dsh-modal-card'], cardClassName)}>
                 {title !== undefined || headerExtra !== undefined ? (

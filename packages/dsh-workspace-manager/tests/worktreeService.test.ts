@@ -169,7 +169,8 @@ test('creates from an exact local branch even if its name collides with a tag', 
     expect(git(target, 'rev-parse', 'HEAD')).toBe(source);
     expect(readFileSync(join(target, 'content.txt'), 'utf8')).toBe('source');
     expect(git(repo, 'rev-parse', 'HEAD')).toBe(main);
-    expect(check.mock.calls).toStrictEqual([[join(repo, '.git')], [basePath], [target]]);
+    expect(check.mock.calls.slice(0, 3)).toStrictEqual([[join(repo, '.git')], [basePath], [target]]);
+    expect(check.mock.calls.at(-1)).toStrictEqual([target]);
 });
 
 test('checks out a local branch with a literal refs/heads prefix and opens it without writing', async () => {

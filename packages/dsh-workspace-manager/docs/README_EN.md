@@ -1,10 +1,10 @@
 # [@kalex/dsh-workspace-manager](..)
 
-[![DSH >=0.3.0-rc.5](https://img.shields.io/badge/DSH-%3E%3D0.3.0--rc.5-4B32C3)](https://github.com/deepseek-ai/deepseek-harness) [![TypeScript 7](https://img.shields.io/badge/TypeScript-7-3178C6)](https://www.typescriptlang.org/) [![React ^19.3.1](https://img.shields.io/badge/React-%5E19.3.1-61DAFB)](https://react.dev/) [![Vite 8](https://img.shields.io/badge/Vite-8-D97706)](https://vite.dev/) [![license ISC](https://img.shields.io/badge/license-ISC-568814)](../../../LICENSE.md)
+[![DSH >=0.4.0-rc.1](https://img.shields.io/badge/DSH-%3E%3D0.4.0--rc.1-4B32C3)](https://github.com/deepseek-ai/deepseek-harness) [![TypeScript 7](https://img.shields.io/badge/TypeScript-7-3178C6)](https://www.typescriptlang.org/) [![React ^19.3.1](https://img.shields.io/badge/React-%5E19.3.1-61DAFB)](https://react.dev/) [![Vite 8](https://img.shields.io/badge/Vite-8-D97706)](https://vite.dev/) [![license ISC](https://img.shields.io/badge/license-ISC-568814)](../../../LICENSE.md)
 
 > [GitHub BlindGazer/DSH](https://github.com/BlindGazer/DSH)
 
-A DeepSeek Harness (DSH) plugin for working with multiple directories and Git worktrees. Linked directories can have aliases, descriptions, and read-only access. Use the workspace menu to start a session in a separate worktree without switching branches in the main checkout. Based on [keatsyh/dsh-plugin-addir](https://github.com/keatsyh/dsh-plugin-addir).
+In the DSH workspace menu, choose **Edit workspace** to add folders, then **Access permissions** to protect additional folders from writes by DSH file tools. The same menu lets you open the project in VS Code or start a session in a separate Git worktree without switching branches in the main checkout. Based on [keatsyh/dsh-plugin-addir](https://github.com/keatsyh/dsh-plugin-addir).
 
 ## Installation
 

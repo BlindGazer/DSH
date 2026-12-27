@@ -16,9 +16,12 @@ const directorySchema = {
 
 // Инструменты доступны и при отключенной передаче списка каталогов в контекст.
 function bindWorkspace(service: WorkspaceDirectoriesService, exec: ToolRunContext): string | undefined {
-    const session = exec.agent?.session;
-    if (session?.header.cwd !== undefined) service.setPrimary(session.header.cwd, session.id);
-    return session?.id;
+    const agent = exec.agent;
+    if (!agent) return;
+    const session = agent.session;
+    const cwd = agent.ctx.get('workingDirectory')?.get(session) ?? session.header.cwd;
+    if (cwd !== undefined) service.setPrimary(cwd, session.id);
+    return session.id;
 }
 
 function toToolDirectory(entry: LinkedDirectory) {

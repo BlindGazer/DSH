@@ -8,15 +8,16 @@ it('keeps directory, editor and Git operations under the shell base path', async
     document.head.append(base);
     onTestFinished(() => base.remove());
     const fetch = vi.fn<(url: URL, options: RequestInit) => Promise<Response>>()
-        .mockResolvedValueOnce(Response.json({ ok: true, directories: [] }))
-        .mockResolvedValueOnce(Response.json({ ok: true, workspaceFiles: [] }))
+        .mockResolvedValueOnce(Response.json({ ok: true, config: { enableTools: true, enableContextInjection: true, enforceReadOnly: true } }))
+        .mockResolvedValueOnce(Response.json({ ok: true, workspaceFiles: [], targetToken: 'discovery' }))
         .mockResolvedValueOnce(Response.json({ ok: true, path: '/tree' }));
     vi.stubGlobal('fetch', fetch);
-    const { fetchWorkspaceDirectories } = await import('../src/client/features/manage-workspaces/services/addirApi.ts');
-    await fetchWorkspaceDirectories('/project');
+    const { fetchGlobalConfig } = await import('../src/client/features/manage-workspaces/services/addirApi.ts');
+    await fetchGlobalConfig();
     await discoverVscode('one');
-    await prepareWorktree('one', { mode: 'open', path: '/tree' });
-    expect(fetch.mock.calls.map(([url]) => url.href)).toEqual(['manager/list', 'vscode/discover', 'worktree/prepare'].map(route => `${location.origin}/nested/dsh/api/dsh-workspace-${route}`));
+    await prepareWorktree('one', { mode: 'open', path: '/tree' }, 'inspection');
+    expect(fetch.mock.calls.map(([url]) => url.href)).toEqual(['manager/config', 'vscode/discover', 'worktree/prepare'].map(route => `${location.origin}/nested/dsh/api/dsh-workspace-${route}`));
+    expect(fetch.mock.calls[2]?.[1].body).toBe(JSON.stringify({ workspaceId: 'one', selection: { mode: 'open', path: '/tree' }, targetToken: 'inspection' }));
 });
 
 async function setup(body: object, status = 200) {

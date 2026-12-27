@@ -1,30 +1,42 @@
 // @vitest-environment jsdom
+import { TestId } from '@kalex/dsh-core';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { WorkspaceAddirModal } from '../src/client/features/manage-workspaces/components/WorkspaceAddirModal.tsx';
+import { PermissionsModal } from '../src/client/features/manage-workspaces/components/PermissionsModal.tsx';
+import { createSnapshotStore } from '../src/client/features/manage-workspaces/services/snapshotStore.ts';
 import { en, ru } from '../src/shared/constants/localizations/WorkspaceManagerLocalization.ts';
-
-const target = { workspaceId: 'project', displayTitle: 'Project', path: '/projects/repo' };
+import type { WorkspacePermissions } from '../src/shared/models/WorkspacePermissions.ts';
 
 afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
 });
 
-it('keeps the directory editor and its draft when the slot supplies a new translator', async () => {
-    const fetch = vi.fn(async () => Response.json({ directories: [] }));
+it('updates permissions labels and warnings without reloading the selected workspace', async () => {
+    const request = { workspaceId: 'project', displayTitle: 'Project', access: createSnapshotStore(true) };
+    const permissions: WorkspacePermissions = {
+        workspaceId: request.workspaceId, revision: 'one', enforceReadOnly: false, conflicts: [],
+        folders: [{ path: '/projects/repo', primary: true, readOnly: false }, { path: '/projects/extra', primary: false, readOnly: false }]
+    };
+    const fetch = vi.fn(async () => Response.json({ ok: true, permissions }));
     vi.stubGlobal('fetch', fetch);
-    const props = { target, onClose: vi.fn(), rename: vi.fn(), removeWorkspace: vi.fn(), pick: vi.fn() };
-    const { rerender } = render(<WorkspaceAddirModal {...props} t={key => en[key]} />);
-    await screen.findByRole('button', { name: en.add });
-    const title = screen.getByText(en.title);
-    const input = screen.getByRole('textbox');
-    fireEvent.change(input, { target: { value: 'Unsaved draft' } });
+    const props = { request, onClose: vi.fn() };
+    const { rerender } = render(<PermissionsModal {...props} t={key => en[key]} />);
+    await screen.findByText(en.primary);
+    const title = screen.getByText('Access permissions');
+    const warning = screen.getByText(en.permissionsDisabled);
+    const toggle = screen.getByTestId(TestId.Common.Switch);
+    fireEvent.click(toggle);
 
-    rerender(<WorkspaceAddirModal {...props} t={key => ru[key]} />);
+    rerender(<PermissionsModal {...props} t={key => ru[key]} />);
 
-    expect(screen.getByText(ru.title)).toBe(title);
-    expect(screen.getByDisplayValue('Unsaved draft')).toBe(input);
-    expect(screen.getByRole('button', { name: ru.add })).toBeTruthy();
+    expect(screen.getByText('Права доступа')).toBe(title);
+    expect(screen.getByText(ru.permissionsDisabled)).toBe(warning);
+    expect(screen.getByText(ru.primary)).toBeTruthy();
+    expect(screen.getByText(ru.readOnly)).toBeTruthy();
+    expect(screen.getByTestId(TestId.Common.Switch)).toBe(toggle);
+    expect(screen.getByRole('switch', { name: `${ru.readOnly}: /projects/extra`, checked: true })).toBe(toggle);
+    expect(toggle.getAttribute('data-checked')).toBe('true');
+    expect(screen.getByRole('button', { name: ru.save })).toHaveProperty('disabled', false);
     expect(fetch).toHaveBeenCalledTimes(1);
 });

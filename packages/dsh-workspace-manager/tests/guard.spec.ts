@@ -32,6 +32,12 @@ describe('guard and sandbox integration', () => {
     expect(deniedCheck.reason).toContain('read-only workspace directory')
   })
 
+  it('does not advertise a protected primary as a writable sandbox root', () => {
+    const config = resolveConfig({ defaultDirectories: [{ path: mainDir, readOnly: true }] })
+    const service = new WorkspaceDirectoriesServiceImpl(config, mainDir, new AddirStorage(':memory:'))
+    expect(getWritableWorkspaceRoots(service, mainDir)).toEqual([])
+  })
+
   it('aggregates writable workspace roots for sandbox policy', async () => {
     const service = new WorkspaceDirectoriesServiceImpl(resolveConfig(), mainDir, new AddirStorage(':memory:'))
     await service.add({ path: extWritableDir, alias: 'ext-w', readOnly: false })

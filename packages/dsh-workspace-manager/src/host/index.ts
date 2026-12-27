@@ -45,7 +45,21 @@ export class AddirProvider extends Service implements AddirService {
     constructor(ctx: Context, config: Config = {}) {
         super(ctx, 'dsh-workspace-manager');
         const resolved = resolveConfig(config);
-        this.impl = new WorkspaceDirectoriesServiceImpl(resolved);
+        // Cordis возвращает новую обёртку при каждом get. Храним одну на время подключения реестра.
+        let registry: Context['workspaceRegistry'] | undefined;
+        this.impl = new WorkspaceDirectoriesServiceImpl(resolved, undefined, undefined, () => registry);
+        ctx.inject(['workspaceRegistry'], async scope => {
+            const current = scope.workspaceRegistry;
+            registry = current;
+            scope.effect(() => () => {
+                if (registry === current) registry = undefined;
+            });
+            try {
+                await this.impl.links.migrate(() => registry === current);
+            } catch {
+                console.error('[workspace-manager] Cannot migrate workspace storage. Check the backup before retrying.');
+            }
+        });
         if (resolved.enableTools) {
             ctx.inject(['tools'], toolsCtx => {
                 toolsCtx.effect(() => toolsCtx.tools.register(createListTool(this, 'addir_list')));
@@ -65,7 +79,7 @@ export class AddirProvider extends Service implements AddirService {
                 const sessionId = agent.session.id;
                 // Infer nothing from the process working directory: on Desktop that is the Host's
                 // own profile directory, which is not a workspace.
-                const cwd = agent.session.header.cwd;
+                const cwd = ctx.get('workingDirectory')?.get(agent.session) ?? agent.session.header.cwd;
                 if (cwd !== undefined) this.setPrimary(cwd, sessionId);
 
                 let dirs: readonly LinkedDirectory[];
@@ -79,7 +93,10 @@ export class AddirProvider extends Service implements AddirService {
                     return { ...decision, messages: decision.messages.filter(m => !isWorkspaceDirectoriesMessage(m)) };
                 }
                 const contextMsg = createWorkspaceDirectoriesMessage(dirs);
-                if (!contextMsg) return decision;
+                if (!contextMsg) {
+                    this.contextState.delete(sessionId);
+                    return { ...decision, messages: decision.messages.filter(m => !isWorkspaceDirectoriesMessage(m)) };
+                }
 
                 const fingerprint = getWorkspaceDirectoriesFingerprint(dirs);
                 const previous = this.contextState.get(sessionId);
@@ -124,6 +141,10 @@ export class AddirProvider extends Service implements AddirService {
         return this.impl.list(sessionId);
     }
 
+    listForWrite(sessionId?: string) {
+        return this.impl.listForWrite(sessionId);
+    }
+
     get(pathOrAlias: string, sessionId?: string) {
         return this.impl.get(pathOrAlias, sessionId);
     }
@@ -152,20 +173,20 @@ export class AddirProvider extends Service implements AddirService {
         return this.impl.setPrimary(cwd, sessionId);
     }
 
-    getDirectoriesForWorkspace(workspacePath: string) {
-        return this.impl.getDirectoriesForWorkspace(workspacePath);
+    getDirectoriesForWorkspace(workspaceId: string) {
+        return this.impl.getDirectoriesForWorkspace(workspaceId);
     }
 
-    addDirectoryToWorkspace(workspacePath: string, options: AddDirectoryOptions) {
-        return this.impl.addDirectoryToWorkspace(workspacePath, options);
+    addDirectoryToWorkspace(workspaceId: string, options: AddDirectoryOptions) {
+        return this.impl.addDirectoryToWorkspace(workspaceId, options);
     }
 
-    removeDirectoryFromWorkspace(workspacePath: string, pathOrAlias: string) {
-        return this.impl.removeDirectoryFromWorkspace(workspacePath, pathOrAlias);
+    removeDirectoryFromWorkspace(workspaceId: string, pathOrAlias: string) {
+        return this.impl.removeDirectoryFromWorkspace(workspaceId, pathOrAlias);
     }
 
-    replaceWorkspaceDirectories(workspacePath: string, directories: readonly AddDirectoryOptions[]) {
-        return this.impl.replaceWorkspaceDirectories(workspacePath, directories);
+    replaceWorkspaceDirectories(workspaceId: string, directories: readonly AddDirectoryOptions[]) {
+        return this.impl.replaceWorkspaceDirectories(workspaceId, directories);
     }
 }
 

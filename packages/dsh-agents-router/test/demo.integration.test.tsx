@@ -24,6 +24,8 @@ test('Router demo integration: all four tabs and settings work without a DSH ses
     const network = vi.fn().mockRejectedValue(new Error('Unexpected network request'));
     vi.stubGlobal('fetch', network);
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    // При isolate: false другой тест мог загрузить RouterView с настоящим API.
+    vi.resetModules();
     vi.doMock(transport, () => import('../demo/src/data/api.ts'));
     const { RouterDemo } = await import('../demo/src/RouterDemo.tsx');
     const container = document.createElement('div');

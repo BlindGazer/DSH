@@ -68,7 +68,8 @@ assert.ok(stylesheet);
 const css = stylesheet.text({ asset: path => path });
 assert.match(css, /--dsh-ui-bg-modal:/);
 assert.doesNotMatch(css, /\.dsh-modal-card\b/);
-for (const local of ['dsh-modal-card', 'folderList', 'workspaceEditors', 'pendingCard', 'creationDialog']) {
+assert.doesNotMatch(css, /workspaceEditors/);
+for (const local of ['dsh-modal-card', 'folderList', 'permissions', 'pendingCard', 'creationDialog']) {
     assert.match(css, new RegExp(`\\.[\\w-]*${local}[\\w-]*\\b`));
 }
 assert.doesNotMatch(css, /\.(?:addir-|workspace-manager-vscode-|workspace-manager-features\b)/);

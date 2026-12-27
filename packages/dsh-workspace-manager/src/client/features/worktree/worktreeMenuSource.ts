@@ -1,11 +1,11 @@
-import type { WorktreeRepository } from '../../../shared/models/Worktree.ts';
+import type { WorktreeInspection } from '../../../shared/models/Worktree.ts';
 import type { WorkspaceManagerClientContext } from '../../models/WorkspaceManagerClientContext.ts';
 import { inspectWorktrees } from '../../worktreeApi.ts';
 import { createSnapshotStore } from '../manage-workspaces/services/snapshotStore.ts';
 
 export function createWorktreeMenuSource(workspaceId: string, access: ReturnType<WorkspaceManagerClientContext['remoteAccess']['source']>) {
     const visible = createSnapshotStore(false);
-    let repository: WorktreeRepository | undefined;
+    let repository: WorktreeInspection | undefined;
     let controller: AbortController | undefined;
     let releaseAccess: (() => void) | undefined;
     let subscriptions = 0;

@@ -75,6 +75,8 @@ The agent requests the replacement in a separate `read` call. The suggestion its
 
 Router excludes selected files and directories when collecting rules, even without a replacement. It also filters new workspace instruction sections from DSH. In `merge`, Router skips its copy when it can confirm that DSH already supplies the current file in full. Different files with identical text remain separate.
 
+When DSH retries a request within the same step, Router in `merge` mode waits for DSH to finish preparing the retry, including any deferred history compaction. It then checks the selected rules against the updated history and adds only missing instructions. Router never schedules a retry itself and skips the update if preparation fails, the turn is cancelled or the plugin is disabled.
+
 **After changing isolation settings, save them and start a new session.** Previously loaded instructions may remain in the old session's history cards, model requests and compaction summaries. Restoring a session does not clear its history.
 
 ## Skill selection
@@ -94,7 +96,7 @@ If you add or remove a skill file without changing isolation settings, refresh t
 ## Diagnostics
 
 - In the session, open **Router** > **Memory and Workset** > **Connected rules** to see the active rules.
-- Use the **Diagnostics** tab to see which rules would apply to a path without adding it to the workset.
+- Use the **Diagnostics** tab to see which rules would apply to a path without adding it to the workset. For global rules with path filters, the explanation shows whether the path matched or which pattern excluded it.
 - If a skill folder has no `SKILL.md`, Router skips that skill. The log warning shows a project-relative path such as `agents/skills/review`. Open **Diagnostics** for the full path and details.
 
 ## Audit log

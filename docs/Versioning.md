@@ -42,7 +42,7 @@
 ## Русский
 
 ### Совместимость
-- Для установки плагинов требуется DSH `>=0.3.0-rc.5`.
+- Для установки плагинов требуется DSH `>=0.4.0-rc.1`.
 
 ### Workspace Manager — защита каталогов
 - В подключённых каталогах только для чтения инструменты `edit` и `apply_patch` блокируются независимо от Agents Router.
@@ -54,7 +54,7 @@
 ## English
 
 ### Compatibility
-- Installing the plugins requires DSH `>=0.3.0-rc.5`.
+- Installing the plugins requires DSH `>=0.4.0-rc.1`.
 
 ### Workspace Manager — Directory Protection
 - Linked read-only directories now block `edit` and `apply_patch` independently of Agents Router.

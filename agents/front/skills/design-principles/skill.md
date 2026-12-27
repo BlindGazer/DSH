@@ -28,6 +28,7 @@ Use this skill for frontend UI work in DSH plugins and `dsh-core`. Follow the ex
 ## Typography and hierarchy
 
 - Use inherited DSH typography for body copy and controls. Define explicit size or weight only to establish a clear hierarchy.
+- Do not append ellipses to button labels in mockups or the app, in any locale. Use `Browse`, not `Browse...`, even when the button opens a dialog.
 - Keep body text comfortable to scan; use smaller text only for secondary metadata, captions, and compact labels, not essential instructions.
 - Use a consistent hierarchy: page/section title, body or primary value, then muted secondary description. Avoid competing emphasis.
 - For a row containing a file path and description, preserve the path first. Truncate or hide the description before truncating the path; preserve badges and controls as separate non-shrinking elements.

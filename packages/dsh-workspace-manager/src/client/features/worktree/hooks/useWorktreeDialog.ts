@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import type { CopyKey } from '../../../../shared/constants/localizations/WorkspaceManagerLocalization.ts';
-import type { WorktreeRepository, WorktreeSelection } from '../../../../shared/models/Worktree.ts';
+import type { WorktreeInspection, WorktreeSelection } from '../../../../shared/models/Worktree.ts';
 import { getWorktreeErrorKey, shouldRefreshWorktree } from '../worktreeError.ts';
 
 interface WorktreeDialogActions {
-    readonly inspect: (signal: AbortSignal) => Promise<WorktreeRepository>;
-    readonly prepare: (selection: WorktreeSelection) => Promise<string>;
+    readonly inspect: (signal: AbortSignal) => Promise<WorktreeInspection>;
+    readonly prepare: (selection: WorktreeSelection, targetToken: string) => Promise<string>;
     readonly openSession: (path: string) => Promise<void>;
     readonly pick: () => Promise<string | undefined>;
     readonly onClose: () => void;
@@ -20,7 +20,7 @@ function previewDestination(basePath: string, folderName: string): string {
 
 interface RepositoryState {
     readonly generation: number;
-    readonly repository?: WorktreeRepository;
+    readonly repository?: WorktreeInspection;
     readonly error?: CopyKey;
 }
 
@@ -154,8 +154,8 @@ export function useWorktreeDialog({ inspect, prepare, openSession, pick, onClose
         let path = preparedPath;
         let opened = false;
         try {
-            if (path === undefined && selection !== undefined) {
-                path = await prepare(selection);
+            if (path === undefined && selection !== undefined && repository !== undefined) {
+                path = await prepare(selection, repository.targetToken);
                 if (signal.aborted) return;
                 setPreparedPath(path);
             }

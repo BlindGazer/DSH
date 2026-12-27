@@ -39,11 +39,11 @@ export function checkWritePermission(service: WorkspaceDirectoriesService, targe
  */
 export function getWritableWorkspaceRoots(service: WorkspaceDirectoriesService, primaryRoot: string, sessionId?: string): string[] {
     const roots = new Set<string>();
-    roots.add(primaryRoot);
+    if (!service.isReadOnly(primaryRoot, sessionId)) roots.add(primaryRoot);
 
     const linked = service.list(sessionId);
     for (const entry of linked) {
-        if (!entry.readOnly) {
+        if (!entry.readOnly && !service.isReadOnly(entry.path, sessionId)) {
             roots.add(entry.path);
         }
     }

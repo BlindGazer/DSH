@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Workspace manager",
-    "description": "Attach multiple directories to a workspace and manage them in the GUI."
+    "description": "Set read-only protection for additional workspace folders, manage Git worktrees and open projects in VS Code."
   }
 }

@@ -9,16 +9,18 @@ export interface SwitchControlProps {
     readonly checked: boolean;
     readonly onChange: (nextChecked: boolean) => void;
     readonly disabled?: boolean;
+    readonly 'aria-label'?: string;
     readonly className?: string;
 }
 
 /**
  * Переключатель состояния (вкл/выкл) в стиле оболочки DSH.
  */
-export function SwitchControl({ checked, onChange, disabled = false, className }: SwitchControlProps) {
+export function SwitchControl({ checked, onChange, disabled = false, className, 'aria-label': label }: SwitchControlProps) {
     return (
         <button
             type="button"
+            {...(label ? { role: 'switch', 'aria-label': label, 'aria-checked': checked } : {})}
             data-testid={TestId.Common.Switch}
             data-checked={checked}
             disabled={disabled}

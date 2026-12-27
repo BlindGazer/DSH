@@ -2,15 +2,30 @@
 
 ## Linked directories
 
-In the sidebar, open the `...` menu next to a workspace and choose **Edit** to change its title or link directories. The built-in DSH **Rename** action only changes the workspace title, not the folder on disk. For each directory, enter an absolute path on the DSH Host, an alias, and an optional description. Turn on **Read only** if needed.
+In the sidebar, click `...` or right-click a workspace. Two adjacent commands serve different purposes:
 
-In the global plugin settings, **Read-only protection** is on by default. It blocks writes to marked directories through the built-in DSH tools (`write`, `edit`, `write_file`, `edit_file`) and checks canonical paths, including symbolic link targets. If the primary directory is inside a linked parent directory, the parent's flag does not apply within the primary directory. The same checks apply to tools with a machine prefix, such as `remote_apply_patch`. This protection does not change OS permissions or restrict arbitrary processes.
+- **Edit workspace** opens the built-in DSH editor. Change the name, add or remove folders, or choose the main folder there. Save those changes first.
+- **Access permissions** lists the saved folders for the selected workspace. Turn **Read only** on or off for additional folders and click **Save**. **Cancel** and Escape close the dialog without saving. The main folder has a label instead of a switch. If it is the only folder, there is nothing to change here.
+
+Changing the main folder does not clear an existing restriction. If a protected folder becomes the main folder, its flag stays visible. To change it, make the folder an additional folder again in the DSH editor. If a save is not confirmed, the dialog stays open. Check your access, then choose **Reload permissions** to discard the draft and read the saved list and flags from the Host. Check the new paths before reapplying your changes.
+
+### Migrating existing links
+
+Saved links belong to a workspace by ID, not by its name or the session's working directory. If the previous main folder has one verified owner, the plugin transfers the links with their aliases, descriptions and restrictions. They do not automatically become DSH folders. To manage a previously linked folder in the permissions dialog, add it in the DSH editor if it is not listed yet.
+
+If a path matches several workspaces, open **Access permissions** in the intended workspace. Compare its ID and previous main folder against your [backup](Migration_EN.md). Select the path and click **Confirm ownership**. This separate action assigns the old links to that workspace immediately. Clicking **Cancel** afterwards does not undo the transfer. If you cannot identify the owner, do not confirm. Check the original data first. Existing restrictions remain in effect until the conflict is resolved.
+
+### What protection covers
+
+**Read-only protection** is on by default under **Linked directories**. Turning it off shows a warning in the dialog: flags are saved, but the plugin does not enforce them for file tools. When protection is on, reading remains available and writes through `write`, `edit`, `write_file`, `edit_file` and `apply_patch` are blocked in every session of that workspace. Clearing a flag does not remove other restrictions. Protection follows symbolic link targets, does not change OS permissions and does not limit arbitrary shell commands.
+
+Saved restrictions apply even inside the main folder. Only a temporary read-only link to a parent folder makes an exception inside the workspace's main folder. Changing the working directory does not create this exception.
 
 If the saved directory list is damaged or unavailable, protection blocks both individual edits and entire patches. Chat stays available. Restore `storages/addir.json` in the DSH home directory or restore access to it, then retry. No restart is required. A new profile works without the file.
 
 For `apply_patch`, the plugin checks additions, edits, deletions and both ends of each move before the first write. The DSH filesystem on the selected machine handles paths such as `~/` according to its own rules. Relative paths use the current execution directory, not the original project root. New files are checked against their nearest existing parent. A single protected or unverifiable target blocks the entire patch. RC1 does not map local linked directories to a remote execution host, so a read-only link blocks both individual remote edits and remote patches, even if the path appears writable. Allowed patches still go through normal DSH checks. Rollback is not guaranteed after an I/O failure once writes have started.
 
-Changing the working directory does not rebind `addir_list`, `addir_add` or `addir_remove` to a different project. `addir_remove` unlinks a directory only in the current session. Other sessions keep the link, and read-only protection set in the editor still applies in the current session. Use an absolute path to write to a linked directory. If the active worktree disappears, DSH tries to return to the original directory. The plugin checks the destination again and refuses the write if recovery fails.
+Changing the working directory does not rebind `addir_list`, `addir_add` or `addir_remove` to a different workspace. Temporary agent links do not change the DSH folder list. `addir_remove` unlinks a directory only in the current session and does not clear a saved write restriction. Use an absolute path to write to a linked directory. If the active worktree disappears, DSH tries to return to the original directory. The plugin checks the destination again and refuses the write if recovery fails.
 
 ## Git worktrees
 
@@ -20,7 +35,7 @@ By default, the plugin creates worktrees under `.worktrees` in the workspace dir
 
 Before deleting a worktree, move important files that Git ignores elsewhere: they do not block removal and may be lost. Uncommitted changes and untracked files that Git does not ignore do block removal.
 
-**Delete worktree** is available in the main workspace menu when additional worktrees exist. Select a worktree by branch and path. You can also request a branch merge and deletion in the dialog.
+**Delete worktree** is available in the main workspace menu when additional worktrees exist. Select a worktree by branch and path. You can also request a branch merge and deletion in the dialog. See [Limits and ownership checks](Worktree_EN.md).
 
 **Archiving and removal.** If you created the worktree with **New worktree session** in Workspace Manager, archiving that session leaves the directory and branch in place. To remove the directory, choose **Delete worktree** separately and confirm. The branch is kept by default.
 

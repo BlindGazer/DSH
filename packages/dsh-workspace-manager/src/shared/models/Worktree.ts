@@ -14,6 +14,10 @@ export interface WorktreeRepository {
     readonly deletableCheckouts?: readonly WorktreeCheckout[];
 }
 
+export interface WorktreeInspection extends WorktreeRepository {
+    readonly targetToken: string;
+}
+
 interface WorktreeDestination {
     readonly basePath: string;
     readonly folderName: string;
@@ -36,7 +40,7 @@ export interface WorktreeDeletion {
     readonly mergeInto?: string;
 }
 
-export type WorktreeDeletionWarning = 'branchDeleteFailed' | 'mergeCleanupFailed';
+export type WorktreeDeletionWarning = 'branchDeleteFailed' | 'mergeCleanupFailed' | 'workspaceDeleteFailed';
 
 export interface WorktreeDeletionResult {
     readonly worktreeRemoved: true;
@@ -62,6 +66,7 @@ export type WorktreeErrorCode =
     | 'worktreeMissing'
     | 'primaryWorktree'
     | 'worktreeChanged'
+    | 'ownershipConflict'
     | 'worktreeDirty'
     | 'worktreeLocked'
     | 'mergeTargetInvalid'

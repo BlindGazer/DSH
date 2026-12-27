@@ -6,7 +6,9 @@
 
 ## Choose a branch
 
-Open a pull request targeting `main`. The files changed determine the checks. Publication also depends on the **source** branch. The publication rules below apply to branches in this repository. Changes from forks receive checks without preview publication.
+A pull request targets `main`. Before creating a branch, an agent must agree on its exact name with the user. Opening a pull request requires separate permission. Only the human owner can merge into `main`; agents never do so, even with permission. See the [Git permissions rules](../agents/agents.md#branch-pull-request-and-merge-permissions).
+
+The files changed determine the checks. Publication also depends on the **source** branch. The publication rules below apply to branches in this repository. Changes from forks receive checks without preview publication.
 
 | Source branch | Before merge | After merge into `main` |
 | --- | --- | --- |
@@ -22,7 +24,7 @@ Apply `release:skip` at opening if no publication is needed. If the label change
 
 1. For each independent change that belongs in a release, add a bilingual `docs/changes/<change-id>.md` file using the [example](Versioning_EN.md#changelog). Never edit, rename or delete notes already in `main`. Notes are optional with `release:skip`.
 2. For a stable release, set the new version manually in the [root manifest](../package.json) and synchronize all package versions. Run the [local checks](Versioning_EN.md#prepare-packages). A preview does not require a version bump.
-3. Start release automation changes from current `main` and keep them separate from package code. Check changed scripts locally even when GitHub skips the build. Merge the automation without a release first, then update dependent branches from `main`.
+3. Start release automation changes from current `main` and keep them separate from package code. Check changed scripts locally even when GitHub skips the build. Update dependent branches from `main` only after the human owner has merged the automation without a release.
 
 ## Pre-release: checks and preview packages
 

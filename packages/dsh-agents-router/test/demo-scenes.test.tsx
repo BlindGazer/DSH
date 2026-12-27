@@ -14,6 +14,8 @@ let root: ReturnType<typeof createRoot>;
 beforeEach(() => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('Unexpected request')));
+    // При isolate: false другой тест мог загрузить RouterView с настоящим API.
+    vi.resetModules();
     vi.doMock(transport, () => import('../demo/src/data/api.ts'));
     document.body.append(container);
     root = createRoot(container);

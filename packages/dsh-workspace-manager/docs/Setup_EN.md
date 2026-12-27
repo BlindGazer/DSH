@@ -1,6 +1,8 @@
 # Installation and commands
 
-Requires DSH `>=0.3.0-rc.5`. Before upgrading, check the [CLI requirements and upgrade steps](../../../docs/README_EN.md#upgrade-and-rollback). After activation, open **Plugins** and select the Workspace Manager card. Worktree operations require Git on the DSH Host and a repository with at least one commit.
+Requires DSH `>=0.4.0-rc.1`. Check the [CLI requirements](../../../docs/README_EN.md#upgrade-and-rollback) and [back up your data before starting 0.4](Migration_EN.md). After activation, open **Plugins** and select the Workspace Manager card. Worktree operations require Git on the DSH Host and a repository with at least one commit.
+
+To verify installation, open a workspace menu, not a session menu. **Access permissions** should follow **Edit workspace**. Managing permissions requires DSH Host owner access. Check **Read-only protection** under **Settings** > **Linked directories**. See the [additional folder example](Examples_EN.md).
 
 ## From a GitHub release
 

@@ -15,6 +15,7 @@ beforeAll(() => { vi.resetModules(); });
 beforeEach(() => {
     vi.doMock(api, () => ({
         inspectWorktrees: vi.fn(async () => ({
+            targetToken: 'inspection',
             currentBranch: 'main', isLinkedWorktree: false, defaultBasePath: '/repo-worktrees', branches: ['main'], occupiedBranches: ['main'],
             checkouts: [{ path: '/repo-worktrees/work', branch: 'work' }]
         })),
@@ -35,7 +36,7 @@ const dispose: Array<() => void> = [];
 it.each([true, false])('hides deletion without selectable checkouts (linked: %s)', async isLinkedWorktree => {
     const { createWorktreeMenuSource } = await import('../src/client/features/worktree/worktreeMenuSource.ts');
     const { inspectWorktrees } = await import('../src/client/worktreeApi.ts');
-    const inspected = Promise.resolve({ currentBranch: 'main', isLinkedWorktree, defaultBasePath: '/worktrees', branches: ['main'], occupiedBranches: ['main'], checkouts: [{ path: '/repo', branch: 'main' }], deletableCheckouts: [] });
+    const inspected = Promise.resolve({ targetToken: 'inspection', currentBranch: 'main', isLinkedWorktree, defaultBasePath: '/worktrees', branches: ['main'], occupiedBranches: ['main'], checkouts: [{ path: '/repo', branch: 'main' }], deletableCheckouts: [] });
     vi.mocked(inspectWorktrees).mockReturnValueOnce(inspected);
     const source = createWorktreeMenuSource('workspace', createSnapshotStore(true));
     const release = source.subscribe(() => undefined);
@@ -52,7 +53,7 @@ it('starts one inspection only while allowed and ignores the result after revoca
     const source = createWorktreeMenuSource('workspace', access);
     const inspect = vi.mocked(inspectWorktrees);
     const checkout = { path: '/worktrees/a', branch: 'a' };
-    const result = Promise.resolve({ currentBranch: 'main', isLinkedWorktree: false, defaultBasePath: '/worktrees', branches: ['main'], occupiedBranches: ['main'], checkouts: [checkout], deletableCheckouts: [checkout] });
+    const result = Promise.resolve({ targetToken: 'inspection', currentBranch: 'main', isLinkedWorktree: false, defaultBasePath: '/worktrees', branches: ['main'], occupiedBranches: ['main'], checkouts: [checkout], deletableCheckouts: [checkout] });
     inspect.mockReturnValueOnce(result).mockReturnValueOnce(result);
     const first = source.subscribe(vi.fn());
     const second = source.subscribe(vi.fn());
@@ -75,15 +76,17 @@ it('starts one inspection only while allowed and ignores the result after revoca
     expect(inspect).toHaveBeenCalledTimes(2);
 });
 
-it.each([true, false])('deletes only the selected linked checkout record (registered: %s)', async registered => {
+it.each([true, false])('shows server warnings without deleting a registration on the client (registered: %s)', async registered => {
     const { apply } = await import('../src/client/index.tsx');
     const { inspectWorktrees, deleteWorktree } = await import('../src/client/worktreeApi.ts');
+    if (registered) vi.mocked(deleteWorktree).mockResolvedValueOnce(['workspaceDeleteFailed']);
     const target = { workspaceId: 'root', path: 'D:\\repo', displayTitle: 'Repo' };
     const checkout = { path: 'D:/repo-worktrees/work', branch: 'work' };
     const other = { path: 'D:/repo-worktrees/other', branch: 'other' };
     const items = [target, { workspaceId: 'other', path: other.path }, ...(registered ? [{ workspaceId: 'work', path: 'D:\\repo-worktrees\\work' }] : [])].map(item => ({ ...item, title: '', createdAt: '', updatedAt: '', sessionIds: [] }));
     const access = createSnapshotStore(true);
     vi.mocked(inspectWorktrees).mockResolvedValueOnce({
+        targetToken: 'inspection',
         currentBranch: 'main', isLinkedWorktree: false, defaultBasePath: 'D:/repo-worktrees',
         branches: ['main', 'work'], occupiedBranches: ['main', 'work'], checkouts: [other, checkout], deletableCheckouts: [other, checkout]
     });
@@ -93,7 +96,7 @@ it.each([true, false])('deletes only the selected linked checkout record (regist
     const context = {
         effect: (start: () => () => void) => { const release = start(); dispose.push(release); return release; },
         contextMenus: { register: (menu: Menu) => { menus.push(menu); return () => undefined; } },
-        remoteAccess: { source: () => access },
+        remoteAccess: { source: () => access, whenAccess: (_action: string, start: () => () => void) => start() },
         slots: {
             inject: (_: string, install: () => () => void) => {
                 const release = install();
@@ -137,12 +140,11 @@ it.each([true, false])('deletes only the selected linked checkout record (regist
     fireEvent.click(screen.getByRole('button', { name: `work (${checkout.path})` }));
     fireEvent.click(screen.getByRole('checkbox', { name: en.worktreeDeleteBranch }));
     fireEvent.click(screen.getByRole('button', { name: en.worktreeDelete }));
-    expect(await screen.findByText(en.worktreeBranchDeleteFailed)).toBeTruthy();
+    expect(await screen.findByText(registered ? en.worktreeWorkspaceDeleteFailed : en.worktreeBranchDeleteFailed)).toBeTruthy();
     expect(deleteWorktree).toHaveBeenCalledExactlyOnceWith(target.workspaceId, {
-        worktreePath: checkout.path, expectedBranch: checkout.branch, deleteBranch: true
+        targetToken: 'inspection', worktreePath: checkout.path, expectedBranch: checkout.branch, deleteBranch: true
     });
-    if (registered) expect(context.workspaces.delete).toHaveBeenCalledExactlyOnceWith('work');
-    else expect(context.workspaces.delete).not.toHaveBeenCalled();
+    expect(context.workspaces.delete).not.toHaveBeenCalled();
     expect(screen.queryByText(en.worktreeDeleteFolder)).toBeNull();
 });
 
@@ -168,7 +170,7 @@ it('opens an explicitly new session in the selected worktree via the native work
     const context = {
         effect: (start: () => () => void) => { const release = start(); dispose.push(release); return release; },
         contextMenus: { register: (input: Menu) => { if (input.id.endsWith('.worktree')) menu = input; return () => undefined; } },
-        remoteAccess: { source: (_kind: 'workspace', id: string) => id === target.workspaceId ? allowed : destination },
+        remoteAccess: { source: (_kind: 'workspace', id: string) => id === target.workspaceId ? allowed : destination, whenAccess: (_action: string, start: () => () => void) => start() },
         slots: {
             inject: (_: string, install: () => () => void) => {
                 const release = install();

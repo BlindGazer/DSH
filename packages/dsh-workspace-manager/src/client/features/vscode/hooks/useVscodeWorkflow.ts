@@ -28,12 +28,12 @@ export function useVscodeWorkflow(request: SnapshotStore<WorkspaceEditTarget | u
             if (isCurrent()) setView({ kind: 'pending', target: current });
         }, Delay.Animation);
 
-        async function launch(file?: string) {
+        async function launch(targetToken: string, file?: string) {
             if (!isCurrent() || launching) return;
             launching = true;
             setIsLaunching(true);
             try {
-                await launchVscode(current.workspaceId, file);
+                await launchVscode(current.workspaceId, targetToken, file);
                 if (isCurrent()) request.set(undefined);
             } catch (error) {
                 if (!isCurrent()) return;
@@ -49,15 +49,15 @@ export function useVscodeWorkflow(request: SnapshotStore<WorkspaceEditTarget | u
 
         async function discover() {
             try {
-                const files = await discoverVscode(current.workspaceId, signal);
+                const { workspaceFiles: files, targetToken } = await discoverVscode(current.workspaceId, signal);
                 // Первый запуск эффекта в StrictMode уже отменен к моменту ответа.
                 if (!isCurrent()) return;
                 if (files.length <= 1) {
-                    await launch(files[0]);
+                    await launch(targetToken, files[0]);
                 } else {
                     clearTimeout(pendingTimer);
                     submitRef.current = file => {
-                        if (files.includes(file)) void launch(file);
+                        if (files.includes(file)) void launch(targetToken, file);
                     };
                     setSelection('');
                     setIsLaunching(false);

@@ -1,6 +1,6 @@
 {
   "name": "@kalex/dsh-workspace-manager",
-  "version": "1.1.2",
+  "version": "1.1.3",
   "description": "Multi-directory workspaces for DeepSeek Harness",
   "icon": "assets/icon.svg",
   "repository": {
@@ -64,14 +64,13 @@
         "@deepseek-ai/dsh-client-ui-settings",
         "@deepseek-ai/dsh-client-ui-layout",
         "@deepseek-ai/dsh-client-ui-theme",
-        "@deepseek-ai/dsh-client-ui-responsive",
         "@deepseek-ai/dsh-client-ui-renderer",
         "@deepseek-ai/dsh-client-ui-slots"
       ]
     }
   },
   "engines": {
-    "dsh": ">=0.3.0-rc.5"
+    "dsh": ">=0.4.0-rc.1"
   },
   "scripts": {
     "build": "node scripts/build.ts",
@@ -90,29 +89,30 @@
   ],
   "license": "ISC",
   "dependencies": {
-    "@deepseek-ai/dsh-fs-exec-host": "^0.3.0-rc.5",
+    "@deepseek-ai/dsh-fs-exec-host": "^0.4.0-rc.1",
     "ignore": "7.0.17"
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "~4.2.1",
-    "@deepseek-ai/dsh-llm": "^0.3.0-rc.5",
-    "@deepseek-ai/dsh-tools": "^0.3.0-rc.5",
-    "@deepseek-ai/schemastery": "~3.20.1"
+    "@deepseek-ai/cordis": "~4.3.0",
+    "@deepseek-ai/dsh-llm": "^0.4.0-rc.1",
+    "@deepseek-ai/dsh-tools": "^0.4.0-rc.1",
+    "@deepseek-ai/schemastery": "~3.21.0"
   },
   "devDependencies": {
-    "@deepseek-ai/cordis": "~4.2.1",
-    "@deepseek-ai/dsh-agent": "^0.3.0-rc.5",
-    "@deepseek-ai/dsh-config-editor": "^0.3.0-rc.5",
-    "@deepseek-ai/dsh-exec-host": "^0.3.0-rc.5",
-    "@deepseek-ai/dsh-fs": "^0.3.0-rc.5",
-    "@deepseek-ai/dsh-fs-local": "^0.3.0-rc.5",
-    "@deepseek-ai/dsh-fs-patch": "^0.3.0-rc.5",
-    "@deepseek-ai/dsh-working-directory": "^0.3.0-rc.5",
-    "@deepseek-ai/dsh-client-connection": "^0.3.0-rc.5",
-    "@deepseek-ai/dsh-llm": "^0.3.0-rc.5",
-    "@deepseek-ai/dsh-tools": "^0.3.0-rc.5",
-    "@deepseek-ai/dsh-typert-protocol": "^0.3.0-rc.5",
-    "@deepseek-ai/schemastery": "~3.20.1",
+    "@deepseek-ai/cordis": "~4.3.0",
+    "@deepseek-ai/dsh-agent": "^0.4.0-rc.1",
+    "@deepseek-ai/dsh-config-editor": "^0.4.0-rc.1",
+    "@deepseek-ai/dsh-exec-host": "^0.4.0-rc.1",
+    "@deepseek-ai/dsh-fs": "^0.4.0-rc.1",
+    "@deepseek-ai/dsh-fs-local": "^0.4.0-rc.1",
+    "@deepseek-ai/dsh-fs-patch": "^0.4.0-rc.1",
+    "@deepseek-ai/dsh-workspace": "^0.4.0-rc.1",
+    "@deepseek-ai/dsh-working-directory": "^0.4.0-rc.1",
+    "@deepseek-ai/dsh-client-connection": "^0.4.0-rc.1",
+    "@deepseek-ai/dsh-llm": "^0.4.0-rc.1",
+    "@deepseek-ai/dsh-tools": "^0.4.0-rc.1",
+    "@deepseek-ai/dsh-typert-protocol": "^0.4.0-rc.1",
+    "@deepseek-ai/schemastery": "~3.21.0",
     "@testing-library/react": "^16.3.3",
     "@types/node": "^26.6.12",
     "@types/react": "~19.3.4",

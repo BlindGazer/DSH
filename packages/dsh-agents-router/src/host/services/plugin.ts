@@ -78,6 +78,13 @@ interface PreStepDecision {
     readonly messages: readonly InstructionMessage[];
 }
 
+interface RequestRetry {
+    readonly kind: 'retry';
+    readonly beforeResend?: () => Promise<void>;
+}
+
+type RequestFinishAction = RequestRetry | undefined;
+
 interface AgentEvents {
     readonly 'system-prompt/assemble': (
         _assembly: object,
@@ -85,10 +92,10 @@ interface AgentEvents {
         next: () => Promise<PromptAssembly>
     ) => Promise<PromptAssembly>;
     readonly 'agent/pre-step': (_payload: object, next: () => Promise<PreStepDecision>) => Promise<PreStepDecision>;
-    readonly 'agent/request-error': (
-        _payload: object,
-        next: () => Promise<{ kind: string } | undefined>
-    ) => Promise<{ kind: string } | undefined>;
+    readonly 'agent/request-finish': (
+        payload: { readonly signal: AbortSignal },
+        next: () => Promise<RequestFinishAction>
+    ) => Promise<RequestFinishAction>;
 }
 
 interface PluginAgentContext extends SkillProviderScope {
@@ -384,14 +391,21 @@ export async function apply(ctx: PluginContext): Promise<void> {
                     },
                     { prepend: true }
                 );
-                // При переполнении RC1 сжимает историю и повторяет запрос без нового pre-step.
+                // Повтор идёт без нового pre-step, а при max-tokens DSH может отложить сжатие до beforeResend.
                 scope.on(
-                    'agent/request-error',
-                    async (_payload, next) => {
+                    'agent/request-finish',
+                    async ({ signal: turnSignal }, next) => {
                         const action = await next();
-                        if (action?.kind === 'retry' && bindings.get(agent) === binding && state.settings.discoveryMode === 'merge')
-                            refreshRuleText(scopedContext, state);
-                        return action;
+                        const canRefresh = () =>
+                            !turnSignal.aborted && bindings.get(agent) === binding && state.settings.discoveryMode === 'merge';
+                        if (action?.kind !== 'retry' || !canRefresh()) return action;
+                        return {
+                            ...action,
+                            async beforeResend() {
+                                await action.beforeResend?.();
+                                if (canRefresh()) refreshRuleText(scopedContext, state);
+                            }
+                        };
                     },
                     { prepend: true }
                 );

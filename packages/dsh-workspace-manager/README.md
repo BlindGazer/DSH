@@ -1,10 +1,10 @@
 # [@kalex/dsh-workspace-manager](https://github.com/BlindGazer/DSH/tree/main/packages/dsh-workspace-manager)
 
-[![DSH >=0.3.0-rc.5](https://img.shields.io/badge/DSH-%3E%3D0.3.0--rc.5-4B32C3)](https://github.com/deepseek-ai/deepseek-harness) [![TypeScript 7](https://img.shields.io/badge/TypeScript-7-3178C6)](https://www.typescriptlang.org/) [![React ^19.3.1](https://img.shields.io/badge/React-%5E19.3.1-61DAFB)](https://react.dev/) [![Vite 8](https://img.shields.io/badge/Vite-8-D97706)](https://vite.dev/) [![license ISC](https://img.shields.io/badge/license-ISC-568814)](https://github.com/BlindGazer/DSH/blob/main/LICENSE.md)
+[![DSH >=0.4.0-rc.1](https://img.shields.io/badge/DSH-%3E%3D0.4.0--rc.1-4B32C3)](https://github.com/deepseek-ai/deepseek-harness) [![TypeScript 7](https://img.shields.io/badge/TypeScript-7-3178C6)](https://www.typescriptlang.org/) [![React ^19.3.1](https://img.shields.io/badge/React-%5E19.3.1-61DAFB)](https://react.dev/) [![Vite 8](https://img.shields.io/badge/Vite-8-D97706)](https://vite.dev/) [![license ISC](https://img.shields.io/badge/license-ISC-568814)](https://github.com/BlindGazer/DSH/blob/main/LICENSE.md)
 
 > [GitHub BlindGazer/DSH](https://github.com/BlindGazer/DSH)
 
-Плагин DeepSeek Harness (DSH) для работы с несколькими каталогами и Git worktree. Подключенным каталогам можно задать псевдонимы, описания и режим только для чтения. Из меню рабочего пространства можно создать сессию в отдельном worktree, не переключая ветку в основном каталоге. Основан на [keatsyh/dsh-plugin-addir](https://github.com/keatsyh/dsh-plugin-addir).
+В меню рабочего пространства DSH выберите **Изменить рабочее пространство**, чтобы добавить папки, затем **Права доступа**, чтобы защитить дополнительные папки от записи файловыми инструментами DSH. Из того же меню можно открыть проект в VS Code или создать сессию в отдельном Git worktree, не переключая ветку в основном каталоге. Плагин основан на [keatsyh/dsh-plugin-addir](https://github.com/keatsyh/dsh-plugin-addir).
 
 ## Установка
 

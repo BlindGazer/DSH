@@ -1,3 +1,4 @@
+import { testRegistry } from './migration/registry.ts';
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -145,63 +146,67 @@ describe('WorkspaceDirectoriesService', () => {
     expect(service.get('session-b', sessionId)).toBeDefined()
   })
 
+  const fixture = testRegistry(dirA)
+  fixture.sessions.delete('other')
+  const registry = () => fixture.registry
+
   it('durably persists directory links per workspace', async () => {
     const memStorage = new AddirStorage(':memory:')
-    const service1 = new WorkspaceDirectoriesServiceImpl(resolveConfig(), dirA, memStorage)
+    const service1 = new WorkspaceDirectoriesServiceImpl(resolveConfig(), dirA, memStorage, registry)
 
-    await service1.addDirectoryToWorkspace(dirA, {
+    await service1.addDirectoryToWorkspace('one', {
       path: dirB,
       alias: 'custom-b',
       readOnly: true,
       description: 'Persistent B',
     })
 
-    const dirs = service1.getDirectoriesForWorkspace(dirA)
+    const dirs = service1.getDirectoriesForWorkspace('one')
     expect(dirs).toHaveLength(1)
     expect(dirs[0]?.alias).toBe('custom-b')
     expect(dirs[0]?.readOnly).toBe(true)
 
     // New instance restoring from same storage
-    const service2 = new WorkspaceDirectoriesServiceImpl(resolveConfig(), dirA, memStorage)
-    const restored = service2.get('custom-b')
+    const service2 = new WorkspaceDirectoriesServiceImpl(resolveConfig(), dirA, memStorage, registry)
+    const restored = service2.get('custom-b', 'current')
     expect(restored).toBeDefined()
     expect(restored?.path).toBe(dirB)
     expect(restored?.readOnly).toBe(true)
 
     // Remove from workspace
-    await service2.removeDirectoryFromWorkspace(dirA, 'custom-b')
-    expect(service2.getDirectoriesForWorkspace(dirA)).toHaveLength(0)
-    expect(service2.get('custom-b')).toBeUndefined()
+    await service2.removeDirectoryFromWorkspace('one', 'custom-b')
+    expect(service2.getDirectoriesForWorkspace('one')).toHaveLength(0)
+    expect(service2.get('custom-b', 'current')).toBeUndefined()
   })
 
   it('saves a complete editor draft and refreshes only sessions in that workspace', async () => {
     const root = mkdtempSync(join(testTempDir(), 'addir-save-'))
     onTestFinished(() => rmSync(root, { recursive: true, force: true }))
     const storage = new AddirStorage(join(root, 'addir.json'))
-    const service = new WorkspaceDirectoriesServiceImpl(resolveConfig(), dirA, storage)
-    await service.addDirectoryToWorkspace(dirA, { path: dirB, alias: 'old' })
+    const service = new WorkspaceDirectoriesServiceImpl(resolveConfig(), dirA, storage, registry)
+    await service.addDirectoryToWorkspace('one', { path: dirB, alias: 'old' })
     service.setPrimary(dirA, 'current')
     service.setPrimary(dirB, 'other')
 
     const draft = [{ path: dirReadOnly, alias: 'docs', readOnly: true }]
     const draftEntry = draft[0]
     if (!draftEntry) throw new Error('The test directory draft is missing')
-    service.replaceWorkspaceDirectories(dirA, draft)
+    service.replaceWorkspaceDirectories('one', draft)
     expect(service.get('old')).toBeUndefined()
     expect(service.get('old', 'current')).toBeUndefined()
     expect(service.get('docs', 'current')?.readOnly).toBe(true)
     expect(service.get('docs', 'other')).toBeUndefined()
-    const restored = new WorkspaceDirectoriesServiceImpl(resolveConfig(), dirA, new AddirStorage(join(root, 'addir.json')))
-    expect(restored.get('docs')?.path).toBe(dirReadOnly)
-    const addedAt = restored.get('docs')?.addedAt
-    service.replaceWorkspaceDirectories(dirA, [{ ...draftEntry, alias: 'renamed', readOnly: false }])
-    expect(service.get('renamed')?.addedAt).toBe(addedAt)
+    const restored = new WorkspaceDirectoriesServiceImpl(resolveConfig(), dirA, new AddirStorage(join(root, 'addir.json')), registry)
+    expect(restored.get('docs', 'current')?.path).toBe(dirReadOnly)
+    const addedAt = restored.get('docs', 'current')?.addedAt
+    service.replaceWorkspaceDirectories('one', [{ ...draftEntry, alias: 'renamed', readOnly: false }])
+    expect(service.get('renamed', 'current')?.addedAt).toBe(addedAt)
   })
 
   it('leaves saved associations unchanged when any draft directory is invalid', () => {
     const storage = new AddirStorage(':memory:')
-    const service = new WorkspaceDirectoriesServiceImpl(resolveConfig(), dirA, storage)
-    service.replaceWorkspaceDirectories(dirA, [{ path: dirB, alias: 'saved' }])
+    const service = new WorkspaceDirectoriesServiceImpl(resolveConfig(), dirA, storage, registry)
+    service.replaceWorkspaceDirectories('one', [{ path: dirB, alias: 'saved' }])
     const before = storage.load()
     for (const draft of [
       [{ path: dirReadOnly }, { path: join(testRoot, 'missing') }],
@@ -209,9 +214,9 @@ describe('WorkspaceDirectoriesService', () => {
       [{ path: dirB }, { path: dirB }],
       [{ path: dirB, alias: 'same' }, { path: dirReadOnly, alias: 'same' }],
     ]) {
-      expect(() => service.replaceWorkspaceDirectories(dirA, draft)).toThrow()
+      expect(() => service.replaceWorkspaceDirectories('one', draft)).toThrow()
       expect(storage.load()).toEqual(before)
-      expect(service.get('saved')?.path).toBe(dirB)
+      expect(service.get('saved', 'current')?.path).toBe(dirB)
     }
   })
 })

@@ -19,7 +19,7 @@ describe('installable DSH bundle', () => {
         expect(client).toContain('window.__ModuleLoader__.load');
         expect(client).toContain('@kalex/dsh-logger');
         expect(client).toContain('settings.section');
-        expect(client).toContain('remote.loggerSettings');
+        expect(client).toContain('remote:loggerSettings');
     });
     it('imports the built Host entry without a TypeScript transform', async () => {
         const hostUrl = new URL('lib/host.js', packageRoot).href;

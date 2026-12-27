@@ -56,9 +56,18 @@ async function mountBundle(locale = 'ru', readState: ReadState = 'ready') {
     };
     if (readState === 'loading') wire.read.mockReturnValue(new Promise(() => {}));
     if (readState === 'error') wire.read.mockRejectedValue(new Error('Synthetic read failure'));
+    let mounted = false;
     const context = {
-        remote: { $mount: async () => () => {} },
-        get: () => wire,
+        remote: {
+            async $mount() {
+                await Promise.resolve();
+                mounted = true;
+                return () => {
+                    mounted = false;
+                };
+            }
+        },
+        get: (key: string) => (mounted && key === 'remote:loggerSettings' ? wire : undefined),
         locale: {
             register: (namespace: string, language: string, value: Readonly<Record<string, string>>) => {
                 const id = `${namespace}:${language}`;
@@ -218,6 +227,7 @@ it.each(['loading', 'error'] as const)('uses the loader stylesheet in the %s sta
 
 it('requires the Core path confirmation before saving through the bundled client', async () => {
     const { wire } = await mountBundle();
+    expect(wire.read).toHaveBeenCalledOnce();
     wire.previewPath.mockResolvedValue({
         ok: true,
         value: { path: 'C:/new-logs', controlled: 1, unknown: 1, deleted: ['pkg.jsonl'], preserved: ['notes.txt'] }

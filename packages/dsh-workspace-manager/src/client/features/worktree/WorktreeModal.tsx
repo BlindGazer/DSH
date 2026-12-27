@@ -1,7 +1,7 @@
 import { Button, Modal, RadioCardGroup, Spinner, TextField, ThemedSelect, useEffectiveTheme } from '@kalex/dsh-core';
 import { useId } from 'react';
 import type { Translate } from '../../../shared/constants/localizations/WorkspaceManagerLocalization.ts';
-import type { WorktreeRepository, WorktreeSelection } from '../../../shared/models/Worktree.ts';
+import type { WorktreeInspection, WorktreeSelection } from '../../../shared/models/Worktree.ts';
 import type { WorkspaceEditTarget } from '../manage-workspaces/models/WorkspaceEditTarget.ts';
 import { useWorktreeDialog } from './hooks/useWorktreeDialog.ts';
 import styles from './WorktreeModal.module.scss';
@@ -11,8 +11,8 @@ export interface WorktreeModalProps {
     readonly target: WorkspaceEditTarget;
     readonly t: Translate;
     readonly onClose: () => void;
-    readonly inspect: (signal: AbortSignal) => Promise<WorktreeRepository>;
-    readonly prepare: (selection: WorktreeSelection) => Promise<string>;
+    readonly inspect: (signal: AbortSignal) => Promise<WorktreeInspection>;
+    readonly prepare: (selection: WorktreeSelection, targetToken: string) => Promise<string>;
     readonly openSession: (path: string) => Promise<void>;
     readonly pick: () => Promise<string | undefined>;
 }
