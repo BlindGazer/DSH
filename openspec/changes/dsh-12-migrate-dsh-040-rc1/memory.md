@@ -13,6 +13,7 @@
 - **Decision:** No release automation edits here. Confirm integration of origin/main and the support floor separately. Commit each verified task locally with its checklist and memory update. Ask before push, merge or publication.
 
 ## 3. Progress and Completed Tasks
+- `[x] 2.1`: Synthetic rc.5 recovery tests 2/2. Restored six files after clearing originals, compared bytes, workspace/session IDs, paused schedule, aliases and permissions. RU/EN rollback guides. JSON and JSONL only, not a live upgrade.
 - `[x] 4.1`: 484 tests for Hub and Logger twice; 25 client and bundle cases repeated. Checked lookup after mount, read, save, failures and one subscription per activation. Both builds and four type checks passed.
 - `[x] 3.1`: Router suite 197/197, 10 request-finish cases repeated on rc.1. One continuation, immediate/deferred compaction, success, errors, cancellation, unload and non-merge pass. RU/EN updated.
 - `[x] 1.2`: Clean frozen install (Node 26.15.1, pnpm 12.30.1), 46 unique DSH/Cordis/Schemastery packages, exact fs peer and shared physical fs pair for Router and Workspace. 83 library and manifest tests passed. pnpm generated 50 exact age exceptions for the requested release; without those a clean install rejected the new SDK within its first 24 hours.
@@ -26,7 +27,6 @@
 - **Status:** in-progress
 - **Open Tasks:**
   - `[ ] 1.0`: integrate separate DSH-11 after approval and verify the PR #10 preview.
-  - `[ ] 2.1`: synthetic profile and rollback.
   - `[ ] 2.2`: Git and VS Code targets.
   - `[ ] 2.3`: ID storage and safe migration.
   - `[ ] 2.4`: session ownership and restrictions.
