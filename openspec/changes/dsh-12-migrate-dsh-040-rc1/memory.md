@@ -7,12 +7,13 @@
 ## 2. Clarifications and Decisions
 - **Q:** Support floor? -> **A:** Owner approved >=0.4.0-rc.1 for all five plugins, not libraries. Keep older releases intact.
 - **Decision:** The owner handles publication separately. DSH-12 covers the local product, not release automation.
-- **Q:** Source version ownership? -> **A:** Use origin/main when merging main and as the last task of a package release, not GitHub Releases. Do not bump a correct number again. Later edits belong to the owner.
+- **Q:** Source version ownership? -> **A:** The owner requested a check against the updated documentation and a push of feature/DSH-0.4.0. Under the rules in main 598a840 the owner selects the root version. Compare it with origin/main and the last stable release; labels do not select a version. Sync packages only if they differ from the root.
 - **Decision:** Preserve workspace identity, restrictions and retry ordering. Defer U1/U2. See the companion review for evidence.
 - **Q:** Where should folder permissions live? -> **A:** Option B, mandatory M2. Replace the plugin Edit action with Access permissions immediately after native workspace.edit. DSH owns the folder list; this dialog only changes readOnly. No per-folder settings page or second editor. Keep global settings, old metadata, agent tools, Git worktrees and VS Code fixes.
 - **Decision:** No release automation edits here. Confirm integration of origin/main and the support floor separately. Commit each verified task locally with its checklist and memory update. Ask before push, merge or publication.
 
 ## 3. Progress and Completed Tasks
+- `[x] 7.1`: After merging origin/main 598a840 at 0cf3190, compared all eight manifests to main and the stable tag (both 1.1.2). The selected 1.1.3 was already consistent, so no bump or synchronization was needed. Frozen install, version:sync --check, check, build, all 1700 tests and verify passed.
 - `[x] 5.1`: On feature/DSH-0.4.0 at 0b4b580, pnpm fix, check, build, test (1631/1631 in 150 files), verify, version:sync --check, all 12 specs and both strict OpenSpec validations passed. Seven build digests covering 102 files match ee6c93d. All 45 files normalized to LF match HEAD byte for byte. Reviewed branch scope and excluded unrelated working changes.
 - `[x] 5.5`: Reviewed ee6c93df9e1fd9270b2a94b6870598052351a589 after the fixes. All 102 build files matched, 1696 tests and 12/12 isolated installations passed, three reviewers cleared the product findings. Local renderNotes verified 9 items per language against stable tag 1.1.2. This is not release approval. See DSH-13 candidate.md and verification.md.
 - `[x] 3.3`: Found in 5.2. Reproduced false negative explanation on old code. Changed only the formatter, tested a match, exclusion and miss against actual selection. 192 tests, fix/check/build and the real Host before and after restart passed; the selected case.ts rule now reports rule path matched. RU/EN updated.
@@ -39,10 +40,9 @@
 - Integrated origin/main 108d467 at 0b4b580 with owner approval. The packages and dependency lockfile are unchanged from ee6c93d. The root and seven packages matched 1.1.3 at integration.
 
 ## 4. Current State and Open Tasks
-- **Status:** in-progress
+- **Status:** ready-for-review
 - **Open Tasks:**
   - `[ ] 6.1-6.4`: optional settings work and checks.
-  - `[ ] 7.1`: update all package versions from origin/main last, even if UI work is deferred.
 
 ## 5. Next Step for Resuming Agent
-- Finish 7.1 last using current origin/main and pnpm version:sync --check. Confirm the intended source version before changing it. Do not implement or archive U1/U2. Ask separately before push, merge or publication.
+- Keep U1/U2 deferred. Before any future archive, separate those requirements and tasks without accepting them as implemented. Do not create a PR, merge into main or publish without separate authorization.
