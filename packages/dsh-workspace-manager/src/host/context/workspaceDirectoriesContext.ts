@@ -5,7 +5,8 @@
  * @module dsh-plugin-workspace-directories/context
  */
 
-import { createUserMessage, type UserMessage } from '@deepseek-ai/dsh-llm';
+import { createUserMessage } from '@deepseek-ai/dsh-llm';
+import type { UserMessage } from '@deepseek-ai/dsh-llm/types';
 import type { LinkedDirectory } from '../../shared/models/WorkspaceDirectories.ts';
 
 export const WORKSPACE_DIRECTORIES_CONTEXT_KIND = 'workspace-directories';
@@ -27,7 +28,7 @@ export function getWorkspaceDirectoriesFingerprint(directories: readonly LinkedD
     );
 }
 
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
     interface MessageSourceMap {
         'workspace-directories': {
             kind: 'workspace-directories';
