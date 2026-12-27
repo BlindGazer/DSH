@@ -13,6 +13,7 @@
 - **Decision:** No release automation edits here. Confirm integration of origin/main and the support floor separately. Commit each verified task locally with its checklist and memory update. Ask before push, merge or publication.
 
 ## 3. Progress and Completed Tasks
+- `[x] 5.4`: 606 focused tests passed. Four scenarios repeated after the full build: each provider assigned alone, with Logger and without. One loopback CONNECT refused (407), no direct fallback, one other synthetic SSE stream completed; no proxy or account secrets or prompt markers in JSONL.
 - `[x] 2.7`: Workspace 234/234; both themes in jsdom, cancellation, access loss, disabled enforcement, changed resources, preserved metadata and guarded write/edit/apply_patch. Live isolated Desktop rc.1 Host: changed a native folder flag, stale save 409, reopened from another session after restart, read allowed, write denied, project write allowed, restored six files. Updated RU/EN. pnpm fix also normalized two target sources and the recovery test.
 - `[x] 2.5`: 180 combined tests passed including real Git cases with unique, absent, conflicting, nested, changed and unavailable owners. Confirmed retention before mutation, partial-result warnings after Git and no client-side path deletion. RU/EN updated; Git and the registry are not one transaction.
 - `[x] 2.4`: 180 mixed tests and a targeted rerun passed. Checked shared main paths, unowned sessions, temporary links, live cwd, role changes and saved restrictions. Real Cordis returned distinct wrappers per get; retaining one scoped registry fixed migration. Repeated clean, rc.5 and permission runs in isolated Desktop rc.1 Host: 3/3, with restart, actual read, blocked write and restored files.
@@ -39,7 +40,6 @@
   - `[ ] 5.1`: project checks.
   - `[ ] 5.2`: fresh and migrated profiles.
   - `[ ] 5.3`: Chat and Standard.
-  - `[ ] 5.4`: proxy isolation.
   - `[ ] 5.5`: final independent review and release notes.
   - `[ ] 6.1-6.4`: optional settings work and checks.
   - `[ ] 7.1`: update all package versions from origin/main last, even if UI work is deferred.

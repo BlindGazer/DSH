@@ -1,97 +1,15 @@
 import { readFileSync, realpathSync } from 'node:fs';
 import { findPackageJSON } from 'node:module';
 import { zstdDecompressSync } from 'node:zlib';
-import { Context } from '@deepseek-ai/cordis';
-import { type GenerateOptions, type LlmAdapter, ReasoningEffortId, type StreamChunk } from '@deepseek-ai/dsh-llm';
+import { ReasoningEffortId, type StreamChunk } from '@deepseek-ai/dsh-llm';
 import { PiAiAdapter } from '@deepseek-ai/dsh-llm-pi-ai';
 import { createModels } from '@earendil-works/pi-ai';
-import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import type * as HubHost from '../src/host/index.ts';
-import { Config } from '../src/shared/accounts.ts';
-import { credentialRefForAccount, ProviderRoute } from '../src/shared/constants/runtime.ts';
-
-const entry = new URL('../lib/index.js', import.meta.url);
-const upstream = 'gpt-6.3-astra';
-const route = `work/${upstream}`;
-const limits = { contextWindow: 64000, maxTokens: 4096 };
-const options: GenerateOptions = {
-    provider: ProviderRoute,
-    model: route,
-    messages: [{ role: 'user', content: [{ type: 'text', text: 'Synthetic request' }] }],
-    reasoningEffort: ReasoningEffortId('high'),
-    maxTokens: 2048
-};
-
-function sse() {
-    const item = { type: 'message', role: 'assistant', id: 'msg_test' };
-    const events = [
-        { type: 'response.output_item.added', output_index: 0, item: { ...item, content: [] } },
-        { type: 'response.output_text.delta', output_index: 0, delta: 'hello' },
-        { type: 'response.output_text.delta', output_index: 0, delta: ' world' },
-        { type: 'response.output_item.done', output_index: 0, item: { ...item, content: [{ type: 'output_text', text: 'hello world' }] } },
-        { type: 'response.completed', response: { status: 'completed', usage: { input_tokens: 7, output_tokens: 2, total_tokens: 9 } } }
-    ];
-    return new Response(events.map(event => `data: ${JSON.stringify(event)}\n\n`).join(''), {
-        headers: { 'content-type': 'text/event-stream' }
-    });
-}
-
-async function mountHub() {
-    const requests: Request[] = [];
-    const fetch: typeof globalThis.fetch = async (url, init) => {
-        const request = new Request(url, init);
-        requests.push(request);
-        if (request.method !== 'POST' || request.url !== 'https://chatgpt.com/backend-api/codex/responses') {
-            throw new Error('Unexpected request');
-        }
-        return sse();
-    };
-    vi.stubGlobal('fetch', fetch);
-    vi.stubGlobal('WebSocket', undefined);
-    const ctx = new Context();
-    onTestFinished(() => ctx.fiber.dispose());
-    const accountId = 'synthetic-account';
-    const claim = JSON.stringify({ 'https://api.openai.com/auth': { chatgpt_account_id: accountId } });
-    const value = JSON.stringify({
-        type: 'oauth',
-        accountId,
-        access: `test.${Buffer.from(claim).toString('base64')}.test`,
-        refresh: 'unused',
-        expires: Date.now() + 3600000
-    });
-    const adapters: LlmAdapter[] = [];
-    ctx.provide('credentials', { resolve: async () => ({ value, source: 'synthetic' }) });
-    ctx.provide('configEditor', {});
-    ctx.provide('llm', {
-        registerAdapter(routes: string[], adapter: LlmAdapter) {
-            expect(routes).toEqual([ProviderRoute]);
-            adapters.push(adapter);
-        }
-    });
-    const host: typeof HubHost = await import(/* @vite-ignore */ entry.href);
-    await ctx.plugin(
-        host.OpenAICodexAuthService,
-        Config.parse({
-            accounts: [
-                {
-                    accountLabel: 'work',
-                    credentialKey: credentialRefForAccount('device-code', accountId),
-                    authMethod: 'device-code',
-                    catalogLoaded: true,
-                    models: [{ id: upstream, name: 'Example', enabled: true }],
-                    catalogMetadata: [{ id: upstream, ...limits }]
-                }
-            ]
-        })
-    );
-    const [adapter] = adapters;
-    if (!adapter || adapters.length !== 1) throw new Error('Expected a single Hub adapter');
-    return { adapter, requests };
-}
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ProviderRoute } from '../src/shared/constants/runtime.ts';
+import { entry, limits, mountHub, options, route, upstream } from './utils/tests/mocks/transport.ts';
 
 afterEach(() => {
     vi.restoreAllMocks();
-    vi.unstubAllGlobals();
 });
 
 describe('Hub production transport on DSH 0.4', () => {
