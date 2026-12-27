@@ -13,6 +13,7 @@
 - **Decision:** No release automation edits here. Confirm integration of origin/main and the support floor separately. Commit each verified task locally with its checklist and memory update. Ask before push, merge or publication.
 
 ## 3. Progress and Completed Tasks
+- `[x] 3.1`: Router suite 197/197, 10 request-finish cases repeated on rc.1. One continuation, immediate/deferred compaction, success, errors, cancellation, unload and non-merge pass. RU/EN updated.
 - `[x] 1.2`: Clean frozen install (Node 26.15.1, pnpm 12.30.1), 46 unique DSH/Cordis/Schemastery packages, exact fs peer and shared physical fs pair for Router and Workspace. 83 library and manifest tests passed. pnpm generated 50 exact age exceptions for the requested release; without those a clean install rejected the new SDK within its first 24 hours.
 - `[x] 1.1`: Updated five manifests and RU/EN instructions. Seven product checks passed. Desktop app-boot 0.4.0-rc.1 evaluatePluginCompatibility with no exemptions rejected each plugin at 0.3.0-rc.5 and 0.4.0-alpha.3, accepted at 0.4.0-rc.1; neither library declares engines.dsh. Release fixtures remain with DSH-11; recheck its product data on integration.
 - Planning review used cf3f40f. On 2026-12-27 checked the project rules, apply context, DSH-13 protocol and installed Desktop 0.4.0-rc.1 guides. Both changes pass strict OpenSpec 2.4.2 validation. No implementation item completed.
@@ -31,7 +32,6 @@
   - `[ ] 2.5`: verified worktree removal.
   - `[ ] 2.6`: menu and single editor.
   - `[ ] 2.7`: permissions and write protection.
-  - `[ ] 3.1`: Router retry order.
   - `[ ] 3.2`: Workspace LLM augmentation.
   - `[ ] 4.1`: Hub and Logger service keys.
   - `[ ] 4.2`: Hub catalog.
