@@ -51,6 +51,11 @@ describe('workspace permissions', () => {
         expect(dialog.closest(`.dsh-core-root.${styles.root}`)?.getAttribute('data-theme')).toBe(theme);
         expect(screen.getByText('/projects/main').parentElement?.textContent).toContain(ru.primary);
         expect(screen.getByText('/projects/shared').parentElement?.textContent).toContain(ru.readOnly);
+        const toggle = screen.getByTestId(TestId.Common.Switch);
+        expect(toggle.getAttribute('data-checked')).toBe('true');
+        fireEvent.click(toggle);
+        expect(toggle.getAttribute('data-checked')).toBe('false');
+        expect(screen.getByRole('button', { name: ru.save })).toHaveProperty('disabled', false);
         expect(screen.queryByRole('textbox')).toBeNull();
         expect(screen.queryByRole('button', { name: /Добавить|Удалить|Изменить/ })).toBeNull();
         fireEvent.keyDown(document, { key: 'Escape' });
@@ -71,6 +76,7 @@ describe('workspace permissions', () => {
         await screen.findByText(ru.permissionsLoadFailed);
         expect(screen.queryByText('/projects/shared')).toBeNull();
         expect(screen.queryByText('Internal details')).toBeNull();
+        expect(screen.queryByRole('button', { name: ru.save })).toBeNull();
         expect(log).toHaveBeenCalledOnce();
         fireEvent.click(screen.getByRole('button', { name: ru.retry }));
         await screen.findByText('/projects/shared');

@@ -122,3 +122,32 @@ it('rejects stale migrations and snapshots from concurrent hosts under the write
     expect(readFileSync(file)).toEqual(saved);
     expect(readFileSync(`${file}.lock`, 'utf8')).toBe('busy');
 });
+
+it('saves by path, never by position, and never rewrites native folders or unrelated metadata', async () => {
+    const { project, directories, links, storage, restart, file } = profile();
+    const [docs, drafts] = links.workspaces[project] ?? [];
+    if (!docs || !drafts) throw new Error('Incomplete fixture');
+    const initial = await restart().permissions('one', true);
+    expect(initial.folders).toEqual([{ path: project, primary: true, readOnly: false }]);
+    const paths = [project, docs.path, drafts.path];
+    directories.set('one', [...paths]);
+    const current = await restart().permissions('one', true);
+    const folders = [{ path: drafts.path, readOnly: true }, { path: docs.path, readOnly: false }];
+    const before = readFileSync(file);
+    const change = { revision: current.revision, folders };
+    await expect(restart().permissions('one', false, change)).rejects.toThrow('changed');
+    await expect(restart().permissions('two', true, change)).rejects.toThrow('changed');
+    for (const next of [[project, drafts.path], [project, drafts.path, docs.path], [docs.path, project, drafts.path]]) {
+        directories.set('one', next);
+        await expect(restart().permissions('one', true, change)).rejects.toThrow('changed');
+        expect(readFileSync(file)).toEqual(before);
+    }
+    directories.set('one', [...paths]);
+    const saved = await restart().permissions('one', true, change);
+    expect(directories.get('one')).toStrictEqual(paths);
+    expect(await restart().permissions('one', true)).toStrictEqual(saved);
+    expect(storage.load().byId).toStrictEqual({ one: [{ ...docs, readOnly: false }, { ...drafts, readOnly: true }], two: [] });
+    directories.set('one', [drafts.path]);
+    expect((await restart().permissions('one', true)).folders).toEqual([{ path: drafts.path, primary: true, readOnly: true }]);
+    expect(restart().entries('one', false)[0]).toMatchObject({ alias: docs.alias, path: docs.path });
+});

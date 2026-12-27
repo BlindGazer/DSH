@@ -1,8 +1,16 @@
 export const en = {
     permissions: 'Access permissions',
-    permissionsLoadFailed: 'Could not load folder permissions. Check your access and try again.',
+    permissionsLoadFailed: 'Could not load permissions. Check folder access and the saved links. Restore a backup if the data is damaged.',
     permissionsDisabled: 'Read-only protection is turned off in settings. The restrictions do not apply.',
-    permissionsConflict: 'These linked folders need an owner before permissions can be changed:',
+    permissionsConflict:
+        'Select the previous main folder only if its saved links belong to this workspace. Confirming assigns them immediately.',
+    permissionsOwner: 'Workspace ID',
+    permissionsPreviousRoot: 'Previous main folder',
+    permissionsConfirm: 'Confirm ownership',
+    permissionsSaveFailed:
+        'Could not verify the changes. The folders or your access may have changed. Reload to discard this draft and check the saved permissions.',
+    permissionsReload: 'Reload permissions',
+    permissionsSingle: 'To set permissions for another folder, add it in Edit workspace first.',
     readOnly: 'Read only',
     browse: 'Browse...',
     primary: 'Main folder',
@@ -78,7 +86,8 @@ export const en = {
     worktreeMergeFirst: 'Merge the branch before deleting',
     worktreeMergeInto: 'Merge into local branch',
     worktreeDeleteFailed: 'Could not delete the worktree.',
-    worktreeOwnershipConflict: 'Another workspace uses this worktree or ownership could not be verified. Check the folders in DSH and select the worktree again.',
+    worktreeOwnershipConflict:
+        'Another workspace uses this worktree or ownership could not be verified. Check the folders in DSH and select the worktree again.',
     worktreeChanged: 'The worktree or its branch changed. Close the dialog and try again.',
     worktreeDirty: 'Commit or move local changes and untracked files before deleting the worktree.',
     worktreeLocked: 'Unlock the worktree in Git before deleting it.',
@@ -90,7 +99,8 @@ export const en = {
     worktreeFolderRemoved: 'Worktree folder removed',
     worktreeRemoveFailed: 'Git could not remove the worktree folder.',
     worktreeBranchDeleteFailed: 'Git could not delete the local branch. The branch was kept.',
-    worktreeWorkspaceDeleteFailed: 'Git removed the worktree, but its registration changed or could not be removed. Check the workspaces in DSH.',
+    worktreeWorkspaceDeleteFailed:
+        'Git removed the worktree, but its registration changed or could not be removed. Check the workspaces in DSH.',
     worktreeMergeCleanupFailed: 'Git could not remove the temporary worktree used for the merge.',
     vscodeTitle: 'Open in VS Code',
     vscodeSelectWorkspace: 'Select a workspace file',
@@ -113,9 +123,18 @@ export type Translate = (key: CopyKey) => string;
 
 export const ru: Record<CopyKey, string> = {
     permissions: 'Права доступа',
-    permissionsLoadFailed: 'Не удалось загрузить права папок. Проверьте доступ и повторите попытку.',
+    permissionsLoadFailed:
+        'Не удалось загрузить права. Проверьте доступ к папкам и сохранённые подключения. Если данные повреждены, восстановите их из копии.',
     permissionsDisabled: 'Защита от записи отключена в настройках. Ограничения не действуют.',
-    permissionsConflict: 'Чтобы изменить права, укажите владельца этих подключений:',
+    permissionsConflict:
+        'Выберите прежнюю основную папку, только если её подключения принадлежат этому пространству. Подтверждение сразу закрепит их за ним.',
+    permissionsOwner: 'Идентификатор пространства',
+    permissionsPreviousRoot: 'Прежняя основная папка',
+    permissionsConfirm: 'Подтвердить владельца',
+    permissionsSaveFailed:
+        'Не удалось подтвердить изменения. Возможно, изменились папки или доступ. Загрузите права заново, чтобы сбросить черновик и проверить сохранённые данные.',
+    permissionsReload: 'Загрузить права заново',
+    permissionsSingle: 'Чтобы настроить права другой папки, сначала добавьте её через "Изменить рабочее пространство".',
     readOnly: 'Только чтение',
     browse: 'Обзор...',
     primary: 'Основная папка',
@@ -191,7 +210,8 @@ export const ru: Record<CopyKey, string> = {
     worktreeMergeFirst: 'Слить ветку перед удалением',
     worktreeMergeInto: 'Слить в локальную ветку',
     worktreeDeleteFailed: 'Не удалось удалить worktree.',
-    worktreeOwnershipConflict: 'Дерево используется другим рабочим пространством или не удалось проверить владельца. Проверьте папки в DSH и повторите выбор.',
+    worktreeOwnershipConflict:
+        'Дерево используется другим рабочим пространством или не удалось проверить владельца. Проверьте папки в DSH и повторите выбор.',
     worktreeChanged: 'Worktree или его ветка изменились. Закройте окно и повторите попытку.',
     worktreeDirty: 'Закоммитьте или перенесите локальные изменения и неотслеживаемые файлы перед удалением worktree.',
     worktreeLocked: 'Снимите блокировку worktree в Git перед удалением.',
@@ -203,7 +223,8 @@ export const ru: Record<CopyKey, string> = {
     worktreeFolderRemoved: 'Папка worktree удалена',
     worktreeRemoveFailed: 'Git не смог удалить папку worktree.',
     worktreeBranchDeleteFailed: 'Git не смог удалить локальную ветку. Ветка осталась.',
-    worktreeWorkspaceDeleteFailed: 'Git удалил дерево, но регистрация изменилась или её не удалось удалить. Проверьте рабочие пространства в DSH.',
+    worktreeWorkspaceDeleteFailed:
+        'Git удалил дерево, но регистрация изменилась или её не удалось удалить. Проверьте рабочие пространства в DSH.',
     worktreeMergeCleanupFailed: 'Git не смог удалить временный worktree, использованный для слияния.',
     vscodeTitle: 'Открыть в VS Code',
     vscodeSelectWorkspace: 'Выберите файл рабочей области',

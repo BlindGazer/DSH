@@ -1,4 +1,4 @@
-import type { WorkspacePermissions } from '../../../../shared/models/WorkspacePermissions.ts';
+import type { PermissionFolder, WorkspacePermissions } from '../../../../shared/models/WorkspacePermissions.ts';
 import { createSnapshotStore } from './snapshotStore.ts';
 
 export interface GlobalConfig {
@@ -6,7 +6,26 @@ export interface GlobalConfig {
     enableContextInjection: boolean;
     enforceReadOnly: boolean;
 }
-async function request<T>(action: 'config' | 'permissions', body?: GlobalConfig | { vscodeEnabled: boolean } | { workspaceId: string }, signal?: AbortSignal): Promise<T> {
+
+type PermissionChange =
+    | { readonly revision: string; readonly folders: readonly Pick<PermissionFolder, 'path' | 'readOnly'>[] }
+    | { readonly revision: string; readonly confirmRoot: string };
+
+function reflectsChange(permissions: WorkspacePermissions, change: PermissionChange): boolean {
+    if ('confirmRoot' in change) return !permissions.conflicts.includes(change.confirmRoot);
+    const saved = new Map(permissions.folders.filter(folder => !folder.primary).map(folder => [folder.path, folder.readOnly]));
+    return (
+        !permissions.conflicts.length &&
+        saved.size === change.folders.length &&
+        change.folders.every(folder => saved.get(folder.path) === folder.readOnly)
+    );
+}
+
+async function request<T>(
+    action: 'config' | 'permissions',
+    body?: GlobalConfig | { vscodeEnabled: boolean } | { workspaceId: string },
+    signal?: AbortSignal
+): Promise<T> {
     const method = body === undefined ? 'GET' : 'POST';
     let status: number | undefined;
     let failure = 'request failed';
@@ -37,17 +56,32 @@ async function request<T>(action: 'config' | 'permissions', body?: GlobalConfig 
         throw error;
     }
 }
-export async function fetchWorkspacePermissions(workspaceId: string, signal: AbortSignal): Promise<WorkspacePermissions> {
-    const { permissions } = await request<{ permissions: WorkspacePermissions }>('permissions', { workspaceId }, signal);
+
+export async function fetchWorkspacePermissions(
+    workspaceId: string,
+    signal: AbortSignal,
+    change?: PermissionChange
+): Promise<WorkspacePermissions> {
+    const { permissions } = await request<{ permissions: WorkspacePermissions }>('permissions', { workspaceId, ...change }, signal);
     if (
         permissions?.workspaceId !== workspaceId ||
-        typeof permissions.revision !== 'string' || !permissions.revision ||
+        typeof permissions.revision !== 'string' ||
+        !permissions.revision ||
         typeof permissions.enforceReadOnly !== 'boolean' ||
-        !Array.isArray(permissions.conflicts) || !permissions.conflicts.every(path => typeof path === 'string' && path.length > 0) ||
+        !Array.isArray(permissions.conflicts) ||
+        !permissions.conflicts.every(path => typeof path === 'string' && path.length > 0) ||
+        new Set(permissions.conflicts).size !== permissions.conflicts.length ||
         !Array.isArray(permissions.folders) ||
-        !permissions.folders.every(folder => typeof folder?.path === 'string' && folder.path.length > 0 && typeof folder.primary === 'boolean' && typeof folder.readOnly === 'boolean') ||
+        !permissions.folders.every(
+            folder =>
+                typeof folder?.path === 'string' &&
+                folder.path.length > 0 &&
+                typeof folder.primary === 'boolean' &&
+                typeof folder.readOnly === 'boolean'
+        ) ||
         permissions.folders.filter(folder => folder.primary).length !== 1 ||
-        new Set(permissions.folders.map(folder => folder.path)).size !== permissions.folders.length
+        new Set(permissions.folders.map(folder => folder.path)).size !== permissions.folders.length ||
+        (change && !reflectsChange(permissions, change))
     ) {
         if (!signal.aborted) console.error('[workspace-manager] POST permissions: invalid permissions payload');
         throw new Error('Invalid permissions payload');

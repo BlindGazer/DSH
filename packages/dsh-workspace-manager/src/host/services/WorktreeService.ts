@@ -260,7 +260,11 @@ async function gitDirectory(root: string, option: '--absolute-git-dir' | '--git-
 
 async function openCheckout(state: RepositoryState, path: string): Promise<string> {
     const selected = isAbsolute(path) ? await canonicalDirectory(path) : null;
-    if (selected === null || relative(path, selected) !== '' || !state.repository.checkouts.some(checkout => relative(checkout.path, selected) === '')) {
+    if (
+        selected === null ||
+        relative(path, selected) !== '' ||
+        !state.repository.checkouts.some(checkout => relative(checkout.path, selected) === '')
+    ) {
         throw new WorktreeError('worktreeMissing');
     }
     const top = await git(selected, ['rev-parse', '--show-toplevel'], [0, 128]);

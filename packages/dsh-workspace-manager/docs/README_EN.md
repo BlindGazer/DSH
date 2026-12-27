@@ -4,7 +4,7 @@
 
 > [GitHub BlindGazer/DSH](https://github.com/BlindGazer/DSH)
 
-A DeepSeek Harness (DSH) plugin for working with multiple directories and Git worktrees. Linked directories can have aliases, descriptions, and read-only access. Use the workspace menu to start a session in a separate worktree without switching branches in the main checkout. Based on [keatsyh/dsh-plugin-addir](https://github.com/keatsyh/dsh-plugin-addir).
+In the DSH workspace menu, choose **Edit workspace** to add folders, then **Access permissions** to protect additional folders from writes by DSH file tools. The same menu lets you open the project in VS Code or start a session in a separate Git worktree without switching branches in the main checkout. Based on [keatsyh/dsh-plugin-addir](https://github.com/keatsyh/dsh-plugin-addir).
 
 ## Installation
 

@@ -23,7 +23,7 @@ describe('DSH 0.3.0-rc.5', () => {
         const paths = readdirSync(restored, { recursive: true, withFileTypes: true })
             .filter(entry => entry.isFile())
             .map(entry => join(entry.parentPath, entry.name));
-        expect(paths.sort()).toStrictEqual(files.map(file => join(restored, file.path)).sort());
+        expect(paths.toSorted()).toStrictEqual(files.map(file => join(restored, file.path)).toSorted());
         for (const { path, text } of files) expect(readFileSync(join(restored, path)), path).toStrictEqual(Buffer.from(text));
 
         const stores = join(restored, 'storages');

@@ -34,8 +34,7 @@ export function registerVscodeRoutes(ctx: Context, enabled: () => boolean, logge
                             return response({ ok: false }, 415);
                         }
                         const body: VscodeRequest | undefined = await request.json().catch(() => undefined);
-                        if (!body || !text(body.workspaceId))
-                            return response({ ok: false }, 400);
+                        if (!body || !text(body.workspaceId)) return response({ ok: false }, 400);
                         const file = body.workspaceFile;
                         if (file !== undefined && !text(file)) return response({ ok: false }, 400);
                         const target = workspaceTarget(workspaceRegistry, body.workspaceId);
@@ -64,7 +63,8 @@ export function registerVscodeRoutes(ctx: Context, enabled: () => boolean, logge
                             }
                             // Приоритет корневых файлов и правила .gitignore могли измениться после поиска.
                             const current = await discoverVscodeWorkspaces(target.path);
-                            if (file === undefined ? current.length > 0 : !current.includes(file)) throw new VscodeError('workspaceFileMissing');
+                            if (file === undefined ? current.length > 0 : !current.includes(file))
+                                throw new VscodeError('workspaceFileMissing');
                             const checkLaunch = () => {
                                 checkTarget();
                                 if (file !== undefined && pathIdentity(file, 'file') !== discovery.get(file))
@@ -83,7 +83,10 @@ export function registerVscodeRoutes(ctx: Context, enabled: () => boolean, logge
                                     data: { code }
                                 });
                             }
-                            return response({ ok: false, code }, code === 'accessDenied' ? 404 : code === 'vscodeDisabled' ? 403 : code === 'vscodeFailed' ? 500 : 409);
+                            return response(
+                                { ok: false, code },
+                                code === 'accessDenied' ? 404 : code === 'vscodeDisabled' ? 403 : code === 'vscodeFailed' ? 500 : 409
+                            );
                         }
                     }
                 } satisfies ConnectionFetchRoute)
