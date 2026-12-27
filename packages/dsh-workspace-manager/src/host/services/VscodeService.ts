@@ -14,7 +14,7 @@ export class VscodeError extends Error {
 async function resolveWorkspace(path: string, profiles: string): Promise<string> {
     if (!isAbsolute(path) || !(await lstat(path).catch(() => undefined))?.isDirectory()) throw new VscodeError('accessDenied');
     const root = await realpath(path).catch(() => undefined);
-    if (root === undefined || isWithinCanonicalPath(root, profiles)) throw new VscodeError('accessDenied');
+    if (root !== path || isWithinCanonicalPath(root, profiles)) throw new VscodeError('accessDenied');
     return root;
 }
 
@@ -138,7 +138,7 @@ function candidates(): string[] {
     ];
 }
 
-export async function launchVscode(path: string, workspaceFile?: string): Promise<void> {
+export async function launchVscode(path: string, workspaceFile?: string, checkTarget?: () => void): Promise<void> {
     const profiles = canonicalizePath(getHarnessProfilesPath());
     const root = await resolveWorkspace(path, profiles);
     const target = workspaceFile ?? root;
@@ -159,6 +159,7 @@ export async function launchVscode(path: string, workspaceFile?: string): Promis
     delete env.ELECTRON_RUN_AS_NODE;
     delete env.VSCODE_IPC_HOOK_CLI;
     for (const executable of new Set(candidates())) {
+        checkTarget?.();
         const launched = await new Promise<boolean>((resolve, reject) => {
             const child = spawn(executable, ['--new-window', target], { ...options, env });
             child.once('error', (error: NodeJS.ErrnoException) => {

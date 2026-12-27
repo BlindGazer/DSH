@@ -1,4 +1,5 @@
 export interface VscodeDiscovery {
+    readonly targetToken: string;
     readonly workspaceFiles: readonly string[];
 }
 

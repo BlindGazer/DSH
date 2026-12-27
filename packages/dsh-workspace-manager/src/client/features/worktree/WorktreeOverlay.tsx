@@ -26,7 +26,7 @@ export function WorktreeOverlay({ request, t, pick }: WorktreeOverlayProps) {
             t={t}
             onClose={() => request.set(undefined)}
             inspect={signal => inspectWorktrees(target.workspaceId, signal)}
-            prepare={selection => prepareWorktree(target.workspaceId, selection)}
+            prepare={(selection, token) => prepareWorktree(target.workspaceId, selection, token)}
             openSession={openSession}
             pick={pick}
         />

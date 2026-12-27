@@ -260,7 +260,7 @@ async function gitDirectory(root: string, option: '--absolute-git-dir' | '--git-
 
 async function openCheckout(state: RepositoryState, path: string): Promise<string> {
     const selected = isAbsolute(path) ? await canonicalDirectory(path) : null;
-    if (selected === null || !state.repository.checkouts.some(checkout => relative(checkout.path, selected) === '')) {
+    if (selected === null || relative(path, selected) !== '' || !state.repository.checkouts.some(checkout => relative(checkout.path, selected) === '')) {
         throw new WorktreeError('worktreeMissing');
     }
     const top = await git(selected, ['rev-parse', '--show-toplevel'], [0, 128]);
@@ -346,7 +346,7 @@ async function baseDirectory(path: string): Promise<string> {
         return join(await baseDirectory(parent), basename(normalized));
     }
     const canonical = await canonicalDirectory(normalized);
-    if (canonical === null) throw new WorktreeError('invalidBasePath');
+    if (canonical === null || relative(normalized, canonical) !== '') throw new WorktreeError('invalidBasePath');
     return canonical;
 }
 
@@ -356,6 +356,15 @@ async function pathEntry(path: string, errorCode: WorktreeErrorCode) {
     } catch (error) {
         if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return null;
         throw new WorktreeError(errorCode, { cause: error });
+    }
+}
+
+function requireWritable(check: (path: string) => void, ...paths: string[]): void {
+    try {
+        for (const path of new Set(paths)) check(path);
+    } catch (error) {
+        if (error instanceof WorktreeError) throw error;
+        throw new WorktreeError('readOnly', { cause: error });
     }
 }
 
@@ -369,19 +378,15 @@ function ensureWorktreeIgnored(state: RepositoryState, checkWritable: (path: str
         const path = join(workspace, '.gitignore');
         const entry = await pathEntry(path, 'ignoreFailed');
         if (entry !== null && !entry.isFile()) throw new WorktreeError('ignoreFailed');
-        try {
-            checkWritable(path);
-        } catch (error) {
-            throw new WorktreeError('readOnly', { cause: error });
-        }
         const content = entry === null ? '' : await readFile(path, 'utf8');
         const newline = content.includes('\r\n') ? '\r\n' : '\n';
         const separator = content.length > 0 && !content.endsWith('\n') ? newline : '';
+        requireWritable(checkWritable, path);
         await appendFile(path, `${separator}/${DEFAULT_WORKTREE_DIRECTORY}/${newline}`, { flag: entry === null ? 'ax' : 'a' });
     });
     ignoreUpdates = update.catch(() => undefined);
     return update.catch((error: unknown) => {
-        if (error instanceof WorktreeError && error.code === 'readOnly') throw error;
+        if (error instanceof WorktreeError && (error.code === 'readOnly' || error.code === 'worktreeChanged')) throw error;
         throw new WorktreeError('ignoreFailed', { cause: error });
     });
 }
@@ -434,19 +439,19 @@ export async function prepareWorktree(
         throw new WorktreeError('pathExists');
     }
     const revision = await resolveBranch(state, selection);
-    try {
-        for (const path of new Set([common, sourceGitDir, base, target])) checkWritable(path);
-    } catch (error) {
-        throw new WorktreeError('readOnly', { cause: error });
-    }
+    const checkDestination = () => requireWritable(checkWritable, common, sourceGitDir, base, target);
+    checkDestination();
     const defaultBase = state.repository.defaultBasePath;
     if (relative(defaultBase, resolve(selection.basePath)) === '' || relative(defaultBase, base) === '') {
         await ensureWorktreeIgnored(state, checkWritable);
+        checkDestination();
     }
     try {
         await mkdir(base, { recursive: true });
+        requireWritable(checkWritable, target);
         await mkdir(target);
     } catch (error) {
+        if (error instanceof WorktreeError) throw error;
         const occupied = error instanceof Error && 'code' in error && error.code === 'EEXIST';
         throw new WorktreeError(occupied ? 'pathExists' : 'gitFailed', { cause: error });
     }
@@ -456,6 +461,7 @@ export async function prepareWorktree(
             : selection.originBranch !== undefined
               ? ['--track', '-b', selection.branch]
               : [];
+    checkDestination();
     try {
         await git(root, [
             '--git-dir',
@@ -480,6 +486,7 @@ export async function prepareWorktree(
     const attachment = await git(target, ['--git-dir', checkoutGitDir, 'symbolic-ref', '--quiet', 'HEAD'], [0, 1]);
     if (line(attachment.stdout) !== `${BRANCH_PREFIX}${selection.branch}`) throw new WorktreeError('gitFailed');
     const filters = await disableFilters(target, checkoutGitDir);
+    requireWritable(checkWritable, checkoutGitDir, target);
     // Заполняем только новый checkout и индекс, не перезаписывая ссылку ветки.
     await git(
         target,
@@ -513,10 +520,11 @@ async function assertMerged(path: string, tip: string, mergeInto: string): Promi
     if (merged.status !== 0) throw new WorktreeError('branchNotMerged');
 }
 
-async function mergeCheckout(path: string, gitDir: string, branch: string, sourceTip: string): Promise<void> {
+async function mergeCheckout(path: string, gitDir: string, branch: string, sourceTip: string, checkTargets: () => void): Promise<void> {
     const filters = await disableFilters(path, gitDir);
     const config = await git(path, ['config', '--null', '--name-only', '--get-regexp', '^merge\\..*\\.driver$'], [0, 1]);
     const drivers = [...new Set(config.stdout.split('\0').filter(Boolean))];
+    checkTargets();
     const result = await git(
         path,
         [
@@ -569,14 +577,8 @@ async function deleteSelectedWorktree(
         const attachment = await git(path, ['symbolic-ref', '--quiet', 'HEAD'], [0, 1]);
         if (branchName(line(attachment.stdout)) !== branch) throw new WorktreeError('worktreeChanged');
     };
-    const writable = (target: string) => {
-        try {
-            checkWritable(target);
-        } catch (error) {
-            throw new WorktreeError('readOnly', { cause: error });
-        }
-    };
-    for (const target of [common, gitDir, dirname(path), path]) writable(target);
+    const checkRemoval = () => requireWritable(checkWritable, common, gitDir, dirname(path), path);
+    checkRemoval();
     await assertAttachment();
     await assertClean(path, gitDir, 'worktreeDirty');
     if (branch === null && (deleteBranch || mergeInto !== undefined)) throw new WorktreeError('invalidBranch');
@@ -600,8 +602,9 @@ async function deleteSelectedWorktree(
             if (occupied.length > 1) throw new WorktreeError('mergeTargetInvalid');
             const destination = occupied[0];
             if (destination === undefined) {
+                checkRemoval();
                 temporary = await mkdtemp(join(tmpdir(), 'dsh-worktree-merge-'));
-                writable(temporary);
+                requireWritable(checkWritable, temporary);
                 await git(commandPath, ['worktree', 'add', '--no-checkout', '--no-guess-remote', '--', temporary, mergeInto]);
                 temporaryAdded = true;
                 commandPath = temporary;
@@ -609,16 +612,20 @@ async function deleteSelectedWorktree(
                 commandPath = await openCheckout(state, destination.path);
             }
             const destinationGitDir = await gitDirectory(commandPath, '--absolute-git-dir');
-            writable(commandPath);
-            writable(destinationGitDir);
+            const destinationPath = commandPath;
+            const checkMerge = () => {
+                checkRemoval();
+                requireWritable(checkWritable, destinationPath, destinationGitDir);
+            };
             const attachment = await git(commandPath, ['symbolic-ref', '--quiet', 'HEAD'], [0, 1]);
             if (line(attachment.stdout) !== `${BRANCH_PREFIX}${mergeInto}`) throw new WorktreeError('mergeTargetInvalid');
             if (temporary !== undefined) {
                 const filters = await disableFilters(commandPath, destinationGitDir);
+                checkMerge();
                 await git(commandPath, ['read-tree', '-m', '-u', '--no-recurse-submodules', 'HEAD'], [0], filters);
             }
             await assertClean(commandPath, destinationGitDir, 'mergeTargetDirty');
-            await mergeCheckout(commandPath, destinationGitDir, mergeInto, sourceTip);
+            await mergeCheckout(commandPath, destinationGitDir, mergeInto, sourceTip, checkMerge);
         }
         await assertAttachment();
         if (mergeInto !== undefined && branch !== null && (await localBranchTip(path, branch)) !== sourceTip) {
@@ -626,6 +633,7 @@ async function deleteSelectedWorktree(
         }
         await assertClean(path, gitDir, 'worktreeDirty');
         const filters = await disableFilters(path, gitDir);
+        checkRemoval();
         try {
             await git(commandPath, ['worktree', 'remove', '--', path], [0], filters);
             worktreeRemoved = true;
@@ -640,8 +648,10 @@ async function deleteSelectedWorktree(
                     const attachment = await git(commandPath, ['symbolic-ref', '--quiet', 'HEAD'], [0, 1]);
                     if (line(attachment.stdout) !== `${BRANCH_PREFIX}${mergeInto}`) throw new WorktreeError('mergeTargetInvalid');
                     // Git проверяет HEAD цели вместо upstream, не меняя сохраненную конфигурацию и не используя -D.
+                    requireWritable(checkWritable, common);
                     await git(commandPath, ['-c', `branch.${branch}.remote=dsh-${randomUUID()}`, 'branch', '-d', '--', branch]);
                 } else {
+                    requireWritable(checkWritable, common);
                     await git(commandPath, ['branch', '-d', '--', branch]);
                 }
                 branchDeleted = true;

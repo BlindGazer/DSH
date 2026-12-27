@@ -10,8 +10,8 @@ import { en } from '../src/shared/constants/localizations/WorkspaceManagerLocali
 const api = '../src/client/worktreeApi.ts';
 
 async function setup(files: string[]) {
-    const discoverVscode = vi.fn(async () => files);
-    const launchVscode = vi.fn<(id: string, file?: string) => Promise<void>>().mockResolvedValue(undefined);
+    const discoverVscode = vi.fn(async () => ({ targetToken: 'discovery', workspaceFiles: files }));
+    const launchVscode = vi.fn<(id: string, token: string, file?: string) => Promise<void>>().mockResolvedValue(undefined);
     vi.doMock(api, () => ({ discoverVscode, launchVscode }));
     const { VscodeOverlay } = await import('../src/client/features/vscode/VscodeOverlay.tsx');
     const target = { workspaceId: 'repo', path: '/repo', displayTitle: 'Repo' };
@@ -32,7 +32,7 @@ it.each([[], ['/repo/alpha.code-workspace']].map(files => ({ files })))('launche
     const { launchVscode, request, view } = await setup(files);
     render(<StrictMode>{view}</StrictMode>);
     await waitFor(() => expect(request.getSnapshot()).toBeUndefined());
-    expect(launchVscode).toHaveBeenCalledExactlyOnceWith('repo', files[0]);
+    expect(launchVscode).toHaveBeenCalledExactlyOnceWith('repo', 'discovery', files[0]);
     expect(screen.queryByText(en.vscodeSelectWorkspace)).toBeNull();
 });
 
@@ -45,7 +45,7 @@ it('launches only the selected workspace file', async () => {
     fireEvent.click(selected);
     fireEvent.click(screen.getByRole('button', { name: en.vscodeOpen }));
     await waitFor(() => expect(request.getSnapshot()).toBeUndefined());
-    expect(launchVscode).toHaveBeenCalledExactlyOnceWith('repo', '/repo/nested/beta.code-workspace');
+    expect(launchVscode).toHaveBeenCalledExactlyOnceWith('repo', 'discovery', '/repo/nested/beta.code-workspace');
     expect(discoverVscode).toHaveBeenCalledTimes(1);
 });
 

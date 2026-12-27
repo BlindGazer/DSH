@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { DeleteWorktreeModal } from '../src/client/features/worktree/DeleteWorktreeModal.tsx';
 import { WorktreeModal, type WorktreeModalProps } from '../src/client/features/worktree/WorktreeModal.tsx';
 import { ru } from '../src/shared/constants/localizations/WorkspaceManagerLocalization.ts';
-import type { WorktreeRepository } from '../src/shared/models/Worktree.ts';
+import type { WorktreeInspection } from '../src/shared/models/Worktree.ts';
 
 import { inspectWorktrees, prepareWorktree } from '../src/client/worktreeApi.ts';
 
@@ -13,8 +13,9 @@ afterEach(() => {
     vi.unstubAllGlobals();
 });
 
-function repository(overrides: Partial<WorktreeRepository> = {}): WorktreeRepository {
+function repository(overrides: Partial<WorktreeInspection> = {}): WorktreeInspection {
     return {
+        targetToken: 'inspection',
         currentBranch: 'main',
         isLinkedWorktree: false,
         defaultBasePath: '/projects/repo-worktrees',
@@ -48,7 +49,7 @@ it('shows an inspection error for an incomplete success response', async () => {
 
 it.each([{}, { path: ' ' }, { path: 42 }])('shows a preparation error for an invalid success response: %j', async result => {
     vi.stubGlobal('fetch', vi.fn(async () => Response.json({ ok: true, ...result })));
-    const { openSession } = renderDialog({ prepare: selection => prepareWorktree('project', selection) });
+    const { openSession } = renderDialog({ prepare: (selection, token) => prepareWorktree('project', selection, token) });
     await screen.findByRole('button', { name: ru.worktreeSourceBranch });
     fillNewBranch();
     fireEvent.click(button(ru.worktreeCreate));
@@ -88,7 +89,7 @@ it('starts from the current branch and creates a session for the chosen destinat
     await waitFor(() => expect(props.onClose).toHaveBeenCalledOnce());
     expect(props.prepare).toHaveBeenCalledWith({
         mode: 'new', branch: 'feature/new', sourceBranch: 'main', basePath: '/selected', folderName: 'feature-new'
-    });
+    }, 'inspection');
     expect(props.openSession).toHaveBeenCalledExactlyOnceWith('/prepared');
 });
 
@@ -106,7 +107,7 @@ it('filters source branches and selects an origin branch with the keyboard', asy
     fireEvent.keyDown(search, { key: 'Enter' });
     fillNewBranch();
     fireEvent.click(button(ru.worktreeCreate));
-    await waitFor(() => expect(prepare).toHaveBeenCalledWith(expect.objectContaining({ sourceBranch: 'origin/release', sourceRemote: true })));
+    await waitFor(() => expect(prepare).toHaveBeenCalledWith(expect.objectContaining({ sourceBranch: 'origin/release', sourceRemote: true }), 'inspection'));
 });
 
 it('starts with no source selected on a detached HEAD and lists all local branches', async () => {
@@ -150,7 +151,7 @@ it('only offers free local branches in existing branch mode', async () => {
     await waitFor(() => expect(props.onClose).toHaveBeenCalledOnce());
     expect(props.prepare).toHaveBeenCalledWith({
         mode: 'existing', branch: 'feature', basePath: '/projects/repo-worktrees', folderName: 'free-feature'
-    });
+    }, 'inspection');
 });
 
 it('finds an origin branch without a local counterpart in existing branch mode', async () => {
@@ -169,7 +170,7 @@ it('finds an origin branch without a local counterpart in existing branch mode',
     await waitFor(() => expect(prepare).toHaveBeenCalledExactlyOnceWith({
         mode: 'existing', branch: 'topic/release', originBranch: 'origin/topic/release',
         basePath: '/projects/repo-worktrees', folderName: 'release'
-    }));
+    }, 'inspection'));
 });
 
 it('opens a detached worktree found by path without destination fields', async () => {
@@ -189,7 +190,7 @@ it('opens a detached worktree found by path without destination fields', async (
     fireEvent.click(button(ru.worktreeOpenAction));
 
     await waitFor(() => expect(props.onClose).toHaveBeenCalledOnce());
-    expect(props.prepare).toHaveBeenCalledExactlyOnceWith({ mode: 'open', path: '/projects/repo-worktrees/detached' });
+    expect(props.prepare).toHaveBeenCalledExactlyOnceWith({ mode: 'open', path: '/projects/repo-worktrees/detached' }, 'inspection');
     expect(props.openSession).toHaveBeenCalledExactlyOnceWith('/prepared');
 });
 
@@ -252,7 +253,7 @@ it('blocks repeated actions during preparation and retries only opening after a 
 });
 
 it('cancels repository inspection when the modal unmounts', () => {
-    const pending = Promise.withResolvers<WorktreeRepository>();
+    const pending = Promise.withResolvers<WorktreeInspection>();
     const inspect = vi.fn<WorktreeModalProps['inspect']>().mockReturnValue(pending.promise);
     const { unmount } = renderDialog({ inspect });
     expect(screen.getByText(ru.loading)).toBeTruthy();
@@ -299,7 +300,7 @@ it('requires an explicit linked checkout and submits its path and branch options
     fireEvent.click(button(ru.worktreeDelete));
     await waitFor(() => expect(onDeleted).toHaveBeenCalledExactlyOnceWith([], '/linked/feature'));
     expect(fetch.mock.calls[0]?.[1]?.body).toBe(JSON.stringify({
-        workspaceId: 'project', worktreePath: '/linked/feature', expectedBranch: 'feature', deleteBranch: true, mergeInto: 'busy'
+        workspaceId: 'project', targetToken: 'inspection', worktreePath: '/linked/feature', expectedBranch: 'feature', deleteBranch: true, mergeInto: 'busy'
     }));
 });
 
@@ -319,6 +320,6 @@ it('resets destructive options when the target changes and submits detached HEAD
     fireEvent.click(button(ru.worktreeDelete));
     await waitFor(() => expect(onDeleted).toHaveBeenCalledExactlyOnceWith([], '/linked/detached'));
     expect(fetch.mock.calls[0]?.[1]?.body).toBe(JSON.stringify({
-        workspaceId: 'project', worktreePath: '/linked/detached', expectedBranch: null, deleteBranch: false
+        workspaceId: 'project', targetToken: 'inspection', worktreePath: '/linked/detached', expectedBranch: null, deleteBranch: false
     }));
 });

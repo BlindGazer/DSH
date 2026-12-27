@@ -1,4 +1,5 @@
-import type { WorktreeDeletionWarning, WorktreeRepository, WorktreeSelection } from '../shared/models/Worktree.ts';
+import type { VscodeDiscovery } from '../shared/models/Vscode.ts';
+import type { WorktreeDeletionWarning, WorktreeInspection, WorktreeSelection } from '../shared/models/Worktree.ts';
 
 type Json = null | boolean | number | string | Json[] | JsonRecord;
 interface JsonRecord {
@@ -22,10 +23,11 @@ function parseCheckout(checkout: Json) {
     return { path: checkout.path, branch: checkout.branch };
 }
 
-function parseRepository(value: Json | undefined): WorktreeRepository {
+function parseRepository(value: Json | undefined): WorktreeInspection {
     if (isRecord(value)) {
         const { currentBranch, defaultBasePath, branches, occupiedBranches, checkouts, isLinkedWorktree } = value;
         if (
+            isText(value.targetToken) &&
             isBranch(currentBranch) &&
             isText(defaultBasePath) &&
             Array.isArray(branches) &&
@@ -35,6 +37,7 @@ function parseRepository(value: Json | undefined): WorktreeRepository {
             Array.isArray(checkouts)
         ) {
             return {
+                targetToken: value.targetToken,
                 currentBranch,
                 isLinkedWorktree: isLinkedWorktree === true,
                 defaultBasePath,
@@ -67,17 +70,18 @@ async function request(route: string, body: object, signal?: AbortSignal): Promi
     return result;
 }
 
-export async function inspectWorktrees(workspaceId: string, signal?: AbortSignal): Promise<WorktreeRepository> {
+export async function inspectWorktrees(workspaceId: string, signal?: AbortSignal): Promise<WorktreeInspection> {
     return parseRepository((await request('worktree/inspect', { workspaceId }, signal)).repository);
 }
 
-export async function prepareWorktree(workspaceId: string, selection: WorktreeSelection): Promise<string> {
-    const { path } = await request('worktree/prepare', { workspaceId, selection });
+export async function prepareWorktree(workspaceId: string, selection: WorktreeSelection, targetToken: string): Promise<string> {
+    const { path } = await request('worktree/prepare', { workspaceId, selection, targetToken });
     if (!isText(path)) throw new Error('Invalid worktree path');
     return path;
 }
 
 interface DeleteWorktreeRequest {
+    readonly targetToken: string;
     readonly worktreePath: string;
     readonly expectedBranch: string | null;
     readonly deleteBranch: boolean;
@@ -101,12 +105,12 @@ export async function deleteWorktree(workspaceId: string, input: DeleteWorktreeR
     return result.warnings;
 }
 
-export async function discoverVscode(workspaceId: string, signal?: AbortSignal): Promise<string[]> {
-    const { workspaceFiles } = await request('vscode/discover', { workspaceId }, signal);
-    if (!Array.isArray(workspaceFiles) || !workspaceFiles.every(isText)) throw new Error('Invalid workspace files');
-    return workspaceFiles;
+export async function discoverVscode(workspaceId: string, signal?: AbortSignal): Promise<VscodeDiscovery> {
+    const { workspaceFiles, targetToken } = await request('vscode/discover', { workspaceId }, signal);
+    if (!isText(targetToken) || !Array.isArray(workspaceFiles) || !workspaceFiles.every(isText)) throw new Error('Invalid workspace files');
+    return { workspaceFiles, targetToken };
 }
 
-export async function launchVscode(workspaceId: string, workspaceFile?: string): Promise<void> {
-    await request('vscode/launch', { workspaceId, workspaceFile });
+export async function launchVscode(workspaceId: string, targetToken: string, workspaceFile?: string): Promise<void> {
+    await request('vscode/launch', { workspaceId, targetToken, workspaceFile });
 }

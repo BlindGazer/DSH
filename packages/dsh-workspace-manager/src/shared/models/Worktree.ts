@@ -14,6 +14,10 @@ export interface WorktreeRepository {
     readonly deletableCheckouts?: readonly WorktreeCheckout[];
 }
 
+export interface WorktreeInspection extends WorktreeRepository {
+    readonly targetToken: string;
+}
+
 interface WorktreeDestination {
     readonly basePath: string;
     readonly folderName: string;
