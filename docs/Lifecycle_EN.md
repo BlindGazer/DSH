@@ -2,7 +2,7 @@
 
 [Русский](Lifecycle.md) | [Development](README_EN.md#development) | [Versions and notes](Versioning_EN.md)
 
-> **Status: approved, not yet implemented.** This guide describes the agreed design for two GitHub Actions workflows. The images are mockups, not run reports. Run numbers, timings and statuses are illustrative.
+> **Status: implemented on this branch.** Validation is local until the workflows reach `main` and are tested in GitHub Actions. The images are mockups, not run reports. Run numbers, timings and statuses are illustrative.
 
 ## Choose a branch
 

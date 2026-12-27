@@ -2,7 +2,7 @@
 
 [Русский](Versioning.md) | [Project lifecycle and GitHub Actions mockups](Lifecycle_EN.md)
 
-> The two-workflow design is approved but not yet implemented.
+> Both workflows are implemented on this branch. GitHub Actions validation after deployment to `main` is still pending.
 
 ## Prepare packages
 
@@ -15,6 +15,8 @@ In a clean checkout run `pnpm install --frozen-lockfile`, `pnpm version:sync --c
 Use a dedicated OpenSpec change and a separate pull request from current `main` for release automation. Do not mix automation changes with package changes. Under the approved rules, a `pipeline/*` branch cannot publish. For automation changes on `feature/*` or `bugfix/*`, apply `release:skip` from the start.
 
 [Project setup](../scripts/release-project/action.yml) and [packaging](../scripts/release-pack/action.yml) use trusted tools. Version calculation, packaging, archive verification and publication must use one revision of `main`. A base change requires fresh validation. Never run proposed code, including code from archives, with write access.
+
+On Linux with Docker, run `node scripts/release-project/isolation-test.ts` from the root of a trusted checkout. Check that the sample error command appears as plain text. This tests container restrictions, not the entire GitHub Actions workflow. If Docker is unavailable, do not run the proposed branch directly on the runner.
 
 Changes to `.github/workflows/` relative to `main` may require `Workflows: write` for publication. The built-in `GITHUB_TOKEN` cannot receive that permission. Do not add secrets or bypass protection. If the branch is behind, update it from `main`. Stop if `merge_group` is required: GitHub's merge queue is not supported.
 

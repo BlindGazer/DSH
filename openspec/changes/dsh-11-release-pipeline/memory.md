@@ -24,10 +24,11 @@
 
 - `[x] 3.4`: Two allowed paths, 10 and 8 jobs, one build per attempt, trusted packaging. YAML and 26 shell fragments checked. Local full-lock experiment: 414 entries, 261 Windows packages reused offline after policy-checked fetch. Keep policy checks in the network phase, compare lock bytes before frozen offline install. Linux Docker probe provided, not run. GET confirmed historical 1.1.2.
 
+- `[x] 4.1`: fix, check, build, 1588 tests in 141 files, verify, tree shaking, code sharing, version check, strict change, 12 specs and 62 links passed. Repacked and verified 7 stable and 7 preview archives in disposable copies. Product, versions, configs, migration and historical notes unchanged. Updated RU/EN status and Linux probe instructions.
+
 ## 4. Current State and Open Tasks
 - **Status:** in-progress
 - **Open Tasks:**
-  - `[ ] 4.1`: Local acceptance, packaging, docs, scope and strict validation.
   - `[ ] 4.2`: Independent final review and rechecks. Distinguish local from live evidence.
 
 ## 5. Next Step for Resuming Agent
