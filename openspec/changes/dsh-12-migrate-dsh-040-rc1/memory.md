@@ -1,23 +1,29 @@
 # Session Memory: dsh-12-migrate-dsh-040-rc1
 
 ## 1. Initial Command and Goal
-- **User Command:** Compare DSH 0.3.0-rc.5 with 0.4.0-rc.1, plan the plugin migration and review it independently.
-- **Goal:** Separate release-critical work from optional settings improvements. No implementation was requested.
+- **User Command:** /openspec-apply-change dsh-12-migrate-dsh-040-rc1 on feature/DSH-0.4.0 (PR #10).
+- **Goal:** Implement and independently verify sections 1-5 and 7 with a team. Defer U1/U2. Use isolated synthetic profiles only, never the working profile.
 
 ## 2. Clarifications and Decisions
-- **Decision:** A common 0.4.0-rc.1 floor is proposed, not approved. The old floor passes the loader but the old SDK range excludes 0.4.
-- **Q:** Rollout order? -> **A:** Merge dsh-11-release-pipeline separately with release:skip first. Then update PR #10 from main and verify the new preview before plugin work. Keep release tooling out of this change.
+- **Q:** Support floor? -> **A:** Owner approved >=0.4.0-rc.1 for all five plugins, not libraries. Keep older releases intact.
+- **Q:** Wait for DSH-11? -> **A:** No. Owner is handling DSH-11 separately and requested parallel implementation. Leave 1.0 open until the real preview passes. No change to release tooling here.
 - **Q:** Source version ownership? -> **A:** Use origin/main when merging main and as the last task of a package release, not GitHub Releases. Do not bump a correct number again. Later edits belong to the owner.
 - **Decision:** Preserve workspace identity, restrictions and retry ordering. Defer U1/U2. See the companion review for evidence.
 - **Q:** Where should folder permissions live? -> **A:** Option B, mandatory M2. Replace the plugin Edit action with Access permissions immediately after native workspace.edit. DSH owns the folder list; this dialog only changes readOnly. No per-folder settings page or second editor. Keep global settings, old metadata, agent tools, Git worktrees and VS Code fixes.
+- **Decision:** No release automation edits here. Confirm integration of origin/main and the support floor separately. Commit each verified task locally with its checklist and memory update. Ask before push, merge or publication.
 
 ## 3. Progress and Completed Tasks
-- Planning artifacts and independent review produced against cf3f40f. No implementation tasks completed or commits made.
+- `[x] 1.1`: Updated five manifests and RU/EN instructions. Seven product checks passed. Desktop app-boot 0.4.0-rc.1 evaluatePluginCompatibility with no exemptions rejected each plugin at 0.3.0-rc.5 and 0.4.0-alpha.3, accepted at 0.4.0-rc.1; neither library declares engines.dsh. Release fixtures remain with DSH-11; recheck its product data on integration.
+- Planning review used cf3f40f. On 2026-12-27 checked the project rules, apply context, DSH-13 protocol and installed Desktop 0.4.0-rc.1 guides. Both changes pass strict OpenSpec 2.4.2 validation. No implementation item completed.
+- 1.0 blocked: origin/main abcb3cf (PR #9, feature/dsh-11-release-automation, no release:skip event) is already the parent of PR #10 at 521cf00. The required dsh-11-release-pipeline plan is in #10, not implemented in main. Its archive policy still requires >=0.3.0-rc.5. Latest stable 1.1.2; root and all seven packages already 1.1.3 in #10.
+- GitHub runs 52024722416 and 52024938181 succeeded on the old workflow. The preview for 521cf00 is 1.1.3-pr.10.8.1 under pr-10, not 1.1.3-dsh-0.4.0 under dsh-0.4.0. This does not verify the requested migration.
+- Independent preflight only (2026-12-27): skeptic found no release from #9 but runs 51668510675 and 51675128630 failed, not a proven skip. Quality checked HTTP HEAD: 7/7 old URLs returned 200, 7/7 expected URLs returned 404. Rules found read-only PR builds but legacy stable ledger writes and skip treated as patch for previews. Keep pr-10 until the replacement is verified. No candidate review yet.
 
 ## 4. Current State and Open Tasks
-- **Status:** planning
+- **Status:** in-progress
 - **Open Tasks:**
-  - `[ ] 1.0-1.2`: verify the prerequisite and PR #10 preview, package manifests, compatibility data, SDK and lockfile.
+  - `[ ] 1.0`: integrate separate DSH-11 after approval and verify the PR #10 preview.
+  - `[ ] 1.2`: SDK, Cordis, Schemastery and lockfile.
   - `[ ] 2.1-2.5`: workspace registry, identity, storage, permissions, Git and VS Code.
   - `[ ] 2.6-2.7`: replace workspaceMenuAdapter and editor UI, remove settings editor links, verify native folders and host write protection.
   - `[ ] 3.1-3.2`: Router request finish and Workspace LLM augmentation.
@@ -27,4 +33,4 @@
   - `[ ] 7.1`: update all package versions from origin/main last, even if UI work is deferred.
 
 ## 5. Next Step for Resuming Agent
-- Wait for dsh-11-release-pipeline to land with release:skip and for approval of migration and support floor. Before implementation run `openspec instructions apply --change dsh-12-migrate-dsh-040-rc1 --json` and read all context files. Use isolated synthetic profiles only.
+- Work on 1.1 onward in parallel. Once DSH-11 lands with release:skip, verify no publication, obtain approval to integrate origin/main, reconcile product compatibility data and repeat 1.0 on the updated PR before acceptance.
