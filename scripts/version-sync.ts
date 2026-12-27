@@ -1,6 +1,6 @@
 import { lstatSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { nextVersion, previewPattern, stableVersion } from './release-version.ts';
+import { previewPattern, stableVersion } from './release-version.ts';
 
 interface Manifest {
     readonly path: string;
@@ -88,28 +88,28 @@ export function checkVersions(root: string, preview?: string) {
 }
 
 export function syncVersions(root: string, args: readonly string[]): void {
-    const [mode, target] = args;
+    const [mode = '--check', target] = args;
     if (mode === '--preview') {
         if (args.length !== 2 || !target || !previewPattern.test(target)) {
             throw new Error('Expected --preview VERSION (x.y.z-branch)');
         }
     } else if (mode === '--stable') {
         if (args.length !== 2 || !target || !stableVersion.test(target)) throw new Error('Expected --stable VERSION (x.y.z)');
-    } else if (args.length > 1 || (mode !== undefined && mode !== '--sync-only' && mode !== '--check')) {
+    } else if (args.length > 1 || (mode !== '--sync-only' && mode !== '--check')) {
         throw new Error('Usage: pnpm version:sync [--sync-only | --check | --preview VERSION | --stable VERSION]');
     }
 
     // Предварительная сборка не должна скрывать рассинхронизацию исходных стабильных версий.
     const { rootManifest, packages } = readVersions(root);
-    if (mode === '--check' || target !== undefined) checkManifests(rootManifest, packages);
-    else checkBase(rootManifest, packages);
-    if (mode === '--check') {
+    if (mode === '--sync-only') checkBase(rootManifest, packages);
+    else checkManifests(rootManifest, packages);
+    if (target && target.split('-')[0] !== rootManifest.version) throw new Error('Release version must match the source version');
+    if (mode === '--check' || mode === '--stable') {
         console.log(`All ${packages.length} package versions match ${rootManifest.version}.`);
         return;
     }
 
-    const version = target ?? (mode === '--sync-only' ? rootManifest.version : nextVersion(rootManifest.version, 'patch'));
-    if (!version) throw new Error('Missing package version');
+    const version = target ?? rootManifest.version;
     const mismatches = packages.filter(manifest => manifest.version !== version);
     const updates = (mode === '--sync-only' ? mismatches : [rootManifest, ...mismatches]).map(manifest => ({
         path: join(root, manifest.path),

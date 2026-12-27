@@ -16,11 +16,11 @@
 
 ## 3. Progress and Completed Tasks
 - `[x] 1.1`: Four independent reviewers rechecked corrections: permitted paths (policy 40406), cancellation, attempt identity, isolation checks, note matrix, stable boundaries, drafts and branch reuse. Strict validation, all 12 specs, 15 guide tests, 62 links and both mockups passed. No Docker or WSL distribution here.
+- `[x] 2.1`: Source version and branch policy, skip label only, explicit sync, read-only default, warning versus invalid version, agent rules. 100 targeted tests passed. Root and all 7 packages unchanged at 1.1.2. Workflow consumers switch in section 3; do not deploy individual stages.
 
 ## 4. Current State and Open Tasks
 - **Status:** in-progress
 - **Open Tasks:**
-  - `[ ] 2.1`: Replace label-driven selection in scripts/release-version.ts and related callers; align agent instructions.
   - `[ ] 2.2`: Split current notes and cumulative stable ranges, verify version-only diffs.
   - `[ ] 3.1`: Stable queue, version decision and confirmation in scripts/stable*.
   - `[ ] 3.2`: Recover preview writes and defer cleanup. An observed empty owned draft had a matching annotated tag and exact note text. Original failure predicate not established. Do not modify live releases.
@@ -30,4 +30,4 @@
   - `[ ] 4.2`: Independent final review and rechecks. Distinguish local from live evidence.
 
 ## 5. Next Step for Resuming Agent
-- Implement 2.1 in local pipeline/dsh-11 based on 108d467. Use local stage commits per project rules; no push, remote changes or merge without separate permission.
+- Verify 2.2 and integrate section 3 in local pipeline/dsh-11 based on 108d467. Use local stage commits per project rules; no push, remote changes or merge without separate permission.
