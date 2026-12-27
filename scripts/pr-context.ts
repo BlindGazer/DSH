@@ -82,8 +82,8 @@ function decision(ctx: Context, pr: Pull, project: boolean) {
     return { head, tools, attempt, project, internal, skip, publish: canPublish(ref, internal, project, pr.labels) };
 }
 
-export async function readChecked(ctx: Context, project: boolean) {
-    const { pr } = await currentPull(ctx.api, ctx.expected);
+export async function readChecked(ctx: Context, project: boolean, stage: 'description' | 'version' | 'publish' | 'cleanup') {
+    const { pr } = await currentPull(ctx.api, ctx.expected, stage);
     const data = decision(ctx, pr, project);
     const { HEAD_SHA, TOOLS, ATTEMPT, PROJECT, INTERNAL, SKIP, PUBLISH } = ctx.env;
     if (
@@ -170,12 +170,12 @@ export async function planPreview(ctx: Context, stage: 'version' | 'publish' = '
     const { api, expected, cwd } = ctx;
     const { head, tools, ref } = expected;
     const { project } = changes(ctx);
-    const live = await readChecked(ctx, project);
+    const live = await readChecked(ctx, project, stage);
     if (!decision(ctx, live, project).publish) throw new Error('Предварительный выпуск не разрешён');
     checkWorkflowAccess(tools, head, cwd);
     const { confirmedStable } = await import('./stable-release.ts');
     const stable = await confirmedStable(api, tools, cwd);
-    const { pr, merge, notes } = await mergedNotes(ctx, () => readChecked(ctx, project), stable.sha);
+    const { pr, merge, notes } = await mergedNotes(ctx, () => readChecked(ctx, project, stage), stable.sha);
     const source = sourceVersion(head, cwd);
     if (sourceVersion(merge, cwd) !== source) throw new Error('Версия ветки не совпадает с результатом пробного слияния');
     const version = previewVersion(source, pr.labels, ref);
@@ -188,7 +188,7 @@ export async function cleanup(ctx: Context) {
     if (ctx.expected.source !== ctx.api.repository) throw new Error('Сторонняя копия не может выполнять очистку');
     const { project } = changes(ctx);
     const guard = async () => {
-        await readChecked(ctx, project);
+        await readChecked(ctx, project, 'cleanup');
     };
     const { sweep } = await import('./pr-cleanup.ts');
     await sweep(ctx.api, guard);

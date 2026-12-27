@@ -19,7 +19,7 @@ export async function publish(ctx: Context) {
     const guard = async () => {
         if ((await latestStable(api)) !== stable || !(await verifyTarget(api, stable, stableSha)))
             throw new Error('Изменился последний стабильный выпуск или его тег');
-        const pr = await readChecked(ctx, true);
+        const pr = await readChecked(ctx, true, 'publish');
         if (pr.merge_commit_sha !== merge || pr.mergeable !== true) throw new Error('Изменилось пробное слияние. Повторите все задания');
     };
     await putPreview(api, expected.number, expected.head, version, notes, files, guard, previewTag(expected.ref));
