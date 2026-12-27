@@ -2,7 +2,8 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { updateNotesBlock } from './pr-notes-block.ts';
-import { MergeParentsChanged, releaseNotes } from './release-notes.ts';
+import { MergeParentsChanged, notesPrefix, releaseNotes } from './release-notes.ts';
+import { report } from './release-summary.ts';
 import { type Label, releaseType } from './release-version.ts';
 
 export interface Pull {
@@ -23,16 +24,17 @@ interface DescriptionIO {
     write(body: string): Promise<void>;
 }
 
+function skipReason(pr: Pull, repository: string, number: number, head: string): string | undefined {
+    if (pr.number !== number) return 'номер PR не совпадает с событием';
+    if (pr.state !== 'open') return 'PR не открыт';
+    if (pr.base.ref !== 'main') return 'целевая ветка не main';
+    if (pr.base.repo.full_name !== repository || pr.head.repo?.full_name !== repository) return 'не подтверждён внутренний PR';
+    if (pr.head.sha !== head || !/^[a-f0-9]{40}$/.test(head)) return 'не подтверждён исходный коммит PR';
+    return undefined;
+}
+
 export function internalPull(pr: Pull, repository: string, number: number, head: string): boolean {
-    return (
-        pr.number === number &&
-        pr.state === 'open' &&
-        pr.base.ref === 'main' &&
-        pr.base.repo.full_name === repository &&
-        pr.head.repo?.full_name === repository &&
-        pr.head.sha === head &&
-        /^[a-f0-9]{40}$/.test(head)
-    );
+    return skipReason(pr, repository, number, head) === undefined;
 }
 
 export function labelSnapshot(pr: Pull): string {
@@ -42,20 +44,19 @@ export function labelSnapshot(pr: Pull): string {
 export async function syncDescription(repository: string, number: number, head: string, io: DescriptionIO): Promise<void> {
     for (let attempt = 0; attempt < 3; attempt++) {
         const pr = await io.read();
-        if (!internalPull(pr, repository, number, head)) return;
+        const reason = skipReason(pr, repository, number, head);
+        if (reason) return report(`Описание не изменено: ${reason}.`);
         const skip = releaseType(pr.labels) === 'skip';
         const notes = await io.render(pr, skip);
         if (notes === undefined) {
             if (attempt < 2) await delay(1000);
             continue;
         }
-        if (!(await io.current())) {
-            console.log('Попытка проверки PR устарела, описание не изменено');
-            return;
-        }
+        if (!(await io.current())) return report('Описание не изменено: запуск устарел или не соответствует этому PR.');
         // После последнего GET не выполняем других запросов до PATCH: условная запись не поддерживается.
         const latest = await io.read();
-        if (!internalPull(latest, repository, number, head)) return;
+        const changed = skipReason(latest, repository, number, head);
+        if (changed) return report(`Описание не изменено: ${changed}.`);
         if (
             pr.base.sha !== latest.base.sha ||
             pr.merge_commit_sha !== latest.merge_commit_sha ||
@@ -63,9 +64,15 @@ export async function syncDescription(repository: string, number: number, head: 
         )
             continue;
         if (latest.body !== null && typeof latest.body !== 'string') throw new Error('Не получен текст описания PR');
-        const body = updateNotesBlock(latest.body ?? '', notes);
-        if (body !== (latest.body ?? '')) await io.write(body);
-        return;
+        const previous = latest.body ?? '';
+        const body = updateNotesBlock(previous, notes);
+        if (body === previous)
+            return report(
+                notes ? 'Описание не изменено: заметки уже актуальны.' : 'Описание не изменено: нет новых заметок и блока для удаления.'
+            );
+        await io.write(body);
+        if (!notes) return report('Из описания удалён блок заметок: при `release:skip` нет новых заметок.');
+        return report(previous.includes(notesPrefix) ? 'В описании обновлён блок заметок.' : 'В конец описания добавлен блок заметок.');
     }
     throw new Error('Не удалось согласовать базу, слияние и метки PR за три попытки. Повторите проверку');
 }
@@ -165,7 +172,13 @@ export async function describePull(env: NodeJS.ProcessEnv, cwd = process.cwd()):
     const event: { number: number; pull_request: Pull } = JSON.parse(readFileSync(path, 'utf8'));
     const number = event.number;
     const head = event.pull_request.head.sha;
-    if (!Number.isSafeInteger(number) || number < 1 || !internalPull(event.pull_request, repository, number, head)) return;
+    if (!Number.isSafeInteger(number) || number < 1) return report('Описание не изменено: неверный номер PR.');
+    const reason = skipReason(event.pull_request, repository, number, head);
+    if (reason) return report(`Описание не изменено: ${reason}.`);
+    report(
+        `В описании PR #${number} сверяем блок заметок из \`docs/changes/\` при открытии, повторном открытии, правке PR, изменении коммитов или меток. ` +
+            'Сборку не ждём. Перед записью перечитываем описание и сохраняем ручной текст вне блока. Дождитесь завершения задания перед ручной правкой.'
+    );
     const id = Number(env.GITHUB_RUN_ID);
     const attempt = Number(env.GITHUB_RUN_ATTEMPT);
     async function api<T>(resource: string, body?: string): Promise<T> {
@@ -232,4 +245,11 @@ export async function describePull(env: NodeJS.ProcessEnv, cwd = process.cwd()):
     });
 }
 
-if (import.meta.main) await describePull(process.env);
+if (import.meta.main) {
+    try {
+        await describePull(process.env);
+    } catch (error) {
+        report('Не удалось подтвердить обновление описания. Проверьте ошибку шага и текущее описание PR перед повтором.');
+        throw error;
+    }
+}

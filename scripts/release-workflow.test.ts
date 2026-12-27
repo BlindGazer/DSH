@@ -1,16 +1,24 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { parse } from 'yaml';
+import { verifiedJobs } from './preview-run.ts';
 import { getReleaseViolation } from './release-content-policy.ts';
+import { checkOutput } from './release-project/check-output.ts';
+import { labelDigest } from './release-version.ts';
+import { createTemporary } from './temporary.ts';
 
 interface Step {
     id?: string;
     name: string;
     uses?: string;
     run?: string;
+    shell?: string;
     with?: Record<string, string>;
     env?: Record<string, string>;
     if?: string;
+    'working-directory'?: string;
     'continue-on-error'?: boolean | string;
 }
 
@@ -25,7 +33,7 @@ interface Job extends Step {
 interface Workflow<Key extends string> {
     name: string;
     'run-name'?: string;
-    on: { pull_request?: { types: string[]; branches: string[] }; workflow_call?: { outputs: { artifact: { value: string } } } };
+    on: { pull_request?: { types: string[]; branches: string[] } };
     permissions: Record<string, string>;
     jobs: Record<Key, Job>;
 }
@@ -34,31 +42,17 @@ function config<T>(path: string): T {
     return parse(readFileSync(new URL(`../.github/${path}`, import.meta.url), 'utf8'));
 }
 
-const pr = () => config<Workflow<'metadata' | 'verify' | 'description'>>('workflows/pr-validation.yml');
-const packages = () => config<Workflow<'analysis' | 'build' | 'pack'>>('workflows/build-packages.yml');
+const shared = ['analysis', 'build', 'tests', 'packages', 'pack'] as const;
+type Shared = (typeof shared)[number];
+const pr = () => config<Workflow<'metadata' | Shared | 'description'>>('workflows/pr-validation.yml');
+const stable = () => config<Workflow<'plan' | Shared | 'publish' | 'cleanup'>>('workflows/release.yml');
+const composite = (stage: 'project' | 'pack') =>
+    config<{ runs: { using: string; steps: Step[] } }>(`../scripts/release-${stage}/action.yml`).runs;
 const head = `\${{github.event.pull_request.head.sha}}`;
 const merge = `\${{github.sha}}`;
 const compact = (value?: string) => value?.replaceAll(/\$\{\{\s*(.*?)\s*\}\}/g, `\${{$1}}`);
 const needs = (job: Job) => [job.needs ?? []].flat().toSorted();
 const command = (step: Step) => step.run?.trim().replaceAll(/\s+/g, ' ') ?? step.uses?.split('@')[0];
-
-function operations(job: Job) {
-    const commands = job.steps.map(command);
-    const install = 'pnpm install --frozen-lockfile';
-    expect(commands.slice(0, 4)).toEqual([
-        'actions/checkout',
-        'actions/setup-node',
-        'git merge-base --is-ancestor "$PARENT" HEAD git checkout --detach "$PARENT" node scripts/release-snapshot.ts "$PARENT" "$VERSION" "$SNAPSHOT"',
-        'pnpm/action-setup'
-    ]);
-    expect(job.steps[2]?.env).toEqual({
-        PARENT: `\${{ inputs.sha }}`,
-        VERSION: `\${{ inputs.version }}`,
-        SNAPSHOT: `\${{ inputs.snapshot }}`
-    });
-    expect(commands.filter(name => name === install)).toHaveLength(1);
-    return commands.slice(commands.indexOf(install) + 1);
-}
 
 function action(steps: Step[], name: string) {
     const matches = steps.filter(step => command(step) === name);
@@ -67,6 +61,34 @@ function action(steps: Step[], name: string) {
 }
 
 describe('Проверка PR и сборка пакетов', () => {
+    test('при расхождении инструментов берёт только данные из коммита PR', () => {
+        using dir = createTemporary('tests');
+        const cwd = dir.path;
+        const git = (...args: string[]) =>
+            execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', ...args], {
+                cwd,
+                encoding: 'utf8'
+            }).trim();
+        git('init', '--template=', '-q', '-b', 'main');
+        mkdirSync(join(cwd, 'scripts'));
+        mkdirSync(join(cwd, 'packages'));
+        for (const branch of ['main', 'topic']) {
+            if (branch === 'topic') git('switch', '-qc', branch);
+            writeFileSync(join(cwd, 'scripts/pack-release.ts'), branch === 'main' ? `console.log('main')` : `throw Error('PR')`);
+            writeFileSync(join(cwd, 'package.json'), JSON.stringify({ name: branch, type: 'module' }));
+            writeFileSync(join(cwd, 'packages/input'), branch);
+            git('add', '-A');
+            git('commit', '-qm', branch);
+        }
+        git('switch', '-q', 'main');
+        const restore = composite('pack')
+            .steps.flatMap(step => step.run?.split('\n') ?? [])
+            .find(line => line.startsWith('git restore'));
+        if (!restore) throw new Error('Нет команды получения пакетов');
+        git(...restore.replace('"$SOURCE"', git('rev-parse', 'topic')).split(' ').slice(1));
+        expect(readFileSync(join(cwd, 'packages/input'), 'utf8')).toBe('topic');
+        expect(execFileSync(process.execPath, ['scripts/pack-release.ts'], { cwd, encoding: 'utf8' }).trim()).toBe('main');
+    });
     test('не запускает прежнюю публикацию при прямом push', () => {
         for (const file of readdirSync(new URL('../.github/workflows/', import.meta.url)).filter(name => /\.ya?ml$/.test(name))) {
             const { on } = config<{ on: string | string[] | Record<string, object> }>(`workflows/${file}`);
@@ -81,13 +103,30 @@ describe('Проверка PR и сборка пакетов', () => {
         expect(on.pull_request?.types).toEqual(
             expect.arrayContaining(['opened', 'reopened', 'synchronize', 'edited', 'labeled', 'unlabeled'])
         );
-        const { metadata, verify } = jobs;
+        const { metadata, analysis, build, pack } = jobs;
         expect(metadata.if).toBe("github.event_name == 'pull_request'");
-        expect(verify.if).toBe(metadata.if);
+        for (const job of [analysis, build]) {
+            expect(job.if?.trim()).toBe("!cancelled() && github.event_name == 'pull_request' && needs.metadata.outputs.project != 'false'");
+            expect(needs(job)).toEqual(['metadata']);
+        }
+        expect(metadata.outputs?.project).toBe(`\${{ steps.changes.outputs.project }}`);
+        const selection = metadata.steps.find(step => step.id === 'changes')?.run;
+        expect(selection).toContain('node scripts/pr-changes.ts');
+        expect(selection).toContain('git diff --quiet --no-renames --ignore-submodules=none "$BASE_SHA...$HEAD_SHA"');
+        expect(selection).not.toContain(':(exclude)packages');
+        expect(metadata.steps.find(step => step.env?.TOOLING)?.run).toContain(
+            '"$TOOLING" != false && ( "$RELEASE_TYPE" != skip || "$PROJECT" != false )'
+        );
+        expect(metadata.steps.map(command).join(' ')).not.toContain('pnpm');
+        expect(metadata.steps.find(step => step.id === 'previous')?.if).toBe(
+            "steps.changes.outputs.project == 'true' && steps.release.outputs.type != 'skip'"
+        );
+        expect(pack.if).toBe("needs.metadata.outputs.publish == 'true'");
+        expect(metadata.steps.at(-1)?.run).toContain('GITHUB_STEP_SUMMARY');
         const checkout = action(metadata.steps, 'actions/checkout');
         expect(compact(checkout?.ref)).toBe(merge);
         const depth = Number(checkout?.['fetch-depth']);
-        expect(depth === 0 || depth >= 2).toBe(true);
+        expect(depth).toBe(0);
         const checks = metadata.steps.flatMap(step => {
             const env: Record<string, string> = { GITHUB_SHA: merge, ...metadata.env, ...step.env };
             return (step.run ?? '').split('\n').map(line =>
@@ -101,119 +140,186 @@ describe('Проверка PR и сборка пакетов', () => {
         expect(metadata.steps.find(step => step.id === 'release')?.run).toBe('node scripts/release-version.ts');
         expect(checks.join('\n')).not.toContain('check-stable');
         const versions = 'node scripts/version-sync.ts --check';
-        const checkoutHead = checks.indexOf(`git checkout --detach ${head}`);
-        expect(checks.indexOf(versions)).toBeGreaterThanOrEqual(0);
-        expect(checkoutHead).toBeGreaterThan(checks.indexOf(versions));
-        expect(checks.lastIndexOf(versions)).toBeGreaterThan(checkoutHead);
         const base = `\${{github.event.pull_request.base.sha}}`;
+        const checkoutBase = checks.indexOf(`git checkout --detach ${base}`);
+        expect(checkoutBase).toBeGreaterThanOrEqual(0);
+        expect(checks.indexOf('node scripts/pr-changes.ts')).toBeGreaterThan(checkoutBase);
+        expect(checks.indexOf('node scripts/release-version.ts')).toBeGreaterThan(checkoutBase);
+        expect(checks.indexOf(versions)).toBeGreaterThan(checks.indexOf(`for sha in ${merge} ${head}; do`));
         const type = `\${{steps.release.outputs.type}}`;
         const notes = checks.indexOf(`node scripts/release-notes.ts ${base} ${merge} ${head} ${type}`);
         expect(notes).toBeGreaterThan(checks.indexOf('node scripts/release-version.ts'));
-        expect(notes).toBeLessThan(checkoutHead);
-        expect(needs(verify)).toEqual(['metadata']);
-        expect(verify.uses).toBe('./.github/workflows/build-packages.yml');
-        expect(compact(verify.with?.sha)).toBe(head);
+        expect(notes).toBeLessThan(checks.indexOf(versions));
+        expect(compact(pack.steps.at(-1)?.with?.sha)).toBe(head);
+        expect(compact(pack.steps[1]?.env?.TOOLS)).toBe(base);
     });
 
-    test('собирает только переданный коммит без прав записи', () => {
-        const workflow = packages();
-        expect(Object.keys(workflow.on)).toEqual(['workflow_call']);
-        expect(workflow.on.workflow_call).toMatchObject({ inputs: { sha: { required: true, type: 'string' } } });
-        for (const source of [pr(), workflow]) {
-            expect(source.permissions).toEqual({ contents: 'read' });
-            for (const [id, job] of Object.entries<Job>(source.jobs)) {
-                if (id !== 'description') expect(job.permissions ?? source.permissions).toEqual({ contents: 'read' });
-            }
+    test('при ошибке проверки изменений выполняется только итог, разрешение на упаковку не выдаётся', () => {
+        const {
+            permissions,
+            jobs: { metadata, pack }
+        } = pr();
+        expect(permissions).toEqual({ contents: 'read' });
+        expect(metadata.permissions ?? permissions).toEqual({ contents: 'read' });
+        for (const stage of [metadata, ...metadata.steps]) expect(stage['continue-on-error']).toBeUndefined();
+        for (const step of metadata.steps.slice(0, -1)) {
+            if (step.if) expect(step.if).toMatch(/^steps.changes.outputs.project == 'true'( && steps.release.outputs.type != 'skip')?$/);
         }
-        for (const job of [workflow.jobs.analysis, workflow.jobs.build]) {
-            expect(action(job.steps, 'actions/checkout')).toMatchObject({
-                ref: `\${{ inputs.snapshot && 'main' || inputs.sha }}`,
-                'fetch-depth': `\${{ inputs.snapshot && '0' || '1' }}`
-            });
-        }
-        const pack = workflow.jobs.pack.steps;
-        expect(action(pack, 'actions/checkout')).toMatchObject({
-            ref: `\${{ inputs.snapshot && 'main' || github.sha }}`,
-            'fetch-depth': `\${{ inputs.snapshot && '0' || '2' }}`
+        expect(metadata.steps.at(-1)?.if).toBe('always()');
+        expect(metadata.steps.at(-1)?.run).not.toContain('GITHUB_OUTPUT');
+        expect(metadata.steps.at(-1)?.run).toContain('Тесты и проверка пакетов ждут успешной сборки');
+        expect(metadata.outputs?.publish).toBe(`\${{ steps.previous.outputs.publish }}`);
+        // Без функции проверки статуса GitHub требует успеха всех зависимостей.
+        expect(pack.if).not.toMatch(/(?:always|cancelled|failure)\(/i);
+        expect(needs(pack)).toContain('metadata');
+    });
+
+    test('локальные действия берутся отдельно от исходников старой ветки', () => {
+        const project = composite('project').steps;
+        expect(project[0]?.run).toContain('git -C tools rev-parse HEAD');
+        expect(action(project, 'actions/checkout')).toEqual({
+            path: 'project',
+            ref: `\${{ github.event_name == 'pull_request' && inputs.sha || 'main' }}`,
+            'fetch-depth': `\${{ github.event_name == 'pull_request' && '1' || '0' }}`,
+            'persist-credentials': false
         });
-        const select = pack.findIndex(step => step.run?.includes('git checkout --detach "$HEAD_SHA"'));
-        expect(select).toBeGreaterThan(0);
-        expect(select).toBeLessThan(pack.findIndex(step => step.run === 'pnpm install --frozen-lockfile'));
-        expect(pack[select]?.env).toEqual({ HEAD_SHA: `\${{ inputs.sha }}` });
-        expect(pack[select]?.run).toContain('git checkout --detach "$HEAD_SHA"');
-        expect(pack[select]?.run).toContain(
-            'git restore --source="$GITHUB_SHA" -- scripts/prepare-preview.ts scripts/pack-release.ts scripts/version-sync.ts scripts/release-version.ts'
+        expect(project.map(command)[2]).toBe(
+            'test "$(git rev-parse HEAD)" = "$TOOLS" git merge-base --is-ancestor "$SOURCE" HEAD git checkout --detach "$SOURCE"'
         );
-    });
-
-    test('подготовка не требует наличия новых локальных действий в старой ветке PR', () => {
-        for (const { steps } of Object.values(packages().jobs)) {
-            expect(steps.some(step => step.uses?.startsWith('./'))).toBe(false);
-            expect(action(steps, 'actions/checkout')?.['persist-credentials']).toBe(false);
+        expect(project[2]?.if).toBe("github.event_name != 'pull_request'");
+        expect(project[3]?.run).toContain('test -n "$ARTIFACT"');
+        expect(project[3]?.run).toContain('git -C project rev-parse HEAD');
+        expect(project.at(-1)?.if).toBe("inputs.artifact != 'none'");
+        expect(project[2]?.env).toEqual({ SOURCE: `\${{ inputs.sha }}`, TOOLS: `\${{ inputs.tools }}` });
+        expect(project.filter(step => step.run?.includes('pnpm install --frozen-lockfile'))).toHaveLength(1);
+        expect(project.find(step => step.run?.includes('pnpm install --frozen-lockfile'))?.['working-directory']).toBe('project');
+        expect(project[2]?.['working-directory']).toBe('project');
+        expect(action(project, 'pnpm/action-setup')?.package_json_file).toBe('project/package.json');
+        for (const stage of ['project', 'pack'] as const) {
+            const { using, steps } = composite(stage);
+            expect(using).toBe('composite');
             expect(action(steps, 'actions/setup-node')?.['node-version']).toBe('26.x');
             expect(action(steps, 'pnpm/action-setup')?.version).toBe('latest-12');
+            for (const step of steps) {
+                expect(step['continue-on-error']).toBeUndefined();
+                expect(step.name).toMatch(/[а-яё]/i);
+                if (step.run) expect(step.shell).toBe('bash');
+                if (step.uses) expect(step.uses).toMatch(/@[0-9a-f]{40}$/);
+            }
         }
     });
 
-    test('анализ и сборка независимы, упаковка требует успеха обеих ветвей', () => {
-        const { analysis, build, pack } = packages().jobs;
-        expect(needs(analysis)).toEqual([]);
-        expect(needs(build)).toEqual([]);
-        expect(needs(pack)).toEqual(['analysis', 'build']);
-        expect(operations(analysis).toSorted()).toEqual([
+    test.each(['metadata', 'plan'])('отдельные статусы и одна сборка для тестов, проверки и упаковки: %s', parent => {
+        const fromPR = parent === 'metadata';
+        const flow = fromPR ? pr() : stable();
+        const { analysis, build, tests, packages, pack } = flow.jobs;
+        expect(shared.map(key => flow.jobs[key].name)).toEqual(['Статические проверки', 'Сборка', 'Тесты', 'Проверка пакетов', 'Упаковка']);
+        const source = fromPR ? head : `\${{needs.plan.outputs.sha}}`;
+        const tools = fromPR ? `\${{github.event.pull_request.base.sha}}` : `\${{needs.plan.outputs.tools}}`;
+        for (const key of shared) {
+            const job = flow.jobs[key];
+            expect(job.uses).toBeUndefined();
+            expect(job.permissions ?? flow.permissions).toEqual({ contents: 'read' });
+            expect(job['continue-on-error']).toBeUndefined();
+            const checkout = action(job.steps, 'actions/checkout');
+            expect(checkout?.['persist-credentials']).toBe(false);
+            for (const step of job.steps) {
+                expect(step['continue-on-error']).toBeUndefined();
+                if (step.if) {
+                    expect(step.run).toContain('GITHUB_STEP_SUMMARY');
+                    expect(step.if).toBe('always()');
+                }
+                if (step.run && !step.if && key !== 'pack') expect(step['working-directory']).toBe('project');
+            }
+            if (key === 'pack') continue;
+            expect(compact(checkout?.ref)).toBe(fromPR ? tools : 'main');
+            expect(checkout).toMatchObject({ path: 'tools', 'sparse-checkout': 'scripts/release-project' });
+            expect(job.steps[1]?.uses).toBe('./tools/scripts/release-project');
+            expect(compact(job.steps[1]?.with?.sha)).toBe(source);
+            expect(compact(job.steps[1]?.with?.tools)).toBe(tools);
+            if (key === 'tests' || key === 'packages') {
+                expect(needs(job)).toEqual(fromPR ? ['build'] : ['build', 'plan']);
+                expect(job.if).toBe(fromPR ? "!cancelled() && needs.build.result == 'success'" : undefined);
+                expect(compact(job.steps[1]?.with?.artifact)).toBe(`\${{needs.build.outputs.artifact}}`);
+            } else {
+                expect(needs(job)).toEqual([parent]);
+                if (!fromPR) expect(job.if).toBe("needs.plan.outputs.published == 'false'");
+            }
+        }
+        expect(needs(pack)).toEqual([parent, 'analysis', 'build', 'tests', 'packages'].toSorted());
+        expect(action(pack.steps, 'actions/checkout')).toMatchObject({ ref: 'main', 'fetch-depth': 0 });
+        expect(compact(pack.steps[1]?.env?.TOOLS)).toBe(tools);
+        expect(pack.steps[1]?.run).toBe('test "$(git rev-parse HEAD)" = "$TOOLS"');
+        expect(pack.steps[2]?.uses).toBe('./scripts/release-pack');
+        expect(compact(pack.steps[2]?.with?.sha)).toBe(source);
+        expect(compact(pack.steps[2]?.with?.artifact)).toBe(`\${{needs.build.outputs.artifact}}`);
+        expect(analysis.steps.slice(2, -1).map(command)).toEqual([
             'node scripts/check.ts --source-only',
-            'pnpm lint',
             'pnpm typecheck',
+            'pnpm lint',
             'pnpm verify:code-sharing'
         ]);
-        expect(operations(build)).toEqual([
-            'node scripts/version-sync.ts --check',
+        expect(build.steps.slice(2).map(command)).toEqual([
+            ...(fromPR ? [] : ['node scripts/version-sync.ts --check']),
             'pnpm build',
-            'pnpm test',
-            'pnpm -r run verify',
-            'pnpm verify:tree-shaking',
-            'node scripts/verify-release-content.ts',
+            'node ../tools/scripts/release-project/check-output.ts',
             'actions/upload-artifact'
         ]);
+        expect(tests.steps.slice(2).map(command)).toEqual(['pnpm test']);
+        expect(packages.steps.slice(2, -1).map(command)).toEqual([
+            'pnpm -r run verify',
+            'pnpm verify:tree-shaking',
+            'node scripts/verify-release-content.ts'
+        ]);
+        for (const job of [analysis, packages]) expect(job.steps.at(-1)?.run).toContain('job.status');
+        const upload = action(build.steps, 'actions/upload-artifact');
+        expect(upload).toEqual({
+            path: 'project/packages/*/lib/**',
+            name: `lib-\${{ github.run_id }}-\${{ github.run_attempt }}`,
+            'include-hidden-files': true,
+            'if-no-files-found': 'error'
+        });
+        expect(build.outputs?.artifact).toBe(upload?.name);
     });
 
-    test('передаёт библиотеки на проверку состава и сохраняет архивы конкретной попытки', () => {
-        const { on, jobs } = packages();
-        const { build, pack } = jobs;
-        const upload = action(build.steps, 'actions/upload-artifact');
-        expect(upload).toMatchObject({ path: 'packages/*/lib/**', 'if-no-files-found': 'error' });
-        expect(upload?.name).toBeTruthy();
-        expect(compact(build.outputs?.artifact)).toBe(compact(upload?.name));
-        expect(operations(pack)).toEqual([
+    test.each(['.env', 'client.js.map', 'secret.pem'])('не передаёт %s в составе внутренней сборки', file => {
+        using tmp = createTemporary('tests');
+        const lib = join(tmp.path, 'packages', 'dsh-core', 'lib', 'nested');
+        mkdirSync(lib, { recursive: true });
+        writeFileSync(join(lib, '.client.js'), 'export {};');
+        checkOutput(tmp.path);
+        writeFileSync(join(lib, file), '');
+        expect(() => checkOutput(tmp.path)).toThrow(/Нельзя передать/);
+    });
+
+    test('упаковка меняет только входные данные, передаёт архивы конкретной попытки', () => {
+        const pack = composite('pack');
+        expect(pack.steps[2]?.run).toBe('pnpm --filter @kalex/dsh-plugins install --ignore-scripts --frozen-lockfile');
+        expect(pack.steps[3]?.env?.SOURCE).toBe(`\${{ inputs.sha }}`);
+        expect(pack.steps[3]?.run).toContain('git restore --source="$SOURCE" --staged --worktree -- packages package.json');
+        expect(pack.steps.map(command).join(' ')).not.toContain('git checkout');
+        for (const step of pack.steps) expect(step.if).toBeUndefined();
+        expect(pack.steps.slice(-4).map(command)).toEqual([
             'actions/download-artifact',
-            'node scripts/prepare-preview.ts',
+            'if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then test -n "$STABLE_TAG" node scripts/prepare-preview.ts else node scripts/version-sync.ts --stable "$VERSION" fi',
             'node scripts/pack-release.ts',
             'actions/upload-artifact'
         ]);
-        expect(pack.steps.find(step => command(step) === 'node scripts/prepare-preview.ts')?.env).toEqual({
-            STABLE_TAG: `\${{ inputs.stable }}`
+        expect(pack.steps.at(-3)?.env).toEqual({ STABLE_TAG: `\${{ inputs.stable }}`, VERSION: `\${{ inputs.version }}` });
+        expect(pr().jobs.pack.steps.at(-1)?.with?.stable).toBe(`\${{ needs.metadata.outputs.stable }}`);
+        expect(pr().jobs.metadata.outputs?.labels).toBe(`\${{ steps.release.outputs.labels }}`);
+        expect(action(pack.steps, 'actions/download-artifact')).toEqual({ path: 'packages', name: `\${{ inputs.artifact }}` });
+        expect(action(composite('project').steps, 'actions/download-artifact')).toEqual({
+            name: `\${{ inputs.artifact }}`,
+            path: 'project/packages'
         });
-        expect(pack.name).toContain(`\${{ inputs.labels }}`);
-        expect(pr().jobs.verify.with).toMatchObject({
-            stable: `\${{ needs.metadata.outputs.stable }}`,
-            labels: `\${{ needs.metadata.outputs.labels }}`
-        });
-        const download = action(pack.steps, 'actions/download-artifact');
-        expect(download?.path).toBe('packages');
-        expect(compact(download?.name)).toBe(`\${{needs.build.outputs.artifact}}`);
         const archives = action(pack.steps, 'actions/upload-artifact');
         expect(archives).toMatchObject({ path: 'artifacts/release/*.tgz', 'if-no-files-found': 'error' });
         expect(compact(archives?.name)).toBe(`packages-\${{github.run_id}}-\${{github.run_attempt}}`);
-        expect(compact(pack.outputs?.artifact)).toBe(compact(archives?.name));
-        expect(compact(on.workflow_call?.outputs.artifact.value)).toBe(`\${{jobs.pack.outputs.artifact}}`);
-    });
-
-    test('передаёт скрытый модуль из проверенного lib, но не скрытые файлы всего проекта', () => {
-        const { build, pack } = packages().jobs;
+        expect(compact(stable().jobs.pack.outputs?.artifact)).toBe(compact(archives?.name));
         expect(getReleaseViolation('dsh-core', 'lib/.client.js', 'export {};')).toBeUndefined();
         expect(getReleaseViolation('dsh-core', 'lib/.client.js.map')).toBeDefined();
-        expect(action(build.steps, 'actions/upload-artifact')).toMatchObject({ path: 'packages/*/lib/**', 'include-hidden-files': true });
-        expect(action(pack.steps, 'actions/upload-artifact')?.['include-hidden-files']).not.toBe(true);
+        expect(archives?.['include-hidden-files']).not.toBe(true);
     });
 
     test('обновляет описание независимо от сборки, не исполняя код PR с правами записи', () => {
@@ -236,12 +342,41 @@ describe('Проверка PR и сборка пакетов', () => {
         }
     });
 
-    test('показывает названия процессов, заданий и шагов на русском', () => {
-        const names = [pr().name, packages().name];
-        for (const job of Object.values({ ...pr().jobs, ...packages().jobs })) {
-            names.push(job.name, ...(job.steps ?? []).map(step => step.name));
+    test('показывает короткие названия заданий без контекста, шаги на русском', () => {
+        const preview = config<Workflow<'preview'>>('workflows/pr-preview.yml');
+        const cleanup = config<Workflow<'cleanup'>>('workflows/pr-cleanup.yml');
+        expect(preview.jobs.preview.name).toBe('Публикация');
+        expect(cleanup.jobs.cleanup.name).toBe('Очистка');
+        expect(pr().jobs.description.name).toBe('Обновление описания');
+        for (const flow of [pr(), stable(), preview, cleanup]) {
+            expect(flow.name).toMatch(/[а-яё]/i);
+            for (const job of Object.values<Job>(flow.jobs)) {
+                expect(job.name).toMatch(/^[А-ЯЁа-яё ]{1,21}$/);
+                for (const step of job.steps) expect(step.name).toMatch(/[а-яё]/i);
+            }
         }
-        for (const name of names) expect(name).toMatch(/[а-яё]/i);
+        for (const key of ['analysis', 'packages'] as const)
+            expect(pr().jobs[key].steps.slice(2)).toEqual(stable().jobs[key].steps.slice(2));
+    });
+
+    test('издатель распознаёт фактические подписи графа и шаг сверки базы', () => {
+        const run = { id: 120, run_attempt: 3, head_sha: 'a'.repeat(40) };
+        const pull = { labels: [{ name: 'release:minor' }], base: { sha: 'b'.repeat(40) } };
+        const { metadata, ...rest } = pr().jobs;
+        const jobs = [metadata, ...shared.map(key => rest[key])].map(job => ({
+            name: job.name,
+            conclusion: 'success',
+            run_id: run.id,
+            run_attempt: run.run_attempt,
+            head_sha: run.head_sha,
+            steps: job.steps.map(step => ({
+                name: step.name
+                    .replace(`\${{ needs.metadata.outputs.labels }}`, labelDigest(pull.labels))
+                    .replace(`\${{ github.event.pull_request.base.sha }}`, pull.base.sha),
+                conclusion: 'success'
+            }))
+        }));
+        expect(verifiedJobs(run, pull, jobs)).toBe(true);
     });
 
     test('публикует только завершённую проверку из доверенного кода и скачивает именно её архив', () => {
@@ -255,8 +390,16 @@ describe('Проверка PR и сборка пакетов', () => {
             'workflow_run.head_repository.full_name == github.repository'
         ])
             expect(job.if).toContain(guard);
-        expect(job.concurrency).toEqual({ group: `pr-preview-\${{ github.event.workflow_run.pull_requests[0].number }}`, queue: 'max' });
-        expect(action(job.steps, 'actions/checkout')).toEqual({ ref: `\${{ github.sha }}`, 'persist-credentials': false });
+        expect(job.concurrency).toEqual({ group: 'dsh-releases', queue: 'max' });
+        expect(action(job.steps, 'actions/checkout')).toEqual({
+            ref: `\${{ github.sha }}`,
+            'fetch-depth': 0,
+            'persist-credentials': false
+        });
+        const selection = job.steps.findIndex(step => step.id === 'select');
+        expect(selection).toBe(2);
+        expect(job.steps[selection]?.run).toBe('node scripts/pr-preview.ts select');
+        for (const step of job.steps.slice(selection + 1)) expect(step.if).toBe("steps.select.outputs.publish == 'true'");
         const download = action(job.steps, 'actions/download-artifact');
         expect(download).toEqual({
             'github-token': `\${{ github.token }}`,
@@ -277,25 +420,8 @@ describe('Проверка PR и сборка пакетов', () => {
         const job = cleanup.jobs.cleanup;
         expect(job.if).toContain("changes.base.ref.from == 'main'");
         expect(job.permissions).toEqual({ contents: 'write', 'pull-requests': 'read' });
-        expect(job.concurrency).toEqual({ group: `pr-preview-\${{ github.event.number }}`, queue: 'max' });
-        expect(action(job.steps, 'actions/checkout')).toEqual({ ref: `\${{ github.sha }}`, 'persist-credentials': false });
+        expect(job.concurrency).toEqual({ group: 'dsh-releases', queue: 'max' });
+        expect(action(job.steps, 'actions/checkout')).toEqual({ ref: 'main', 'persist-credentials': false });
         expect(job.steps.map(command)).toEqual(['actions/checkout', 'actions/setup-node', 'node scripts/pr-cleanup.ts']);
-    });
-
-    test.each(['metadata', 'verify', 'analysis', 'build', 'pack'] as const)('%s: ошибка блокирует зависимые операции', id => {
-        const jobs = { ...pr().jobs, ...packages().jobs };
-        const stages = [jobs[id], ...(jobs[id].steps ?? [])];
-        // В Actions неявный success() действует, пока его не заменили проверкой статуса.
-        for (const stage of stages) {
-            expect(stage['continue-on-error'] ?? false, stage.name).toBe(false);
-            const condition = stage.if?.trim().replace(/^\$\{\{\s*|\s*\}\}$/g, '') ?? 'success()';
-            if ((id === 'metadata' || id === 'verify') && stage === jobs[id]) {
-                expect(condition).toBe("github.event_name == 'pull_request'");
-            } else if (command(stage)?.includes('node scripts/release-snapshot.ts ')) {
-                expect(condition).toBe("inputs.snapshot != ''");
-            } else if (id === 'build' && command(stage) === 'node scripts/version-sync.ts --check') {
-                expect(condition).toBe("github.event_name != 'pull_request'");
-            } else expect(condition, stage.name).toMatch(/^success\s*\(\s*\)$/i);
-        }
     });
 });

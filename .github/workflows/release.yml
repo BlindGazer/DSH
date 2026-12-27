@@ -4,71 +4,238 @@ on:
   pull_request_target:
     branches: [main]
     types: [closed]
-  workflow_dispatch:
-    inputs:
-      recovery:
-        description: 'Оставьте пустым для продолжения. Только для сверки администратором: JSON исходного события по инструкции.'
-        type: string
-        required: false
-        default: ''
 
 permissions: {}
 
+# Следующий расчёт версии должен видеть результат предыдущего запуска.
+concurrency:
+  group: dsh-stable-release
+  queue: max
+
 jobs:
-  register:
-    name: Регистрация исходного события до очереди
-    if: >-
-      (github.event_name == 'pull_request_target' && github.event.pull_request.merged == true) ||
-      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+  plan:
+    name: Расчёт версии
+    if: github.event.pull_request.merged == true
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
       pull-requests: read
     outputs:
-      process: ${{ steps.register.outputs.process }}
-      audit: ${{ steps.register.outputs.audit }}
+      tools: ${{ steps.plan.outputs.tools }}
+      sha: ${{ steps.plan.outputs.sha }}
+      version: ${{ steps.plan.outputs.version }}
+      published: ${{ steps.plan.outputs.published }}
+      release_id: ${{ steps.plan.outputs.release_id }}
     steps:
-      - name: Получить доверенный обработчик с основной ветки
+      - &checkout
+        name: Получить доверенную историю основной ветки
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
+          fetch-depth: 0
           persist-credentials: false
-      - name: Установить Node.js 26
+      - &node
+        name: Установить Node.js 26
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '26.x'
           check-latest: true
           package-manager-cache: false
-      - name: Подтвердить владельца и сохранить исходные метки без перезаписи
-        id: register
+      - name: Сверить слияние, состав PR, метки и выпуски
+        id: plan
         env:
           GH_TOKEN: ${{ github.token }}
-          DSH_RELEASE_BASE_SHA: ${{ vars.DSH_RELEASE_BASE_SHA }}
-        run: node scripts/stable.ts register
+        run: node scripts/stable.ts plan
 
-  queue:
-    name: Последовательная обработка журнала
-    needs: register
-    if: needs.register.outputs.process == 'true'
-    concurrency:
-      group: dsh-stable-release
+  analysis:
+    name: Статические проверки
+    needs: plan
+    if: &build-required needs.plan.outputs.published == 'false'
+    runs-on: ubuntu-latest
+    permissions: &read
+      contents: read
+    steps:
+      - &tools
+        name: Получить инструменты из основной ветки
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          path: tools
+          sparse-checkout: scripts/release-project
+          persist-credentials: false
+      - &prepare
+        name: Подготовить проект
+        uses: ./tools/scripts/release-project
+        with:
+          sha: ${{ needs.plan.outputs.sha }}
+          tools: ${{ needs.plan.outputs.tools }}
+      - name: Проверить кодировки и расширения файлов
+        working-directory: project
+        run: node scripts/check.ts --source-only
+      - name: Проверить типы TypeScript без генерации файлов
+        working-directory: project
+        run: pnpm typecheck
+      - name: Проверить ошибки, стиль и форматирование с Oxlint и Biome
+        working-directory: project
+        run: pnpm lint
+      - name: Проверить повторное включение кода и внешние зависимости
+        working-directory: project
+        run: pnpm verify:code-sharing
+      - name: Результат статических проверок
+        if: always()
+        run: |
+          echo 'Ищем ошибки в исходниках без запуска пакетов. Проверяем кодировки, расширения файлов, типы TypeScript без генерации файлов, стиль и ошибки (Oxlint, Biome), дублирование кода и внешние зависимости. Статус: ${{ job.status }}.' | tee -a "$GITHUB_STEP_SUMMARY"
+
+  build:
+    name: Сборка
+    needs: plan
+    if: *build-required
+    runs-on: ubuntu-latest
+    permissions: *read
+    outputs:
+      artifact: lib-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - *tools
+      - *prepare
+      - name: Проверить согласованность версий пакетов
+        working-directory: project
+        run: node scripts/version-sync.ts --check
+      - name: Собрать пакеты
+        working-directory: project
+        run: pnpm build
+      - name: Исключить передачу служебных файлов и ссылок
+        working-directory: project
+        run: node ../tools/scripts/release-project/check-output.ts
+      - name: Передать сборку для проверок
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lib-${{ github.run_id }}-${{ github.run_attempt }}
+          path: project/packages/*/lib/**
+          include-hidden-files: true
+          if-no-files-found: error
+
+  tests:
+    name: Тесты
+    needs: [plan, build]
+    runs-on: ubuntu-latest
+    permissions: *read
+    steps:
+      - *tools
+      - &restore
+        name: Подготовить проект и получить сборку
+        uses: ./tools/scripts/release-project
+        with:
+          sha: ${{ needs.plan.outputs.sha }}
+          tools: ${{ needs.plan.outputs.tools }}
+          artifact: ${{ needs.build.outputs.artifact }}
+      - name: Выполнить тесты
+        working-directory: project
+        run: pnpm test
+
+  packages:
+    name: Проверка пакетов
+    needs: [plan, build]
+    runs-on: ubuntu-latest
+    permissions: *read
+    steps:
+      - *tools
+      - *restore
+      - name: Проверить точки входа и зависимости
+        working-directory: project
+        run: pnpm -r run verify
+      - name: Проверить удаление неиспользуемого кода
+        working-directory: project
+        run: pnpm verify:tree-shaking
+      - name: Сверить файлы сборки и состав npm-пакетов
+        working-directory: project
+        run: node scripts/verify-release-content.ts
+      - name: Результат проверки пакетов
+        if: always()
+        run: |
+          echo 'Проверяем точки входа, зависимости, удаление неиспользуемого кода (tree-shaking) и набор файлов, чтобы пакет загружался без лишнего кода и служебных файлов. Статус: ${{ job.status }}.' | tee -a "$GITHUB_STEP_SUMMARY"
+
+  pack:
+    name: Упаковка
+    needs: [plan, analysis, build, tests, packages]
+    if: *build-required
+    runs-on: ubuntu-latest
+    permissions: *read
+    outputs:
+      artifact: packages-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - *checkout
+      - &check-tools
+        name: Сверить версию средств выпуска с расчётом
+        env:
+          TOOLS: ${{ needs.plan.outputs.tools }}
+        run: test "$(git rev-parse HEAD)" = "$TOOLS"
+      - name: Собрать архивы для публикации
+        uses: ./scripts/release-pack
+        with:
+          sha: ${{ needs.plan.outputs.sha }}
+          artifact: ${{ needs.build.outputs.artifact }}
+          version: ${{ needs.plan.outputs.version }}
+
+  publish:
+    name: Публикация
+    needs: [plan, pack]
+    if: needs.plan.outputs.published == 'false' && needs.pack.result == 'success'
+    runs-on: ubuntu-latest
+    concurrency: &writers
+      group: dsh-releases
       queue: max
-    permissions:
+    permissions: &write
       contents: write
       pull-requests: read
-    uses: ./.github/workflows/release-queue.yml
-    with:
-      audit: ${{ needs.register.outputs.audit }}
-
-  resume:
-    name: Продолжение после подтверждённого выпуска
-    needs: queue
-    if: needs.queue.outputs.more == 'true'
-    runs-on: ubuntu-latest
-    permissions:
-      actions: write
+    outputs:
+      release_id: ${{ steps.publish.outputs.release_id }}
+    env: &target
+      TOOLS: ${{ needs.plan.outputs.tools }}
+      VERSION: ${{ needs.plan.outputs.version }}
+      MERGE_SHA: ${{ needs.plan.outputs.sha }}
     steps:
-      - name: Запросить обработку следующего слияния без новых меток
+      - *checkout
+      - *check-tools
+      - *node
+      - &pnpm
+        name: Установить pnpm 12
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: latest-12
+      - &install
+        name: Установить зависимости проверки без запуска скриптов
+        run: pnpm --filter @kalex/dsh-plugins install --ignore-scripts --frozen-lockfile
+      - name: Получить архивы успешной сборки
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.pack.outputs.artifact }}
+          path: ${{ runner.temp }}/stable-archives
+      - name: Опубликовать проверенные архивы и проверить ссылки
+        id: publish
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/release.yml/dispatches" -f ref=main
+          RELEASE_ID: ${{ needs.plan.outputs.release_id }}
+        run: node scripts/stable.ts publish
+
+  cleanup:
+    name: Очистка
+    needs: [plan, pack, publish]
+    if: >-
+      !cancelled() && needs.plan.result == 'success' &&
+      ((needs.plan.outputs.published == 'true' && needs.pack.result == 'skipped' && needs.publish.result == 'skipped') ||
+       (needs.plan.outputs.published == 'false' && needs.pack.result == 'success' && needs.publish.result == 'success'))
+    runs-on: ubuntu-latest
+    concurrency: *writers
+    permissions: *write
+    env: *target
+    steps:
+      - *checkout
+      - *check-tools
+      - *node
+      - *pnpm
+      - *install
+      - name: Повторно проверить стабильный выпуск перед удалением предварительного
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ needs.plan.outputs.published == 'true' && needs.plan.outputs.release_id || needs.publish.outputs.release_id }}
+        run: node scripts/stable.ts cleanup
