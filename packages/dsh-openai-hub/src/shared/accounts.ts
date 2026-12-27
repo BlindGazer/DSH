@@ -49,7 +49,6 @@ export const Config = z
     .prefault({});
 export type AccountConfig = z.infer<typeof AccountConfigSchema>;
 export type ModelChoice = z.infer<typeof ModelChoiceSchema>;
-export type ModelSettings = readonly ModelChoice[];
 export type AuthMethod = z.infer<typeof AuthMethodSchema>;
 
 // Исходная подпись Hub совпадает с ID из каталога, а не с последним сохраненным псевдонимом.

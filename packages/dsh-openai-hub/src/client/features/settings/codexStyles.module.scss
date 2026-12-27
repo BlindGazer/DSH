@@ -132,36 +132,9 @@
     background: var(--dsh-ui-surface);
 }
 
-/* Ð—Ð¾Ð½Ð° ÑƒÐ´Ð°Ð»ÐµÐ½Ð¸Ñ Ð²ÑÐµÑ… Ð´Ð°Ð½Ð½Ñ‹Ñ…: ÐºÑ€Ð°ÑÐ½Ð°Ñ Ñ€Ð°Ð¼ÐºÐ° Ð¿Ñ€ÐµÐ´ÑƒÐ¿Ñ€ÐµÐ¶Ð´Ð°ÐµÑ‚ Ð¾Ð± Ð½ÐµÐ¾Ð±Ñ€Ð°Ñ‚Ð¸Ð¼Ð¾Ð¼ Ð´ÐµÐ¹ÑÑ‚Ð²Ð¸Ð¸. */
-.dangerZone {
-    box-sizing: border-box;
-    display: grid;
-    gap: 10px;
-    min-width: 0;
-    padding: 12px;
-    border: 1px solid var(--dsh-ui-danger);
-    border-radius: 12px;
-    background: var(--dsh-ui-surface);
-}
-
-.dangerZone h3 {
-    margin: 0;
-    color: var(--dsh-ui-danger);
-}
-
-.dangerZone p {
-    margin: 0;
-    color: var(--dsh-ui-muted);
-}
-
 .quotaList {
     display: grid;
     gap: 14px;
-}
-
-.quotaItem {
-    display: grid;
-    gap: 4px;
 }
 
 .quotaUnavailable {
@@ -203,124 +176,11 @@
     color: var(--dsh-ui-text);
 }
 
-.usageInfo {
-    display: flex;
-    justify-content: space-between;
-    gap: 12px;
-}
-
-.linearUsage {
-    display: grid;
-    gap: 4px;
-    min-width: 0;
-    color: var(--dsw-alias-label-secondary);
-    font-size: 12px;
-    line-height: 20px;
-}
-
-.linearUsageLabel {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 12px;
-    min-width: 0;
-}
-
 .linearUsageValue {
     flex: none;
     color: var(--dsw-alias-label-primary);
     font-variant-numeric: tabular-nums;
     font-weight: 500;
-}
-
-.quotaUsed {
-    color: var(--dsw-alias-label-tertiary);
-    font-size: 12px;
-    line-height: 20px;
-}
-
-.circularChart {
-    display: inline-flex;
-    flex: none;
-    align-items: center;
-    gap: 6px;
-    color: var(--dsw-alias-label-tertiary);
-    font-variant-numeric: tabular-nums;
-    line-height: 20px;
-}
-
-.circularChartValue {
-    color: var(--dsw-alias-label-tertiary);
-    font-size: 14px;
-    line-height: 20px;
-    white-space: nowrap;
-}
-
-.circularChart[data-size="small"] .circularChartValue {
-    font-size: 13px;
-}
-
-.chatQuota {
-    display: inline-flex;
-    flex: none;
-}
-
-.chatQuotaTrigger {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    flex: none;
-    padding: 1px 8px;
-    border: none;
-    border-radius: var(--dsw-radius-sm);
-    background: transparent;
-    color: var(--dsw-alias-label-tertiary);
-    font-family: inherit;
-    font-size: 13px;
-    font-variant-numeric: tabular-nums;
-    line-height: 20px;
-    white-space: nowrap;
-    cursor: pointer;
-}
-
-.chatQuotaTrigger:hover,
-.chatQuotaTrigger:focus-visible {
-    background: var(--dsw-alias-interactive-bg-hover);
-    color: var(--dsw-alias-label-secondary);
-}
-
-.chatQuotaTrigger:focus-visible {
-    outline: 2px solid var(--dsw-alias-button-info-fill);
-    outline-offset: 2px;
-}
-
-.quotaTooltipContents {
-    display: grid;
-    gap: 8px;
-    min-width: 0;
-}
-
-/* Ð¡Ñ‚Ñ€Ð¾ÐºÐ° Ð·Ð°Ð³Ñ€ÑƒÐ·ÐºÐ¸ Ð»Ð¸Ð¼Ð¸Ñ‚Ð¾Ð²: ÑÐ¿Ð¸Ð½Ð½ÐµÑ€ Ð¸ Ñ‚ÐµÐºÑÑ‚ Ð² Ð¾Ð´Ð½Ñƒ ÑÑ‚Ñ€Ð¾ÐºÑƒ. */
-.quotaLoading {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    color: var(--dsh-ui-muted);
-}
-
-.signInRequired {
-    display: grid;
-    gap: 12px;
-    padding: 16px;
-    border: 1px solid var(--dsh-ui-border);
-    border-radius: 12px;
-    background: var(--dsh-ui-surface);
-}
-
-.loading {
-    display: grid;
-    min-height: 64px;
-    place-items: center;
 }
 
 div.modalCard {

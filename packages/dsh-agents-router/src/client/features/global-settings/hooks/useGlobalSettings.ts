@@ -69,5 +69,5 @@ export function useGlobalSettings() {
         }
     };
 
-    return { settings, notice, error, busy, reload, update, resetDefaults, save, setNotice };
+    return { settings, notice, error, busy, update, resetDefaults, save };
 }

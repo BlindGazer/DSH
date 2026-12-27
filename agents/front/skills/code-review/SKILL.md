@@ -14,7 +14,8 @@ Use this skill when reviewing changes in `packages/**` and related tests.
    - `agents/front/skills/design-principles/SKILL.md`;
    - `agents/front/rules/design-system.md`;
    - `agents/rules/typescript-architecture.md`;
-   - `agents/rules/dod.md`.
+   - `agents/rules/dod.md`;
+   - [Remove unused code and keep documentation accurate](../../../rules/code.md#remove-unused-code-and-keep-documentation-accurate): flag unused code, styles, and files, and documentation that describes nonexistent code or behavior. Before recommending removal, check actual consumers, dynamic registrations, framework callbacks, and required contracts.
 3. Check styles:
    - colors, surfaces, borders, focus, and states use DSH tokens;
    - fonts use existing typography or DSH CSS variables;

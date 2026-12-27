@@ -1,6 +1,6 @@
 {
   "name": "@kalex/dsh-openai-hub",
-  "version": "1.1.2",
+  "version": "1.1.3",
   "description": "Use OpenAI Codex models in DSH through one or more ChatGPT accounts.",
   "icon": "assets/icon.svg",
   "type": "module",

@@ -13,11 +13,6 @@ export function buildCoreThemeStyles(rootSelectors?: readonly string[]): string 
     return `${buildThemeRules(rootSelectors)}\n${coreStyleText}`;
 }
 
-/**
- * Экземпляр базовой таблицы стилей темы по умолчанию.
- */
-export const coreThemeStyles: string = /* @__PURE__ */ buildCoreThemeStyles();
-
 const injectedCoreStyles = new Map<string, string | undefined>();
 let themeChangesSubscribed = false;
 

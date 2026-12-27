@@ -8,8 +8,10 @@ import * as React from 'react';
 import * as jsxRuntime from 'react/jsx-runtime';
 import * as ReactDOM from 'react-dom';
 import { expect, it, vi } from 'vitest';
+import type { OpenAIHubWireRemote } from '../src/client/features/settings/remoteBoundary.ts';
+import type { OpenAICodexSnapshot } from '../src/shared/remote.ts';
 
-const ok = <T>(value: T) => Promise.resolve({ ok: true, value });
+const ok = <const T>(value: T) => Promise.resolve({ ok: true as const, value });
 
 const modules = { react: React, 'react-dom': ReactDOM, 'react/jsx-runtime': jsxRuntime };
 
@@ -42,7 +44,7 @@ it('relocalizes the built, open OpenAI Hub footer, quota and settings without fe
         };
     const resetAt = Date.UTC(2030, 2, 23, 14, 35);
     const expiresAt = Date.UTC(2030, 4, 30, 11, 45);
-    const snapshot = {
+    const snapshot: OpenAICodexSnapshot = {
         accounts: [
             {
                 accountLabel: 'work',
@@ -72,12 +74,10 @@ it('relocalizes the built, open OpenAI Hub footer, quota and settings without fe
     };
     const wire = {
         snapshot: vi.fn(async () => ok(snapshot)),
-        loadLoggingSettings: vi.fn(async () => ok({ enabled: false })),
-        saveLoggingSettings: vi.fn(async (input: { enabled: boolean }) => ok(input)),
-        recordClientLog: vi.fn(async () => ok(true)),
         startLogin: vi.fn(async () => ok(snapshot)),
         cancelLogin: vi.fn(async () => ok(snapshot)),
         retryLogin: vi.fn(async () => ok(snapshot)),
+        submitCallbackUrl: vi.fn(async () => ok(snapshot)),
         updateAccount: vi.fn(async () => ok(snapshot)),
         deleteAccount: vi.fn(async () => ok(snapshot)),
         refreshCatalog: vi.fn(async () => ok(snapshot)),
@@ -86,7 +86,7 @@ it('relocalizes the built, open OpenAI Hub footer, quota and settings without fe
         consumeReset: vi.fn(async () => ok(snapshot)),
         reportUiError: vi.fn(async () => ok(true)),
         reportUiReady: vi.fn(async () => ok(true))
-    };
+    } satisfies OpenAIHubWireRemote;
     const selection = { current: { provider: 'openai-hub', model: 'work/model' }, routable: true };
     const modelDirectories = {
         directoryFor: () => ({ store: { getSnapshot: () => selection, subscribe: () => () => {} }, load: vi.fn(async () => selection) })

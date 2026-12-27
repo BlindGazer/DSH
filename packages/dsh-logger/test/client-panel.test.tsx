@@ -549,7 +549,7 @@ describe('approved LoggerManagementPanel integration', () => {
         expect(document.querySelector('form h1')).toBeNull();
         expect(document.querySelector('form h2')?.textContent).toBe(text.globalSettings);
         expect(document.querySelector('form h2')?.parentElement?.querySelector('button[data-checked]')).not.toBeNull();
-        expect(document.querySelector('footer')?.textContent).not.toContain(text.clean);
+        expect(document.querySelector('footer')?.textContent).toBe(`${text.cancelChanges}${text.save}`);
         expect(document.body.textContent).toContain(text.defaultLevel);
         expect(document.body.textContent).toContain(text.fileLimitHelp);
         expect(document.body.textContent).toContain(text.globalSettings);

@@ -197,12 +197,10 @@
     margin-right: 6px;
     animation: pulse 1.8s infinite;
 }
-.good,
-.success {
+.good {
     color: var(--ar-green);
 }
-.error,
-.warning {
+.error {
     color: var(--ar-red);
 }
 .warning {
