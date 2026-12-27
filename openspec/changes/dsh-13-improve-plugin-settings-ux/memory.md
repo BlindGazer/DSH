@@ -21,10 +21,15 @@
 
 - `[x] 0.2`: Approved [R3.1](../../../docs/dsh-13/index.html), SHA-256 232a343aca9de2a60dcafe2dd317223c2afc72032392eb952657acf21e9e58c3. R3 with the requested Logger-only adjustment. Edge: all five Logger scenes on the plugin page and both Models entries retested in RU/EN at regular/360 px. R3: 35 scenes across themes and widths, menu keyboard navigation, model sorting by drag/keyboard, account add/remove, global notification queue, clipboard fallback, global and local masking and directory change. Synthetic data, no live auth, credentials, network, OS actions or file operations. QR and callback are illustrative.
 
+- `[x] 0.3`: Four independent reviews of 994cd67 and the plan. No mockup changes. Carry these findings into implementation criteria:
+  - Proxy / Router: distinguish selectable models from adapter registration and proxy assignment. Preserve authorization, global test URL, diagnostics, all conflicts and dirty state across entry points. Router needs three entries, one editor and poller, draft reset and reload after failure.
+  - Hub / Core: keep inline identity and model errors, QR, callback, retries, reset selections and the specified 98/72 by 4 px bars. Background catalog failures stay silent. Bundled Core copies need one document queue, not a module singleton.
+  - Logger / Workspace: replace the general section contract, tests and instructions. Keep both masking lists at both levels and normative "Сменить". Keep native commands, conditional deletion and all Git and permission checks.
+  - Visual: Edge 159 opened 35 scenes across 2 widths, 2 locales and 2 themes without horizontal overflow. DSH type scale 16/14/12, controls 32, switch 36 by 20, add button 44. A notice hid both Hub dialog actions at 420x640 and 780x640. Translate queued content on locale change and restore focus to the opener after Escape, not the body.
+
 ## 4. Current State and Open Tasks
 - **Status:** in-progress
 - **Open Tasks:**
-  - `[ ] 0.3`: Independently review only the approved revision against DSH, project rules, scenarios and feasibility. Record findings per plugin.
   - `[ ] 0.4`: Reconcile tasks and acceptance criteria, update artifacts as needed or record why no change is needed. Resolve findings and run strict validation before coding.
   - `[ ] 1.1`: Extract the shared editor from ProxySettingsContent.tsx. Add one keyed page in src/client/app/index.tsx. Update test/shell-locale.test.tsx (currently rejects the slot) and scripts/verify-release.ts in dsh-proxy-provider.
   - `[ ] 1.2`: Verify parity and shared state, remove only the redundant detail action and its old assertions, update RU/EN instructions and test access loss and accessibility.
@@ -35,4 +40,4 @@
   - `[ ] 3.1`: Run project checks, verify transitions and persistence, obtain independent review and repeat affected checks and review after fixes.
 
 ## 5. Next Step for Resuming Agent
-- Independently review R3.1. At 0.4 include the requested demo and review gates, full field/action inventory, Logger relocation, global notifications and the provider inclusion rule. No implementation before 0.4.
+- Reconcile the plan and validate it before writing code.
