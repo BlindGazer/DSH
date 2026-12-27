@@ -91,6 +91,14 @@ describe('version:sync', () => {
         expect(read(library)).toBe(manifest('2.0.7'));
     });
 
+    test('не выводит команды Actions из некорректной версии пакета', () => {
+        write(plugin, JSON.stringify({ version: '1.0.0\n::warning::test\n##[error]test' }));
+        const result = run('--check');
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain(`${plugin}: invalid version`);
+        expect(result.stderr).not.toMatch(/::|##\[/);
+    });
+
     test('check passes when every version matches', () => {
         write(plugin, manifest('2.0.9'));
 

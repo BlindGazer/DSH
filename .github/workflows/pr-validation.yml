@@ -1,33 +1,37 @@
-name: Проверка изменений PR
-run-name: 'PR #${{ github.event.number }}: ${{ github.event_name }}'
+name: Pre-release
+run-name: ${{ github.event.pull_request.head.ref }}
 
 on:
-  pull_request: &events
+  pull_request_target:
     branches: [main]
-    types: [opened, reopened, synchronize, edited, labeled, unlabeled]
-  pull_request_target: *events
+    types: [opened, reopened, synchronize]
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
   metadata:
     name: Проверка изменений
-    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    # Отменяем только устаревшие проверки после сверки с GitHub, никогда не прерываем запись.
+    concurrency: &writers
+      group: dsh-releases
+      queue: max
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: write
     outputs:
-      stable: ${{ steps.previous.outputs.stable }}
-      labels: ${{ steps.release.outputs.labels }}
-      project: ${{ steps.changes.outputs.project }}
-      publish: ${{ steps.previous.outputs.publish }}
-    env:
-      BASE_SHA: ${{ github.event.pull_request.base.sha }}
-      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      current: ${{ steps.select.outputs.current }}
+      project: ${{ steps.select.outputs.project }}
+      internal: ${{ steps.select.outputs.internal }}
+      publish: ${{ steps.select.outputs.publish }}
+      head: ${{ steps.select.outputs.head }}
+      tools: ${{ steps.select.outputs.tools }}
+      skip: ${{ steps.select.outputs.skip }}
+      attempt: ${{ steps.select.outputs.attempt }}
     steps:
-      - name: Когда нужна сборка
-        run: |
-          echo 'Сравниваем все файлы с общей базой, проверяем метки и заметки. Если изменились только документация или скрипты, сборки и тестов не будет. Для изменений проекта сверяем версии пакетов. Метка release:skip отключает публикацию, но не проверки проекта.' | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Получить предлагаемое слияние с полной историей
+      - &checkout
+        name: Получить доверенные инструменты основной ветки
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
@@ -38,232 +42,202 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '26.x'
-          check-latest: true
           package-manager-cache: false
-      - name: Перейти к инструментам проверенной базы main
-        run: git checkout --detach "$BASE_SHA"
-      - name: Определить состав всего PR и объяснить выбор проверок
-        id: changes
-        run: |
-          if [[ -f scripts/pr-changes.ts ]]; then
-            node scripts/pr-changes.ts
-          else
-            # При внедрении в старой main ещё нет средства отбора. Разрешён только технический PR.
-            git diff --quiet --no-renames --ignore-submodules=none "$BASE_SHA...$HEAD_SHA" -- . \
-              ':(exclude)README.md' ':(exclude)agents/**' ':(exclude)docs/**' ':(exclude)openspec/**' \
-              ':(exclude)scripts/**' ':(exclude).github/workflows/**'
-            echo 'Внедрение средств выпуска без изменений проекта: сборка не нужна.'
-            echo 'project=false' >> "$GITHUB_OUTPUT"
-            echo 'tooling=true' >> "$GITHUB_OUTPUT"
-          fi
-      - name: Определить тип выпуска и проверить конфликт меток
-        id: release
-        run: node scripts/release-version.ts
-      - name: Потребовать отдельный PR без выпуска для автоматизации
-        env:
-          TOOLING: ${{ steps.changes.outputs.tooling }}
-          PROJECT: ${{ steps.changes.outputs.project }}
-          RELEASE_TYPE: ${{ steps.release.outputs.type }}
-        run: |
-          if [[ "$TOOLING" != false && ( "$RELEASE_TYPE" != skip || "$PROJECT" != false ) ]]; then
-            echo '::error::Изменения средств выпуска требуют отдельного PR с release:skip'
-            exit 1
-          fi
-      - name: Проверить заметки слияния и исходного коммита
-        env:
-          RELEASE_TYPE: ${{ steps.release.outputs.type }}
-        run: node scripts/release-notes.ts "$BASE_SHA" "$GITHUB_SHA" "$HEAD_SHA" "$RELEASE_TYPE"
-      - name: Проверить версии предлагаемого слияния и коммита PR
-        if: steps.changes.outputs.project == 'true'
-        run: |
-          for sha in "$GITHUB_SHA" "$HEAD_SHA"; do
-            git restore --source="$sha" --staged --worktree -- package.json packages
-            node scripts/version-sync.ts --check
-          done
-      - name: Проверить возможность публикации и получить стабильный выпуск
-        id: previous
-        if: steps.changes.outputs.project == 'true' && steps.release.outputs.type != 'skip'
-        env:
+      - name: Сверить актуальность, состав изменений и заметки
+        id: select
+        env: &token
           GH_TOKEN: ${{ github.token }}
-          PREVIEW: >-
-            ${{ github.event.pull_request.head.repo.full_name == github.repository &&
-                (startsWith(github.head_ref, 'feature/') || startsWith(github.head_ref, 'bugfix/')) }}
-        run: |
-          if [[ "$PREVIEW" == true ]]; then
-            node scripts/release-version.ts latest
-          fi
-
-      - name: Результат проверки изменений
-        if: always()
-        env:
-          STATUS: ${{ job.status }}
-          PROJECT: ${{ steps.changes.outputs.project }}
-          TYPE: ${{ steps.release.outputs.type }}
-          PUBLISH: ${{ steps.previous.outputs.publish }}
-        run: |
-          if [[ "$STATUS" != success ]]; then
-            echo 'Проверка не завершена успешно. Публикация запрещена. Подробности в журнале задания.'
-          elif [[ "$PROJECT" == false ]]; then
-            echo 'Изменений проекта нет. Статические проверки, сборка, тесты, проверка пакетов и публикация пропущены.'
-          elif [[ "$TYPE" == skip ]]; then
-            echo 'Проект изменён. Все проверки и сборка нужны, упаковка и публикация отключены меткой release:skip.'
-          elif [[ "$PUBLISH" == true ]]; then
-            echo 'Проект изменён. Упаковка разрешена только после успешной сборки и всех проверок.'
-          else
-            echo 'Проект изменён. Сборка и проверки нужны, но для этой ветки предварительного выпуска нет.'
-          fi | tee -a "$GITHUB_STEP_SUMMARY"
-          if [[ "$PROJECT" != false ]]; then
-            echo 'Тесты и проверка пакетов ждут успешной сборки. При сбое обязательной проверки упаковка и публикация не запускаются.' | tee -a "$GITHUB_STEP_SUMMARY"
-          fi
-
-  analysis:
-    name: Статические проверки
-    if: &check >-
-      !cancelled() && github.event_name == 'pull_request' &&
-      needs.metadata.outputs.project != 'false'
-    needs: metadata
-    runs-on: ubuntu-latest
-    steps:
-      - &tools
-        name: Получить инструменты из основной ветки
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.event.pull_request.base.sha }}
-          path: tools
-          sparse-checkout: scripts/release-project
-          persist-credentials: false
-      - &prepare
-        name: Подготовить проект
-        uses: ./tools/scripts/release-project
-        with:
-          sha: ${{ github.event.pull_request.head.sha }}
-          tools: ${{ github.event.pull_request.base.sha }}
-      - name: Проверить кодировки и расширения файлов
-        working-directory: project
-        run: node scripts/check.ts --source-only
-      - name: Проверить типы TypeScript без генерации файлов
-        working-directory: project
-        run: pnpm typecheck
-      - name: Проверить ошибки, стиль и форматирование с Oxlint и Biome
-        working-directory: project
-        run: pnpm lint
-      - name: Проверить повторное включение кода и внешние зависимости
-        working-directory: project
-        run: pnpm verify:code-sharing
-      - name: Результат статических проверок
-        if: always()
-        run: |
-          echo 'Ищем ошибки в исходниках без запуска пакетов. Проверяем кодировки, расширения файлов, типы TypeScript без генерации файлов, стиль и ошибки (Oxlint, Biome), дублирование кода и внешние зависимости. Статус: ${{ job.status }}.' | tee -a "$GITHUB_STEP_SUMMARY"
-
-  build:
-    name: Сборка
-    if: *check
-    needs: metadata
-    runs-on: ubuntu-latest
-    outputs:
-      artifact: lib-${{ github.run_id }}-${{ github.run_attempt }}
-    steps:
-      - *tools
-      - *prepare
-      - name: Собрать пакеты
-        working-directory: project
-        run: pnpm build
-      - name: Исключить передачу служебных файлов и ссылок
-        working-directory: project
-        run: node ../tools/scripts/release-project/check-output.ts
-      - name: Передать сборку для проверок
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: lib-${{ github.run_id }}-${{ github.run_attempt }}
-          path: project/packages/*/lib/**
-          include-hidden-files: true
-          if-no-files-found: error
-
-  tests:
-    name: Тесты
-    needs: build
-    if: &built "!cancelled() && needs.build.result == 'success'"
-    runs-on: ubuntu-latest
-    steps:
-      - *tools
-      - &restore
-        name: Подготовить проект и получить сборку
-        uses: ./tools/scripts/release-project
-        with:
-          sha: ${{ github.event.pull_request.head.sha }}
-          tools: ${{ github.event.pull_request.base.sha }}
-          artifact: ${{ needs.build.outputs.artifact }}
-      - name: Выполнить тесты
-        working-directory: project
-        run: pnpm test
-
-  packages:
-    name: Проверка пакетов
-    needs: build
-    if: *built
-    runs-on: ubuntu-latest
-    steps:
-      - *tools
-      - *restore
-      - name: Проверить точки входа и зависимости
-        working-directory: project
-        run: pnpm -r run verify
-      - name: Проверить удаление неиспользуемого кода
-        working-directory: project
-        run: pnpm verify:tree-shaking
-      - name: Сверить файлы сборки и состав npm-пакетов
-        working-directory: project
-        run: node scripts/verify-release-content.ts
-      - name: Результат проверки пакетов
-        if: always()
-        run: |
-          echo 'Проверяем точки входа, зависимости, удаление неиспользуемого кода (tree-shaking) и набор файлов, чтобы пакет загружался без лишнего кода и служебных файлов. Статус: ${{ job.status }}.' | tee -a "$GITHUB_STEP_SUMMARY"
-
-  pack:
-    name: Упаковка
-    needs: [metadata, analysis, build, tests, packages]
-    if: needs.metadata.outputs.publish == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Получить инструменты упаковки из main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: main
-          fetch-depth: 0
-          persist-credentials: false
-      # Издатель сверяет снимок меток и базу именно по этому успешному шагу.
-      - name: Сверить базу [${{ needs.metadata.outputs.labels }}] [${{ github.event.pull_request.base.sha }}]
-        env:
-          TOOLS: ${{ github.event.pull_request.base.sha }}
-        run: test "$(git rev-parse HEAD)" = "$TOOLS"
-      - name: Собрать архивы для публикации
-        uses: ./scripts/release-pack
-        with:
-          sha: ${{ github.event.pull_request.head.sha }}
-          artifact: ${{ needs.build.outputs.artifact }}
-          stable: ${{ needs.metadata.outputs.stable }}
+        run: node scripts/pr-context.ts metadata
 
   description:
     name: Обновление описания
-    if: >-
-      github.event_name == 'pull_request_target' &&
-      github.event.pull_request.head.repo.full_name == github.repository
+    needs: metadata
+    if: needs.metadata.outputs.current == 'true' && needs.metadata.outputs.internal == 'true'
     runs-on: ubuntu-latest
+    concurrency: *writers
     permissions:
       contents: read
       actions: read
       pull-requests: write
-    concurrency:
-      group: pr-description-${{ github.event.number }}
-      queue: max
+    env: &context
+      HEAD_SHA: ${{ needs.metadata.outputs.head }}
+      TOOLS: ${{ needs.metadata.outputs.tools }}
+      ATTEMPT: ${{ needs.metadata.outputs.attempt }}
+      PROJECT: ${{ needs.metadata.outputs.project }}
+      INTERNAL: ${{ needs.metadata.outputs.internal }}
+      PUBLISH: ${{ needs.metadata.outputs.publish }}
+      SKIP: ${{ needs.metadata.outputs.skip }}
     steps:
-      - name: Получить доверенный код основной ветки
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
+      - *checkout
       - *node
-      - name: Проверить актуальные заметки и обновить только их блок
+      - name: Обновить только блок заметок текущего запроса
+        env: *token
+        run: node scripts/pr-description.ts
+
+  version:
+    name: Расчёт версии
+    needs: metadata
+    if: &eligible needs.metadata.outputs.current == 'true' && needs.metadata.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    env: *context
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      stable: ${{ steps.plan.outputs.stable }}
+    steps:
+      - *checkout
+      - *node
+      - &pnpm
+        name: Установить pnpm 12
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: latest-12
+      - &install
+        name: Установить зависимости проверки без запуска скриптов
+        run: pnpm --filter @kalex/dsh-plugins install --ignore-scripts --frozen-lockfile
+      - name: Сравнить версии исходников и последнего выпуска
+        id: plan
+        env: *token
+        run: node scripts/pr-context.ts version
+
+  analysis:
+    name: Статические проверки
+    needs: metadata
+    if: &project needs.metadata.outputs.current == 'true' && needs.metadata.outputs.project == 'true'
+    runs-on: ubuntu-latest
+    permissions: &read
+      contents: read
+    steps:
+      - *checkout
+      - name: Проверить исходники в изолированной среде
+        uses: ./scripts/release-project
+        with:
+          task: check
+          sha: ${{ needs.metadata.outputs.head }}
+          tools: ${{ needs.metadata.outputs.tools }}
+      - name: Результат статических проверок
+        if: always()
+        run: |
+          echo 'Кодировки, TypeScript без генерации файлов, Oxlint, Biome, общие и внешние зависимости. Статус: ${{ job.status }}.' >> "$GITHUB_STEP_SUMMARY"
+
+  build:
+    name: Сборка
+    needs: metadata
+    if: *project
+    runs-on: ubuntu-latest
+    permissions: *read
+    outputs:
+      artifact: &build-name build-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - *checkout
+      - name: Собрать пакеты и проверить передаваемые файлы
+        uses: ./scripts/release-project
+        with:
+          task: build
+          sha: ${{ needs.metadata.outputs.head }}
+          tools: ${{ needs.metadata.outputs.tools }}
+          artifact: *build-name
+
+  tests:
+    name: Тесты
+    needs: [metadata, build]
+    runs-on: ubuntu-latest
+    permissions: *read
+    steps:
+      - *checkout
+      - name: Выполнить тесты с готовой сборкой
+        uses: ./scripts/release-project
+        with:
+          task: test
+          sha: ${{ needs.metadata.outputs.head }}
+          tools: ${{ needs.metadata.outputs.tools }}
+          artifact: ${{ needs.build.outputs.artifact }}
+
+  packages:
+    name: Проверка пакетов
+    needs: [metadata, build]
+    runs-on: ubuntu-latest
+    permissions: *read
+    steps:
+      - *checkout
+      - name: Проверить содержимое готовой сборки
+        uses: ./scripts/release-project
+        with:
+          task: verify
+          sha: ${{ needs.metadata.outputs.head }}
+          tools: ${{ needs.metadata.outputs.tools }}
+          artifact: ${{ needs.build.outputs.artifact }}
+      - name: Результат проверки пакетов
+        if: always()
+        run: |
+          echo 'Точки входа, зависимости, удаление неиспользуемого кода и состав файлов. Статус: ${{ job.status }}.' >> "$GITHUB_STEP_SUMMARY"
+
+  pack:
+    name: Упаковка
+    needs: [metadata, version, description, analysis, build, tests, packages]
+    if: *eligible
+    runs-on: ubuntu-latest
+    permissions: *read
+    steps:
+      - *checkout
+      - name: Подготовить архивы проверенной версии
+        uses: ./scripts/release-pack
+        with:
+          sha: ${{ needs.metadata.outputs.head }}
+          artifact: ${{ needs.build.outputs.artifact }}
+          version: ${{ needs.version.outputs.version }}
+
+  publish:
+    name: Публикация
+    needs: [metadata, version, pack]
+    if: *eligible
+    runs-on: ubuntu-latest
+    concurrency: *writers
+    permissions: &write
+      contents: write
+      actions: read
+      pull-requests: read
+    env: *context
+    steps:
+      - *checkout
+      - *node
+      - name: Подтвердить полную проверку текущей попытки
+        env: *token
+        run: node scripts/release-attempt.ts
+      - *pnpm
+      - *install
+      - name: Получить проверенные архивы
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/archives
+      - name: Обновить выпуск и проверить ссылки
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node scripts/pr-description.ts
+          VERSION: ${{ needs.version.outputs.version }}
+          STABLE: ${{ needs.version.outputs.stable }}
+        run: node scripts/pr-preview.ts
+
+  cleanup:
+    name: Очистка
+    needs: [metadata, description, analysis, build, tests, packages, publish]
+    # Занятое прежним запросом имя не должно навсегда заблокировать его очистку.
+    if: >-
+      !cancelled() && needs.metadata.result == 'success' && needs.metadata.outputs.current == 'true' &&
+      needs.metadata.outputs.internal == 'true' && needs.description.result == 'success' &&
+      (needs.metadata.outputs.project == 'false' ||
+       (needs.analysis.result == 'success' && needs.build.result == 'success' &&
+        needs.tests.result == 'success' && needs.packages.result == 'success'))
+    runs-on: ubuntu-latest
+    concurrency: *writers
+    permissions: *write
+    env: *context
+    steps:
+      - *checkout
+      - *node
+      - name: Проверить отложенное удаление закрытых запросов
+        env: *token
+        run: node scripts/pr-context.ts cleanup

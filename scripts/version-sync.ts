@@ -77,7 +77,12 @@ export function checkManifests(rootManifest: Manifest, packages: readonly Manife
     const { version } = rootManifest;
     const mismatches = packages.filter(manifest => manifest.version !== version);
     if (mismatches.length > 0) {
-        throw new Error(mismatches.map(({ path, version: current }) => `${path}: ${current} (expected ${version})`).join('\n'));
+        // Некорректное поле из предлагаемой ветки не должно становиться командой в журнале Actions.
+        const messages = mismatches.map(({ path, version: current }) => {
+            const actual = stableVersion.test(current) || previewPattern.test(current) ? current : 'invalid version';
+            return `${path}: ${actual} (expected ${version})`;
+        });
+        throw new Error(messages.join('\n'));
     }
 }
 

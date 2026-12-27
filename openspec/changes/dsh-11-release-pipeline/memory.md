@@ -22,12 +22,13 @@
 - `[x] 3.2`: 56 recovery and cleanup tests. Modeled PR 15 with its empty owned draft, matching annotated tag and note text. Original failure predicate not established. Live releases untouched. Reused names require proven ownership and a closed unmerged request.
 - `[x] 3.3`: Verified event, current run, attempt, live labels, parents, targeted cancellation and artifact checks. Rechecked 136 tests across the integrated preview, cleanup, workflow and isolation suites. Only metadata can request cancellation.
 
+- `[x] 3.4`: Two allowed paths, 10 and 8 jobs, one build per attempt, trusted packaging. YAML and 26 shell fragments checked. Local full-lock experiment: 414 entries, 261 Windows packages reused offline after policy-checked fetch. Keep policy checks in the network phase, compare lock bytes before frozen offline install. Linux Docker probe provided, not run. GET confirmed historical 1.1.2.
+
 ## 4. Current State and Open Tasks
 - **Status:** in-progress
 - **Open Tasks:**
-  - `[ ] 3.4`: Two workflows, isolated checks, cancellation and safe job wiring.
   - `[ ] 4.1`: Local acceptance, packaging, docs, scope and strict validation.
   - `[ ] 4.2`: Independent final review and rechecks. Distinguish local from live evidence.
 
 ## 5. Next Step for Resuming Agent
-- Integrate section 3 in local pipeline/dsh-11 based on 108d467. Use local stage commits per project rules; no push, remote changes or merge without separate permission.
+- Complete acceptance in local pipeline/dsh-11 based on 108d467. No push, remote changes or merge without separate permission.
