@@ -10,6 +10,7 @@
 - **Q:** Workspace permissions UI? -> **A:** Option B, an adjacent workspace menu action, not a second editor or per-folder settings. Added after the first review; verify all three perspectives on M2 tasks 2.6-2.7.
 
 ## 3. Progress and Completed Tasks
+- `[x] 2.3`: Rules reproduced 237 tests, a separate two-owner case, types, loader and modes. All three reviewers independently confirmed stable 1.1.2 at f6d2985 used rc.2, not the rc.5 development floor. Keep DSH-11 separate.
 - `[x] 2.2`: Quality reproduced 1695 tests, 102 matching build files, four isolated Host runs and additional interrupted recovery on 8578ce6. All five manifests fail the old policy. No change to release tooling.
 - `[x] 2.1`: Skeptic reviewed all ten rows on 8578ce6, 196/196 targeted tests, no-emit checks, two activation cycles and real Git. Dotted keys still work; path-only ownership and early retry refresh are not sufficient.
 - `[x] 1.2`: Linked reproducible tests for ownership, same-step retry, 407 isolation and six-file recovery. Real Host profiles used isolated homes, loopback endpoints and synthetic accounts only.
@@ -20,7 +21,6 @@
 - **Status:** in-progress
 - **Open Tasks:**
   - `[ ] 1.0`: confirm technical rollout and actual refreshed preview.
-  - `[ ] 2.3`: project rules assessment.
   - `[ ] 2.4`: three independent assessments of the access dialog.
   - `[ ] 3.1`: reconcile all decisions and residual risks.
   - `[ ] 3.2`: compare integrated scenarios on the same product.
