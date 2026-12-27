@@ -1,3 +1,4 @@
+import { testRegistry } from './migration/registry.ts';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { testTempDir } from '../../test-temp.ts';
 import { join } from 'node:path';
@@ -40,7 +41,8 @@ async function setup() {
     });
     mkdirSync(mainDir);
     mkdirSync(extDir);
-    const service = new WorkspaceDirectoriesServiceImpl(resolveConfig(), mainDir, new AddirStorage(':memory:'));
+    const { registry } = testRegistry(mainDir, extDir);
+    const service = new WorkspaceDirectoriesServiceImpl(resolveConfig(), mainDir, new AddirStorage(':memory:'), () => registry);
     const entry = { options: { name: './lib/index.js', id: 'dsh-workspace-manager' } } as ConfigEntry;
     Object.defineProperty(ctx.fiber, 'entry', { value: entry });
     const onVscodeChanged = vi.fn();
@@ -66,7 +68,7 @@ it('rejects anonymous and non-owner requests before parsing input or touching st
     let current: PeerScope | undefined;
     authentication.register({ authenticate: () => current });
     const data = { workspaceId: 'one', workspacePath: mainDir, path: extDir, pathOrAlias: 'ext', directories: [], vscodeEnabled: false };
-    for (const route of ['manager/list', 'manager/config', 'manager/add', 'manager/remove', 'manager/replace', 'manager/validate', 'vscode/discover', 'vscode/launch', 'worktree/inspect', 'worktree/prepare', 'worktree/delete']) {
+    for (const route of ['manager/list', 'manager/config', 'manager/add', 'manager/remove', 'manager/permissions', 'manager/validate', 'vscode/discover', 'vscode/launch', 'worktree/inspect', 'worktree/prepare', 'worktree/delete']) {
         const requests = [request(route, data)];
         if (route === 'manager/list' || route === 'manager/config') requests.push(request(route));
         for (const req of requests) {
@@ -81,7 +83,7 @@ it('rejects anonymous and non-owner requests before parsing input or touching st
     }
     expect(list).not.toHaveBeenCalled();
     expect(edit).not.toHaveBeenCalled();
-    expect(service.getDirectoriesForWorkspace(mainDir)).toEqual([]);
+    expect(service.getDirectoriesForWorkspace('one')).toEqual([]);
 });
 
 it('preserves directory operations, query filters and exact route lifetime for the owner', async () => {
@@ -90,26 +92,43 @@ it('preserves directory operations, query filters and exact route lifetime for t
     expect(initial.headers.get('access-control-allow-origin')).toBeNull();
     expect(initial.headers.get('cache-control')).toBe('no-store');
     expect(await initial.json()).toMatchObject({ ok: true, directories: [{ alias: 'primary' }] });
-    const link = { workspacePath: mainDir, path: extDir, alias: 'ext', readOnly: true };
+    const link = { sessionId: 'session', path: extDir, alias: 'ext', readOnly: true };
     expect((await send('add', link, 'text/plain')).status).toBe(415);
     expect((await send('add', { ...link, readOnly: 'no' })).status).toBe(400);
-    expect(service.getDirectoriesForWorkspace(mainDir)).toEqual([]);
+    expect(service.getDirectoriesForWorkspace('one')).toEqual([]);
     expect(await (await send('add', link)).json()).toMatchObject({ ok: true, entry: { alias: 'ext', readOnly: true } });
     const saved = { ok: true, directories: [{ alias: 'ext' }] };
-    expect(await (await send('list', { workspacePath: mainDir })).json()).toMatchObject(saved);
-    expect(await (await send(`list?workspacePath=${encodeURIComponent(mainDir)}`)).json()).toMatchObject(saved);
-    expect(await (await send('remove', { workspacePath: mainDir, pathOrAlias: 'ext' })).json()).toEqual({ ok: true, removed: true });
+    expect(await (await send('list', { sessionId: 'session' })).json()).toMatchObject({ directories: [{alias:'primary'}, ...saved.directories] });
+    expect(await (await send('list?workspaceId=one')).json()).toMatchObject({ directories: [] });
+    expect((await send(`list?workspacePath=${encodeURIComponent(mainDir)}`)).status).toBe(400);
+    expect(await (await send('remove', { sessionId: 'session', pathOrAlias: 'ext' })).json()).toEqual({ ok: true, removed: true });
     expect(await (await send('validate', { path: extDir })).json()).toMatchObject({ exists: true, isDirectory: true });
-    expect((await send('replace', { workspacePath: mainDir, directories: [{ path: extDir, alias: 'saved', readOnly: true }] })).status).toBe(200);
-    for (const item of [{ path: extDir, readOnly: 'yes' }, { path: extDir }, { path: 'missing', readOnly: false }]) {
-        expect((await send('replace', { workspacePath: mainDir, directories: [item] })).status).toBe(400);
-        expect(service.getDirectoriesForWorkspace(mainDir)[0]).toMatchObject({ alias: 'saved', readOnly: true });
-    }
+    expect((await send('replace', { workspacePath: mainDir, directories: [] })).status).toBe(404);
+    expect((await send('remove', {workspaceId:'one',pathOrAlias:'ext'})).status).toBe(400);
     expect((await send('replace')).status).toBe(404);
     expect((await send('list/extra')).status).toBe(404);
     await registration.dispose();
     expect((await send('list')).status).toBe(404);
     expect((await send('config', { enableTools: false })).status).toBe(404);
+});
+
+it('accepts only the owner snapshot and readOnly for exactly the additional folders', async () => {
+    const { service, mainDir, extDir, send } = await setup();
+    const workspaceId = 'one';
+    await service.addDirectoryToWorkspace(workspaceId, { path: extDir, alias: 'saved', description: 'legacy' });
+    expect((await send('permissions', { workspacePath: mainDir })).status).toBe(400);
+    expect((await send('permissions', { workspaceId: 'missing' })).status).toBe(409);
+    const result = await (await send('permissions', { workspaceId })).json();
+    const revision: string = result.permissions.revision;
+    expect(result.permissions.folders).toEqual([{ path: mainDir, primary: true, readOnly: false }, { path: extDir, primary: false, readOnly: false }]);
+    const folder = { path: extDir, readOnly: true };
+    for (const folders of [[], [folder, folder], [{ ...folder, path: mainDir }], [{ ...folder, alias: 'changed' }], [{ path: extDir, readOnly: 'yes' }]]) {
+        expect((await send('permissions', { workspaceId, revision, folders })).status).toBeGreaterThanOrEqual(400);
+        expect(service.getDirectoriesForWorkspace(workspaceId)[0]).toMatchObject({ alias: 'saved', readOnly: false });
+    }
+    expect((await send('permissions', { workspaceId, revision, folders: [folder] })).status).toBe(200);
+    expect((await send('permissions', { workspaceId, revision, folders: [{ ...folder, readOnly: false }] })).status).toBe(409);
+    expect(service.getDirectoriesForWorkspace(workspaceId)[0]).toMatchObject({ alias: 'saved', description: 'legacy', readOnly: true });
 });
 
 it('updates only the active config entry and applies the VS Code switch only after a successful edit', async () => {

@@ -1,3 +1,4 @@
+import { testRegistry } from './migration/registry.ts';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { testTempDir } from '../../test-temp.ts';
 import { join } from 'node:path';
@@ -46,6 +47,8 @@ async function setup(protectedLinks = true, enforceReadOnly = true) {
         writeFileSync(join(dir, 'source'), 'old\n');
     }
     symlinkSync(locked, join(worktree, 'link'), process.platform === 'win32' ? 'junction' : 'dir');
+    const ownership = testRegistry(cwd);
+    ctx.provide('workspaceRegistry', ownership.registry);
     let current = cwd;
     ctx.provide('sessionProjections', {
         register: ({ key }: { key: string }) => ({ stateOf: () => key === 'workingDirectory' ? current : null })
@@ -267,10 +270,10 @@ it.each([
     const h = await setup(existing);
     const storage = new AddirStorage();
     const saved = { path: h.worktree, alias: 'tree', readOnly: false, addedAt: 1 };
-    storage.addDirectory(h.cwd, saved);
+    storage.addDirectory('one', saved);
     const input = patch(`*** Add File: first\n+new\n${last}`);
     const call = h.dispatch(input, prefixed('apply_patch'), async exec => {
-        storage.addDirectory(h.cwd, { ...saved, readOnly: true });
+        storage.addDirectory('one', { ...saved, readOnly: true });
         const first = await h.ctx.fs.resolve('first', { cwd: h.cwd });
         const intent = await h.ctx.waterfall('fs/write-intent', first, exec, () => undefined);
         await h.ctx.fs.writeText(first, 'new', intent);
@@ -307,7 +310,7 @@ it('checks every planned target again if a restriction appears between patch pre
         const start = () => h.ctx.waterfall('fs/write-intent', first, exec, () => undefined);
         await start();
         await h.ctx.waterfall('fs/delete-intent', last, exec, () => undefined);
-        h.ctx['dsh-workspace-manager'].replaceWorkspaceDirectories(h.cwd, [{ path: h.locked, readOnly: true }]);
+        h.ctx['dsh-workspace-manager'].replaceWorkspaceDirectories('one', [{ path: h.locked, readOnly: true }]);
         await h.ctx.fs.writeText(first, 'new', await start());
     });
     await expect(call).rejects.toThrow('read-only');
@@ -347,7 +350,7 @@ it('unlinks a saved directory only in the requesting session without lifting wor
     const h = await setup(false);
     const service = h.ctx['dsh-workspace-manager'];
     const id = h.agent.session.id;
-    const saved = service.replaceWorkspaceDirectories(h.cwd, [{ path: h.locked, alias: 'saved', readOnly: true }]);
+    const saved = service.replaceWorkspaceDirectories('one', [{ path: h.locked, alias: 'saved', readOnly: true }]);
     service.setPrimary(h.cwd, id);
     service.setPrimary(h.cwd, 'other');
     expect(await service.remove('saved', id)).toBe(true);
@@ -356,7 +359,7 @@ it('unlinks a saved directory only in the requesting session without lifting wor
     expect(service.get('saved', id)).toBeUndefined();
     expect(await service.remove(h.locked, id)).toBe(false);
     expect(service.get('saved', 'other')).toEqual(saved[0]);
-    expect(service.getDirectoriesForWorkspace(h.cwd)).toEqual(saved);
+    expect(service.getDirectoriesForWorkspace('one')).toEqual(saved);
     expect(service.isReadOnly(join(h.locked, 'source'), id)).toBe(true);
     await expect(h.dispatch(patch('*** Delete File: ../locked/source'))).rejects.toThrow('read-only');
     h.unchanged();
@@ -375,7 +378,7 @@ it('does not redirect an unlinked alias to another saved directory', async () =>
     const local = join(h.cwd, 'local');
     mkdirSync(local);
     await service.add({ path: local, alias: 'docs' }, id);
-    service.replaceWorkspaceDirectories(h.cwd, [{ path: h.locked, alias: 'docs' }, { path: h.worktree, alias: 'docs-1' }]);
+    service.replaceWorkspaceDirectories('one', [{ path: h.locked, alias: 'docs' }, { path: h.worktree, alias: 'docs-1' }]);
     expect(service.get('docs-1', id)?.path).toBe(h.locked);
     expect(await service.remove('docs-1', id)).toBe(true);
     expect(service.get('docs-1', id)).toBeUndefined();
@@ -421,7 +424,7 @@ it.each(['missing', 'unreadable', 'broken JSON', 'null', 'array', 'invalid list'
         const storage = new AddirStorage();
         const file = getDefaultStoragePath();
         const saved = { path: h.locked, alias: 'saved', readOnly: true, addedAt: 1 };
-        storage.addDirectory(h.cwd, saved);
+        storage.addDirectory('one', saved);
         const edit = () => h.dispatch('', { name: 'edit', arguments: { file_path: '../locked/source' } });
         await expect(edit()).rejects.toThrow('read-only');
         const valid = readFileSync(file, 'utf8');
@@ -443,7 +446,7 @@ it.each(['missing', 'unreadable', 'broken JSON', 'null', 'array', 'invalid list'
         }
         await expect(edit()).rejects.toThrow('workspace storage');
         await expect(h.dispatch(patch('*** Add File: first\n+x\n*** Delete File: ../locked/source'))).rejects.toThrow('workspace storage');
-        expect(() => service.replaceWorkspaceDirectories(h.cwd, [])).toThrow('workspace storage');
+        expect(() => service.replaceWorkspaceDirectories('one', [])).toThrow('workspace storage');
         h.unchanged();
         if (failure === 'unreadable') {
             expect(readdirSync(file)).toEqual(['marker']);
@@ -454,7 +457,7 @@ it.each(['missing', 'unreadable', 'broken JSON', 'null', 'array', 'invalid list'
 
         writeFileSync(file, valid);
         await expect(edit()).rejects.toThrow('read-only');
-        storage.removeDirectory(h.cwd, 'saved');
+        storage.removeDirectory('one', 'saved');
         await expect(edit()).resolves.toMatchObject({ value: 'accepted' });
         expect(service.get('temporary', id)?.readOnly).toBe(true);
     }
@@ -464,17 +467,18 @@ it('does not drop protections for a differently cased key of the same workspace'
     const h = await setup(false);
     const storage = new AddirStorage();
     const saved = { path: h.locked, alias: 'saved', readOnly: true, addedAt: 1 };
-    storage.addDirectory(h.cwd, saved);
+    storage.addDirectory('one', saved);
     const input = patch('*** Delete File: ../locked/source');
     await expect(h.dispatch(input)).rejects.toThrow('read-only');
     const alternate = join(h.root, 'MAIN');
-    storage.save({ workspaces: { [alternate]: [saved] } });
+    writeFileSync(getDefaultStoragePath(), JSON.stringify({ workspaces: { [alternate]: [saved] } }));
     if (existsSync(alternate)) {
         await expect(h.dispatch(input)).rejects.toThrow('workspace storage');
         h.unchanged();
     } else {
         mkdirSync(alternate);
-        await expect(h.dispatch(input)).resolves.toMatchObject({ value: 'accepted' });
+        // Неизвестный владелец не снимает запрет даже на файловой системе с разным регистром.
+        await expect(h.dispatch(input)).rejects.toThrow('read-only');
     }
 });
 
@@ -485,20 +489,20 @@ it('refreshes saved protections after a directory returns without dropping sessi
     const storage = new AddirStorage();
     const restored = join(h.root, 'restored');
     const saved = { path: restored, alias: 'saved', addedAt: 1, readOnly: true };
-    storage.addDirectory(h.cwd, saved);
+    storage.addDirectory('one', saved);
     service.setPrimary(h.cwd, id);
     await service.add({ path: h.locked, alias: 'temp', readOnly: true }, id);
     mkdirSync(restored);
     const input = patch('*** Add File: ../restored/new\n+x');
     await expect(h.dispatch(input)).rejects.toThrow('read-only');
     expect(h.next).not.toHaveBeenCalled();
-    storage.addDirectory(h.cwd, { ...saved, readOnly: false });
+    storage.addDirectory('one', { ...saved, readOnly: false });
     await expect(h.dispatch(input)).resolves.toMatchObject({ value: 'accepted' });
-    storage.addDirectory(h.cwd, saved);
+    storage.addDirectory('one', saved);
     await expect(h.dispatch(input)).rejects.toThrow('read-only');
     expect(service.get('temp', id)?.readOnly).toBe(true);
     expect(service.get('temp', 'other')).toBeUndefined();
-    service.replaceWorkspaceDirectories(h.cwd, []);
+    service.replaceWorkspaceDirectories('one', []);
     await expect(h.dispatch(patch('*** Delete File: ../locked/source'))).rejects.toThrow('read-only');
     expect(service.get('saved', id)).toBeUndefined();
     expect(h.next).toHaveBeenCalledOnce();
@@ -590,7 +594,7 @@ it('rejects a remote intent when a new protected link cannot be mapped after esc
     h.ctx.provide('execHosts', { handle: (id: string) => id, define: () => run, limits: { maxMessageBytes: 1048576 } });
     const request = { ...prefixed('write'), host: remote, arguments: { file_path: 'file' } };
     const call = h.dispatch('', request, async exec => {
-        h.ctx['dsh-workspace-manager'].replaceWorkspaceDirectories(h.cwd, [{ path: h.locked, readOnly: true }]);
+        h.ctx['dsh-workspace-manager'].replaceWorkspaceDirectories('one', [{ path: h.locked, readOnly: true }]);
         const target = { targetKey: 'remote-file' as FsTargetKey, displayPath: real };
         await h.ctx.waterfall('fs/write-intent', target, exec, () => undefined);
     });

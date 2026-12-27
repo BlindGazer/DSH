@@ -3,11 +3,14 @@ import type { Context } from '@deepseek-ai/cordis';
 import type { ConnectionFetchRoute } from '@deepseek-ai/dsh-client-connection';
 import type { ConfigEditor } from '@deepseek-ai/dsh-config-editor';
 import { type DshLogger, NOOP_LOGGER } from '@kalex/dsh-logger-core';
-import type { AddDirectoryOptions, WorkspaceDirectoriesService } from '../../shared/models/WorkspaceDirectories.ts';
+import type { AddDirectoryOptions } from '../../shared/models/WorkspaceDirectories.ts';
 import { type ResolvedConfig, resolveConfig } from '../config.ts';
+import { validId } from '../services/AddirStorage.ts';
 import { canonicalizePath } from '../services/pathUtils.ts';
+import type { WorkspaceDirectoriesServiceImpl } from '../services/WorkspaceDirectoriesService.ts';
+import type { PermissionChange } from '../services/WorkspaceLinks.ts';
 
-const actions = ['config', 'list', 'replace', 'add', 'remove', 'validate'] as const;
+const actions = ['config', 'list', 'permissions', 'add', 'remove', 'validate'] as const;
 type Action = (typeof actions)[number];
 type Json = null | string | number | boolean | Json[] | Fields;
 interface Fields {
@@ -33,6 +36,20 @@ function directory(value: Json): AddDirectoryOptions | undefined {
     return { path, alias, description, readOnly };
 }
 
+function permissionChange(body: Fields): PermissionChange | undefined {
+    const { revision, folders, confirmRoot } = body;
+    if (typeof revision !== 'string' || Object.keys(body).length !== 3) return;
+    if (typeof confirmRoot === 'string') return { revision, confirmRoot };
+    if (!Array.isArray(folders)) return;
+    const changes: { path: string; readOnly: boolean }[] = [];
+    for (const folder of folders) {
+        if (!fields(folder) || Object.keys(folder).length !== 2 || typeof folder.path !== 'string' || typeof folder.readOnly !== 'boolean')
+            return;
+        changes.push({ path: folder.path, readOnly: folder.readOnly });
+    }
+    return { revision, folders: changes };
+}
+
 function response(data: object, status = 200) {
     return Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } });
 }
@@ -43,7 +60,7 @@ function failure(error: string, status = 400) {
 
 export function registerAddirRoutes(
     ctx: Context,
-    service: WorkspaceDirectoriesService,
+    service: WorkspaceDirectoriesServiceImpl,
     config: ResolvedConfig = resolveConfig(),
     onVscodeChanged?: (enabled: boolean) => void,
     logger: DshLogger = NOOP_LOGGER
@@ -78,7 +95,7 @@ export function registerAddirRoutes(
         return response({ ok: true });
     };
 
-    const route = (action: Action): ConnectionFetchRoute => ({
+    const route = (action: Action, active: () => boolean): ConnectionFetchRoute => ({
         path: `/api/dsh-workspace-manager/${action}`,
         methods: action === 'config' || action === 'list' ? ['GET', 'POST'] : ['POST'],
         requestBody: 'buffered',
@@ -96,54 +113,47 @@ export function registerAddirRoutes(
                 if (action === 'config') return await saveConfig(body);
                 const query = action === 'list' ? new URL(request.url).searchParams : undefined;
                 const {
-                    workspacePath = query?.get('workspacePath') ?? undefined,
+                    workspaceId = query?.get('workspaceId') ?? undefined,
                     sessionId = query?.get('sessionId') ?? undefined,
                     pathOrAlias,
                     path
                 } = body;
-                if (
-                    workspacePath !== undefined &&
-                    (typeof workspacePath !== 'string' || !workspacePath.trim() || workspacePath.includes('\0'))
-                )
-                    return failure('Invalid workspace path');
+                if (body.workspacePath !== undefined || query?.has('workspacePath')) return failure('Select a workspace by id');
+                if (workspaceId !== undefined && (typeof workspaceId !== 'string' || !validId(workspaceId) || sessionId !== undefined))
+                    return failure('Invalid workspace id');
                 if (sessionId !== undefined && typeof sessionId !== 'string') return failure('Invalid session id');
                 switch (action) {
                     case 'list': {
-                        const directories = workspacePath ? service.getDirectoriesForWorkspace(workspacePath) : service.list(sessionId);
-                        return response({
-                            ok: true,
-                            directories,
-                            ...(workspacePath && { workspacePath: canonicalizePath(workspacePath) })
-                        });
+                        const directories = workspaceId ? service.getDirectoriesForWorkspace(workspaceId) : service.list(sessionId);
+                        return response({ ok: true, directories, workspaceId });
                     }
-                    case 'replace': {
-                        if (!workspacePath || !Array.isArray(body.directories))
-                            return failure('Workspace path and directories are required');
-                        const directories: AddDirectoryOptions[] = [];
-                        for (const item of body.directories) {
-                            const options = directory(item);
-                            if (options?.readOnly === undefined) return failure('Invalid directory fields');
-                            directories.push(options);
-                        }
+                    case 'permissions': {
+                        if (!workspaceId) return failure('Workspace id required');
+                        const change = permissionChange(body);
+                        if (!change && Object.keys(body).length !== 1) return failure('Invalid permission fields');
                         try {
-                            return response({ ok: true, directories: service.replaceWorkspaceDirectories(workspacePath, directories) });
-                        } catch (error) {
-                            return failure(error instanceof Error ? error.message : 'Invalid directory');
+                            const permissions = await service.links.permissions(
+                                workspaceId,
+                                config.enforceReadOnly,
+                                change,
+                                () => active() && !request.signal.aborted
+                            );
+                            return response({ ok: true, permissions });
+                        } catch {
+                            logger.record({ event: 'workspace-api-failed', level: 'error', operation: action });
+                            return failure('Cannot verify permissions. Reopen the workspace or restore a valid backup.', 409);
                         }
                     }
                     case 'add': {
                         const options = directory(body);
-                        if (!options) return failure('Invalid directory fields');
-                        const entry = workspacePath
-                            ? await service.addDirectoryToWorkspace(workspacePath, options)
-                            : await service.add(options, sessionId);
+                        if (!options || workspaceId || !sessionId) return failure('Session directory required');
+                        const entry = await service.add(options, sessionId);
                         return response({ ok: true, entry });
                     }
                     case 'remove': {
                         if (typeof pathOrAlias !== 'string' || !pathOrAlias.trim()) return failure('Path or alias is required');
-                        const removed = workspacePath
-                            ? await service.removeDirectoryFromWorkspace(workspacePath, pathOrAlias)
-                            : await service.remove(pathOrAlias, sessionId);
+                        if (workspaceId || !sessionId) return failure('Session directory required');
+                        const removed = await service.remove(pathOrAlias, sessionId);
                         return response({ ok: true, removed });
                     }
                     case 'validate': {
@@ -165,6 +175,10 @@ export function registerAddirRoutes(
     });
     // В RC1 только точный маршрут Connection проверяет роль владельца до вызова обработчика.
     return ctx.inject(['connection'], scope => {
-        for (const action of actions) scope.connection.fetch.register(route(action));
+        let active = true;
+        scope.effect(() => () => {
+            active = false;
+        });
+        for (const action of actions) scope.connection.fetch.register(route(action, () => active));
     });
 }

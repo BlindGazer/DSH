@@ -45,7 +45,14 @@ export class AddirProvider extends Service implements AddirService {
     constructor(ctx: Context, config: Config = {}) {
         super(ctx, 'dsh-workspace-manager');
         const resolved = resolveConfig(config);
-        this.impl = new WorkspaceDirectoriesServiceImpl(resolved);
+        this.impl = new WorkspaceDirectoriesServiceImpl(resolved, undefined, undefined, () => ctx.get('workspaceRegistry'));
+        ctx.inject(['workspaceRegistry'], async () => {
+            try {
+                await this.impl.links.migrate();
+            } catch {
+                console.error('[workspace-manager] Cannot migrate workspace storage. Check the backup before retrying.');
+            }
+        });
         if (resolved.enableTools) {
             ctx.inject(['tools'], toolsCtx => {
                 toolsCtx.effect(() => toolsCtx.tools.register(createListTool(this, 'addir_list')));
@@ -124,6 +131,10 @@ export class AddirProvider extends Service implements AddirService {
         return this.impl.list(sessionId);
     }
 
+    listForWrite(sessionId?: string) {
+        return this.impl.listForWrite(sessionId);
+    }
+
     get(pathOrAlias: string, sessionId?: string) {
         return this.impl.get(pathOrAlias, sessionId);
     }
@@ -152,20 +163,20 @@ export class AddirProvider extends Service implements AddirService {
         return this.impl.setPrimary(cwd, sessionId);
     }
 
-    getDirectoriesForWorkspace(workspacePath: string) {
-        return this.impl.getDirectoriesForWorkspace(workspacePath);
+    getDirectoriesForWorkspace(workspaceId: string) {
+        return this.impl.getDirectoriesForWorkspace(workspaceId);
     }
 
-    addDirectoryToWorkspace(workspacePath: string, options: AddDirectoryOptions) {
-        return this.impl.addDirectoryToWorkspace(workspacePath, options);
+    addDirectoryToWorkspace(workspaceId: string, options: AddDirectoryOptions) {
+        return this.impl.addDirectoryToWorkspace(workspaceId, options);
     }
 
-    removeDirectoryFromWorkspace(workspacePath: string, pathOrAlias: string) {
-        return this.impl.removeDirectoryFromWorkspace(workspacePath, pathOrAlias);
+    removeDirectoryFromWorkspace(workspaceId: string, pathOrAlias: string) {
+        return this.impl.removeDirectoryFromWorkspace(workspaceId, pathOrAlias);
     }
 
-    replaceWorkspaceDirectories(workspacePath: string, directories: readonly AddDirectoryOptions[]) {
-        return this.impl.replaceWorkspaceDirectories(workspacePath, directories);
+    replaceWorkspaceDirectories(workspaceId: string, directories: readonly AddDirectoryOptions[]) {
+        return this.impl.replaceWorkspaceDirectories(workspaceId, directories);
     }
 }
 

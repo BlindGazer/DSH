@@ -82,6 +82,9 @@ export interface WorkspaceDirectoriesService {
      */
     list(sessionId?: string): readonly LinkedDirectory[];
 
+    /** Учитывает также неразрешенные запреты. Этот список не предоставляет доступ к каталогам. */
+    listForWrite(sessionId?: string): readonly LinkedDirectory[];
+
     /**
      * Find a linked directory by exact path or alias.
      *
@@ -145,30 +148,30 @@ export interface WorkspaceDirectoriesService {
     setPrimary(cwd: string, sessionId?: string): LinkedDirectory;
 
     /**
-     * Get all linked directories for a specific workspace root path from persistence.
+     * Get all linked directories for a specific workspace from persistence.
      *
-     * @param workspacePath - The absolute path of the workspace.
+     * @param workspaceId - The persistent workspace identifier.
      */
-    getDirectoriesForWorkspace(workspacePath: string): readonly LinkedDirectory[];
+    getDirectoriesForWorkspace(workspaceId: string): readonly LinkedDirectory[];
 
     /**
-     * Associate an additional directory with a specific workspace root path, durably.
+     * Associate an additional directory with a specific workspace, durably.
      *
-     * @param workspacePath - The absolute path of the workspace.
+     * @param workspaceId - The persistent workspace identifier.
      * @param options - Directory options to add.
      */
-    addDirectoryToWorkspace(workspacePath: string, options: AddDirectoryOptions): Promise<LinkedDirectory>;
+    addDirectoryToWorkspace(workspaceId: string, options: AddDirectoryOptions): Promise<LinkedDirectory>;
 
     /**
-     * Remove a linked directory from a specific workspace root path durably.
+     * Remove a linked directory from a specific workspace durably.
      *
-     * @param workspacePath - The absolute path of the workspace.
+     * @param workspaceId - The persistent workspace identifier.
      * @param pathOrAlias - The path or alias to remove.
      */
-    removeDirectoryFromWorkspace(workspacePath: string, pathOrAlias: string): Promise<boolean>;
+    removeDirectoryFromWorkspace(workspaceId: string, pathOrAlias: string): Promise<boolean>;
 
     /** Validate every link before replacing a workspace's saved associations. */
-    replaceWorkspaceDirectories(workspacePath: string, directories: readonly AddDirectoryOptions[]): readonly LinkedDirectory[];
+    replaceWorkspaceDirectories(workspaceId: string, directories: readonly AddDirectoryOptions[]): readonly LinkedDirectory[];
 }
 
 export type AddirService = WorkspaceDirectoriesService;
