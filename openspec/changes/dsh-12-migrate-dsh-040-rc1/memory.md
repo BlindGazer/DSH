@@ -13,6 +13,7 @@
 - **Decision:** No release automation edits here. Confirm integration of origin/main and the support floor separately. Commit each verified task locally with its checklist and memory update. Ask before push, merge or publication.
 
 ## 3. Progress and Completed Tasks
+- `[x] 2.8`: Four assertions failed before the change. After opt-in Core dialog focus and named switches, 80/80 targeted tests, fix, check, build, four initial renderings of the actual client with synthetic shell and API in headless Edge passed. Verified initial focus, long paths, visible labels at 410 and 860 px, light and dark RU/EN and accessible state.
 - `[x] 5.3`: Product 8578ce6: Real Desktop Host presets, controlled local adapter. Chat: no four tools or hints. Standard: all four, one active instruction during and after a same-step retry with cwd change and controlled message replacement. Linked read succeeded, write blocked, contents preserved.
 - `[x] 5.2`: Product 8578ce6: 12/12 real Desktop Host scenarios (five separate plus combined, clean and migrated) passed without exemptions. Six rc.5 restorations, six files each. Separate real permission run denied write, edit and apply_patch while allowing read and a project write before and after restart. See verification.md.
 - `[x] 5.4`: 606 focused tests passed. Four scenarios repeated after the full build: each provider assigned alone, with Logger and without. One loopback CONNECT refused (407), no direct fallback, one other synthetic SSE stream completed; no proxy or account secrets or prompt markers in JSONL.

@@ -22,6 +22,8 @@ export function PermissionsModal({ request, onClose, t }: PermissionsModalProps)
         <div className={cx('dsh-core-root', styles.root)} data-theme={theme}>
             <Modal
                 open
+                initialFocus="dialog"
+                aria-label={t('permissions')}
                 title={t('permissions')}
                 closeLabel={t('close')}
                 onClose={close}
@@ -85,6 +87,7 @@ export function PermissionsModal({ request, onClose, t }: PermissionsModalProps)
                                             <span className={styles.readOnly}>
                                                 {t('readOnly')}
                                                 <SwitchControl
+                                                    aria-label={`${t('readOnly')}: ${folder.path}`}
                                                     className={styles.switchControl ?? ''}
                                                     checked={permissions.changes.get(folder.path) ?? folder.readOnly}
                                                     disabled={saving || rejected || conflicting}

@@ -35,6 +35,7 @@ it('updates permissions labels and warnings without reloading the selected works
     expect(screen.getByText(ru.primary)).toBeTruthy();
     expect(screen.getByText(ru.readOnly)).toBeTruthy();
     expect(screen.getByTestId(TestId.Common.Switch)).toBe(toggle);
+    expect(screen.getByRole('switch', { name: `${ru.readOnly}: /projects/extra`, checked: true })).toBe(toggle);
     expect(toggle.getAttribute('data-checked')).toBe('true');
     expect(screen.getByRole('button', { name: ru.save })).toHaveProperty('disabled', false);
     expect(fetch).toHaveBeenCalledTimes(1);

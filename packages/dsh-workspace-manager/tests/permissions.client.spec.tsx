@@ -52,7 +52,10 @@ describe('folder permission changes', () => {
         await screen.findByText(src.path);
         expect(button(en.save)).toHaveProperty('disabled', true);
         expect(screen.getAllByTestId(TestId.Common.Switch)).toHaveLength(2);
+        expect(screen.getByRole('switch', { name: 'Read only: /docs', checked: true })).toBe(toggle(docs.path));
+        expect(screen.getByRole('switch', { name: 'Read only: /src', checked: false })).toBe(toggle(src.path));
         fireEvent.click(toggle(src.path));
+        expect(screen.getByRole('switch', { name: 'Read only: /src', checked: true })).toBe(toggle(src.path));
         fireEvent.click(toggle(src.path));
         expect(button(en.save)).toHaveProperty('disabled', true);
         fireEvent.click(toggle(src.path));

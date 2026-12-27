@@ -47,6 +47,13 @@ describe('workspace permissions', () => {
             method: 'POST', body: JSON.stringify({ workspaceId: 'project' })
         }));
         const dialog = screen.getByTestId(TestId.Common.ModalCard);
+        expect(screen.getByRole('dialog', { name: ru.permissions })).toBe(dialog);
+        expect(document.activeElement).toBe(dialog);
+        expect(screen.queryByText(ru.close)).toBeNull();
+        fireEvent.keyDown(dialog, { key: 'Tab', shiftKey: true });
+        expect(document.activeElement).toBe(screen.getByRole('button', { name: ru.cancel }));
+        fireEvent.keyDown(document, { key: 'Tab' });
+        expect(document.activeElement).toBe(screen.getByRole('button', { name: ru.close }));
         expect(dialog.matches(`.${styles.modal}`)).toBe(true);
         expect(dialog.closest(`.dsh-core-root.${styles.root}`)?.getAttribute('data-theme')).toBe(theme);
         expect(screen.getByText('/projects/main').parentElement?.textContent).toContain(ru.primary);
