@@ -34,7 +34,7 @@ For each catalog request, Hub looks up the `latest` version of `@openai/codex` i
 
 ### Why pi-ai versions can differ
 
-Hub uses one library, `@earendil-works/pi-ai`, for two purposes. At runtime, the `providers/openai-codex` provider from the DSH installation handles authentication and requests (compatible range `^1.9.0`). At build time, Hub bundles local catalog data from `providers/openai-codex.models` in version `1.10.0`, not a second transport implementation.
+Hub uses one library, `@earendil-works/pi-ai`, for two purposes. At runtime, the `providers/openai-codex` provider from the DSH installation handles authentication and requests (compatible range `^1.9.0`). At build time, Hub bundles local catalog data from `providers/openai-codex.models` in version `1.11.0`, not a second transport implementation.
 
 In the DSH `0.3.0-rc.1` installations checked, the Desktop catalog (`1.9.0`) lacked `gpt-6.3-astra`, while the Web catalog (`1.10.0`) included it. Relying on the DSH catalog alone would make the fallback list depend on the installation. Requiring `1.10.0` for transport would exclude a compatible Desktop installation. Installing a separate copy of `pi-ai` with Hub would duplicate the transport and required build approval for `protobufjs` during RC1 testing. The versions can match. You do not need to install a second copy manually.
 
