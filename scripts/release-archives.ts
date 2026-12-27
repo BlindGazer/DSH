@@ -12,7 +12,7 @@ const block = 512;
 const prefix = 'package/';
 const reserved = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
 
-function validPart(part: string) {
+export function validPart(part: string) {
     return /^[a-z0-9_.-]+$/i.test(part) && !part.endsWith('.') && !reserved.test(part);
 }
 
@@ -27,7 +27,7 @@ async function archiveBytes(dir: string, filename: string) {
     return bytes.subarray(0, bytesRead);
 }
 
-// Нужны только обычные файлы npm pack. Читаем заголовки до нормализации путей и обработки PAX или ссылок.
+// Читаем заголовки обычных файлов до нормализации путей и обработки PAX или ссылок.
 function archiveFiles(name: string, bytes: Buffer) {
     const raw = gunzipSync(bytes, { maxOutputLength: 32 * mib });
     const files = new Map<string, Buffer>();

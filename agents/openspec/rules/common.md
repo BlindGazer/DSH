@@ -6,9 +6,9 @@ Use OpenSpec if the user has explicitly chosen this process or is continuing wor
 
 Active changes are located in openspec/changes/, the current specifications are in openspec/specs/, and the general artifact rules are in openspec/config.yaml.
 
-Plan CI workflows and release pipeline scripts in a dedicated change and a separate `release:skip` PR. Merge it without releasing before starting dependent product work. Follow the [release rules](/agents/agents.md#release-automation).
+Plan CI workflows and release pipeline scripts in a dedicated change and a separate non-publishing PR. Merge it before starting dependent product work. Follow the [release rules](/agents/agents.md#release-automation).
 
-Only for changes that release packages, end `tasks.md` with one mandatory checkbox to update all package versions based on the latest `origin/main` version. Put it after review and any optional groups. Verify the root and package versions agree; do not bump a correct version again. Omit this checkbox for documentation, review and `release:skip` work.
+For package changes, verify the root and all package versions agree. Do not add a mandatory version bump to `tasks.md`. Only change the number at the owner's request. An unchanged number defers stable publication without blocking checks or previews.
 
 To create, explore, update, apply, sync, and archive a change, use the corresponding `openspec-*` skills in `/agents/openspec/skills/*/SKILL.md`.
 

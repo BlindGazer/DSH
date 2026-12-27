@@ -14,6 +14,8 @@ function checkPlacement(body: string): void {
         else if (fence && run?.startsWith(fence) && !rest.trim()) fence = '';
         if (line.includes(notesPrefix)) {
             if (fence) throw new Error('Маркер заметок внутри блока кода');
+            if (line.includes('`') || (line.includes(start) && !line.endsWith(start)) || (line.includes(end) && !line.startsWith(end)))
+                throw new Error('Маркер заметок внутри ручного примера или строки кода');
             if (/^(?: {4}|[ \t]*\t| {0,3}(?:>|(?:[-+*]|\d+[.)])\s))/.test(line)) {
                 throw new Error('Маркер заметок не должен находиться в цитате, списке или блоке с отступом');
             }

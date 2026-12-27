@@ -60,6 +60,14 @@ describe('Блок заметок в описании PR', () => {
         expect(() => updateNotesBlock('', notes + marker)).toThrow(/маркер/i);
     });
 
+    test.each([`\`${start}\` ручной текст \`${end}\``, `Текст \`${block}\``, `Начало ${start} пример ${end}`])(
+        'сохраняет ручной пример с маркерами: %s',
+        body => {
+            expect(() => updateNotesBlock(body, notes)).toThrow(/маркер/i);
+            expect(() => updateNotesBlock(body, '')).toThrow(/маркер/i);
+        }
+    );
+
     test.each(['> ', '  > > ', '    ', '\t', '- '])('не заменяет ручной пример с префиксом %j', prefix => {
         const body = [start, 'Ручной пример', end].map(line => prefix + line).join('\n');
         expect(() => updateNotesBlock(body, notes)).toThrow(/маркер/i);

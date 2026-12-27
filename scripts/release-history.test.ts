@@ -59,7 +59,7 @@ const summary = {
     state: 'closed',
     merged_at: '2026-01-02T03:04:05Z',
     base: { ref: 'main', repo: { full_name: repo }, sha: tip },
-    head: { sha: head }
+    head: { sha: head, ref: 'feature/update', repo: { full_name: repo } }
 };
 const pull = { ...summary, merged: true, merge_commit_sha: tip };
 const associated = `commits/${tip}/pulls?per_page=2`;
@@ -98,7 +98,10 @@ describe('Владелец обновления по подменённым от
             commits,
             base: { ...summary.base, sha: old }
         });
-        expect(await directOwner(api, row)).toBe(42);
+        expect(await directOwner(api, row)).toMatchObject({
+            number: 42,
+            head: summary.head
+        });
         expect(calls).toEqual([`GET ${associated}`, 'GET pulls/42']);
     });
 
@@ -106,7 +109,7 @@ describe('Владелец обновления по подменённым от
         const closed = [1, 2, 42, 3].map(number => ({ ...pull, number }));
         const { api, calls } = fixture([summary]);
         const owner = await directOwner(api, merge);
-        expect(closed.filter(pr => pr.number === owner)).toEqual([pull]);
+        expect(closed.filter(pr => pr.number === owner?.number)).toEqual([pull]);
         expect(calls).toEqual([`GET ${associated}`, 'GET pulls/42']);
     });
 
@@ -153,7 +156,10 @@ describe('Владелец обновления по подменённым от
         { merge_commit_sha: old },
         { merge_commit_sha: undefined },
         { merge_commit_sha: null },
-        { head: { sha: middle } },
+        { head: { ...summary.head, sha: middle } },
+        { head: { ...summary.head, ref: 'pipeline/update' } },
+        { head: { ...summary.head, repo: { full_name: 'fork/project' } } },
+        { head: { ...summary.head, repo: null } },
         { base: { ...summary.base, sha: zero } },
         { base: { ...summary.base, ref: 'develop' } },
         { base: { ...summary.base, repo: { full_name: 'fork/project' } } }

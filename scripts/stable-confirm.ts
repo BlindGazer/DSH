@@ -6,7 +6,9 @@ import { checkStableRelease, withAssets } from './stable-draft.ts';
 import { checkMain, type StablePlan } from './stable-release.ts';
 import { verifyTarget } from './stable-tag.ts';
 
-export async function confirmStable(api: GitHub, plan: StablePlan, id: number, files?: ReadonlyMap<string, Buffer>, cwd = process.cwd()) {
+type Confirmation = Pick<StablePlan, 'version' | 'after' | 'notes' | 'published' | 'latest' | 'tools'>;
+
+export async function confirmStable(api: GitHub, plan: Confirmation, id: number, files?: ReadonlyMap<string, Buffer>, cwd = process.cwd()) {
     const { version, after, notes } = plan;
     const read = async () => {
         const current = await api.release(version);

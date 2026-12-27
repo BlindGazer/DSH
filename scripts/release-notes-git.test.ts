@@ -1,8 +1,8 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, onTestFinished, test } from 'vitest';
-import { releaseNotes } from './release-notes.ts';
+import { currentNotes, releaseNotes } from './release-notes.ts';
 import { createTemporary } from './temporary.ts';
 
 const journal = 'docs/changelog.md';
@@ -41,6 +41,18 @@ function fixture() {
 }
 
 describe('Отбор заметок по деревьям Git', () => {
+    test('до слияния отклоняет переполнение общего описания при допустимой собственной заметке', () => {
+        const { cwd, add, commit, base } = fixture();
+        add(a, note('a'.repeat(20000)));
+        const main = commit(base);
+        add(b, note('b'.repeat(15000)));
+        const head = commit(main);
+        const merge = commit(main, head);
+        expect(currentNotes(main, merge, { cwd, head, skip: true }).length).toBeLessThan(65536);
+        expect(() => currentNotes(main, merge, { cwd, head, previous: base, skip: true })).toThrow(/65536/);
+        expect(() => currentNotes(main, merge, { cwd, head, previous: base })).toThrow(/65536/);
+    }, 15000);
+
     test('пробное слияние наследует журнал из main, но не даёт новых заметок', () => {
         const { cwd, git, add, commit, base } = fixture();
         add('code.ts', 'export {};');
@@ -171,5 +183,140 @@ describe('Отбор заметок по деревьям Git', () => {
         expect(() => releaseNotes(base, 'main', { cwd })).toThrow();
         expect(() => releaseNotes(base.slice(0, 10), result, { cwd })).toThrow();
         expect(() => releaseNotes(base, 'f'.repeat(40), { cwd, skip: true })).toThrow();
+    });
+});
+
+const root = 'package.json';
+const plugin = 'packages/dsh-example/package.json';
+const manifest = (version: string) => JSON.stringify({ extra: { version: '1.0.0' }, version });
+
+function deferred() {
+    const history = fixture();
+    const { add, commit } = history;
+    function version(value: string) {
+        add(root, manifest(value));
+        add(plugin, manifest(value));
+    }
+    version('1.1.2');
+    const previous = commit(history.base);
+    add(a, note('A'));
+    const first = commit(previous);
+    add(b, note('B'));
+    const base = commit(first);
+    return { ...history, version, previous, base };
+}
+
+describe('Заметки запроса и диапазон стабильного выпуска', () => {
+    test('повышение версии выпускает две накопленные записи без подмешивания в описание и следующий выпуск', () => {
+        const { cwd, version, previous, base, add, commit } = deferred();
+        version('1.1.3');
+        const head = commit(base);
+        const result = commit(base, head);
+        expect(currentNotes(base, result, { cwd, previous, head })).toBe('');
+        expect(currentNotes(base, result, { cwd, previous })).toBe('');
+        expect(items(releaseNotes(previous, result, { cwd }))).toEqual(['- A', '- B', '- A1', '- B1']);
+        add(c, note('C'));
+        version('1.1.4');
+        const after = commit(result);
+        expect(items(releaseNotes(result, after, { cwd }))).toEqual(['- C', '- C1']);
+    });
+
+    test('повышение с изменением кода требует свою заметку, даже когда в main уже есть другие', () => {
+        const { cwd, version, previous, base, add, commit } = deferred();
+        version('1.1.3');
+        add('src/app.ts', 'export {};');
+        const head = commit(base);
+        const result = commit(base, head);
+        expect(() => currentNotes(base, result, { cwd, previous, head })).toThrow(/заметку/);
+        expect(() => currentNotes(base, result, { cwd, previous })).toThrow(/заметку/);
+        add(c, note('C'));
+        const next = commit(head);
+        const merge = commit(base, next);
+        expect(items(currentNotes(base, merge, { cwd, previous, head: next }))).toEqual(['- C', '- C1']);
+        expect(items(releaseNotes(previous, merge, { cwd }))).toEqual(['- A', '- B', '- C', '- A1', '- B1', '- C1']);
+    });
+
+    test('повышение без накопленных записей или подтверждённой границы требует свою заметку до слияния', () => {
+        const { cwd, version, base, commit } = deferred();
+        version('1.1.3');
+        const head = commit(base);
+        const result = commit(base, head);
+        expect(() => currentNotes(base, result, { cwd, head })).toThrow(/заметку/);
+        expect(() => currentNotes(base, result, { cwd, head, previous: base })).toThrow(/заметку/);
+    });
+
+    test.each(['вложенная версия', 'пробел', 'права', 'ссылка', 'новый пакет', 'частичное повышение', 'понижение'])(
+        'не разрешает исключение при изменении: %s',
+        kind => {
+            const { cwd, version, base, previous, add, commit } = deferred();
+            version('1.1.3');
+            if (kind === 'вложенная версия') add(plugin, manifest('1.1.3').replace('1.0.0', '1.0.1'));
+            if (kind === 'пробел') add(root, `${manifest('1.1.3')} `);
+            if (kind === 'права') add(plugin, manifest('1.1.3'), '100755');
+            if (kind === 'ссылка') add(plugin, '../../package.json', '120000');
+            if (kind === 'новый пакет') add('packages/dsh-new/package.json', manifest('1.1.3'));
+            if (kind === 'частичное повышение') add(plugin, manifest('1.1.2'));
+            if (kind === 'понижение') version('1.1.1');
+            const after = commit(base);
+            expect(() => currentNotes(base, after, { cwd, previous })).toThrow();
+        }
+    );
+
+    test('слияние с одним изменением версии не скрывает лишние правки исходной ветки', () => {
+        const { cwd, version, base, previous, add, git, commit } = deferred();
+        version('1.1.3');
+        add('code.ts', 'export {};');
+        const head = commit(base);
+        git('update-index', '--force-remove', 'code.ts');
+        const result = commit(base, head);
+        expect(() => currentNotes(base, result, { cwd, previous, head })).toThrow(/Исходная ветка/);
+    });
+
+    test('пропуск не скрывает некорректную заметку из исходной ветки, потерянную при слиянии', () => {
+        const { cwd, add, base, git, commit } = fixture();
+        add(a, '## Русский');
+        const head = commit(base);
+        git('read-tree', base);
+        const result = commit(base, head);
+        expect(() => currentNotes(base, result, { cwd, head, skip: true })).toThrow(a);
+    });
+
+    test('учитывает повышение в отставшей ветке отдельно от новых записей основной ветки', () => {
+        const { cwd, git, version, previous, base, commit } = deferred();
+        git('read-tree', previous);
+        version('1.1.3');
+        const head = commit(previous);
+        git('read-tree', base);
+        version('1.1.3');
+        const result = commit(base, head);
+        expect(currentNotes(base, result, { cwd, head, previous })).toBe('');
+    });
+
+    test('без публикации допускает отсутствие заметки, но проверяет новую и защищает историческую', () => {
+        const { cwd, base, commit, add } = deferred();
+        add('src/app.ts', 'export {};');
+        const after = commit(base);
+        expect(currentNotes(base, after, { cwd, skip: true })).toBe('');
+        expect(() => currentNotes(base, after, { cwd })).toThrow(/заметку/);
+        add(c, '## Русский');
+        const bad = commit(after);
+        expect(() => currentNotes(base, bad, { cwd, skip: true })).toThrow(c);
+        add(c, note('C'));
+        add(a, note('Changed'));
+        const changed = commit(bad);
+        expect(() => currentNotes(base, changed, { cwd, skip: true })).toThrow(a);
+    });
+
+    test('команда разделяет публикацию, пропуск и накопление, отказывается от прежних типов повышения', () => {
+        const { cwd, base, previous, commit, version } = deferred();
+        version('1.1.3');
+        const head = commit(base);
+        const result = commit(base, head);
+        const run = (...args: string[]) =>
+            spawnSync(process.execPath, [join(import.meta.dirname, 'release-notes.ts'), ...args], { cwd, encoding: 'utf8' });
+        expect(run(base, result, head, 'publish', previous)).toMatchObject({ status: 0, stdout: expect.stringContaining('0 символов') });
+        expect(run(base, result, head, 'skip').status).toBe(0);
+        expect(run(base, result, head, 'minor').status).toBe(1);
+        expect(run(previous, result).status).toBe(0);
     });
 });
