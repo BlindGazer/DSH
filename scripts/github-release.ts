@@ -68,6 +68,9 @@ export class GitHub {
             ...(data === undefined ? {} : { body: upload ? new Uint8Array(data) : JSON.stringify(data) })
         });
         if (!response.ok) throw new Error(`GitHub ${method} ${path}: HTTP ${response.status}`);
+        if (response.status === 202 && method === 'POST' && /^actions\/runs\/\d+\/cancel$/.test(path)) {
+            return { value: undefined, link: null };
+        }
         return { value: (response.status === 204 ? undefined : await response.json()) as unknown, link: response.headers.get('link') };
     }
 

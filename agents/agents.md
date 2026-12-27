@@ -27,15 +27,15 @@ The agent's base role is defined by the active profile and system instructions; 
 
 ## Release automation
 
-- Change CI workflows and release pipeline scripts in a separate OpenSpec change and a separate PR to `main` with `release:skip`. Merge it first, without a version bump, Pre-release or Release. Do not bundle plugin changes. Integrate the updated `main` into dependent branches before continuing.
-- Use release tooling from `main`. Build and test PR code without write access. Never grant extra permissions to publish a PR that changes workflow definitions. CI must not create or modify commits. Get published versions from GitHub Releases.
-- For release-bearing work, base source versions on `origin/main`. When merging it into an active branch, update stale package versions even without a Git conflict. Never double-bump. After all tasks are closed, further version edits belong to the owner.
+- Change release automation in a separate OpenSpec change and PR from current `main`, without plugin changes or a release. Merge it first and update dependent branches. Only internal `feature/*` and `bugfix/*` can publish, so use `release:skip` from opening for automation on those branches. Other branches such as `pipeline/*` need no label.
+- Use trusted `main` tools. Run proposed code only in isolation without credentials or write access. Never grant extra permissions to publish a change to workflow definitions. CI must not create or modify commits. See the [project lifecycle](/docs/Lifecycle_EN.md).
+- The owner selects the root version manually. Never infer a bump from labels, a merge or task completion. Use `pnpm version:sync --sync-only` to propagate the selected version and `pnpm version:sync --check` to verify it. An unchanged stable number warns but allows preview updates. Use a version-only change to release accumulated notes.
 - In GitHub Actions, skip tests and builds only when the entire PR changes scripts or documentation alone or together. Keep full checks for project changes even with `release:skip`. This does not waive local verification of changed automation.
 
 ## Changelog
 
 - After verification, use [changelog-update](/agents/skills/changelog-update/SKILL.md) for one bilingual `docs/changes/<change-id>.md` per independent OpenSpec change. Never reset a shared changelog or edit, rename or delete notes already in `main`.
-- Combine PRs only at the owner's explicit request. Keep their files separate and review the [combined notes](/docs/Versioning_EN.md#changelog) in both languages. The PR merged directly into `main` determines the type of the single release. `release:skip` makes notes optional and skips both preview and stable publication, not the applicable PR checks.
+- Combine PRs only at the owner's explicit request. Keep their files separate. Review the [combined notes](/docs/Versioning_EN.md#changelog) from the previous confirmed stable tag through the exact releasing merge. The preview and request description use only current notes. `release:skip` suppresses both publications, not the applicable checks.
 
 ## Language and reports
 

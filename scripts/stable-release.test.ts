@@ -1,18 +1,17 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, test, vi } from 'vitest';
-import { parse } from 'yaml';
 import { GitHub } from './github-release.ts';
 import * as changes from './pr-changes.ts';
+import * as notes from './release-notes.ts';
 import * as summary from './release-summary.ts';
 import { closedEvent, mainHistory, planStable } from './stable-release.ts';
 
 const repository = 'example/repo';
-const download = (step: { uses?: string }) => step.uses?.startsWith('actions/download-artifact@');
 const anchor = 'a'.repeat(40),
     before = 'b'.repeat(40),
     after = 'c'.repeat(40);
 const pr = {
     number: 8,
+    head: { sha: anchor, ref: 'feature/update', repo: { full_name: repository } },
     base: { ref: 'main', repo: { full_name: repository } },
     merged: true,
     state: 'closed',
@@ -28,8 +27,19 @@ describe('Подтверждение прямого слияния перед с
         ['skip', 'package.json\0'],
         ['mixed', 'package.json\0scripts/stable.ts\0']
     ] as const)('до обращения за номером и архивами: %s', async (scenario, paths) => {
-        const input = { number: 8, repository, after, labels: scenario === 'skip' ? [{ name: 'release:skip' }] : [] };
-        const pull = { ...pr, base: { ...pr.base, sha: after }, head: { sha: anchor }, merged_at: '2026-01-01T12:00:00Z' };
+        const input = {
+            number: 8,
+            repository,
+            after,
+            head: anchor,
+            ref: pr.head.ref,
+            labels: scenario === 'skip' ? [{ name: 'release:skip' }] : []
+        };
+        const pull = {
+            ...pr,
+            base: { ...pr.base, sha: after },
+            merged_at: '2026-01-01T12:00:00Z'
+        };
         const api = new GitHub(repository, 'fixture', async url => {
             const path = new URL(String(url)).pathname;
             if (path.endsWith('/git/ref/heads/main'))
@@ -41,10 +51,12 @@ describe('Подтверждение прямого слияния перед с
             throw new Error(`Неожиданный запрос ${path}`);
         });
         using select = vi.spyOn(changes, 'selectChanges').mockReturnValue(changes.classifyPaths(Buffer.from(paths)));
+        using current = vi.spyOn(notes, 'currentNotes').mockReturnValue('');
         using report = vi.spyOn(summary, 'report').mockImplementation(() => {});
         if (scenario === 'mixed') await expect(planStable(api, input, after)).rejects.toThrow(/отдельным PR/);
         else {
             await expect(planStable(api, input, after)).resolves.toBeUndefined();
+            expect(current).toHaveBeenCalledWith(before, after, { cwd: process.cwd(), skip: true });
             expect(report).toHaveBeenCalledWith(expect.stringContaining(scenario === 'skip' ? 'release:skip' : 'документации и скриптов'));
         }
         expect(select).toHaveBeenCalledWith(before, after, process.cwd());
@@ -90,53 +102,13 @@ describe('Подтверждение прямого слияния перед с
             expect(pages.length).toBe(scenario === 'foreign' ? 1 : 2);
         }
     );
-    test('доверенный обработчик не реагирует на push и не передаёт право записи сборке', () => {
-        const workflow = parse(readFileSync('.github/workflows/release.yml', 'utf8'));
-        expect(workflow.on.pull_request_target).toEqual({ types: ['closed'], branches: ['main'] });
-        expect(workflow.on.push).toBeUndefined();
-        expect(workflow.permissions).toEqual({});
-        expect(workflow.concurrency).toEqual({ group: 'dsh-stable-release', queue: 'max' });
-        const { plan, pack, publish, cleanup } = workflow.jobs;
-        expect([plan.name, publish.name, cleanup.name]).toEqual(['Расчёт версии', 'Публикация', 'Очистка']);
-        expect(plan.if).toBe('github.event.pull_request.merged == true');
-        expect(plan.permissions).toEqual({ contents: 'read', 'pull-requests': 'read' });
-        expect(plan.steps[0].with).toEqual({ ref: 'main', 'fetch-depth': 0, 'persist-credentials': false });
-        expect(plan.steps.at(-1).run).toBe('node scripts/stable.ts plan');
-        expect(plan.outputs.release_id).toBe(`\${{ steps.plan.outputs.release_id }}`);
-        expect(pack.permissions).toEqual({ contents: 'read' });
-        expect(pack.needs).toEqual(['plan', 'analysis', 'build', 'tests', 'packages']);
-        expect(pack.if).toBe("needs.plan.outputs.published == 'false'");
-        expect(pack.steps.at(-1).with).toEqual({
-            sha: `\${{ needs.plan.outputs.sha }}`,
-            version: `\${{ needs.plan.outputs.version }}`,
-            artifact: `\${{ needs.build.outputs.artifact }}`
-        });
-        expect(publish.needs).toEqual(['plan', 'pack']);
-        expect(publish.if).toContain("needs.plan.outputs.published == 'false' && needs.pack.result == 'success'");
-        expect(publish.outputs.release_id).toBe(`\${{ steps.publish.outputs.release_id }}`);
-        expect(cleanup.needs).toEqual(['plan', 'pack', 'publish']);
-        expect(cleanup.if).toContain("!cancelled() && needs.plan.result == 'success'");
-        expect(cleanup.if).toContain(
-            "needs.plan.outputs.published == 'true' && needs.pack.result == 'skipped' && needs.publish.result == 'skipped'"
-        );
-        expect(cleanup.if).toContain(
-            "needs.plan.outputs.published == 'false' && needs.pack.result == 'success' && needs.publish.result == 'success'"
-        );
-        for (const job of [publish, cleanup]) {
-            expect(job.permissions).toEqual({ contents: 'write', 'pull-requests': 'read' });
-            expect(job.concurrency).toEqual({ group: 'dsh-releases', queue: 'max' });
-            expect(job.steps[0]).toEqual(plan.steps[0]);
-            expect(job.steps[1].run).toContain('git rev-parse HEAD');
-            expect(job.env).toEqual({
-                TOOLS: `\${{ needs.plan.outputs.tools }}`,
-                VERSION: `\${{ needs.plan.outputs.version }}`,
-                MERGE_SHA: `\${{ needs.plan.outputs.sha }}`
-            });
-        }
-        expect(publish.steps.at(-1).run).toBe('node scripts/stable.ts publish');
-        expect(cleanup.steps.at(-1).run).toBe('node scripts/stable.ts cleanup');
-        expect(cleanup.steps.at(-1).env.RELEASE_ID).toContain('needs.plan.outputs.release_id || needs.publish.outputs.release_id');
-        expect(publish.steps.find(download).with.name).toBe(`\${{ needs.pack.outputs.artifact }}`);
-        expect(cleanup.steps.some(download)).toBe(false);
+    test.each([
+        { head: { ...pr.head, repo: { full_name: 'fork/repo' } } },
+        { head: { ...pr.head, repo: null } },
+        { head: { ...pr.head, ref: 'Feature/branch' } },
+        { head: { ...pr.head, ref: 'pipeline/dsh-11' } },
+        { labels: [{ name: 'release:skip' }, { name: 'release:major' }] }
+    ])('не допускает к публикации: %j', change => {
+        expect(closedEvent(repository, { ...event, pull_request: { ...pr, ...change } })).toBeUndefined();
     });
 });

@@ -76,17 +76,15 @@ https://github.com/BlindGazer/DSH/releases/download/dsh-0.4.0/dsh-agents-router.
 https://github.com/BlindGazer/DSH/releases/download/dsh-0.4.0/dsh-openai-hub.tgz
 ```
 
-Copy the archive URL from **Assets** and paste it into **Package name or address**. For previews, wait for successful [publication](https://github.com/BlindGazer/DSH/actions/workflows/pr-preview.yml): not every PR check produces a release.
+Copy the archive URL from **Assets** and paste it into **Package name or address**. For previews, wait for successful publication on [GitHub Releases](https://github.com/BlindGazer/DSH/releases): not every check produces a release.
 
 The tag `dsh-0.4.0` comes from the branch name. A new commit can keep both the URL and the version, for example `1.1.3-dsh-0.4.0`. Check the tagged commit on GitHub before downloading and the version on **Plugins** after installation. Downloads may be temporarily unavailable during replacement.
 
-On a regular merge the preview stays available until the stable release is confirmed. Closing without merging, changing the target away from `main` or merging with `release:skip` removes the preview without a stable release.
-
 Libraries are available under **Assets** in the stable release. Add them to a project, not to DSH.
 
-For details, see [Versioning and releasing DSH packages](Versioning_EN.md).
-
 ## Development
+
+[Project lifecycle](Lifecycle_EN.md) covers branch selection, checks, GitHub Actions mockups, publication and cleanup. See the [versioning guide](Versioning_EN.md) for package preparation, release notes and recovery.
 
 Use Node.js `26.x` and pnpm `12.x` to match CI builds. Running DSH from the CLI requires Node.js `^24.22.3 || >=26.13.1`. Desktop includes its own runtime.
 

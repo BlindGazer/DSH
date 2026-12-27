@@ -7,7 +7,7 @@ import { assert, describe, expect, test, vi } from 'vitest';
 import { GitHub, type Release } from './github-release.ts';
 import * as summary from './release-summary.ts';
 import { runStable } from './stable.ts';
-import { type MergeEvent, planStable } from './stable-release.ts';
+import { confirmedStable, type MergeEvent, planStable } from './stable-release.ts';
 import { createTemporary } from './temporary.ts';
 
 const fragment = (label: string) => `## Русский\n\n### Hub\n- RU ${label}\n\n## English\n\n### Hub\n- EN ${label}`;
@@ -18,7 +18,7 @@ const types = './lib/index.d.ts';
 const manifest = (name: string, version: string) =>
     JSON.stringify({ name: `@kalex/${name}`, version, main, types, exports: { '.': { types, default: main } } });
 
-function history(cwd: string, method: string) {
+function history(cwd: string, method: string, version: string) {
     const git = (...args: string[]) =>
         execFileSync(
             'git',
@@ -36,26 +36,35 @@ function history(cwd: string, method: string) {
             { cwd, encoding: 'utf8', stdio: 'pipe' }
         ).trim();
     git('init', '-q', '--template=', '-b', 'main');
-    for (const name of packages) {
-        mkdirSync(join(cwd, 'packages', name), { recursive: true });
-        writeFileSync(join(cwd, 'packages', name, 'package.json'), manifest(name, '8.2.0'));
+    function changeVersion(source: string) {
+        writeFileSync(join(cwd, 'package.json'), JSON.stringify({ version: source }));
+        for (const name of packages) {
+            mkdirSync(join(cwd, 'packages', name), { recursive: true });
+            writeFileSync(join(cwd, 'packages', name, 'package.json'), manifest(name, source));
+        }
     }
+    changeVersion('1.1.2');
     mkdirSync(join(cwd, 'docs/changes'), { recursive: true });
     mkdirSync(join(cwd, 'scripts'));
     writeFileSync(join(cwd, 'scripts/pr-changes.ts'), 'throw new Error()');
-    const add = (label: string) => {
-        writeFileSync(join(cwd, `docs/changes/${label}.md`), fragment(label));
-        writeFileSync(join(cwd, `packages/dsh-core/${label}.ts`), 'throw new Error()');
-        git('add', 'docs', 'packages', 'scripts');
+    const add = (label?: string) => {
+        if (label) {
+            writeFileSync(join(cwd, `docs/changes/${label}.md`), fragment(label));
+            writeFileSync(join(cwd, `packages/dsh-core/${label}.ts`), 'throw new Error()');
+        }
+        git('add', 'docs', 'packages', 'scripts', 'package.json');
         git('commit', '-qm', 'do not infer release type or owner');
         return git('rev-parse', 'HEAD');
     };
     add('old');
     git('checkout', '-qb', 'feature/test');
     add('a');
+    changeVersion(version);
     const source = add('b');
     git('checkout', '-q', 'main');
-    const before = add('other');
+    const anchor = add('other');
+    writeFileSync(join(cwd, 'scripts/pr-context.ts'), 'throw new Error()');
+    const before = add();
     if (method === 'rebase') {
         git('cherry-pick', `${source}~2..${source}`);
     } else if (method === 'squash') {
@@ -63,8 +72,9 @@ function history(cwd: string, method: string) {
         git('commit', '-qm', 'squashed');
     } else git('merge', '--no-ff', '-m', 'combined', 'feature/test');
     const after = git('rev-parse', 'HEAD');
-    const second = add('next');
-    return { git, before, after, source, second };
+    changeVersion('1.2.0');
+    const second = add(method === 'version' ? undefined : 'next');
+    return { git, before, after, source, second, anchor };
 }
 
 async function pack(cwd: string, version: string, empty = false) {
@@ -85,26 +95,59 @@ async function pack(cwd: string, version: string, empty = false) {
     return dir;
 }
 
-function model(cwd: string, strategy = 'merge') {
-    const { git, before, after, source, second } = history(cwd, strategy);
-    const first: MergeEvent = { repository, after, number: 10, labels: [] };
-    const next: MergeEvent = { repository, after: second, number: 11, labels: [{ name: 'release:minor' }] };
+function model(cwd: string, strategy = 'merge', sourceNumber = '1.1.3') {
+    const { git, before, after, source, second, anchor } = history(cwd, strategy, sourceNumber);
+    const first: MergeEvent = {
+        repository,
+        after,
+        number: 10,
+        labels: [],
+        ref: 'feature/example-10',
+        head: source
+    };
+    const next: MergeEvent = {
+        repository,
+        after: second,
+        number: 11,
+        labels: [{ name: 'release:major' }],
+        ref: 'bugfix/example-11',
+        head: second
+    };
     const pulls = [first, next].map(event => ({
         number: event.number,
         state: 'closed',
         merged: true,
         merged_at: '2026-01-01T00:00:00Z',
-        head: { sha: source, ref: `feature/example-${event.number}`, repo: { full_name: repository } },
+        head: { sha: event.head, ref: event.ref, repo: { full_name: repository } },
         base: { ref: 'main', sha: second, repo: { full_name: repository } },
         merge_commit_sha: event.after,
         labels: event.labels
     }));
-    const activity = { id: 1, before, after, ref: 'refs/heads/main', activity_type: 'pr_merge' };
-    const rows = [{ ...activity, id: 2, before: after, after: second }, activity];
-    const events: { id: number; event: string; commit_id?: string; label?: { name: string } }[] = [
-        { id: 2, event: 'merged', commit_id: after }
-    ];
-    const tags = new Map([['1.1.2', before]]);
+    const activity = {
+        id: 1,
+        before,
+        after,
+        ref: 'refs/heads/main',
+        activity_type: 'pr_merge'
+    };
+    const rows = [{ ...activity, id: 2, before: after, after: second }, activity, { ...activity, id: 3, before: anchor, after: before }];
+    const events: {
+        id: number;
+        event: string;
+        commit_id?: string;
+        label?: { name: string };
+    }[] = [{ id: 2, event: 'merged', commit_id: after }];
+    const tags = new Map([['1.1.2', anchor]]);
+    const legacy: Release = {
+        id: 4,
+        tag_name: '1.1.2',
+        name: 'Legacy',
+        target_commitish: 'main',
+        assets: [],
+        body: null,
+        draft: false,
+        prerelease: false
+    };
     const releases: Release[] = [];
     const bytes = new Map<number, Buffer>();
     const writes: string[] = [];
@@ -133,6 +176,7 @@ function model(cwd: string, strategy = 'merge') {
         if (path === 'git/ref/heads/main') return Response.json({ ref: 'refs/heads/main', object: { type: 'commit', sha: state.tip } });
         if (path === 'activity') return Response.json(rows);
         if (path === 'issues/10/events') return Response.json(events);
+        if (path === 'issues/11/events') return Response.json([{ id: 5, event: 'merged', commit_id: second }]);
         for (const pr of pulls) {
             if (path === `commits/${pr.merge_commit_sha}/pulls`) return Response.json([pr]);
             if (path === `pulls/${pr.number}`) return Response.json(pr);
@@ -157,7 +201,7 @@ function model(cwd: string, strategy = 'merge') {
             if (path === `git/matching-refs/tags/${name}`) return Response.json([tag]);
         }
         if (path.startsWith('git/matching-refs/tags/')) return Response.json([]);
-        if (path === 'releases' && method === 'GET') return Response.json(releases);
+        if (path === 'releases' && method === 'GET') return Response.json([...releases, legacy]);
         if (path === 'releases' && method === 'POST') {
             const release: Release = { ...data, id: 55 + releases.length, assets: [] };
             releases.push(release);
@@ -205,6 +249,9 @@ function model(cwd: string, strategy = 'merge') {
                     .map(line => line.split('='))
             );
         writeFileSync(output, '');
+        await runStable(api, event, 'select', { GITHUB_OUTPUT: output }, cwd);
+        expect(read()).toEqual({ project: 'true' });
+        writeFileSync(output, '');
         await runStable(api, event, 'plan', { GITHUB_OUTPUT: output }, cwd);
         const result = read();
         assert(result.version);
@@ -217,6 +264,10 @@ function model(cwd: string, strategy = 'merge') {
     const finish = (target: NodeJS.ProcessEnv, event = first) => runStable(api, event, 'cleanup', target, cwd);
     const run = async (event = first) => finish(await start(event), event);
     return {
+        api,
+        confirmed: () => confirmedStable(api, second, cwd),
+        rows,
+        anchor,
         first,
         next,
         git,
@@ -247,7 +298,9 @@ describe('Стабильный выпуск по фактическим данн
         const target = await start();
         expect(target).toEqual({ TOOLS: second, MERGE_SHA: after, VERSION: '1.1.3', RELEASE_ID: '55' });
         expect(report).toHaveBeenCalledWith(expect.stringContaining('выбрана версия `1.1.3`'));
-        expect(report).toHaveBeenCalledWith(expect.stringContaining('При сбое обязательной проверки публикация и очистка не запускаются'));
+        expect(report).toHaveBeenCalledWith(
+            expect.stringContaining('При сбое обязательной проверки публикация и очистка этого запроса не запускаются')
+        );
         expect(report).toHaveBeenCalledWith(expect.stringContaining('Архивов по проверенным ссылкам: 2'));
         expect(state.cleanups).toBe(0);
         writes.length = 0;
@@ -369,7 +422,7 @@ describe('Стабильный выпуск по фактическим данн
         const { next, events, pulls, plan, writes } = model(tmp.path);
         const prior = pulls[0];
         assert(prior);
-        const label = { name: 'release:skip' };
+        const label = { name: 'Release:Skip' };
         prior.labels = [label];
         events.push({ id: 3, event: 'labeled', label });
         await expect(plan(next)).rejects.toThrow(/PR #10/);
@@ -378,19 +431,103 @@ describe('Стабильный выпуск по фактическим данн
         events.unshift({ id: 1, event: 'labeled', label });
         events.push({ id: 3, event: 'unlabeled', label });
         await expect(plan(next)).resolves.toMatchObject({ version: '1.2.0' });
+        events[0] = { id: 1, event: 'unlabeled', label };
+        await expect(plan(next)).rejects.toThrow(/история меток/);
         events.splice(1, 1);
         await expect(plan(next)).rejects.toThrow(/история меток/);
         expect(writes).toEqual([]);
     }, 45000);
 
+    test('не пропускает потерю отложенной заметки при прямом обновлении main', async () => {
+        using tmp = createTemporary('tests');
+        const { rows, activity, next, git, plan, writes } = model(tmp.path, 'version', '1.1.2');
+        git('read-tree', activity.after);
+        git('update-index', '--force-remove', 'docs/changes/a.md');
+        const changed = git('commit-tree', git('write-tree'), '-p', activity.after, '-m', 'removed note');
+        const latest = rows[0];
+        assert(latest);
+        latest.before = changed;
+        rows.splice(1, 0, { ...activity, id: 4, activity_type: 'push', before: activity.after, after: changed });
+        await expect(plan(next)).rejects.toThrow(/историческую заметку/);
+        expect(writes).toEqual([]);
+    });
+
+    test('предупреждает без повышения, выпускает накопленные заметки только версиями и не трогает прежнее слияние при повторе', async () => {
+        using tmp = createTemporary('tests');
+        using report = vi.spyOn(summary, 'report').mockImplementation(() => {});
+        using log = vi.spyOn(console, 'log').mockImplementation(() => {});
+        const { api, first, next, plan, run, confirmed, anchor, second, releases, writes, state } = model(tmp.path, 'version', '1.1.2');
+        await expect(confirmed()).resolves.toEqual({
+            version: '1.1.2',
+            sha: anchor
+        });
+        const output = join(tmp.path, 'deferred');
+        await runStable(api, first, 'plan', { GITHUB_OUTPUT: output }, tmp.path);
+        expect(readFileSync(output, 'utf8')).toBe(`tools=${second}\n`);
+        expect(log).toHaveBeenCalledWith(expect.stringContaining('::warning::'));
+        expect(report).toHaveBeenCalledWith(expect.stringContaining('предварительный выпуск сохранён'));
+        expect(writes).toEqual([]);
+        expect(state.cleanups).toBe(0);
+        await pack(tmp.path, '1.2.0');
+        await run(next);
+        expect(releases[0]?.body).toBe('## Русский\n\n### Hub\n- RU a\n- RU b\n\n## English\n\n### Hub\n- EN a\n- EN b');
+        await expect(confirmed()).resolves.toEqual({
+            version: '1.2.0',
+            sha: second
+        });
+        writes.length = 0;
+        const cleanups = state.cleanups;
+        await expect(plan()).resolves.toBeUndefined();
+        expect(state.cleanups).toBe(cleanups);
+        expect(writes).toEqual([]);
+    }, 45000);
+
+    test('не использует последний выпуск как границу до подтверждения его архивов и истории', async () => {
+        using tmp = createTemporary('tests');
+        const { next, state, writes, rows, run, plan, confirmed } = model(tmp.path);
+        await pack(tmp.path, '1.1.3');
+        state.failure = 'download';
+        await expect(run()).rejects.toThrow(/503/);
+        expect(state.latest).toBe('1.1.3');
+        writes.length = 0;
+        await expect(plan(next)).rejects.toThrow(/503/);
+        await expect(confirmed()).rejects.toThrow(/503/);
+        state.failure = '';
+        rows.pop();
+        await expect(plan(next)).rejects.toThrow(/истори/);
+        await expect(confirmed()).rejects.toThrow(/истори/);
+        expect(state.cleanups).toBe(0);
+        expect(writes).toEqual([]);
+    }, 45000);
+
+    test('пропускает неподходящие ветки и сторонние копии в истории, но не считает понижение намеренным пропуском', async () => {
+        using tmp = createTemporary('tests');
+        const { next, pulls, plan, writes } = model(tmp.path, 'squash', '1.0.9');
+        const prior = pulls[0];
+        assert(prior);
+        await expect(plan()).rejects.toThrow(/ниже/);
+        await expect(plan(next)).rejects.toThrow(/PR #10/);
+        prior.head.repo.full_name = 'fork/repo';
+        await expect(plan(next)).resolves.toMatchObject({ version: '1.2.0' });
+        prior.head.repo.full_name = repository;
+        prior.head.ref = 'pipeline/dsh-11';
+        await expect(plan(next)).resolves.toMatchObject({ version: '1.2.0' });
+        expect(writes).toEqual([]);
+    }, 45000);
+
     test('при двух близких слияниях не обходит первое, а повтор первого не меняет второй выпуск', async () => {
         using tmp = createTemporary('tests');
-        const { next, after, second, state, tags, writes, run, plan } = model(tmp.path);
+        const { next, after, second, state, tags, writes, run, plan, releases, confirmed } = model(tmp.path);
         await expect(plan(next)).rejects.toThrow(/PR #10/);
         await pack(tmp.path, '1.1.3');
         await pack(tmp.path, '1.2.0');
         await run();
         await run(next);
+        expect(releases[1]?.body).toBe(fragment('next'));
+        await expect(confirmed()).resolves.toEqual({
+            version: '1.2.0',
+            sha: second
+        });
         writes.length = 0;
         await run();
         expect(tags.get('1.1.3')).toBe(after);

@@ -1,14 +1,15 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import { parse } from 'yaml';
 import { renderNotes } from './release-notes.ts';
 
 const text = (file: string) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8').replaceAll('\r\n', '\n');
 const guides = ['docs/Versioning.md', 'docs/Versioning_EN.md'];
+const lifecycle = ['docs/Lifecycle.md', 'docs/Lifecycle_EN.md'];
 const example = (guide: string) => guide.split('```markdown\n')[1]?.split('\n```')[0];
 
 describe('Примеры в инструкциях по выпуску', () => {
-    test.each(guides)('порядок сборки и выбор запуска для повтора: %s', file => {
+    test.each(guides)('порядок сборки и восстановление выпуска: %s', file => {
         const guide = text(file);
         const preparation = guide.split('\n').find(line => line.includes('`pnpm version:sync --check`')) ?? '';
         expect([...preparation.matchAll(/`(pnpm [^`]+)`/g)].map(match => match[1])).toEqual([
@@ -19,14 +20,9 @@ describe('Примеры в инструкциях по выпуску', () => {
             'pnpm test',
             'pnpm verify'
         ]);
-        const pr = parse(text('.github/workflows/pr-validation.yml'));
-        const stable = parse(text('.github/workflows/release.yml'));
-        expect(pr.jobs.description.if).toContain("github.event_name == 'pull_request_target'");
-        expect(guide).toContain('`PR #N: pull_request_target`');
-        expect(guide).toContain(`**${stable.name}**`);
-        for (const job of Object.values<{ name: string }>({ ...pr.jobs, ...stable.jobs })) expect(guide).toContain(`**${job.name}**`);
+        expect(guide).toContain('`origin/main`');
+        expect(guide).toContain('`pnpm version:sync --sync-only`');
         for (const action of ['project', 'pack']) expect(guide).toContain(`(../scripts/release-${action}/action.yml)`);
-        expect(guide).toContain('20%');
         expect(guide).toContain('/re-run-workflows-and-jobs');
         expect(guide).toContain('`merge_commit_sha`');
         expect(guide).toContain('`Workflows: write`');
@@ -50,16 +46,31 @@ describe('Примеры в инструкциях по выпуску', () => {
         expect(guide).not.toMatch(/versions-support-v|\/download\/pr-|\d+\.\d+\.\d+-pr\./);
     });
 
-    test.each(guides)('версия исходников, метки, ветки и переход PR #10: %s', file => {
+    test.each(lifecycle)('названия заданий, версии веток и макеты: %s', file => {
         const guide = text(file);
-        expect(guide).toContain('`origin/main`');
-        expect(guide).toContain('`patch`: `1.1.3`');
-        expect(guide).toContain('| `release:minor` | `1.2.0` |');
-        expect(guide).toContain('| `release:major` | `2.0.0` |');
-        expect(guide).toContain('| `release:skip` |');
-        expect(guide).toContain('| `feature/DSH-0.4.0` | `dsh-0.4.0` | `1.1.3-dsh-0.4.0` |');
-        expect(guide).toContain('| `feature/dsh-unused-code` | `dsh-unused-code` | `1.1.3-dsh-unused-code` |');
-        expect(guide).toContain('| `bugfix/router` | `router` | `1.1.3-router` |');
-        expect(guide).toMatch(/PR #10.*`pr-10`.*`dsh-0\.4\.0`.*dsh-openai-hub\.tgz.*`pr-10`/);
+        const workflows = readdirSync(new URL('../.github/workflows/', import.meta.url)).filter(name => /\.ya?ml$/.test(name));
+        expect(workflows.length).toBeGreaterThan(0);
+        for (const workflow of workflows) {
+            const { jobs } = parse(text(`.github/workflows/${workflow}`));
+            for (const job of Object.values<{ name: string }>(jobs)) expect(guide).toContain(`**${job.name}**`);
+        }
+        for (const name of ['pre-release', 'release']) {
+            const asset = `assets/lifecycle/${name}.png`;
+            expect(guide).toContain(`](${asset})`);
+            expect(
+                readFileSync(new URL(`../docs/${asset}`, import.meta.url))
+                    .subarray(0, 8)
+                    .toString('hex')
+            ).toBe('89504e470d0a1a0a');
+        }
+        expect(guide).toContain('20%');
+        expect(guide).toContain('`release:skip`');
+        expect(guide).toContain('`pipeline/dsh-11`');
+        expect(guide).toContain('| `feature/DSH-0.4.0` | `1.1.3` | `1.1.3-dsh-0.4.0` | `dsh-0.4.0` |');
+        expect(guide).toContain('| `bugfix/Router` | `1.1.3` | `1.1.3-router` | `router` |');
+    });
+
+    test.each([...guides, ...lifecycle, 'README.md', 'docs/README_EN.md'])('нет устаревших инструкций: %s', file => {
+        expect(text(file)).not.toMatch(/release:(?:major|minor|patch)|PR #N: pull_request|pr-10\b|pr-(?:preview|cleanup)\.yml/);
     });
 });

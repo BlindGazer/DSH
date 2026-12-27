@@ -77,11 +77,34 @@ function fixture() {
         state.afterWrite?.(operation);
         return Response.json(result);
     });
-    const publish = (archives = files) => publishDraft(api, version, after, notes, archives, guard);
-    return { release, state, publish };
+    const publish = (archives = files, expectedId?: number) => publishDraft(api, version, after, notes, archives, guard, expectedId);
+    return { api, release, state, publish };
 }
 
 describe('Публикация стабильного выпуска для проверенного слияния', () => {
+    test.each(['описание', 'цель', 'архив'])('не открывает изменённый при создании тега черновик: %s', async change => {
+        const { api, state, release } = fixture();
+        await expect(
+            publishDraft(api, version, after, notes, files, async stage => {
+                if (stage !== 'publish') return;
+                if (change === 'описание') release.body = 'ручная правка';
+                else if (change === 'цель') release.target_commitish = 'b'.repeat(40);
+                else release.assets.pop();
+            })
+        ).rejects.toThrow();
+        expect(state.writes).toEqual(['dsh-core.tgz', 'dsh-logger.tgz']);
+        expect(release.draft).toBe(true);
+    });
+    test('не заменяет согласованный черновик другим с тем же тегом и текстом, допускает эквивалентные переводы строк', async () => {
+        const { state, release, publish } = fixture();
+        release.body = notes.replaceAll('\n', '\r\n');
+        await expect(publish(files, 32)).rejects.toThrow(/идентификатор/);
+        expect(state.writes).toEqual([]);
+        await expect(publish(files, 31)).resolves.toMatchObject({
+            id: 31,
+            draft: false
+        });
+    });
     test('не удаляет starter, если за время повторного чтения списка сменился владелец тега', async () => {
         const { state, release, publish } = fixture();
         release.assets.push({ id: 102, name: 'dsh-logger.tgz', digest: null, size: 0, state: 'starter' });

@@ -7,7 +7,7 @@ import { testTempDir } from '../packages/test-temp.ts';
 const plugin = 'packages/example-plugin/package.json';
 const library = 'packages/example-library/package.json';
 const nested = 'packages/example-plugin/nested/package.json';
-const preview = '1.2.0-dsh-0.4.0';
+const preview = '2.0.9-dsh-0.4.0';
 const manifest = (version: string) => `{\n\t"version": "${version}",\n\t"metadata": { "version": "2.0.9" }\n}\n`;
 
 let root: string;
@@ -25,15 +25,6 @@ function read(path: string): string {
 
 function run(...args: string[]) {
     return spawnSync(process.execPath, [script, ...args], { cwd: dirname(script), encoding: 'utf8' });
-}
-
-// Имена фикстур не начинаются с dsh-, поэтому проверяем все манифесты без запуска npm pack.
-function pack(version?: string) {
-    return spawnSync(process.execPath, ['scripts/pack-release.ts'], {
-        cwd: root,
-        encoding: 'utf8',
-        env: { ...process.env, PREVIEW_VERSION: version }
-    });
 }
 
 beforeEach(() => {
@@ -54,19 +45,24 @@ describe('version:sync', () => {
         expect(run('--stable', '1.1.3').status).toBe(1);
         write(plugin, manifest('2.0.9'));
         expect(run('--stable', preview).status).toBe(1);
-        expect(run('--stable', '1.1.3').status).toBe(0);
-        for (const path of ['package.json', library, plugin]) expect(read(path)).toBe(manifest('1.1.3'));
+        expect(run('--stable', '1.1.3').status).toBe(1);
+        expect(run('--preview', '1.1.3-branch').status).toBe(1);
+        expect(run('--stable', '2.0.9').status).toBe(0);
+        for (const path of ['package.json', library, plugin]) expect(read(path)).toBe(manifest('2.0.9'));
     });
-    test('bumps the patch and updates only top-level package versions', () => {
+    test('checks without writing by default and only syncs the chosen root version on request', () => {
         write(nested, manifest('1.0.0'));
         mkdirSync(join(root, 'packages', 'not-a-package'));
         write(plugin, '{"metadata":{"version":"2.0.8"},"version":"2.0.8"}\n');
 
+        expect(run().status).toBe(1);
+        expect(read(plugin)).toBe('{"metadata":{"version":"2.0.8"},"version":"2.0.8"}\n');
+        expect(run('--sync-only').status).toBe(0);
         expect(run().status).toBe(0);
 
-        expect(read('package.json')).toBe(manifest('2.0.10'));
-        expect(read(plugin)).toBe('{"metadata":{"version":"2.0.8"},"version":"2.0.10"}\n');
-        expect(read(library)).toBe(manifest('2.0.10'));
+        expect(read('package.json')).toBe(manifest('2.0.9'));
+        expect(read(plugin)).toBe('{"metadata":{"version":"2.0.8"},"version":"2.0.9"}\n');
+        expect(read(library)).toBe(manifest('2.0.9'));
         expect(read(nested)).toBe(manifest('1.0.0'));
     });
 
@@ -95,13 +91,21 @@ describe('version:sync', () => {
         expect(read(library)).toBe(manifest('2.0.7'));
     });
 
+    test('не выводит команды Actions из некорректной версии пакета', () => {
+        write(plugin, JSON.stringify({ version: '1.0.0\n::warning::test\n##[error]test' }));
+        const result = run('--check');
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain(`${plugin}: invalid version`);
+        expect(result.stderr).not.toMatch(/::|##\[/);
+    });
+
     test('check passes when every version matches', () => {
         write(plugin, manifest('2.0.9'));
 
         expect(run('--check').status).toBe(0);
     });
 
-    test.each(['2.0.9-rc.1', '2.00.9', 'latest'])('refuses to bump an invalid stable root version (%s)', version => {
+    test.each(['2.0.9-rc.1', '2.00.9', 'latest'])('rejects an invalid stable root version (%s)', version => {
         write('package.json', manifest(version));
 
         const result = run();
@@ -141,7 +145,7 @@ describe('version:sync', () => {
 });
 
 describe('version:sync --preview', () => {
-    test('updates only the top-level versions once, independent of the local patch', () => {
+    test('appends the preview suffix to the top-level versions only once', () => {
         write(plugin, manifest('2.0.9'));
         write(nested, manifest('1.0.0'));
         const result = run('--preview', preview);
@@ -178,32 +182,5 @@ describe('version:sync --preview', () => {
         expect(result.status, result.stderr).toBe(0);
         expect(result.stdout).not.toContain('2.0.10');
         expect(read('package.json')).toBe(manifest(preview));
-    });
-});
-
-describe('pack-release version preflight', () => {
-    beforeEach(() => {
-        mkdirSync(join(root, 'scripts', 'release-project'), { recursive: true });
-        for (const file of ['pack-release.ts', 'temporary.ts', 'release-content-policy.ts', 'release-project/files.ts']) {
-            copyFileSync(join(import.meta.dirname, file), join(root, 'scripts', file));
-        }
-    });
-
-    test('requires the exact preview in the environment, root and every package', () => {
-        for (const path of ['package.json', library, plugin]) write(path, manifest(preview));
-        expect(pack().status).toBe(1);
-        expect(pack('1.2.0-other').status).toBe(1);
-        expect(pack(preview).status).toBe(0);
-        write(plugin, manifest('2.0.9'));
-        expect(pack(preview).stderr).toContain(plugin);
-    });
-
-    test('accepts only strict stable versions by default and rejects invalid overrides', () => {
-        write(plugin, manifest('2.0.9'));
-        expect(pack().status).toBe(0);
-        expect(pack('2.0.9').status).toBe(1);
-        for (const path of ['package.json', library, plugin]) write(path, manifest('02.0.9'));
-        expect(pack().status).toBe(1);
-        expect(pack('02.0.9').status).toBe(1);
     });
 });
