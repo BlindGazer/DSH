@@ -5,14 +5,10 @@ import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { cleanup, context, metadata } from './pr-context.ts';
 import { describePull, type Pull } from './pr-description.ts';
-import { report } from './release-summary.ts';
 import { createTemporary } from './temporary.ts';
 
-vi.mock('node:timers/promises', () => ({ setTimeout: vi.fn(async () => {}) }));
-vi.mock('./release-summary.ts', () => ({ report: vi.fn() }));
 afterEach(() => {
     vi.unstubAllGlobals();
-    vi.mocked(report).mockClear();
 });
 
 const notes = '## Русский\n\n### Hub\n- `$(exit 1)`\n\n## English\n\n### Hub\n- `echo $HOME`';
@@ -179,12 +175,14 @@ describe('Актуальность доверенного описания и о
     test.each(['пересчёт', 'задержка ссылки', 'старые родители', 'несовпадение SHA', 'другая метка', 'очередь'])(
         '%s: получает объекты без checkout и записывает один раз только body',
         async scenario => {
+            using log = vi.spyOn(console, 'log').mockImplementation(() => {});
             using tmp = createTemporary('tests');
             const { env, trusted, writes, git, base } = fixture(tmp.path, scenario);
             await describePull(env, trusted);
             await describePull(env, trusted);
             expect(writes).toEqual([`edited\n\n<!-- dsh-notes:start -->\n${notes}\n<!-- dsh-notes:end -->`]);
-            expect(vi.mocked(report).mock.calls.flat().join('\n')).not.toMatch(/edited|feature\/a#test|exit 1|echo \$HOME/);
+            expect(log).toHaveBeenCalledWith('В конец описания добавлен блок заметок.');
+            expect(log.mock.calls.flat().join('\n')).not.toMatch(/edited|feature\/a#test|exit 1|echo \$HOME/);
             expect(git('-C', trusted, 'rev-parse', 'HEAD')).toBe(base);
             expect(git('-C', trusted, 'status', '--porcelain')).toBe('');
         },
