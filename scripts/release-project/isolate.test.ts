@@ -169,6 +169,8 @@ test('pnpm получает подготовленный список и зат�
 test('проверяет политики до отключения сети и сверяет исходный список перед автономной установкой', () => {
     const commands = readFileSync(new URL('./run.sh', import.meta.url), 'utf8');
     expect(commands).toContain('pnpm_config_ignore_scripts=true pnpm_config_trust_lockfile=false pnpm fetch --ignore-pnpmfile');
+    expect(commands).toContain('test ! -e "$package/lib" && test ! -L "$package/lib" || exit 1');
+    expect(commands.indexOf('test ! -e "$package/lib"')).toBeLessThan(commands.indexOf('cp -R /input/. packages/'));
     expect(commands).toMatch(
         /git checkout.*cmp \.\.\/lock pnpm-lock\.yaml \|\| exit 1\s+pnpm install --offline --frozen-lockfile --trust-lockfile/s
     );

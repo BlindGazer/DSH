@@ -154,6 +154,8 @@ export async function publishDraft(
         await reread(id, true, staged, [asset]);
     }
     await guard('publish');
+    // Проверка и создание тега могли занять время. Не открываем изменённый за это время черновик.
+    await reread(id, true, files, []);
     const published = await api.request<Release>(`releases/${id}`, 'PATCH', { draft: false, prerelease: false, make_latest: 'true' });
     checkStableRelease(published, version, notes, false, id);
     return reread(id, false, files, published.assets);

@@ -25,7 +25,8 @@ export function releaseType(labels: readonly Label[]): 'publish' | 'skip' {
     if (!Array.isArray(labels) || labels.some(label => typeof label?.name !== 'string' || !label.name)) {
         throw new Error('Нет корректного снимка меток запроса');
     }
-    return labels.some(label => label.name === 'release:skip') ? 'skip' : 'publish';
+    // Имена меток в GitHub, в том числе в contains(), не различают регистр.
+    return labels.some(label => label.name.toLowerCase() === 'release:skip') ? 'skip' : 'publish';
 }
 
 export function canPublish(ref: string, internal: boolean, project: boolean, labels: readonly Label[]): boolean {

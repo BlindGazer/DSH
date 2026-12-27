@@ -176,7 +176,24 @@ export async function cancelOlder(api: GitHub, expected: Attempt) {
             )
                 continue;
             await currentPull(api, expected);
-            await api.request(`actions/runs/${live.id}/cancel`, 'POST');
+            const path = `actions/runs/${live.id}`;
+            try {
+                await api.request(`${path}/cancel`, 'POST');
+            } catch (error) {
+                if (!(error instanceof Error) || error.message !== `GitHub POST ${path}/cancel: HTTP 409`) throw error;
+                const finished = await api.request<Run>(path);
+                if (
+                    !belongs(finished, api.repository, run.workflow_id, expected) ||
+                    finished.id !== live.id ||
+                    finished.run_attempt !== live.run_attempt ||
+                    finished.run_number !== live.run_number ||
+                    finished.head_sha !== live.head_sha ||
+                    finished.status !== 'completed' ||
+                    !finished.conclusion
+                )
+                    throw error;
+                await currentPull(api, expected);
+            }
             cancelled.add(live.id);
         }
     }

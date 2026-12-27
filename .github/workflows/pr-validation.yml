@@ -180,7 +180,9 @@ jobs:
     needs: [metadata, version, description, analysis, build, tests, packages]
     if: *eligible
     runs-on: ubuntu-latest
-    permissions: *read
+    permissions:
+      contents: read
+      actions: read
     steps:
       - *checkout
       - name: Подготовить архивы проверенной версии

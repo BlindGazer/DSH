@@ -2,7 +2,7 @@ import { changes, context, mergedNotes, readChecked } from './pr-context.ts';
 import { updateNotesBlock } from './pr-notes-block.ts';
 import type { Pull } from './preview-run.ts';
 import { notesPrefix } from './release-notes.ts';
-import { report } from './release-summary.ts';
+import { report, runStep } from './release-summary.ts';
 
 export type { Pull };
 
@@ -35,11 +35,5 @@ export async function describePull(env: NodeJS.ProcessEnv, cwd = process.cwd()) 
     await syncDescription(latest, notes, body => ctx.api.request<Pull>(`pulls/${latest.number}`, 'PATCH', { body }));
 }
 
-if (import.meta.main) {
-    try {
-        await describePull(process.env);
-    } catch (error) {
-        report('Не удалось подтвердить обновление описания. Проверьте ошибку шага и текущее описание перед повтором.');
-        throw error;
-    }
-}
+if (import.meta.main)
+    await runStep(() => describePull(process.env), 'Не удалось подтвердить обновление описания. Перед повтором проверьте ручной текст.');

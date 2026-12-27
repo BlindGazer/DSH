@@ -1,8 +1,9 @@
 import { GitHub, type Release } from './github-release.ts';
 import type { Pull } from './pr-description.ts';
 import { previewRef, removePreview } from './preview-state.ts';
-import { report } from './release-summary.ts';
+import { report, runStep } from './release-summary.ts';
 import { previewTag } from './release-version.ts';
+import { checkMain } from './stable-release.ts';
 
 interface CleanupPull extends Pull {
     merged: boolean;
@@ -26,15 +27,16 @@ function matches(api: GitHub, pr: CleanupPull, number: number, tag: string, merg
         pr.head.repo?.full_name === api.repository &&
         pr.base.repo.full_name === api.repository &&
         pr.base.ref === 'main' &&
+        commit.test(pr.base.sha) &&
         commit.test(pr.head.sha) &&
         branchTag(pr.head.ref) === tag &&
         (merge ? pr.merged === true && pr.merge_commit_sha === merge : pr.merged === false && !pr.merged_at)
     );
 }
 
-function checkAgain(api: GitHub, expected: CleanupPull, tag: string, merge?: string, guard?: () => Promise<void>) {
+function checkAgain(api: GitHub, expected: CleanupPull, tag: string, guard: () => Promise<void>, merge?: string) {
     return async () => {
-        await guard?.();
+        await guard();
         const current = await api.request<CleanupPull>(`pulls/${expected.number}`);
         return (
             matches(api, current, expected.number, tag, merge) &&
@@ -46,19 +48,24 @@ function checkAgain(api: GitHub, expected: CleanupPull, tag: string, merge?: str
 }
 
 // Только издатель после сверки стабильного выпуска знает, какое слияние можно очистить.
-export async function cleanup(api: GitHub, number: number, confirmedMergeSha: string) {
+export async function cleanup(api: GitHub, number: number, confirmedMergeSha: string, tools: string) {
     if (!Number.isSafeInteger(number) || number < 1 || !commit.test(confirmedMergeSha)) throw new Error('Нет подтверждённого слияния');
     report(`Сверяем запрос #${number} со слиянием \`${confirmedMergeSha.slice(0, 12)}\` после проверки стабильного выпуска.`);
     const current = await api.request<CleanupPull>(`pulls/${number}`);
     const tag = branchTag(current.head.ref);
     if (!tag || !matches(api, current, number, tag, confirmedMergeSha))
         return report('Очистка пропущена: не подтверждены исходная ветка или слияние в main.');
-    await removePreview(api, number, checkAgain(api, current, tag, confirmedMergeSha), tag);
+    await removePreview(
+        api,
+        number,
+        checkAgain(api, current, tag, () => checkMain(api, tools), confirmedMergeSha),
+        tag
+    );
 }
 
 // Отдельный обход тегов нужен после сбоя между удалением выпуска и удалением его тега.
-export async function sweep(api: GitHub, guard?: () => Promise<void>) {
-    await guard?.();
+export async function sweep(api: GitHub, guard: () => Promise<void>) {
+    await guard();
     report('Ищем предварительные выпуски запросов, закрытых без слияния. Слитые запросы не затрагиваем.');
     const releases = await api.list<Release>('releases');
     const tags = await api.list<{ name: string }>('tags');
@@ -87,14 +94,20 @@ export async function sweep(api: GitHub, guard?: () => Promise<void>) {
         const current = await api.request<CleanupPull>(`pulls/${ref.number}`);
         if (!matches(api, current, ref.number, tag)) continue;
         candidates++;
-        await removePreview(api, ref.number, checkAgain(api, current, tag, undefined, guard), tag, { oid: ref.oid, id: release?.id });
+        await removePreview(api, ref.number, checkAgain(api, current, tag, guard), tag, { oid: ref.oid, id: release?.id });
     }
     if (!candidates) report('Нет подтверждённых кандидатов на отложенную очистку.');
 }
 
-if (import.meta.main) {
-    const { GITHUB_EVENT_NAME, GITHUB_REPOSITORY, GH_TOKEN } = process.env;
-    if (process.argv[2] !== 'sweep' || GITHUB_EVENT_NAME !== 'pull_request_target' || !GITHUB_REPOSITORY || !GH_TOKEN)
-        throw new Error('Нет доверенного контекста отложенной очистки');
-    await sweep(new GitHub(GITHUB_REPOSITORY, GH_TOKEN));
+export function stableSweep(api: GitHub, tools: string) {
+    return sweep(api, () => checkMain(api, tools));
 }
+
+async function main() {
+    const { GITHUB_EVENT_NAME, GITHUB_REPOSITORY, GH_TOKEN, TOOLS } = process.env;
+    if (process.argv[2] !== 'sweep' || GITHUB_EVENT_NAME !== 'pull_request_target' || !GITHUB_REPOSITORY || !GH_TOKEN || !TOOLS)
+        throw new Error('Нет доверенного контекста отложенной очистки');
+    await stableSweep(new GitHub(GITHUB_REPOSITORY, GH_TOKEN), TOOLS);
+}
+
+if (import.meta.main) await runStep(main, 'Отложенная очистка не завершена.');

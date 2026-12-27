@@ -21,15 +21,13 @@
 - `[x] 3.1`: Verified historical boundaries, direct merges, skip decisions at merge, queued recovery, drafts and downloads before cleanup. 139 tests including 12 Git histories with simulated API. Five historical releases matched first-parent order. A main change after planning requires a full retry.
 - `[x] 3.2`: 56 recovery and cleanup tests. Modeled PR 15 with its empty owned draft, matching annotated tag and note text. Original failure predicate not established. Live releases untouched. Reused names require proven ownership and a closed unmerged request.
 - `[x] 3.3`: Verified event, current run, attempt, live labels, parents, targeted cancellation and artifact checks. Rechecked 136 tests across the integrated preview, cleanup, workflow and isolation suites. Only metadata can request cancellation.
-
 - `[x] 3.4`: Two allowed paths, 10 and 8 jobs, one build per attempt, trusted packaging. YAML and 26 shell fragments checked. Local full-lock experiment: 414 entries, 261 Windows packages reused offline after policy-checked fetch. Keep policy checks in the network phase, compare lock bytes before frozen offline install. Linux Docker probe provided, not run. GET confirmed historical 1.1.2.
-
 - `[x] 4.1`: fix, check, build, 1588 tests in 141 files, verify, tree shaking, code sharing, version check, strict change, 12 specs and 62 links passed. Repacked and verified 7 stable and 7 preview archives in disposable copies. Product, versions, configs, migration and historical notes unchanged. Updated RU/EN status and Linux probe instructions.
+- `[x] 4.2`: Four independent implementation reviews and rechecks completed without remaining blockers. Fixed safe diagnostics, same-attempt packaging, clean build restoration, cancellation races, label matching, cumulative note length and history, draft ownership and independent cleanup guarded by main. Final local checks: 1612 tests in 141 files, all build and package checks, 14 archives, 27 shell fragments, 60 links, strict change and 12 specs passed. Local PR 15 history gave 1.1.3-dsh-0.4.0 with one current and two cumulative notes.
 
 ## 4. Current State and Open Tasks
-- **Status:** in-progress
-- **Open Tasks:**
-  - `[ ] 4.2`: Independent final review and rechecks. Distinguish local from live evidence.
+- **Status:** ready-for-review
+- **Open Tasks:** None for local implementation. No Linux Docker runtime here. Live Actions run counts, titles, check attachment, cancellation, queues, token permissions, fork isolation, publication, downloads and cleanup remain unverified.
 
 ## 5. Next Step for Resuming Agent
-- Complete acceptance in local pipeline/dsh-11 based on 108d467. No push, remote changes or merge without separate permission.
+- Await owner authorization. Keep pipeline/dsh-11 local, based on 108d467. No push, PR, merge, publication or cleanup without separate permission. Use release:skip from opening under the old main rules. Follow the rollout plan before updating dependent branches, including PR 15.

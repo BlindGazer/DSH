@@ -208,6 +208,13 @@ export async function putPreview(
             throw new Error(`Изменился владелец или коммит тега ${tag}`);
         const listed = await api.release(tag);
         if (listed && listed.id !== release.id) throw new Error(`Подменён выпуск ${tag} при проверке списка`);
+        if (listed) {
+            checkOwner(listed, tag, message);
+            // После собственного PATCH список может ещё показывать ровно прежнюю версию.
+            const lagging =
+                publishing && listed.draft === release.draft && listed.name === release.name && text(listed.body) === text(release.body);
+            if (!lagging) unchanged(expected, listed);
+        }
         return visible(
             async () => {
                 const live = await api.request<Release>(`releases/${release.id}`);

@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { GitHub } from './github-release.ts';
+import { runStep } from './release-summary.ts';
 
 interface Run {
     id: number;
@@ -20,10 +21,17 @@ interface Job {
     conclusion: string | null;
 }
 
-const checks = ['Расчёт версии', 'Статические проверки', 'Сборка', 'Тесты', 'Проверка пакетов', 'Упаковка'];
+const checks = ['Расчёт версии', 'Статические проверки', 'Сборка', 'Тесты', 'Проверка пакетов'];
 
 // При частичном повторе needs может вернуть успех из предыдущей попытки. Проверяем именно выполненные задания.
-export async function verifyAttempt(api: GitHub, id: number, attempt: number, head: string, stable: boolean) {
+export async function verifyAttempt(
+    api: GitHub,
+    id: number,
+    attempt: number,
+    head: string,
+    stable: boolean,
+    stage: 'pack' | 'publish' = 'publish'
+) {
     if (![id, attempt].every(n => Number.isSafeInteger(n) && n > 0) || !/^(?!0{40}$)[a-f0-9]{40}$/.test(head)) {
         throw new Error('Нужны идентификатор запуска, номер попытки и вершина запроса');
     }
@@ -48,7 +56,8 @@ export async function verifyAttempt(api: GitHub, id: number, attempt: number, he
         result.total_count !== result.jobs.length
     )
         throw new Error('Не подтверждены процесс, попытка или полный список заданий');
-    const required = stable ? checks : ['Проверка изменений', 'Обновление описания', ...checks];
+    const required = stable ? [...checks] : ['Проверка изменений', 'Обновление описания', ...checks];
+    if (stage === 'publish') required.push('Упаковка');
     for (const name of required) {
         const matches = result.jobs.filter(job => job.name === name);
         const job = matches[0];
@@ -64,7 +73,7 @@ export async function verifyAttempt(api: GitHub, id: number, attempt: number, he
     }
 }
 
-if (import.meta.main) {
+async function main() {
     const { GITHUB_EVENT_PATH, GITHUB_EVENT_NAME, GITHUB_REPOSITORY, GH_TOKEN, GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT } = process.env;
     if (!GITHUB_EVENT_PATH || GITHUB_EVENT_NAME !== 'pull_request_target' || !GITHUB_REPOSITORY || !GH_TOKEN) {
         throw new Error('Нет контекста доверенной публикации');
@@ -75,6 +84,9 @@ if (import.meta.main) {
         Number(GITHUB_RUN_ID),
         Number(GITHUB_RUN_ATTEMPT),
         event.pull_request.head.sha,
-        event.action === 'closed'
+        event.action === 'closed',
+        process.argv[2] === 'pack' ? 'pack' : 'publish'
     );
 }
+
+if (import.meta.main) await runStep(main, 'Нельзя подтвердить проверки текущей попытки. Повторите все задания.');

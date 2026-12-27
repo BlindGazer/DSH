@@ -205,6 +205,22 @@ describe('Неизменный адрес предварительного вы�
         await expect(publish(next, new Map(files).set('dsh-core.tgz', Buffer.from('новый')))).rejects.toThrow();
         expect(state.writes).toEqual([]);
     });
+    test.each([{ prerelease: false }, { body: '<!-- DSH preview PR #77 -->' }, { immutable: true }])(
+        'перед удалением отклоняет противоречие между списком и чтением по номеру: %j',
+        async change => {
+            let reads = 0;
+            const { state, publish } = model(path => {
+                if (path === 'releases' && !state.writes.length && ++reads === 4) return [{ ...state.releases[0], ...change }];
+                return undefined;
+            });
+            await publish();
+            state.writes = [];
+            reads = 0;
+            await expect(publish(next, new Map(files).set('dsh-core.tgz', Buffer.from('новый')))).rejects.toThrow();
+            expect(reads).toBe(4);
+            expect(state.writes).toEqual([]);
+        }
+    );
     test('между удалением и загрузкой повторно проверяет актуальность', async () => {
         const { state, publish, guard } = model();
         await publish();

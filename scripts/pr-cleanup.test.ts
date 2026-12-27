@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from 'vitest';
-import { cleanup, sweep } from './pr-cleanup.ts';
+import { cleanup, stableSweep, sweep } from './pr-cleanup.ts';
 import { fixture } from './preview-fixture.ts';
 import { putPreview } from './preview-state.ts';
 
@@ -21,13 +21,15 @@ function model(mode: 'merged' | 'skip' | 'closed' | 'edited' | 'labeled', before
         merge_commit_sha: merged,
         body: ''
     };
+    const main = { ref: 'refs/heads/main', object: { type: 'commit', sha: other } };
     const { api, state } = fixture(path => {
         before?.(path);
+        if (path === 'git/ref/heads/main') return main;
         return path === 'pulls/10' ? pull : undefined;
     });
     const { release } = state.seed(tag, 10, head);
-    const deferred = () => sweep(api);
-    return { state, api, pull, deferred, release };
+    const deferred = () => stableSweep(api, other);
+    return { state, api, pull, deferred, release, main };
 }
 
 const file = { id: 7, name: 'dsh-core.tgz', state: 'uploaded', digest: null, size: 4 };
@@ -38,31 +40,31 @@ describe('Очистка только после подтверждения ре
         release.assets.push(file);
         state.files.set(file.id, Buffer.from('data'));
         using log = vi.spyOn(console, 'log').mockImplementation(() => {});
-        await cleanup(api, 10, merged);
+        await cleanup(api, 10, merged, other);
         expect(log).toHaveBeenCalledWith(expect.stringContaining('Удалён предварительный выпуск `dsh-0.4.0`'));
         expect(log).toHaveBeenCalledWith(expect.stringContaining('Вложений удалено вместе с ним: 1'));
         expect(log).toHaveBeenCalledWith('Удалён тег `dsh-0.4.0`.');
         log.mockClear();
-        await cleanup(api, 10, merged);
+        await cleanup(api, 10, merged, other);
         expect(log).toHaveBeenCalledWith(expect.stringContaining('Выпуск и тег `dsh-0.4.0` отсутствуют'));
         expect(log).not.toHaveBeenCalledWith(expect.stringContaining('Удалён'));
     });
     test('при обычном слиянии выпуск остаётся до подтверждения именно этого слияния; повтор безопасен', async () => {
         const { api, state, deferred, release } = model('merged');
         await deferred();
-        await cleanup(api, 10, other);
+        await cleanup(api, 10, other, other);
         expect(state.writes).toEqual([]);
         expect(state.target(tag)).toBe(head);
         expect(state.releases).toEqual([release]);
-        await cleanup(api, 10, merged);
-        await cleanup(api, 10, merged);
+        await cleanup(api, 10, merged, other);
+        await cleanup(api, 10, merged, other);
         expect(state.writes).toEqual([`DELETE releases/${release.id}`, `DELETE git/refs/tags/${tag}`]);
         expect(state.releases).toEqual([]);
         expect(state.refs.size).toBe(0);
     });
     test.each(['merged', 'closed'] as const)('после удаления выпуска повтор завершает только удаление тега: %s', async mode => {
         const { api, state, deferred, release } = model(mode);
-        const run = mode === 'merged' ? () => cleanup(api, 10, merged) : deferred;
+        const run = mode === 'merged' ? () => cleanup(api, 10, merged, other) : deferred;
         using log = vi.spyOn(console, 'log').mockImplementation(() => {});
         state.fail = `DELETE git/refs/tags/${tag}`;
         await expect(run()).rejects.toThrow(/503/);
@@ -129,6 +131,31 @@ describe('Очистка только после подтверждения ре
             expect(state.target(tag)).toBe(head);
         }
     );
+    test.each(['merged', 'closed'] as const)('не удаляет при неподтверждённой базе с первого чтения: %s', async mode => {
+        const { api, state, pull, deferred } = model(mode);
+        pull.base.sha = '';
+        if (mode === 'merged') await cleanup(api, 10, merged, other);
+        else await deferred();
+        expect(state.writes).toEqual([]);
+    });
+    test.each([1, 3, 4])('стабильный обход проверяет main до обхода и каждого удаления: смена при чтении %i', async at => {
+        let reads = 0;
+        const { main, state, deferred, release } = model('closed', path => {
+            if (path === 'git/ref/heads/main' && ++reads === at) main.object.sha = head;
+        });
+        await expect(deferred()).rejects.toThrow(/Изменилась main/);
+        if (at === 1) expect(state.requests).toEqual(['GET git/ref/heads/main']);
+        expect(state.writes).toEqual(at === 4 ? [`DELETE releases/${release.id}`] : []);
+        expect(state.target(tag)).toBe(head);
+    });
+    test('смена main между адресными удалениями сохраняет тег', async () => {
+        const { api, main, state, release } = model('merged', path => {
+            if (path === 'git/ref/heads/main' && state.writes.length) main.object.sha = head;
+        });
+        await expect(cleanup(api, 10, merged, other)).rejects.toThrow(/Изменилась main/);
+        expect(state.writes).toEqual([`DELETE releases/${release.id}`]);
+        expect(state.target(tag)).toBe(head);
+    });
     test('при смене инициатора не удаляет предварительный выпуск', async () => {
         const { api, state } = model('closed');
         let checks = 0;
@@ -167,7 +194,7 @@ describe('Очистка только после подтверждения ре
         state.refs.clear();
         state.releases = [];
         state.seed(tag, 100, head);
-        await expect(cleanup(api, 10, merged)).rejects.toThrow(/принадлежность/);
+        await expect(cleanup(api, 10, merged, other)).rejects.toThrow(/принадлежность/);
         expect(state.writes).toEqual([]);
     });
     test('не удаляет выпуск с изменёнными байтами вложения при прежних размере и идентификаторе', async () => {

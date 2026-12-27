@@ -264,6 +264,7 @@ function model(cwd: string, strategy = 'merge', sourceNumber = '1.1.3') {
     const finish = (target: NodeJS.ProcessEnv, event = first) => runStable(api, event, 'cleanup', target, cwd);
     const run = async (event = first) => finish(await start(event), event);
     return {
+        api,
         confirmed: () => confirmedStable(api, second, cwd),
         rows,
         anchor,
@@ -421,7 +422,7 @@ describe('Стабильный выпуск по фактическим данн
         const { next, events, pulls, plan, writes } = model(tmp.path);
         const prior = pulls[0];
         assert(prior);
-        const label = { name: 'release:skip' };
+        const label = { name: 'Release:Skip' };
         prior.labels = [label];
         events.push({ id: 3, event: 'labeled', label });
         await expect(plan(next)).rejects.toThrow(/PR #10/);
@@ -437,16 +438,32 @@ describe('Стабильный выпуск по фактическим данн
         expect(writes).toEqual([]);
     }, 45000);
 
+    test('не пропускает потерю отложенной заметки при прямом обновлении main', async () => {
+        using tmp = createTemporary('tests');
+        const { rows, activity, next, git, plan, writes } = model(tmp.path, 'version', '1.1.2');
+        git('read-tree', activity.after);
+        git('update-index', '--force-remove', 'docs/changes/a.md');
+        const changed = git('commit-tree', git('write-tree'), '-p', activity.after, '-m', 'removed note');
+        const latest = rows[0];
+        assert(latest);
+        latest.before = changed;
+        rows.splice(1, 0, { ...activity, id: 4, activity_type: 'push', before: activity.after, after: changed });
+        await expect(plan(next)).rejects.toThrow(/историческую заметку/);
+        expect(writes).toEqual([]);
+    });
+
     test('предупреждает без повышения, выпускает накопленные заметки только версиями и не трогает прежнее слияние при повторе', async () => {
         using tmp = createTemporary('tests');
         using report = vi.spyOn(summary, 'report').mockImplementation(() => {});
         using log = vi.spyOn(console, 'log').mockImplementation(() => {});
-        const { next, plan, run, confirmed, anchor, second, releases, writes, state } = model(tmp.path, 'version', '1.1.2');
+        const { api, first, next, plan, run, confirmed, anchor, second, releases, writes, state } = model(tmp.path, 'version', '1.1.2');
         await expect(confirmed()).resolves.toEqual({
             version: '1.1.2',
             sha: anchor
         });
-        await expect(plan()).resolves.toBeUndefined();
+        const output = join(tmp.path, 'deferred');
+        await runStable(api, first, 'plan', { GITHUB_OUTPUT: output }, tmp.path);
+        expect(readFileSync(output, 'utf8')).toBe(`tools=${second}\n`);
         expect(log).toHaveBeenCalledWith(expect.stringContaining('::warning::'));
         expect(report).toHaveBeenCalledWith(expect.stringContaining('предварительный выпуск сохранён'));
         expect(writes).toEqual([]);

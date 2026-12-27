@@ -224,6 +224,8 @@ interface CurrentOptions extends NoteOptions {
 export function currentNotes(base: string, result: string, options: CurrentOptions = {}): string {
     const { cwd = process.cwd(), head, skip, previous } = options;
     const notes = releaseNotes(base, result, { ...options, skip: true });
+    // До слияния проверяем лимит стабильного описания, но в запрос возвращаем только новые записи.
+    if (notes && head && previous) releaseNotes(previous, result, { cwd });
     if (notes || skip) return notes;
     const next = previous && versionBump(base, result, cwd);
     if (!previous || !next) throw new Error(`Добавьте новую двуязычную заметку этого запроса в ${directory}/`);

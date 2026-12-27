@@ -37,6 +37,7 @@ function fixture() {
         writes: [] as string[],
         pages: [] as number[],
         total: 0,
+        conflict: '',
         moved: false,
         fork: false
     };
@@ -45,6 +46,12 @@ function fixture() {
         const path = pathname.slice('/repos/example/repo/'.length);
         if (init?.method !== 'GET') {
             state.writes.push(`${init?.method} ${path}`);
+            if (state.conflict) {
+                if (state.conflict !== 'active') Object.assign(state.previous, { status: 'completed', conclusion: 'success' });
+                if (state.conflict === 'retry') state.previous.run_attempt++;
+                if (state.conflict === 'moved') state.pull.head.sha = old.head_sha;
+                return new Response(null, { status: 409 });
+            }
             return new Response(null, { status: 202 });
         }
         if (path === 'actions/workflows/pr-validation.yml') return Response.json({ id: 7 });
@@ -155,6 +162,15 @@ describe('Принадлежность, актуальность и адресн
         await expect(cancelOlder(api, expected)).rejects.toThrow(StaleAttempt);
         expect(state.pages).toEqual([1, 2]);
         expect(state.writes).toEqual([]);
+    });
+
+    test.each(['completed', 'active', 'retry', 'moved'])('конфликт при отмене: %s', async conflict => {
+        const { api, state } = fixture();
+        state.conflict = conflict;
+        const result = cancelOlder(api, expected);
+        if (conflict === 'completed') await expect(result).resolves.toBeUndefined();
+        else await expect(result).rejects.toThrow();
+        expect(state.writes).toEqual(['POST actions/runs/11/cancel']);
     });
 
     test('перечитывает состояние обеих попыток до отмены', async () => {

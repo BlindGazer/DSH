@@ -41,6 +41,18 @@ function fixture() {
 }
 
 describe('Отбор заметок по деревьям Git', () => {
+    test('до слияния отклоняет переполнение общего описания при допустимой собственной заметке', () => {
+        const { cwd, add, commit, base } = fixture();
+        add(a, note('a'.repeat(20000)));
+        const main = commit(base);
+        add(b, note('b'.repeat(15000)));
+        const head = commit(main);
+        const merge = commit(main, head);
+        expect(currentNotes(main, merge, { cwd, head, skip: true }).length).toBeLessThan(65536);
+        expect(() => currentNotes(main, merge, { cwd, head, previous: base, skip: true })).toThrow(/65536/);
+        expect(() => currentNotes(main, merge, { cwd, head, previous: base })).toThrow(/65536/);
+    }, 15000);
+
     test('пробное слияние наследует журнал из main, но не даёт новых заметок', () => {
         const { cwd, git, add, commit, base } = fixture();
         add('code.ts', 'export {};');

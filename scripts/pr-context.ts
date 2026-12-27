@@ -5,9 +5,10 @@ import { checkWorkflowAccess, GitHub } from './github-release.ts';
 import { selectChanges } from './pr-changes.ts';
 import { type Attempt, cancelOlder, commit, currentPull, type Pull, positive, StaleAttempt } from './preview-run.ts';
 import { sourceVersion } from './release-manifests.ts';
-import { currentNotes, MergeParentsChanged } from './release-notes.ts';
-import { report } from './release-summary.ts';
+import { currentNotes, MergeParentsChanged, releaseNotes } from './release-notes.ts';
+import { report, runStep } from './release-summary.ts';
 import { canPublish, checkReleaseVersion, previewVersion, releaseType } from './release-version.ts';
+import { stableCatalog, verifyTarget } from './stable-tag.ts';
 
 interface Event {
     action: string;
@@ -142,13 +143,20 @@ export async function metadata(ctx: Context) {
     try {
         await cancelOlder(api, expected);
         const { project, reason } = changes(ctx);
-        const { pr } = await mergedNotes(ctx, async () => (await currentPull(api, expected)).pr);
+        const { pr, merge, notes } = await mergedNotes(ctx, async () => (await currentPull(api, expected)).pr);
+        if (notes) {
+            // Проверка размера нужна и без публикации. Каталог не заменяет подтверждение архивов при расчёте версии.
+            const { current } = await stableCatalog(api, expected.tools, ctx.cwd);
+            if (!(await verifyTarget(api, current.version, current.sha)))
+                throw new Error('Не подтверждён тег для проверки размера заметок');
+            releaseNotes(current.sha, merge, { cwd: ctx.cwd });
+        }
         const data = decision(ctx, pr, project);
         if (project) sourceVersion(expected.head, ctx.cwd);
         output(ctx, { ...data, current: true });
         report(reason);
         if (!data.internal) report('Сторонняя копия: обновление описания, упаковка, публикация и очистка пропущены.');
-        else if (data.skip) report('Метка `release:skip` отключает упаковку и публикацию, но не проверки.');
+        else if (data.skip) report('Метка `release:skip` отключает расчёт версии, упаковку и публикацию, но не проверки.');
         else if (!data.publish) report('Для этой ветки или состава изменений расчёт версии, упаковка и публикация не нужны.');
         else report('Предварительный выпуск разрешён только после расчёта версии и всех обязательных проверок.');
     } catch (error) {
@@ -186,7 +194,7 @@ export async function cleanup(ctx: Context) {
     await sweep(ctx.api, guard);
 }
 
-if (import.meta.main) {
+async function main() {
     const ctx = context(process.env);
     const stage = process.argv[2];
     if (stage === 'metadata') await metadata(ctx);
@@ -198,3 +206,9 @@ if (import.meta.main) {
     } else if (stage === 'cleanup') await cleanup(ctx);
     else throw new Error('Неизвестный этап предварительного выпуска');
 }
+
+if (import.meta.main)
+    await runStep(
+        main,
+        process.argv[2] === 'cleanup' ? 'Отложенная очистка не завершена.' : 'Проверка не пройдена. Упаковка и публикация пропущены.'
+    );

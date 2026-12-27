@@ -38,6 +38,11 @@ case "$1" in
     test -f pnpm-lock.yaml && test ! -L pnpm-lock.yaml && cmp ../lock pnpm-lock.yaml || exit 1
     pnpm install --offline --frozen-lockfile --trust-lockfile --store-dir /home/node/store
     if [[ "$1" == test || "$1" == verify ]]; then
+      # Не смешиваем файлы из ветки или установки с переданной сборкой.
+      for package in packages/dsh-*; do
+        test ! -e "$package/lib" && test ! -L "$package/lib" || exit 1
+        test -d "/input/${package#packages/}/lib" || exit 1
+      done
       cp -R /input/. packages/
     fi
     case "$1" in

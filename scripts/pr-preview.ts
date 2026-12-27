@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { type Context, context, planPreview, readChecked } from './pr-context.ts';
 import { putPreview } from './preview-state.ts';
 import { checkedSourceArchives } from './release-archives.ts';
-import { report } from './release-summary.ts';
+import { report, runStep } from './release-summary.ts';
 import { latestStable, previewTag } from './release-version.ts';
 import { verifyTarget } from './stable-tag.ts';
 
@@ -25,11 +25,8 @@ export async function publish(ctx: Context) {
     await putPreview(api, expected.number, expected.head, version, notes, files, guard, previewTag(expected.ref));
 }
 
-if (import.meta.main) {
-    try {
-        await publish(context(process.env));
-    } catch (error) {
-        report('Предварительная публикация не подтверждена. Проверьте журнал шага перед повтором всех заданий.');
-        throw error;
-    }
-}
+if (import.meta.main)
+    await runStep(
+        () => publish(context(process.env)),
+        'Предварительная публикация не подтверждена. Проверьте журнал шага перед повтором всех заданий.'
+    );

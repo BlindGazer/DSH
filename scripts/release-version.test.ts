@@ -41,6 +41,7 @@ describe('Решение о выпуске', () => {
         const unrelated = labels('release:minor', 'release:major', 'release:patch', 'bug');
         expect(canPublish(ref, true, true, unrelated)).toBe(true);
         expect(canPublish(ref, true, true, [...unrelated, ...labels('release:skip')])).toBe(false);
+        expect(canPublish(ref, true, true, labels('Release:Skip'))).toBe(false);
         expect(canPublish(ref, false, true, [])).toBe(false);
         expect(canPublish(ref, true, false, [])).toBe(false);
         expect(previewVersion('2.0.0', unrelated, ref)).toBe(`2.0.0-${previewTag(ref)}`);

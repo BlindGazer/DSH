@@ -19,6 +19,11 @@ runs:
               node-version: "26.x"
               check-latest: true
               package-manager-cache: false
+        - name: Подтвердить проверки текущей попытки до упаковки
+          shell: bash
+          env:
+              GH_TOKEN: ${{ github.token }}
+          run: node scripts/release-attempt.ts pack
         - name: Установить pnpm 12
           uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
           with:

@@ -41,13 +41,18 @@ function fixture(root: string, scenario = '') {
     git('init', '-q', '--template=', '-b', 'main');
     git('commit', '--allow-empty', '-qm', 'base');
     const oldBase = git('rev-parse', 'HEAD');
+    mkdirSync(join(cwd, 'docs/changes'), { recursive: true });
+    const overflow = scenario === 'переполнение';
+    if (overflow) {
+        writeFileSync(join(cwd, 'docs/changes/prior.md'), notes.replace('`echo $HOME`', 'x'.repeat(40000)));
+        git('add', '--', 'docs');
+    }
     git('commit', '--allow-empty', '-qm', 'main');
     const base = git('rev-parse', 'HEAD');
-    mkdirSync(join(cwd, 'docs/changes'), { recursive: true });
-    writeFileSync(join(cwd, 'docs/changes/a.md'), notes);
+    writeFileSync(join(cwd, 'docs/changes/a.md'), overflow ? notes.replace('`echo $HOME`', 'y'.repeat(30000)) : notes);
     git('add', '--', 'docs');
     const tree = git('write-tree');
-    const head = git('commit-tree', tree, '-p', oldBase, '-m', 'feature');
+    const head = git('commit-tree', tree, '-p', overflow ? base : oldBase, '-m', 'feature');
     const old = git('commit-tree', tree, '-p', oldBase, '-p', head, '-m', 'old');
     const merge = git('commit-tree', tree, '-p', base, '-p', head, '-m', 'merge');
     const ref = 'refs/pull/12/merge';
@@ -139,7 +144,13 @@ function fixture(root: string, scenario = '') {
         expect(init.method).toBe('GET');
         if (pathname.endsWith('/actions/workflows/pr-validation.yml')) return Response.json({ id: 22 });
         if (pathname.endsWith('/actions/runs/700')) return Response.json(run);
-        if (pathname.endsWith('/tags') || pathname.endsWith('/releases')) return Response.json([]);
+        const stable = { id: 1, tag_name: '1.1.2', prerelease: false, draft: false };
+        const tag = { ref: 'refs/tags/1.1.2', object: { type: 'commit', sha: oldBase } };
+        if (pathname.endsWith('/releases/latest')) return Response.json(stable);
+        if (pathname.endsWith('/git/ref/tags/1.1.2')) return Response.json(tag);
+        if (pathname.endsWith('/git/matching-refs/tags/1.1.2')) return Response.json([tag]);
+        if (pathname.endsWith('/tags')) return Response.json([{ name: '1.1.2', commit: { sha: oldBase } }]);
+        if (pathname.endsWith('/releases')) return Response.json([stable]);
         expect(pathname).toBe('/repos/example/repo/actions/workflows/pr-validation.yml/runs');
         if (searchParams.has('status')) return Response.json({ total_count: 0, workflow_runs: [] });
         return Response.json({ total_count: 1, workflow_runs: [run] });
@@ -212,6 +223,18 @@ describe('Актуальность доверенного описания и о
         await cleanup(ctx);
         expect(writes).toEqual([]);
     }, 15000);
+
+    test.each([false, true])(
+        'лёгкий путь отклоняет переполнение будущего выпуска до слияния, пропуск: %s',
+        async skipped => {
+            using tmp = createTemporary('tests');
+            const { env, trusted, pr, writes } = fixture(tmp.path, 'переполнение');
+            if (skipped) pr.labels = skip;
+            await expect(metadata(context(env, trusted))).rejects.toThrow(/65536/);
+            expect(writes).toEqual([]);
+        },
+        15000
+    );
 
     test('не допускает устаревшую попытку к тяжёлым заданиям', async () => {
         using tmp = createTemporary('tests');

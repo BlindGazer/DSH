@@ -141,9 +141,16 @@ test('закрытие без слияния, сторонний источни�
     for (const step of plan.steps.slice(index + 1)) expect(step.if).toBe("steps.select.outputs.project == 'true'");
     for (const job of [analysis, build, pack, publish]) expect(job.if).toBe("needs.plan.outputs.published == 'false'");
     expect(needs(cleanup)).toEqual(['pack', 'plan', 'publish']);
-    expect(cleanup.if?.replaceAll(/\s+/g, ' ')).toBe(
-        "!cancelled() && needs.plan.result == 'success' && needs.plan.outputs.project == 'true' && ((needs.plan.outputs.published == 'true' && needs.pack.result == 'skipped' && needs.publish.result == 'skipped') || (needs.plan.outputs.published == 'false' && needs.pack.result == 'success' && needs.publish.result == 'success'))"
+    expect(cleanup.if).toBe(
+        "!cancelled() && needs.plan.result == 'success' && needs.plan.outputs.project == 'true' && needs.plan.outputs.tools != ''"
     );
+    expect(cleanup.steps[1]?.id).toBe('runtime');
+    expect(cleanup.env?.TOOLS).toBe(expression('needs.plan.outputs.tools'));
+    for (const step of cleanup.steps.slice(2, -1))
+        expect(step.if?.replaceAll(/\s+/g, ' ')).toBe(
+            "(needs.plan.outputs.published == 'true' && needs.pack.result == 'skipped' && needs.publish.result == 'skipped') || (needs.plan.outputs.published == 'false' && needs.pack.result == 'success' && needs.publish.result == 'success')"
+        );
+    expect(cleanup.steps.at(-1)?.if).toBe(expression("!cancelled() && steps.runtime.outcome == 'success'"));
     expect(publish.steps.at(-1)?.run).toBe('node scripts/stable.ts publish');
     expect(cleanup.steps.slice(-2).map(s => s.run)).toEqual(['node scripts/stable.ts cleanup', 'node scripts/pr-cleanup.ts sweep']);
     expect(cleanup.steps.at(-2)?.env?.RELEASE_ID).toContain('needs.publish.outputs.release_id');
@@ -211,7 +218,7 @@ for (const flow of [preview, stable])
             expect(needs(pack)).toEqual(
                 [...(isStable ? ['plan'] : ['metadata', 'description', 'version']), 'analysis', 'build', 'tests', 'packages'].toSorted()
             );
-            expect(pack.permissions).toEqual({ contents: 'read' });
+            expect(pack.permissions).toEqual({ contents: 'read', actions: 'read' });
             expect(single(pack.steps, './scripts/release-pack').with).toEqual({
                 sha: expression(ref),
                 artifact: expression('needs.build.outputs.artifact'),
@@ -244,7 +251,7 @@ for (const flow of [preview, stable])
             const complete = Object.entries(jobs)
                 .filter(([key]) => !['cleanup', 'publish'].includes(key))
                 .map(([, job]) => ({ name: job.name, run_id: run.id, run_attempt: 3, head_sha: run.head_sha, conclusion: 'success' }));
-            const verify = (items: typeof complete, expected = run, total = items.length) =>
+            const verify = (items: typeof complete, expected = run, total = items.length, stage: 'pack' | 'publish' = 'publish') =>
                 verifyAttempt(
                     new GitHub('org/project', 'test', async url => {
                         const path = String(url).split('/project/')[1];
@@ -256,9 +263,16 @@ for (const flow of [preview, stable])
                     45,
                     3,
                     run.head_sha,
-                    isStable
+                    isStable,
+                    stage
                 );
             await expect(verify(complete)).resolves.toBeUndefined();
+            const beforePack = complete.filter(job => job.name !== 'Упаковка');
+            await expect(verify(beforePack, run, beforePack.length, 'pack')).resolves.toBeUndefined();
+            for (const required of beforePack) {
+                const mixed = beforePack.map(job => (job === required ? { ...job, run_attempt: 2 } : job));
+                await expect(verify(mixed, run, mixed.length, 'pack')).rejects.toThrow(required.name);
+            }
             for (const job of complete) {
                 const others = complete.filter(row => row !== job);
                 await expect(verify(others)).rejects.toThrow(job.name);
@@ -301,6 +315,7 @@ test('изолированная сборка передаёт скрытые м
         'if-no-files-found': 'error'
     });
     expect(single(pack.steps, 'actions/download-artifact').with?.name).toBe(expression('inputs.artifact'));
+    expect(pack.steps[1]).toMatchObject({ run: 'node scripts/release-attempt.ts pack', env: { GH_TOKEN: token } });
     expect(single(pack.steps, 'actions/upload-artifact').with).toEqual({
         name: archiveName,
         path: 'artifacts/release/*.tgz',

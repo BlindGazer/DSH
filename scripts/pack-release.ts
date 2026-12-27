@@ -5,6 +5,7 @@ import { create } from 'tar';
 import { checkedArchives, validPart } from './release-archives.ts';
 import { getReleaseViolation, type ReleaseManifest } from './release-content-policy.ts';
 import { sourceManifests, sourceVersion } from './release-manifests.ts';
+import { runStep } from './release-summary.ts';
 import { previewPattern } from './release-version.ts';
 import { createTemporary, localDirectory, repository } from './temporary.ts';
 import { syncVersions } from './version-sync.ts';
@@ -101,8 +102,10 @@ export async function packRelease(sha: string, version: string, build: string, o
     for (const [name, bytes] of checked) writeFileSync(join(output, name), bytes, { flag: 'wx' });
 }
 
-if (import.meta.main) {
+async function main() {
     const [sha, version, build] = process.argv.slice(2);
     if (!sha || !version || !build) throw new Error('Использование: node scripts/pack-release.ts SHA VERSION BUILD');
     await packRelease(sha, version, build, localDirectory('artifacts', 'release'));
 }
+
+if (import.meta.main) await runStep(main, 'Архивы не подготовлены. Публикация пропущена.');

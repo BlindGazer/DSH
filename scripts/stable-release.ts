@@ -138,7 +138,7 @@ async function skippedAtMerge(api: GitHub, number: number, after: string) {
         if (item.event !== 'labeled' && item.event !== 'unlabeled') continue;
         const name = item.label?.name;
         if (!name) throw new Error(`Не подтверждена метка PR #${number}`);
-        if (name !== 'release:skip') continue;
+        if (releaseType([{ name }]) !== 'skip') continue;
         if (skipped === (item.event === 'labeled')) throw new Error(`Неполная история меток PR #${number}`);
         skipped = item.event === 'labeled';
     }
@@ -174,6 +174,8 @@ async function checkOrder(api: GitHub, tools: string, after: string, previous: B
     const path = await mainHistory(api, tools, after, previous.sha);
     for (const row of path) {
         if (row.after === after) return row;
+        // Сравнение только двух концов диапазона не обнаружит исчезновение отложенной заметки.
+        releaseNotes(row.before, row.after, { cwd, skip: true });
         const owner = await historyOwner(api, row, cwd);
         if (owner && compareVersions(sourceVersion(row.after, cwd), previous.version) !== 0)
             throw new Error(`Сначала повторите выпуск PR #${owner.number}`);

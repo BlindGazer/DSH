@@ -40,6 +40,7 @@ jobs:
           persist-credentials: false
       - &node
         name: Установить Node.js 26
+        id: runtime
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '26.x'
@@ -146,7 +147,9 @@ jobs:
     needs: [plan, analysis, build, tests, packages]
     if: *new-release
     runs-on: ubuntu-latest
-    permissions: *read
+    permissions:
+      contents: read
+      actions: read
     steps:
       - *checkout
       - name: Подготовить архивы проверенной версии
@@ -203,9 +206,7 @@ jobs:
     name: Очистка
     needs: [plan, pack, publish]
     if: >-
-      !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.project == 'true' &&
-      ((needs.plan.outputs.published == 'true' && needs.pack.result == 'skipped' && needs.publish.result == 'skipped') ||
-       (needs.plan.outputs.published == 'false' && needs.pack.result == 'success' && needs.publish.result == 'success'))
+      !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.project == 'true' && needs.plan.outputs.tools != ''
     runs-on: ubuntu-latest
     concurrency: *writers
     permissions:
@@ -215,13 +216,22 @@ jobs:
     steps:
       - *checkout
       - *node
-      - *pnpm
-      - *install
+      - name: Установить pnpm 12
+        if: &confirmed >-
+          (needs.plan.outputs.published == 'true' && needs.pack.result == 'skipped' && needs.publish.result == 'skipped') ||
+          (needs.plan.outputs.published == 'false' && needs.pack.result == 'success' && needs.publish.result == 'success')
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with: *pnpm-version
+      - name: Установить зависимости проверки без запуска скриптов
+        if: *confirmed
+        run: *install-command
       - name: Подтвердить стабильный выпуск и удалить его предварительную версию
+        if: *confirmed
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_ID: ${{ needs.plan.outputs.published == 'true' && needs.plan.outputs.release_id || needs.publish.outputs.release_id }}
         run: node scripts/stable.ts cleanup
       - name: Проверить отложенное удаление закрытых запросов
+        if: ${{ !cancelled() && steps.runtime.outcome == 'success' }}
         env: *token
         run: node scripts/pr-cleanup.ts sweep

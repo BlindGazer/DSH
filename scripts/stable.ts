@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { GitHub } from './github-release.ts';
-import { report } from './release-summary.ts';
+import { report, runStep } from './release-summary.ts';
 import { latestStable } from './release-version.ts';
 import { type DraftGuard, publishDraft } from './stable-draft.ts';
 import { checkMain, closedEvent, type MergeEvent, planStable, type StablePlan, selectStable } from './stable-release.ts';
@@ -63,8 +63,12 @@ export async function runStable(api: GitHub, event: MergeEvent, stage: keyof typ
     }
     const plan = await planStable(api, event, tools, cwd, stage === 'plan' ? 'plan' : 'publish');
     if (stage === 'plan') {
-        if (!plan) return;
         if (!GITHUB_OUTPUT) throw new Error('Нет выходных данных расчёта');
+        if (!plan) {
+            // Без новой версии возможна только независимая очистка закрытых без слияния запросов.
+            appendFileSync(GITHUB_OUTPUT, `tools=${tools}\n`);
+            return;
+        }
         appendFileSync(
             GITHUB_OUTPUT,
             `tools=${tools}\nsha=${plan.after}\nversion=${plan.version}\npublished=${plan.published}\nrelease_id=${plan.id ?? ''}\n`
@@ -90,10 +94,10 @@ export async function runStable(api: GitHub, event: MergeEvent, stage: keyof typ
     const { cleanup } = await import('./pr-cleanup.ts');
     const count = await confirmStable(api, plan, plan.id, undefined, cwd);
     report(`Для PR #${plan.number} подтверждены тег \`${plan.version}\`, описание и доступность всех архивов (${count}).`);
-    await cleanup(api, plan.number, plan.after);
+    await cleanup(api, plan.number, plan.after, plan.tools);
 }
 
-if (import.meta.main) {
+async function main() {
     const { GITHUB_REPOSITORY, GITHUB_EVENT_NAME, GITHUB_EVENT_PATH, GH_TOKEN } = process.env;
     const stage = process.argv[2];
     if (
@@ -106,11 +110,12 @@ if (import.meta.main) {
         throw new Error('Ожидается доверенное событие завершения PR');
     const event = closedEvent(GITHUB_REPOSITORY, JSON.parse(readFileSync(GITHUB_EVENT_PATH, 'utf8')));
     if (!event && stage !== 'select') throw new Error('Нет подходящего слияния с main');
-    try {
-        if (event) await runStable(new GitHub(GITHUB_REPOSITORY, GH_TOKEN), event, stage, process.env);
-        else report('Выпуск пропущен: источник или метка не допускают публикацию.');
-    } catch (error) {
-        report('Задание остановлено. Причина указана в журнале этого шага.');
-        throw error;
-    }
+    if (event) await runStable(new GitHub(GITHUB_REPOSITORY, GH_TOKEN), event, stage, process.env);
+    else report('Выпуск пропущен: источник или метка не допускают публикацию.');
 }
+
+if (import.meta.main)
+    await runStep(
+        main,
+        ['select', 'plan'].includes(process.argv[2] ?? '') ? 'Расчёт остановлен. Упаковка и публикация пропущены.' : 'Задание остановлено.'
+    );
