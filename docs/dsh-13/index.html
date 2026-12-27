@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
-<title>DSH-13 / R1 / Настройки плагинов</title>
+<title>DSH-13 / R3.1 / Настройки плагинов</title>
 <!-- Автономный макет. Стили собраны из SCSS и палитр dsh-core. -->
 <style>
 .dsh-core-root{--dsh-ui-bg-page:transparent;--dsh-ui-bg-modal:#1b1b1e;--dsh-ui-surface:#1c1c1f;--dsh-ui-elevated:#242428;--dsh-ui-hover:#2c2c31;--dsh-ui-active:#35353b;--dsh-ui-border:rgba(255, 255, 255, 0.09);--dsh-ui-border-strong:rgba(255, 255, 255, 0.16);--dsh-ui-focus-ring:rgba(59, 130, 246, 0.45);--dsh-ui-text:#f2f2f5;--dsh-ui-muted:#a1a1aa;--dsh-ui-tertiary:#71717a;--dsh-ui-accent:#3b82f6;--dsh-ui-accent-hover:#2563eb;--dsh-ui-on-accent:#ffffff;--dsh-ui-primary-bg:#f2f2f5;--dsh-ui-primary-fg:#151517;--dsh-ui-switch-off:rgba(255, 255, 255, 0.24);--dsh-ui-switch-on:#f2f2f5;--dsh-ui-switch-thumb-off:#a1a1aa;--dsh-ui-switch-thumb-on:#151517;--dsh-ui-info:#60a5fa;--dsh-ui-info-soft:rgba(37, 99, 235, 0.16);--dsh-ui-success:#34d399;--dsh-ui-success-soft:rgba(16, 185, 129, 0.16);--dsh-ui-warning:#fbbf24;--dsh-ui-warning-soft:rgba(217, 119, 6, 0.16);--dsh-ui-danger:#ef4444;--dsh-ui-danger-soft:rgba(239, 68, 68, 0.12);--dsh-ui-backdrop:rgba(0, 0, 0, 0.6);--dsh-ui-shadow-elevated:0 10px 28px rgba(0, 0, 0, 0.28)}
@@ -24,54 +24,6 @@
   background: var(--dsw-alias-state-success-primary, var(--dsh-ui-success));
 }
 
-.dsh-notification {
-  position: fixed;
-  right: 20px;
-  bottom: 20px;
-  z-index: 10000;
-  width: min(440px, 100vw - 32px);
-  max-height: calc(100dvh - 40px);
-  overflow: auto;
-  padding: 20px;
-  border: 1px solid var(--dsh-ui-info);
-  border-left-width: 4px;
-  border-radius: 12px;
-  background: var(--dsh-ui-surface);
-  color: var(--dsh-ui-info);
-  box-shadow: var(--dsh-ui-shadow-elevated);
-  overflow-wrap: anywhere;
-  user-select: text;
-}
-.dsh-notification[data-inline] {
-  position: static;
-  width: auto;
-  max-height: none;
-  box-shadow: none;
-}
-.dsh-notification[data-severity=error] {
-  color: var(--dsh-ui-danger);
-  border-color: var(--dsh-ui-danger);
-}
-.dsh-notification[data-severity=warning] {
-  color: var(--dsh-ui-warning);
-  border-color: var(--dsh-ui-warning);
-}
-.dsh-notification[data-severity=success] {
-  color: var(--dsh-ui-success);
-  border-color: var(--dsh-ui-success);
-}
-
-.dsh-notification-text p {
-  white-space: pre-wrap;
-  margin: 12px 0;
-}
-
-.dsh-notification-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  justify-content: flex-end;
-}
 
 .dsh-select {
   position: relative;
@@ -1363,10 +1315,6 @@ hr {
   font-size: 12px;
 }
 
-.override {
-  flex-basis: 100%;
-}
-
 dialog.worktree {
   width: min(720px, 100vw - 20px);
 }
@@ -1404,14 +1352,6 @@ input[data-key=base] + button {
 
 .inside > .row {
   padding: 0;
-}
-
-.row .grow {
-  min-width: min(100%, 162px);
-}
-
-.row .override label {
-  min-width: 0;
 }
 
 .row .tools label {
@@ -1472,12 +1412,6 @@ input[data-key=base] + button {
   margin-top: 2px;
 }
 
-.note.success {
-  background: var(--dsh-ui-success-soft);
-}
-.note.success svg {
-  color: var(--dsh-ui-success);
-}
 
 .note.warning {
   background: var(--dsh-ui-warning-soft);
@@ -1486,18 +1420,6 @@ input[data-key=base] + button {
   color: var(--dsh-ui-warning);
 }
 
-.note.danger {
-  background: var(--dsh-ui-danger-soft);
-}
-.note.danger svg {
-  color: var(--dsh-ui-danger);
-}
-
-.note button {
-  margin-left: auto;
-  flex: none;
-  display: flex;
-}
 
 .edit {
   border: 1px solid var(--dsh-ui-focus-ring);
@@ -1539,6 +1461,96 @@ label {
 
 .find input {
   font-size: 13px;
+}
+
+.provider-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(200px, 246px);
+  gap: 12px;
+  align-items: center;
+}
+
+.provider-head label, .provider-head .scope-note {
+  font-size: 13px;
+  justify-self: end;
+}
+
+.provider-head label {
+  cursor: pointer;
+  font-weight: 400;
+}
+
+.scope-note {
+  color: var(--dsh-ui-info);
+}
+
+.provider-list {
+  max-height: min(360px, 45vh);
+  overflow-y: auto;
+  scroll-padding-block: 8px;
+}
+
+.provider-list:focus-visible {
+  outline: 2px solid var(--dsh-ui-info);
+  outline-offset: 2px;
+}
+
+.provider-list::-webkit-scrollbar {
+  width: 10px;
+}
+
+.provider-list::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 8px;
+  background: var(--dsh-ui-tertiary) padding-box;
+}
+
+.provider-list .row {
+  padding-block: 8px;
+  line-height: 20px;
+}
+
+.provider-list small {
+  line-height: 18px;
+}
+
+.provider-list .row:focus-within, .provider-list .row:hover {
+  background: var(--dsh-ui-elevated);
+}
+
+.provider-list .row > .ctrl {
+  width: min(50%, 340px);
+}
+
+.provider-list select {
+  font-size: 13px;
+}
+
+.provider-list .pill {
+  font-weight: 400;
+  padding-block: 0;
+}
+
+.provider-list .dot {
+  margin: 0;
+}
+
+@container (max-width: 600px) {
+  .provider-head {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+  }
+  .provider-head .find {
+    grid-column: 1 / -1;
+    width: 100%;
+    max-width: none;
+  }
+  .provider-list .row > .ctrl {
+    width: 100%;
+  }
+  .provider-list {
+    max-height: min(312px, 45vh);
+  }
 }
 
 .footer {
@@ -1737,18 +1749,6 @@ progress::-webkit-progress-value {
   border-radius: 6px;
 }
 
-.ring {
-  display: inline-block;
-  width: 17px;
-  height: 17px;
-  background: conic-gradient(var(--dsh-ui-info) 72%, var(--dsh-ui-active) 0);
-  mask: radial-gradient(closest-side, transparent 69%, currentColor 72%);
-  border-radius: 50%;
-}
-
-.week {
-  background: conic-gradient(var(--dsh-ui-info) 46%, var(--dsh-ui-active) 0);
-}
 
 summary {
   font-size: 13px;
@@ -1759,27 +1759,6 @@ details[open] > summary {
   margin-bottom: 12px;
 }
 
-.menu {
-  max-width: 345px;
-  border: 1px solid var(--dsh-ui-border-strong);
-  padding: 6px;
-  border-radius: 9px;
-  background: var(--dsh-ui-elevated);
-  box-shadow: var(--dsh-ui-shadow-elevated);
-}
-
-.menu > * {
-  text-align: left;
-  display: block;
-  font-size: 13px;
-  border-radius: 6px;
-  width: 100%;
-  padding: 9px 12px;
-}
-
-.menu button:hover {
-  background: var(--dsh-ui-hover);
-}
 
 [hidden] {
   display: none !important;
@@ -1920,6 +1899,471 @@ details[open] > summary {
     display: none;
   }
 }
+.hub-proxy {
+  padding: 10px 14px;
+}
+
+.hub-list, .hub-usage, .hub-rows, .hub-meter {
+  display: grid;
+  gap: 10px;
+}
+
+.hub-list {
+  gap: 14px;
+  margin-top: 4px;
+}
+
+.hub-list > .add-outline {
+  margin-top: 4px;
+}
+
+.hub-card, .hub-columns {
+  display: grid;
+  align-items: center;
+  gap: 12px;
+}
+
+.hub-card {
+  grid-template-columns: minmax(80px, 1fr) minmax(108px, 150px) 138px minmax(84px, 1fr);
+  gap: 24px;
+  padding: 16px 18px;
+  border-radius: 14px;
+}
+
+.hub-indicators {
+  gap: 16px;
+}
+.hub-indicators .hub-ring {
+  min-width: 60px;
+}
+.hub-access {
+  grid-column: 1 / -1;
+  padding-top: 12px;
+  border-top: 1px solid var(--dsh-ui-border);
+}
+
+.hub-tools {
+  justify-self: end;
+  gap: 14px;
+}
+
+.hub-model-count, .hub-ring, .hub-columns {
+  font-size: 13px;
+}
+
+.hub-model-count, .hub-ring {
+  font-variant-numeric: tabular-nums;
+}
+
+.hub-segments {
+  display: flex;
+  gap: 3px;
+  margin-top: 5px;
+}
+
+.hub-segments i {
+  flex: 1;
+  height: 6px;
+  border-radius: 2px;
+  background: var(--dsh-ui-border-strong);
+}
+
+.hub-segments i.enabled, .hub-meter progress::-webkit-progress-value {
+  background: var(--dsh-ui-info);
+}
+
+.hub-ring {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.hub-ring svg {
+  width: 20px;
+  height: 20px;
+  transform: rotate(-90deg);
+  stroke: var(--dsh-ui-border-strong);
+  stroke-width: 3;
+}
+
+.hub-ring circle + circle {
+  stroke: var(--dsh-ui-info);
+}
+
+.hub-usage {
+  gap: 18px;
+}
+
+.hub-meter {
+  gap: 6px;
+}
+
+.hub-meter small {
+  margin-top: 0;
+}
+
+.hub-meter progress {
+  appearance: none;
+  border: 0;
+  border-radius: 3px;
+  width: 100%;
+  height: 6px;
+  overflow: hidden;
+  accent-color: var(--dsh-ui-info);
+}
+
+.hub-meter progress::-webkit-progress-bar {
+  background: var(--dsh-ui-border-strong);
+}
+
+dialog.hub-settings {
+  width: min(680px, 100vw - 24px);
+}
+
+.hub-actions {
+  width: 100%;
+  gap: 12px;
+}
+
+.hub-chat {
+  display: grid;
+  justify-items: end;
+  align-items: end;
+  min-height: 252px;
+}
+
+.hub-pop {
+  width: min(100%, 320px);
+  background: var(--dsh-ui-elevated);
+}
+
+.hub-choice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+}
+
+.hub-choice:has(:checked) {
+  border-color: var(--dsh-ui-info);
+  background: var(--dsh-ui-info-soft);
+}
+
+.hub-link {
+  color: var(--dsh-ui-info);
+  text-decoration: underline;
+}
+
+.hub-columns {
+  grid-template-columns: 24px minmax(0, 1fr) minmax(0, 1.4fr) 108px;
+}
+
+.hub-columns.sub {
+  margin-bottom: 12px;
+}
+
+.hub-item > span, .hub-grip {
+  color: var(--dsh-ui-muted);
+}
+
+.hub-item .check {
+  font-weight: 400;
+}
+
+.hub-grip {
+  display: grid;
+  place-items: center;
+  height: 32px;
+  cursor: grab;
+  border-radius: 6px;
+}
+
+.hub-grip:hover, .hub-grip:focus-visible {
+  background: var(--dsh-ui-hover);
+  color: var(--dsh-ui-text);
+}
+
+.hub-grip svg {
+  height: 20px;
+}
+
+@container (max-width: 580px) {
+  .hub-card {
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding: 12px;
+    gap: 14px;
+  }
+  .hub-tools {
+    grid-area: 1/2;
+    gap: 8px;
+  }
+  .hub-model-count {
+    max-width: 150px;
+  }
+  .hub-indicators {
+    gap: 10px;
+    justify-self: end;
+  }
+  .hub-columns.sub {
+    display: none;
+  }
+  .hub-item {
+    grid-template-columns: 24px minmax(0, 1fr) auto;
+    gap: 6px;
+  }
+  .hub-item + .hub-item {
+    border-top: 1px solid var(--dsh-ui-border);
+    padding-top: 10px;
+  }
+  .hub-item .dsh-input {
+    grid-area: 2/1/3/-1;
+  }
+  .hub-item .check {
+    grid-area: 1/3;
+    font-size: 12px;
+  }
+}
+.log-view {
+  display: grid;
+  gap: 20px;
+}
+.log-view .fields {
+  align-items: start;
+}
+.log-view .log-policy {
+  display: grid;
+  gap: 10px;
+  padding: 12px 16px;
+  border-radius: 10px;
+  background: var(--dsh-ui-elevated);
+}
+.log-view .log-policy .icon {
+  border: 0;
+}
+.log-view .log-policy-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+}
+.log-view .log-policy-head code {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--dsh-ui-muted);
+}
+.log-view .log-policy-head .icon {
+  color: var(--dsh-ui-muted);
+}
+.log-view .log-policy-head .icon svg {
+  width: 14px;
+  height: 14px;
+}
+.log-view .log-policy-head [aria-expanded=true] svg {
+  transform: rotate(180deg);
+}
+.log-view .log-rule {
+  border: 1px solid var(--dsh-ui-border);
+  padding: 13px;
+  border-radius: 9px;
+}
+.log-view .log-rule summary {
+  font-weight: 600;
+}
+.log-view .log-rule summary ~ * {
+  margin-top: 9px;
+}
+.log-view .log-rule .icon {
+  color: var(--dsh-ui-danger);
+  border: 0;
+}
+.log-view .log-base {
+  font-size: 12px;
+  color: var(--dsh-ui-muted);
+}
+.log-view .log-error {
+  color: var(--dsh-ui-danger);
+}
+@container (max-width: 520px) {
+  .log-view .log-policy {
+    padding: 10px;
+  }
+  .log-view .log-policy-head {
+    gap: 6px;
+  }
+  .log-view .side {
+    gap: 6px;
+  }
+}
+
+.add-outline {
+  display: flex;
+  width: 100%;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 12px;
+  gap: 8px;
+  border: 1px dashed var(--dsh-ui-border-strong);
+  border-radius: 16px;
+  font-weight: 400;
+  color: var(--dsh-ui-text);
+  background: transparent;
+}
+.add-outline:hover {
+  background: var(--dsh-ui-hover);
+  border-color: var(--dsh-ui-muted);
+}
+
+.workspace {
+  width: min(100%, 356px);
+  min-height: 330px;
+}
+.workspace .workspace-header {
+  background: var(--dsh-ui-hover);
+  border-radius: 8px;
+  padding: 3px 4px 3px 10px;
+  gap: 4px;
+}
+.workspace .workspace-header strong {
+  margin-left: 6px;
+}
+.workspace .icon {
+  border: 0;
+  color: var(--dsh-ui-muted);
+}
+.workspace [data-act="ws:menu"] svg {
+  stroke-width: 3.5;
+}
+.workspace .icon:hover, .workspace [aria-expanded=true] {
+  background: var(--dsh-ui-active);
+  color: var(--dsh-ui-text);
+}
+.workspace .menu {
+  width: max-content;
+  max-width: 100%;
+  padding: 5px;
+  margin: 5px min(8%, 30px) 0 auto;
+  border-radius: 11px;
+  border: 1px solid var(--dsh-ui-border);
+  background: var(--dsh-ui-elevated);
+  box-shadow: var(--dsh-ui-shadow-elevated);
+}
+.workspace .menu button {
+  display: flex;
+  align-items: center;
+  text-align: left;
+  gap: 10px;
+  width: 100%;
+  padding: 7px 10px;
+  font-size: 13px;
+  line-height: 20px;
+  border-radius: 6px;
+}
+.workspace .menu button:hover, .workspace .menu button:focus-visible {
+  background: var(--dsh-ui-hover);
+}
+.workspace .menu hr {
+  margin: 4px 0;
+}
+.workspace .menu .destructive {
+  color: color-mix(in srgb, var(--dsh-ui-danger) 80%, var(--dsh-ui-text));
+}
+.workspace .menu .destructive:hover {
+  background: var(--dsh-ui-danger-soft);
+}
+
+.dsh-notification {
+  --tone: var(--dsh-ui-info);
+}
+.dsh-notification[data-kind=success] {
+  --tone: var(--dsh-ui-success);
+}
+.dsh-notification[data-kind=warning] {
+  --tone: var(--dsh-ui-warning);
+}
+.dsh-notification[data-kind=danger] {
+  --tone: var(--dsh-ui-danger);
+}
+.dsh-notification {
+  position: fixed;
+  inset: auto min(20px, 3vw) min(20px, 3vw) auto;
+  margin: 0;
+  max-height: calc(100dvh - 36px);
+  width: min(408px, 94vw);
+  padding: 12px 14px 10px;
+  color: var(--dsh-ui-text);
+  background: color-mix(in srgb, var(--tone) 10%, var(--dsh-ui-surface));
+  border: 1px solid color-mix(in srgb, var(--tone) 32%, var(--dsh-ui-border));
+  box-shadow: var(--dsh-ui-shadow-elevated);
+  border-radius: 14px;
+  user-select: text;
+  font: 14px/1.45 var(--dsw-font-family);
+}
+.dsh-notification .notice-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: color-mix(in srgb, var(--tone) 63%, var(--dsh-ui-text));
+}
+.dsh-notification .notice-label svg {
+  width: 18px;
+  height: 18px;
+}
+.dsh-notification .notice-text {
+  margin: 5px 0 9px;
+  text-wrap: balance;
+}
+.dsh-notification p {
+  margin-top: 4px;
+  font-size: 13px;
+  white-space: pre-wrap;
+}
+.dsh-notification button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 5px 8px;
+  gap: 6px;
+  border-radius: 7px;
+  font-size: 13px;
+  min-height: 30px;
+}
+.dsh-notification button:hover {
+  background: var(--dsh-ui-hover);
+}
+.dsh-notification .icon {
+  margin: -5px -6px -5px 0;
+  border: 0;
+}
+.dsh-notification [data-act=copyNotice] {
+  margin-left: -7px;
+  font-weight: 500;
+}
+.dsh-notification .copy-status {
+  font-size: 12px;
+}
+
+.hub-settings .inside {
+  gap: 22px;
+  padding: 22px 24px;
+}
+
+.hub-settings .foot {
+  padding-block: 16px;
+}
+
+.hub-divider {
+  border-top: 1px solid var(--dsh-ui-border);
+  padding-top: 20px;
+}
+
+@container (max-width: 520px) {
+  .workspace .menu {
+    margin-right: 0;
+  }
+  .hub-settings .inside {
+    padding: 16px;
+  }
+}
 </style>
 </head>
 <body class="dsh-core-root" data-theme="dark">
@@ -1950,9 +2394,9 @@ const slugs = ["proxy-provider", "agents-router", "workspace-manager", "openai-h
 const views = () => [
   [t("Страница плагина", "Plugin page"), t("Редактор и проверка", "Edit and test"), t("Из моделей", "From Models"), t("Переход с правками", "Leave with edits"), t("Смена профиля", "Switch profile"), t("Импорт с правками", "Import with edits"), t("Ошибка сохранения", "Save failure"), t("Права отозваны", "Access revoked"), t("Конфликт маршрутов", "Route conflict"), t("Нет профилей", "No profiles"), t("Загрузка", "Loading")],
   [t("Конфигурация", "Configuration"), t("Действия плагина", "Plugin actions"), t("Из маршрутизатора", "From router"), t("Ошибка загрузки", "Load failure")],
-  [t("Страница плагина", "Plugin page"), t("Общие настройки", "General settings"), t("Меню пространства", "Workspace menu"), t("Права доступа", "Folder permissions"), t("Новая сессия worktree", "New worktree session"), t("Утверждённые макеты", "Approved originals")],
-  [t("Настройки моделей", "Model settings"), t("Квота аккаунта", "Account quota"), t("Переименование", "Rename account"), t("Выбор моделей", "Model selection"), t("Квота в чате", "Chat quota"), t("Уведомление", "Notification")],
-  [t("Общий раздел", "Settings section"), t("Правила плагина", "Plugin overrides"), t("Несохранённые правки", "Unsaved edits"), t("Нет совпадений", "No matches"), t("Ошибка сохранения", "Save failure")]
+  [t("Страница плагина", "Plugin page"), t("Общие настройки", "General settings"), t("Меню пространства", "Workspace menu"), t("Права доступа", "Folder permissions"), t("Новая сессия worktree", "New worktree session"), t("Утверждённые макеты", "Approved originals"), t("Меню worktree", "Worktree menu")],
+  [t("Настройки моделей", "Model settings"), t("Квота аккаунта", "Account quota"), t("Переименование", "Rename account"), t("Выбор моделей", "Model selection"), t("Квота в чате", "Chat quota"), t("Уведомление", "Notification"), t("Повторный вход", "Sign in again"), t("Результат сброса неизвестен", "Unknown reset result")],
+  [t("Страница плагина", "Plugin page"), t("Правила плагина", "Plugin overrides"), t("Несохранённые правки", "Unsaved edits"), t("Нет совпадений", "No matches"), t("Ошибка сохранения", "Save failure")]
 ];
 const paths = { right: "M9 6l6 6-6 6", down: "M6 9l6 6 6-6", plus: "M5 12h14M12 5v14", close: "M5 5l14 14M5 19L19 5", gear: "M10 3l.5-2h3L14 3l3 1 2-1 2 3-1.5 2 1 2 2 .5v3l-2 .5-1 2 1.5 2-2 3-2-1-3 1-.5 2h-3l-.5-2-3-1-2 1-2-3 1.5-2-1-2-2-.5v-3l2-.5 1-2L3 6l2-3 2 1z M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0", info: "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M12 11v6M12 7v.5", check: "M4 12l5 5L20 6", import: "M12 2v13m-5-5 5 5 5-5M4 15v5h16v-5", export: "M12 15V2M7 7l5-5 5 5M4 15v5h16v-5", folder: "M2 5h8l2 3h10v12H2z", compare: "M3 4h18v16H3zM12 4v16", refresh: "M20 11A8 8 0 1 0 18 18M20 4v7h-7", sun: "M17 12a5 5 0 1 1-10 0 5 5 0 0 1 10 0M12 2v2M12 20v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1", moon: "M21 14A9 9 0 0 1 10 3a9.2 9.2 0 1 0 11 11Z", trash: "M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7" };
 const icon = (id) => `<svg viewBox="0 0 24 24"><path d="${paths[id]}"/></svg>`;
@@ -1960,7 +2404,7 @@ const esc = (v) => String(v).replaceAll("&", "&amp;").replaceAll("<", "&lt;").re
 const btn = (label, action, kind = "", disabled = false) => `<button class="dsh-btn ${kind ? "dsh-btn-" + kind : ""}" data-act="${action}" ${disabled ? "disabled" : ""}>${label}</button>`;
 const ib = (id, label, act) => `<button class="icon" title="${label}" data-act="${act}">${icon(id)}</button>`;
 const gear = (act) => ib("gear", t("Настройки", "Settings"), act);
-const sw = (v = true, key = "", title = "") => `<button class="dsh-switch" data-checked="${v}" data-act="toggle" data-key="${key}" title="${title}"><span></span></button>`;
+const sw = (v = true, key = "", title = "") => `<button class="dsh-switch" role="switch" aria-checked="${v}" data-checked="${v}" data-act="toggle" data-key="${key}" title="${title}"><span></span></button>`;
 const input = (key, val2, placeholder = "") => `<input autocomplete="off" class="dsh-input" data-key="${key}" value="${esc(val2)}" placeholder="${esc(placeholder)}">`;
 const field = (name, html) => `<label>${name}${html}</label>`;
 const select = (opts, n = 0, key = "") => `<select class="dsh-input" data-key="${key}" title="${esc(opts[n] || "")}">${opts.map((v, i) => `<option ${n === i ? "selected" : ""}>${esc(v)}</option>`).join("")}</select>`;
@@ -1968,8 +2412,90 @@ const row = (title, desc, right, cls = "") => `<div class="row ${cls}"><div clas
 const ctrl = (html) => `<div class="ctrl">${html}</div>`;
 const block = (title, body, action = "") => `<section class="block"><div class="split"><h3>${title}</h3>${action}</div>${body}</section>`;
 const box = (content) => `<div class="box">${content}</div>`;
-const notice = (msg, kind = "info") => `<div class="note ${kind}">${icon(kind === "success" ? "check" : "info")}<span>${msg}</span><button data-act="dismiss" title="${t("Закрыть", "Close")}">${icon("close")}</button></div>`;
-const saved = () => notice(t("Изменения сохранены.", "Changes saved."), "success");
+Object.assign(paths, {
+  copy: 'M9 9h12v12H9zM15 6V3H3v12h3', bell: 'M4 17h16l-2-4V9a6 6 0 0 0-12 0v4zM10 20q2 3 4 0',
+  danger: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 7v6m0 4v.1', warning: 'M12 3 2 21h20zM12 10v4m0 3v.1',
+  dots: 'M5 12h.2m6.8 0h.2m6.8 0h.2', edit: 'M4 16 17 3l4 4L8 20l-5 1zM14 6l4 4',
+  lock: 'M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 14v3', fork: 'M6 3v13m2 3a2 2 0 1 1-4 0 2 2 0 1 1 4 0M6 16c0-7 12-1 12-9m2-2a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
+  vscode: 'M3 7l2-2 11 9V9L5 19l-2-2L16 3l5 2v14l-5 2zM16 3v18', archive: 'M3 4h18v4H3zM5 8v12h14V8m-9 4h4'
+});
+const alerts = [];
+const overlay = document.createElement('aside');
+overlay.className = 'dsh-notification';
+overlay.popover = 'manual';
+// В открытом диалоге браузер блокирует все кнопки вне него.
+function hostNotice() {
+  if (!alerts.length) return;
+  const host = confirmBox.open ? confirmBox : modal.open ? modal : document.body;
+  if (overlay.parentElement !== host) host.append(overlay);
+  if (!overlay.matches(':popover-open')) overlay.showPopover();
+}
+for (const d of [modal, confirmBox]) new MutationObserver(hostNotice).observe(d, {childList:true, attributes:true, attributeFilter:['open']});
+function showNotice() {
+  const current = alerts[0];
+  if (!current) { overlay.remove(); return; }
+  const {kind, title, message, source} = current;
+  overlay.dataset.kind = kind;
+  const severity = {info:t('Информация','Info'), danger:t('Ошибка','Error'), warning:t('Предупреждение','Warning'), success:t('Готово','Success')}[kind];
+  const label = source + ' / ' + severity;
+  overlay.setAttribute('aria-label', label);
+  overlay.innerHTML = `<div class="split"><span class="flex notice-label">${icon(kind === 'success' ? 'check' : kind)}${label}</span>${ib('close', t('Закрыть уведомление','Dismiss notification'), 'dismissNotice')}</div>
+    <div class="notice-text" role="${kind === 'danger' ? 'alert' : 'status'}"><strong>${esc(title || message)}</strong>${title ? `<p>${esc(message)}</p>` : ''}</div>
+    <div class="split"><button data-act="copyNotice">${icon('copy')}${t('Скопировать','Copy')}</button><span role="status" class="copy-status"></span>${alerts.length > 1 ? `<button data-act="nextNotice">${t('Ещё: ','More: ')}${alerts.length - 1}${icon('right')}</button>` : ''}</div>`;
+  hostNotice();
+}
+function toast(message, kind = 'info', title = '', source = names[plugin]) {
+  if (alerts.some(item => item.message === message && item.source === source && item.title === title && item.kind === kind)) return;
+  alerts.push({source, message, title, kind});
+  showNotice();
+}
+const saved = () => toast(t('Настройки сохранены.', 'Settings saved.'), 'success');
+function sampleNotice() {
+  const examples = [
+    [t('Проверьте маршруты для DeepSeek API и DeepSeek Account.', 'Check the routes for DeepSeek API and DeepSeek Account.'), 'warning', t('Общий адрес api.deepseek.com','Shared host api.deepseek.com')],
+    [t('Не удалось загрузить настройки. Повторите попытку.', 'Could not load settings. Try again.'), 'danger', t('Нет ответа от сервера','No response from the server')],
+    [t('Папка Plugins открыта в VS Code.', 'Plugins opened in VS Code.'), 'success', t('Рабочее пространство открыто','Workspace opened')],
+    [t('Сервис не вернул корректный список моделей.', 'The service did not return a valid model list.'), 'danger', (hubAccounts[0]?.name || 'Home') + t(': Не удалось обновить модели. Доступен прежний список.', ': Could not refresh models. The previous list is still available.')],
+    [t('Проверьте путь и права доступа к каталогу.', 'Check the directory path and permissions.'), 'danger', t('Не удалось сохранить настройки логирования','Could not save logger settings')]
+  ];
+  toast(...examples[plugin]);
+}
+async function copyNotice() {
+  const current = alerts[0];
+  const status = $('.copy-status', overlay);
+  try {
+    await navigator.clipboard.writeText([current.title, current.message].filter(Boolean).join('\n'));
+    status.textContent = t('Скопировано','Copied');
+  } catch {
+    if (alerts[0] !== current) return;
+    const range = document.createRange();
+    range.selectNodeContents($('.notice-text', overlay));
+    const selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    status.textContent = t('Текст выделен. Нажмите Ctrl+C.', 'Text selected. Press Ctrl+C.');
+  }
+}
+function noticeAction(a) {
+  if (a === 'sampleNotice') sampleNotice();
+  else if (a === 'copyNotice') copyNotice();
+  else if (a === 'dismissNotice' || a === 'nextNotice') {
+    const first = alerts.shift();
+    if (a === 'nextNotice') alerts.push(first);
+    showNotice();
+    if (alerts.length) $(`[data-act="${a}"]`,overlay).focus({preventScroll:true});
+    else (confirmBox.open ? confirmBox : modal.open ? modal : $('[data-act="sampleNotice"]')).focus({preventScroll:true});
+  } else return false;
+  return true;
+}
+const scopeNotes = () => [
+  t('Признак использования условный. Проверка соединения, импорт и экспорт имитируются. Ввод учётных данных отключён.', 'Usage is illustrative. Connection tests, import and export are simulated. Credential entry is disabled.'),
+  t('Показаны глобальные настройки. Правила и навыки на фоне не редактируются.', 'Global settings only. Background rules and skills are not editable.'),
+  t('Команды DSH и операционной системы показаны как примеры. Реальные папки, сессии и ветки не меняются.', 'DSH and system commands are examples. No real folders, sessions or branches change.'),
+  t('Вход, обновление моделей, квоты и сброс имитируются. Вместо QR-кода показана подпись. Адрес возврата только для чтения. Штатный редактор провайдера DSH не открывается.', 'Sign-in, model updates, usage and resets are simulated. A label stands in for the QR code. The callback URL is read-only. The native provider editor is not included.'),
+  t('Проверка каталога и списки файлов показаны на примере. Серверные конфликты и промежуточные состояния загрузки не воспроизводятся.', 'Directory checks and file lists are examples. Server conflicts and intermediate loading states are not simulated.')
+];
+const hint = (msg,kind='info') => `<div class="note ${kind}">${icon('info')}<span>${msg}</span></div>`;
 const cancel = (act = "close") => btn(t("Отмена", "Cancel"), act);
 const save = (act = "save", disabled = false) => btn(t("Сохранить", "Save"), act, "primary", disabled);
 const crumb = (a, b, tools = "") => `<div class="crumb"><div class="flex">${a}${icon("right")}<b>${b}</b></div>${tools}</div>`;
@@ -1993,18 +2519,18 @@ function reference() {
  <div class="guide"><strong>${t("Общие элементы", "Shared controls")}</strong><div class="split"><span>${t("Поле и кнопка", "Field and button")}</span><code>32 px</code></div><div class="split"><span>${t("Переключатель", "Switch")}</span><code>36 x 20 px</code></div><div class="split"><span>${t("Заголовок окна", "Dialog title")}</span><code>16 px</code></div></div></aside>`;
 }
 const guides = () => [
-  t("Профили сохраняются явно, маршруты применяются при выборе. В разделе моделей кнопка под списком и шестерёнка у провайдера открывают тот же редактор. Измените порт и выберите другой профиль или импорт.", "Save profiles explicitly. Route choices apply immediately. Both entry points in Models open the same editor. Change a port, then edit another profile or import."),
+  t("В примере используются OpenAI Hub, DeepSeek API и DeepSeek Account. Отключите фильтр, чтобы увидеть весь каталог, или введите qwen. Зелёная точка означает назначенный прокси. Чтобы проверить защиту черновика, измените порт и выберите другой профиль или импорт.", "This example uses OpenAI Hub, DeepSeek API and DeepSeek Account. Turn off the filter to see the catalog or search for qwen. A green dot means a proxy is assigned. Change a port, then edit another profile or import to test draft protection."),
   t("На странице шестерёнка переводит к уже открытой форме. В действиях отдельного компонента и в маршрутизаторе та же форма открывается в окне.", "The gear scrolls to the existing form on the bundle page. Component actions and the router open the same settings in a dialog."),
   t("VS Code включается сразу. Общие правила каталогов сохраняются кнопкой. Права папок доступны только из меню пространства. Эталоны от 27.12.2026 сохранены отдельно от интерактивных примеров.", "VS Code changes apply immediately. Save global directory rules explicitly. Folder permissions belong to the workspace menu. The original December 27 designs are separate from interactive examples."),
   t("Управление аккаунтом открывается из раздела моделей. В чате остаётся компактный индикатор квоты. Оба представления используют одни данные.", "Account controls open from Models. The chat retains a compact quota indicator. Both views share the same data."),
-  t("Один редактор в общих настройках. Плагин наследует общие значения, пока для него не задано исключение. Отмена возвращает сохранённые значения.", "One editor in Settings. Each plugin inherits global values until overridden. Cancel restores saved values.")
+  t("Настройки Logger доступны только на странице плагина. Плагин наследует общие значения, пока для него не задано исключение. Отмена возвращает сохранённые значения.", "Logger settings are only available on the plugin page. Each plugin inherits global values until overridden. Cancel restores saved values.")
 ];
 function controls() {
   const active = document.activeElement.closest('.rail button')?.dataset.act;
   const group = (opts, index2, id) => `<div class="group">${opts.map((v, i) => `<button data-act="${id}${i}" class="${i === index2 ? "on" : ""}">${v}</button>`).join("")}</div>`;
-  $(".bar").innerHTML = `<div class="logo flex"><span class="mark">DSH-13</span><strong>${t("Настройки плагинов", "Plugin settings")}</strong><span class="sub">${t("Макеты", "Mockups")} / R1</span></div><div class="tools">${group([t("Обычная", "Regular"), "360 px"], +thin, "width")}${group([icon("moon") + t("Тёмная", "Dark"), icon("sun") + t("Светлая", "Light")], +light, "theme")}${group(["RU", "EN"], +en, "lang")}<button class="plain ${compare ? "on" : ""}" data-act="compare">${icon("compare")}${t("Рядом с DSH", "Compare DSH")}</button></div>`;
+  $(".bar").innerHTML = `<div class="logo flex"><span class="mark">DSH-13</span><strong>${t("Настройки плагинов", "Plugin settings")}</strong><span class="sub">${t("Макеты", "Mockups")} / R3.1</span></div><div class="tools">${group([t("Обычная", "Regular"), "360 px"], +thin, "width")}${group([icon("moon") + t("Тёмная", "Dark"), icon("sun") + t("Светлая", "Light")], +light, "theme")}${group(["RU", "EN"], +en, "lang")}<button class="plain ${compare ? "on" : ""}" data-act="compare">${icon("compare")}${t("Рядом с DSH", "Compare DSH")}</button></div>`;
   const list = (items, index2, key) => items.map((v, i) => `<button class="${key} ${i === index2 ? "on" : ""}" data-act="${key}${i}">${key === "plugin" ? `<img src="${icons[i]}" alt="">` : ""}${v}</button>`).join("");
-  $(".rail").innerHTML = `<div class="kicker">${t("Плагины", "Plugins")}</div>${list(names, plugin, "plugin")}<hr><div class="kicker">${t("Сценарии", "Scenarios")}</div>${list(views()[plugin], scene, "scene")}`;
+  $(".rail").innerHTML = `<div class="kicker">${t("Плагины", "Plugins")}</div>${list(names, plugin, "plugin")}<hr><button data-act="sampleNotice">${icon('bell')}${t('Показать уведомление','Show notification')}</button><hr><div class="kicker">${t("Сценарии", "Scenarios")}</div>${list(views()[plugin], scene, "scene")}`;
   if (active) $(`.rail [data-act="${active}"]`)?.focus({ preventScroll: true });
 }
 function render() {
@@ -2013,12 +2539,8 @@ function render() {
   document.documentElement.lang = en ? "en" : "ru";
   controls();
   const content = [proxyPage, routerPage, workspacePage, hubPage, loggerPage][plugin]();
-  $("main").innerHTML = `<div class="board ${thin ? "thin" : ""} ${compare ? "compare" : ""}"><article><div class="cap">${views()[plugin][scene]}<span id="measure"></span></div>${content}<p class="guide">${guides()[plugin]}</p><p class="legend">${t("Интерактивный макет. Сценарии запускаются на примерах. Файлы, сеть и настройки DSH не изменяются.", "Interactive mockup with sample scenarios. No files, network or DSH settings are affected.")}</p></article>${compare ? reference() : ""}</div>`;
-  if (plugin === 4 && scene === 3) {
-    const el = $('[data-key="search"]');
-    el.value = "debug-tools";
-    filter(el);
-  }
+  $("main").innerHTML = `<div class="board ${thin ? "thin" : ""} ${compare ? "compare" : ""}"><article><div class="cap">${views()[plugin][scene]}<span id="measure"></span></div>${content}<p class="guide">${guides()[plugin]}</p><p class="legend">${t("Интерактивный макет. Сценарии запускаются на примерах. Файлы, сеть и настройки DSH не изменяются.", "Interactive mockup with sample scenarios. No files, network or DSH settings are affected.")} ${scopeNotes()[plugin]}</p></article>${compare ? reference() : ""}</div>`;
+
   measure();
 }
 function measure() {
@@ -2037,25 +2559,24 @@ function jump(n, s) {
   }
   plugin = n;
   scene = s;
-  feedback = "";
+
   clearEdit();
   if (plugin === 0) {
+    usedOnly = true;
+    providerQuery = "";
     if (s !== 2) {
       profiles = s === 9 ? [] : samples();
-      bindings = s === 9 ? [0, 0, 0] : [1, 0, 2];
+      bindings = initialBindings(s);
     }
     if (s === 1 || s >= 3 && s <= 6) {
       edit(0);
       draft.port = "9443";
       dirty = true;
     }
-    if (s === 6) error = notice(t("Не удалось сохранить профиль. Сервер не ответил. Правки остались в редакторе.", "Save failed. The server did not respond. Your draft is still here."), "danger");
+    if (s === 6) toast(t("Не удалось сохранить профиль. Сервер не ответил. Правки остались в редакторе.", "Save failed. The server did not respond. Your draft is still here."), "danger");
   }
-  if (plugin === 4) {
-    logDraft = { ...logSaved };
-    logDirty = s === 2 || s === 4;
-    if (logDirty) logDraft.size = "32";
-  }
+  if (n === 4) loggerJump(s);
+  if (n === 0 && s === 7) toast(t('Права владельца отозваны. Черновик очищен, импорт остановлен.', 'Owner access revoked. Draft cleared and import stopped.'),'danger');
   render();
   window.scrollTo(0, 0);
   if (plugin === 0) {
@@ -2069,43 +2590,35 @@ function jump(n, s) {
   }
   if (n === 2 && s === 3) permissions();
   if (n === 2 && s === 4) worktree();
-  if (n === 3 && s === 1) accountDialog();
+  if (n === 3 && (s === 1 || s === 7)) accountDialog();
   if (n === 3 && s === 2) renameDialog();
   if (n === 3 && s === 3) modelsDialog();
-  if (n === 3 && s === 4) dialog(t("Остаток квоты", "Remaining quota"), quotas());
+  if ((n === 1 && s === 3) || (n === 3 && s === 5) || (n === 4 && s === 4)) sampleNotice();
 }
-function filter(el) {
-  const panel = el.closest("section");
-  let matches = 0;
-  for (const item of panel.querySelectorAll(".searchable")) {
-    item.hidden = !item.querySelector(".copy,.grow").textContent.toLowerCase().includes(el.value.trim().toLowerCase());
-    if (!item.hidden) matches++;
-  }
-  $(".noMatch", panel).hidden = !!matches;
-}
-function logChanged() {
-  logDirty = true;
-  $("#logState").textContent = t("Не сохранено", "Unsaved");
-  for (const key of ["logSave", "logCancel"]) $(`[data-act="${key}"]`).disabled = false;
-}
-function feedbackAt(el, html = saved()) {
-  const target = el.closest("dialog")?.querySelector(".inside") || el.closest(".panel");
-  target.querySelector(".response")?.remove();
-  target.insertAdjacentHTML("beforeend", `<div class="response">${html}</div>`);
-  $(".response", target).scrollIntoView({ block: "nearest" });
-}
+
 function change(el) {
   const key = el.dataset.key;
+  if (hubChange(el) || loggerChange(el)) return;
+  if (key === 'wsMerge') { $('#wsTarget').hidden = !el.checked; return; }
   if (el.name === "mode") {
     treeFields(+el.value);
     return;
   }
   if (el instanceof HTMLSelectElement) el.title = el.selectedOptions[0].textContent;
   if (key === "sample") return;
-  if (key === "search") {
-    filter(el);
+  if (key === "usedOnly" || key === "providerSearch") {
+    if (key === "usedOnly") usedOnly = el.dataset.checked === "true";
+    else providerQuery = el.value;
+    const section = el.closest("section");
+    const searching = !!providerQuery.trim();
+    $(".provider-head label", section).hidden = searching;
+    $(".scope-note", section).hidden = !searching;
+    const matches = matchingProviders();
+    $(".count", section).textContent = providerCount(matches);
+    $(".provider-results", section).innerHTML = providerList(matches);
     return;
   }
+
   if (key === "encrypt") {
     $("#cipher").hidden = !el.checked;
     return;
@@ -2118,17 +2631,26 @@ function change(el) {
     treeValid();
     return;
   }
-  if (plugin === 0 && key?.startsWith("route")) {
+  if (key?.startsWith("route")) {
     bindings[+key.slice(5)] = el.selectedIndex;
-    feedback = notice(t("Маршрут обновлён.", "Route updated."), "success");
-    repaintProxy();
-    $(`[data-key="${key}"]`, modal.open ? modal : document).focus();
+    const section = el.closest(".providers");
+    if (section) {
+      $(".dot", el.closest(".row")).hidden = !el.selectedIndex;
+      $(".route-status", section).textContent = t("Маршрут обновлён: ", "Route updated: ") + providerNames[+key.slice(5)];
+      const warning = $(".route-conflict", section);
+      if (warning) warning.innerHTML = routeConflict();
+    }
+    if ($('.hub-proxy')) $('.hub-proxy .sub').textContent = proxySummary();
+    if (modal.open && key === "route1") {
+      const card = $('main [data-key="route1"]');
+      card.selectedIndex = el.selectedIndex;
+      card.title = el.title;
+    }
     return;
   }
   if (plugin === 0 && draft && Object.hasOwn(draft, key)) {
     draft[key] = el.dataset.checked === void 0 ? el.value : el.dataset.checked === "true";
     dirty = JSON.stringify(draft) !== JSON.stringify(profiles[index]);
-    result = "";
     if (key === "auth") {
       repaintProxy();
       $('[data-key="auth"]').focus();
@@ -2138,13 +2660,7 @@ function change(el) {
     $('[data-act="saveProfile"]').disabled = !dirty;
     $("#result").hidden = true;
   }
-  if (key === "vscode") feedbackAt(el);
-  if (plugin === 4) {
-    logChanged();
-    if (key === "logLevel") logDraft.level = el.selectedIndex;
-    if (key === "logSize") logDraft.size = el.value;
-    if (key === "logPath") logDraft.path = el.value;
-  }
+  if (key === 'vscode') { vscode = el.dataset.checked === 'true'; saved(); }
 }
 document.addEventListener("input", (e) => {
   if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) change(e.target);
@@ -2160,10 +2676,7 @@ document.addEventListener("click", (e) => {
   if (!el) return;
   const a = el.dataset.act;
   if (!a) return;
-  if (a === "dismiss") {
-    el.closest(".note").remove();
-    return;
-  }
+  if (noticeAction(a)) return;
   if (a === "close") {
     const owner = el.closest("dialog");
     if (owner === modal && plugin === 0 && dirty) {
@@ -2176,9 +2689,19 @@ document.addEventListener("click", (e) => {
   }
   if (a === "toggle") {
     el.dataset.checked = String(el.dataset.checked !== "true");
+    el.setAttribute('aria-checked',el.dataset.checked);
     change(el);
     return;
   }
+  if (hubAction(a, el) || loggerAction(a, el)) return;
+  if (a.startsWith('ws:')) return workspaceAction(a,el);
+  if (a === 'showDemo') {
+    const field = $('#demoPassword');
+    field.type = field.type === 'password' ? 'text' : 'password';
+    el.textContent = field.type === 'password' ? t('Показать','Show') : t('Скрыть','Hide');
+    return;
+  }
+  if (plugin === 3 && a === 'openProxy') { jump(0,2); return proxyAction(a); }
   if (a.startsWith("plugin")) return jump(+a.slice(6), 0);
   if (a.startsWith("scene")) return jump(plugin, +a.slice(5));
   if (a.startsWith("theme") || a.startsWith("lang") || a.startsWith("width") || a === "compare") {
@@ -2186,7 +2709,7 @@ document.addEventListener("click", (e) => {
     else if (a.startsWith("theme")) light = a.endsWith("1");
     else if (a.startsWith("width")) thin = a.endsWith("1");
     else en = a.endsWith("1");
-    if (a.startsWith("lang")) render();
+    if (a.startsWith("lang")) { render(); showNotice(); }
     else {
       document.body.dataset.theme = light ? "light" : "dark";
       document.body.classList.toggle("narrow", thin);
@@ -2207,7 +2730,7 @@ document.addEventListener("click", (e) => {
     return;
   }
   if (a === "router") return dialog(routerTitle(), routerForm());
-  if (a === "save" || a === "refreshed") return feedbackAt(el, a === "save" ? saved() : notice(t("Данные обновлены.", "Data refreshed."), "success"));
+  if (a === 'save') return saved();
   if (a === "reset") {
     if (modal.open) dialog(routerTitle(), routerForm());
     else render();
@@ -2219,7 +2742,7 @@ document.addEventListener("click", (e) => {
     if (a === "savePermissions") readonly = $('[data-key="readonly"]').dataset.checked === "true";
     modal.close();
     modal.innerHTML = "";
-    feedbackAt($(".menu"), a === "savePermissions" ? saved() : notice(t("Сессия открыта.", "Session opened."), "success"));
+    if (a === 'savePermissions') saved(); else toast(t('Сессия открыта.', 'Session opened.'), 'success');
     return;
   }
   if (a === "browse") {
@@ -2232,59 +2755,78 @@ document.addEventListener("click", (e) => {
     dialog(i % 2 ? tree() : perm(), `<img src="${originals[i]}" alt="DSH" width="${[704, 784, 424, 424][i]}">`, "", "original");
     return;
   }
-  if (a === "quota") return dialog(t("Остаток квоты", "Remaining quota"), quotas());
-  if (a === "account") return accountDialog();
-  if (a === "rename") return renameDialog();
-  if (a === "modelsList") return modelsDialog();
-  if (a === "renameSave") {
-    if (!val("display") || !val("provider")) return feedbackAt(el, notice(t("Заполните оба поля.", "Complete both fields."), "danger"));
-    account = val("display");
-    provider = val("provider");
-    render();
-    return accountDialog();
-  }
-  if (a === "addAccount") return dialog(t("Добавить аккаунт", "Add account"), field(t("Отображаемое имя", "Display name"), input("display", "")) + field(t("Идентификатор поставщика", "Provider ID"), input("provider", "")) + field(t("Способ входа", "Sign-in method"), select([t("В браузере", "Browser"), t("Код устройства", "Device code")])), cancel() + btn(t("Войти", "Sign in"), "", "primary", true));
-  if (a.startsWith("expand")) {
-    const c = $("#plugin" + a.slice(6));
-    c.hidden = !c.hidden;
-    return;
-  }
-  if (a === "resetOverride") {
-    const parent = el.closest(".override");
-    $("input", parent).value = "";
-    $("select", parent).selectedIndex = 0;
-    logChanged();
-    return;
-  }
-  if (a === "reload" && logDirty) return dialog(t("Отбросить несохранённые изменения?", "Discard unsaved changes?"), t("Вернутся последние сохранённые настройки.", "The last saved settings will be restored."), cancel() + btn(t("Перезагрузить", "Reload"), "logCancel", "danger"));
-  if (a === "logCancel" || a === "reload") {
-    jump(4, 0);
-    return;
-  }
-  if (a === "logSave" && logDraft.path !== logSaved.path) return dialog(t("Сменить каталог логов?", "Change log directory?"), `<code>${esc(logSaved.path)}</code><p>${t("Новый каталог", "New directory")}</p><code>${esc(logDraft.path)}</code>${notice(t("Старые управляемые файлы будут удалены. Остальные файлы сохранятся.", "Old managed files will be deleted. Other files will be kept."), "warning")}`, cancel() + btn(t("Сменить каталог", "Change directory"), "applyLog", "danger"));
-  if (a === "logSave" || a === "applyLog") {
-    modal.close();
-    logSaved = { ...logDraft };
-    logDirty = false;
-    $("#feedback").innerHTML = saved();
-    $("#logState").textContent = "";
-    $('[data-act="logSave"]').disabled = true;
-    $('[data-act="logCancel"]').disabled = true;
-    return;
-  }
+
 });
 const samples = () => [{ name: "Studio EU", host: "eu.proxy.example", port: "8443", protocol: "HTTPS", tls: true, auth: false, url: "https://check.example" }, { name: "Build network", host: "build.proxy.example", port: "1080", protocol: "SOCKS5", tls: true, auth: false, url: "https://check.example" }];
-let profiles = samples(), draft, index = -1, dirty = false, pending = "", feedback = "", error = "", bindings = [1, 0, 2], result = "";
+let profiles = samples(), draft, index = -1, dirty = false, pending = "";
 const models = () => t("Модели", "Models");
 const proxyTitle = () => t("Настройки прокси", "Proxy settings");
-const routes = () => [t("Напрямую (без прокси)", "Direct (no proxy)"), ...profiles.map((p) => p.name)];
-const providerNames = ["OpenAI Hub", "DeepSeek", "Gateway / Text generation"];
+const routes = () => [t("Напрямую (без прокси)", "Direct (no proxy)"), ...profiles.map(p => `${p.name} (${p.protocol} ${p.host}:${p.port})`)];
+const providers = [
+  ["openai-hub", "", "OpenAI Hub"],
+  ["deepseek-official", "api.deepseek.com", "DeepSeek API"],
+  ["deepseek-account", "api.deepseek.com", "DeepSeek Account"],
+  ["amazon-bedrock"], ["ant-ling", "api.ant-ling.com"], ["anthropic", "api.anthropic.com"],
+  ["azure"], ["baseten", "inference.baseten.co"], ["cerebras", "api.cerebras.ai"],
+  ["cloudflare-ai-gateway"], ["cloudflare-workers-ai"], ["deepseek", "api.deepseek.com"],
+  ["fireworks", "api.fireworks.ai"], ["github-copilot", "api.individual.githubcopilot.com"],
+  ["google", "generativelanguage.googleapis.com"], ["google-vertex"], ["groq", "api.groq.com"],
+  ["huggingface", "router.huggingface.co"], ["kimi-coding", "api.kimi.com"], ["meta", "api.meta.ai"],
+  ["minimax", "api.minimax.io"], ["minimax-cn", "api.minimaxi.com"], ["mistral", "api.mistral.ai"],
+  ["moonshotai", "api.moonshot.ai"], ["moonshotai-cn", "api.moonshot.cn"], ["nvidia", "integrate.api.nvidia.com"],
+  ["openai", "api.openai.com"], ["openai-codex", "chatgpt.com"], ["opencode"], ["opencode-go"],
+  ["openrouter", "openrouter.ai"], ["qwen-token-plan", "token-plan.maas.qwencloudapi.com"],
+  ["qwen-token-plan-cn", "token-plan.maas.qianwenaiapi.com"], ["qwen-token-plan-individual", "token-plan.maas.qwencloudapi.com"],
+  ["qwen-token-plan-individual-cn", "token-plan.maas.qianwenaiapi.com"], ["radius", "radius.pi.dev"],
+  ["together", "api.together.ai"], ["vercel-ai-gateway", "ai-gateway.vercel.sh"], ["xai", "api.x.ai"],
+  ["xiaomi", "api.xiaomimimo.com"], ["xiaomi-token-plan-ams", "token-plan-ams.xiaomimimo.com"],
+  ["xiaomi-token-plan-cn", "token-plan-cn.xiaomimimo.com"], ["xiaomi-token-plan-sgp", "token-plan-sgp.xiaomimimo.com"],
+  ["zai", "api.z.ai"], ["zai-coding-cn", "open.bigmodel.cn"]
+].map(([id, host = "", name = id], i) => ({ id, host, name, i }));
+const providerNames = providers.map(p => p.name);
+const used = new Set(["openai-hub", "deepseek-official", "deepseek-account"]);
+const initialBindings = s => providers.map(({ i }) => s === 9 ? 0 : i === 0 ? 1 : s === 8 && i === 2 ? 2 : 0);
+let bindings = initialBindings(0), usedOnly = true, providerQuery = "";
+function matchingProviders() {
+  const query = providerQuery.trim().toLowerCase();
+  return providers.filter(({ id, host, name }) => query
+    ? [id, host, name].some(value => value.toLowerCase().includes(query))
+    : !usedOnly || used.has(id));
+}
+const providerCount = matches => matches.length + t(" из ", " of ") + providers.length;
+function providerList(matches) {
+  if (!matches.length) return `<p class="sub">${t("Совпадений нет. Измените запрос.", "No matches. Try a different query.")}</p>`;
+  const options = routes();
+  const rows = matches.map(({ id, host, name, i }) => {
+    const custom = id === "openai-hub" ? `<span class="pill">${t("Пользовательский", "Custom")}</span>` : "";
+    const dot = `<i class="dot" title="${t("Назначен профиль прокси", "Proxy profile assigned")}" ${bindings[i] ? "" : "hidden"}></i>`;
+    const detail = host ? t("Узлы: ", "Hosts: ") : t("Идентификатор провайдера: ", "Provider ID: ");
+    return row(`<span class="tools">${name}${custom}${dot}</span>`, `${detail}<code>${host || id}</code>`, ctrl(select(options, bindings[i], "route" + i)));
+  });
+  return `<div class="box provider-list" tabindex="0">${rows.join("")}</div>`;
+}
+function routeConflict() {
+  return bindings[1] !== bindings[2] ? hint(t("Общий адрес api.deepseek.com. Для обоих провайдеров применяется профиль ", "Shared host api.deepseek.com. Both providers use ") + esc(routes()[bindings[1] || bindings[2]]) + ".", "warning") : "";
+}
+function providerSection() {
+  const matches = matchingProviders();
+  const searching = !!providerQuery.trim();
+  return `<section class="block providers">
+    <div class="provider-head">
+      <h3>${t("Маршруты", "Routes")}<span class="count">${providerCount(matches)}</span></h3>
+      <label class="flex" ${searching ? "hidden" : ""}>${t("Только используемые", "In use only")}${sw(usedOnly, "usedOnly")}</label>
+      <span class="scope-note" ${searching ? "" : "hidden"}>${t("Поиск по всем", "Searching all providers")}</span>
+      <div class="find"><input class="dsh-input" type="search" data-key="providerSearch" placeholder="${t("Имя, ID или адрес", "Name, ID or host")}" value="${esc(providerQuery)}"></div>
+    </div>
+    ${scene === 8 ? `<div class="route-conflict">${routeConflict()}</div>` : ""}
+    <div class="provider-results">${providerList(matches)}</div>
+    <small class="route-status">${t("Маршрут применяется сразу. Поиск охватывает всех провайдеров.", "Route changes apply immediately. Search covers all providers.")}</small>
+  </section>`;
+}
 function edit(i) {
   index = i;
   draft = { ...profiles[i] ?? { ...samples()[0], name: "", host: "", port: "" } };
   dirty = false;
-  error = "";
-  result = "";
 }
 function profileEditor() {
   if (!draft) return "";
@@ -2292,24 +2834,25 @@ function profileEditor() {
   return `<div class="edit"><div class="split"><h3>${index === profiles.length ? t("Новый профиль", "New profile") : t("Редактирование профиля", "Edit profile")}</h3><span id="dirty" class="pill" ${dirty ? "" : "hidden"}>${t("Не сохранено", "Unsaved")}</span></div>
  <div class="fields">${field(t("Название профиля", "Profile name"), input("name", p.name, "Studio EU"))}${field(t("Протокол", "Protocol"), select(["HTTP", "HTTPS", "SOCKS5"], ["HTTP", "HTTPS", "SOCKS5"].indexOf(p.protocol), "protocol"))}${field(t("Адрес прокси", "Proxy host"), input("host", p.host, "proxy.example"))}${field(t("Порт", "Port"), input("port", p.port, "8443"))}</div>
  ${box(row(t("Проверять сертификаты TLS", "Verify TLS certificates"), "", sw(p.tls, "tls")) + row(t("Аутентификация", "Authentication"), "", sw(p.auth, "auth")))}
- ${p.auth ? `<div class="fields">${field(t("Логин", "Username"), '<input class="dsh-input" disabled value="demo">')}${field(t("Пароль", "Password"), '<input class="dsh-input" disabled value="********">')}</div>` : ""}
- <div class="block">${field(t("Адрес для проверки", "Test URL"), input("url", p.url))}<div class="split">${btn(t("Проверить соединение", "Test connection"), "test")}<span class="smalltext">${t("Не меняет маршруты", "Does not change routes")}</span></div><div id="result" ${result ? "" : "hidden"}>${result}</div></div>
- ${error}<div class="footer end">${cancel("cancelEdit")}${save("saveProfile", !dirty)}</div></div>`;
+  ${p.auth ? `<div class="fields">${field(t("Логин", "Username"), '<input class="dsh-input" readonly value="demo">')}${field(t("Пароль", "Password"), `<span class="flex"><input class="dsh-input" id="demoPassword" type="password" readonly value="example">${btn(t('Показать','Show'),'showDemo')}</span>`)}</div><small>${t('Только пример. Ввод учётных данных в макете отключён.', 'Example only. Credential entry is disabled in this preview.')}</small>` : ""}
+ <div class="block">${field(t("Адрес для проверки", "Test URL"), input("url", p.url))}<div class="split">${btn(t("Проверить соединение", "Test connection"), "test")}<span class="smalltext">${t("Не меняет маршруты", "Does not change routes")}</span></div><div id="result" hidden></div></div>
+ <div class="footer end">${cancel("cancelEdit")}${save("saveProfile", !dirty)}</div></div>`;
 }
 function proxyContent() {
-  if (scene === 7) return notice(t("Права владельца отозваны. Черновик очищен, импорт остановлен. Изменить настройки нельзя.", "Owner access revoked. Draft cleared and import stopped. Settings cannot be changed."), "danger");
+  if (scene === 7) return `<p class="sub">${t('Настройки доступны только владельцу.', 'Settings are only available to the owner.')}</p>`;
   if (scene === 10) return `<div class="center pad"><span class="dsh-spinner"></span>${t("Загрузка профилей и маршрутов", "Loading profiles and routes")}</div>`;
   const list = profiles.map((p, i) => row(esc(p.name), `<code>${esc(p.protocol)} / ${esc(p.host)}:${esc(p.port)}</code>`, `<div class="tools">${btn(i === index ? t("Открыт", "Editing") : t("Изменить", "Edit"), "edit" + i, "", i === index)}${ib("trash", t("Удалить", "Delete"), "delete" + i)}</div>`)).join("");
-  const rows = providerNames.map((name, i) => row((bindings[i] ? '<i class="dot"></i>' : "") + name, `<code>${["openai-hub", "api.deepseek.example", scene === 8 ? "api.deepseek.example" : "gateway.inference.example:8443"][i]}</code>`, ctrl(select(routes(), bindings[i], "route" + i)), "searchable")).join("");
-  const conflict = scene === 8 && bindings[1] !== bindings[2] ? notice(t("Общий адрес api.deepseek.example. Для обоих провайдеров применяется профиль ", "Shared host api.deepseek.example. Both providers use ") + esc(routes()[bindings[1] || bindings[2]]) + ".", "warning") : "";
-  return `<div class="${scene === 2 ? "end" : "split"}">${scene === 2 ? "" : `<h2>${proxyTitle()}</h2>`}<div class="tools">${btn(icon("import") + t("Импорт", "Import"), "import")}${btn(icon("export") + t("Экспорт", "Export"), "export")}</div></div>${feedback}
- ${block(t("Профили", "Profiles") + `<span class="count">${profiles.length}</span>`, (list ? box(list) : !draft ? notice(t("Создайте первый профиль HTTP, HTTPS или SOCKS5. Пока все подключения прямые.", "Create an HTTP, HTTPS or SOCKS5 profile. All connections are currently direct.")) : "") + profileEditor(), draft ? "" : btn(icon("plus") + t("Добавить профиль", "Add profile"), "edit" + profiles.length, "primary"))}
- ${block(t("Маршруты", "Routes"), conflict + box(rows) + noMatch() + `<small>${t("Выбор применяется сразу. OpenAI Hub использует отдельный маршрут.", "Changes apply immediately. OpenAI Hub uses a separate route.")}</small>`, search(t("Поиск по имени или адресу", "Find by name or host")))}`;
+  return `<div class="${scene === 2 ? "end" : "split"}">${scene === 2 ? "" : `<h2>${proxyTitle()}</h2>`}<div class="tools">${btn(icon("import") + t("Импорт", "Import"), "import")}${btn(icon("export") + t("Экспорт", "Export"), "export")}</div></div>
+ ${block(t("Профили", "Profiles") + `<span class="count">${profiles.length}</span>`, (list ? box(list) : !draft ? hint(t("Создайте первый профиль HTTP, HTTPS или SOCKS5. Пока все подключения прямые.", "Create an HTTP, HTTPS or SOCKS5 profile. All connections are currently direct.")) : "") + profileEditor(), draft ? "" : btn(icon("plus") + t("Добавить профиль", "Add profile"), "edit" + profiles.length, "primary"))}
+ ${providerSection()}`;
 }
-const search = (hint) => `<label class="find">${input("search", "", hint)}</label>`;
-const noMatch = () => `<p class="sub noMatch" hidden>${t("Совпадений нет. Измените запрос.", "No matches. Try a different query.")}</p>`;
+
 function proxyPage() {
-  return scene === 2 ? frame(crumb(settings(), models()), `<h2>${t("Провайдеры", "Providers")}</h2>${box(row("DeepSeek", "api.deepseek.example", `<div class="flex ctrl">${select(routes(), bindings[1], "route1")}${gear("openProxy")}</div>`))}<div class="split footer">${btn(proxyTitle(), "openProxy")}<span class="sub">${t("Профилей", "Profiles")}: ${profiles.length}</span></div>`) : bundle(proxyContent());
+  return scene === 2 ? hubPage() : bundle(proxyContent());
+}
+function proxySummary() {
+  const count = bindings.filter(Boolean).length;
+  return t(`Профилей: ${profiles.length}; провайдеров через прокси: ${count}`, `${profiles.length} profile(s); ${count} proxied provider(s)`);
 }
 function repaintProxy() {
   render();
@@ -2325,21 +2868,19 @@ function clearEdit() {
   draft = void 0;
   index = -1;
   dirty = false;
-  error = "";
-  result = "";
 }
 function saveDraft() {
   if (!draft) return false;
   if (!draft.name.trim() || !draft.host.trim() || !/^\d+$/.test(draft.port) || Number(draft.port) < 1 || Number(draft.port) > 65535 || scene === 6) {
-    error = notice(scene === 6 ? t("Сервер не ответил. Правки остались в редакторе. Повторите сохранение.", "Server unavailable. Your changes are still here. Try saving again.") : t("Укажите название, адрес и порт от 1 до 65535.", "Enter a name, host and port from 1 to 65535."), "danger");
+    toast(scene === 6 ? t("Сервер не ответил. Правки остались в редакторе. Повторите сохранение.", "Server unavailable. Your changes are still here. Try saving again.") : t("Укажите название, адрес и порт от 1 до 65535.", "Enter a name, host and port from 1 to 65535."), "danger");
     if (scene === 6) scene = 1;
     repaintProxy();
-    $(".edit .danger").scrollIntoView({ block: "center" });
+    $('.edit input').focus();
     return false;
   }
   profiles[index] = { ...draft };
   clearEdit();
-  feedback = saved();
+  saved();
   return true;
 }
 function nextProxy(act) {
@@ -2348,7 +2889,6 @@ function nextProxy(act) {
     return;
   }
   clearEdit();
-  feedback = "";
   if (act === "models") {
     scene = 2;
     render();
@@ -2366,7 +2906,7 @@ function nextProxy(act) {
     $(".edit input").focus();
     return;
   }
-  if (act === "import") dialog(t("Импорт настроек", "Import settings"), `<p><code>studio-proxy.json</code></p>${notice(t("Файл содержит зашифрованные данные. Можно импортировать только профили и маршруты.", "Encrypted credentials found. You can import just profiles and routes."))}${field(t("Пароль файла", "File password"), '<input class="dsh-input" disabled value="********">')}`, cancel() + btn(t("Без учётных данных", "Skip credentials"), "ioDone") + btn(t("Импортировать", "Import"), "ioDone", "primary"), "confirm", confirmBox);
+  if (act === "import") dialog(t("Импорт настроек", "Import settings"), `<p><code>studio-proxy.json</code></p>${hint(t("Файл содержит зашифрованные данные. Можно импортировать только профили и маршруты.", "Encrypted credentials found. You can import just profiles and routes."))}${field(t("Пароль файла", "File password"), '<input class="dsh-input" disabled value="********">')}`, cancel() + btn(t("Без учётных данных", "Skip credentials"), "ioDone") + btn(t("Импортировать", "Import"), "ioDone", "primary"), "confirm", confirmBox);
 }
 function proxyAction(a) {
   if (a.startsWith("edit") || a === "import" || a === "models" || a === "leave") return nextProxy(a);
@@ -2383,7 +2923,6 @@ function proxyAction(a) {
   }
   if (a === "cancelEdit") {
     clearEdit();
-    feedback = "";
     repaintProxy();
     return;
   }
@@ -2392,9 +2931,9 @@ function proxyAction(a) {
     el.hidden = false;
     el.innerHTML = `<div class="flex"><span class="dsh-spinner"></span>${t("Проверка соединения", "Testing connection")}</div>`;
     setTimeout(() => {
-      if (!el.isConnected || !draft) return;
-      result = draft.host && +draft.port > 0 && +draft.port < 65536 ? notice(t("Соединение установлено за 86 мс.", "Connected in 86 ms."), "success") : notice(t("Проверьте адрес и порт.", "Check the host and port."), "danger");
-      el.innerHTML = result;
+      if (!el.isConnected || !draft || el.hidden) return;
+      draft.host && +draft.port > 0 && +draft.port < 65536 ? toast(t("Соединение установлено за 86 мс.", "Connected in 86 ms."), "success") : toast(t("Проверьте адрес и порт.", "Check the host and port."), "danger");
+      el.hidden = true;
     }, 550);
     return;
   }
@@ -2402,9 +2941,8 @@ function proxyAction(a) {
     const n = +a.slice(6);
     const affected = providerNames.filter((_, i) => bindings[i] === n + 1);
     if (index === n && dirty) {
-      error = notice(t("Сохраните или отмените правки перед удалением.", "Save or cancel edits before deleting."), "warning");
-      repaintProxy();
-      $(".edit .warning").scrollIntoView({ block: "center" });
+      toast(t("Сохраните или отмените правки перед удалением.", "Save or cancel edits before deleting."), "warning");
+
       return;
     }
     if (!affected.length) return proxyAction("remove" + n);
@@ -2417,14 +2955,14 @@ function proxyAction(a) {
     bindings = bindings.map((v) => v === n + 1 ? 0 : v > n + 1 ? v - 1 : v);
     if (n === index) clearEdit();
     else if (n < index) index--;
-    feedback = saved();
+    saved();
     repaintProxy();
     return;
   }
   if (a === "export") return dialog(t("Экспорт настроек", "Export settings"), `<p>${t("Профили и маршруты без логинов и паролей.", "Profiles and routes without credentials.")}</p><label class="check"><input type="checkbox" data-key="encrypt">${t("Включить зашифрованные учётные данные", "Include encrypted credentials")}</label><div id="cipher" hidden>${field(t("Пароль шифрования", "Encryption password"), '<input class="dsh-input" value="********" disabled>')}</div>`, cancel() + btn(t("Экспортировать", "Export"), "exportDone", "primary"), "confirm", confirmBox);
   if (a === "ioDone" || a === "exportDone") {
     confirmBox.close();
-    feedback = notice(a === "ioDone" ? t("Импортировано профилей: 2.", "Imported 2 profiles.") : t("Экспорт подготовлен.", "Export prepared."), "success");
+    toast(a === "ioDone" ? t("Импортировано профилей: 2.", "Imported 2 profiles.") : t("Экспорт подготовлен.", "Export prepared."), "success");
     repaintProxy();
   }
 }
@@ -2433,17 +2971,69 @@ const routerForm = () => `<div class="sub"><code>~/.dsh/agents-router/global-set
 function routerPage() {
   if (scene === 2) return frame(crumb("Plugins", t("Маршрутизатор", "Router"), gear("router")), `<div class="tabstrip"><strong>${t("Правила", "Rules")}</strong><span>${t("Навыки", "Skills")}</span></div>${box(row("design-system.md", "<code>agents/front/rules/design-system.md</code>", `<span class="pill">${t("Активно", "Active")}</span>`))}`);
   if (scene === 1) return frame(crumb(t("Плагины", "Plugins"), "Agents Router"), `<div class="split"><h2>Agents Router</h2>${gear("router")}</div><code>@kalex/dsh-agents-router</code>`);
-  return bundle(`<h2 id="routerTitle" tabindex="-1">${routerTitle()}</h2>` + (scene === 3 ? notice(t("Не удалось загрузить настройки.", "Could not load settings."), "danger") + btn(t("Повторить", "Retry"), "scene0") : routerForm()), gear("locate"));
+  return bundle(`<h2 id="routerTitle" tabindex="-1">${routerTitle()}</h2>` + (scene === 3 ? btn(t("Повторить", "Retry"), "scene0") : routerForm()), gear("locate"));
 }
 const perm = () => t("Права доступа", "Folder permissions");
 const tree = () => t("Новая сессия worktree", "New worktree session");
 const dirs = () => t("Подключенные каталоги", "Linked directories");
 let readonly = true;
 function workspacePage() {
-  if (scene === 0) return bundle(block(t("Возможности", "Features"), box(row(t("Открыть в VS Code", "Open in VS Code"), t("Показывать действие VS Code в меню рабочей области.", "Show the VS Code action in the workspace menu."), sw(true, "vscode")))));
+  if (scene === 0) return bundle(block(t("Возможности", "Features"), box(row(t("Открыть в VS Code", "Open in VS Code"), t("Показывать действие VS Code в меню рабочей области.", "Show the VS Code action in the workspace menu."), sw(vscode, "vscode", "VS Code")))));
   if (scene === 1) return frame(crumb(settings(), dirs()), `<h2>${dirs()}</h2><p class="smalltext">${t('Для всех рабочих пространств. Для отдельных папок выберите "Права доступа" в меню пространства.', "Applies to all workspaces. For individual folders, choose Folder permissions in the workspace menu.")}</p>${box(row(t("Инструменты каталогов агента", "Agent directory tools"), t("Разрешить агенту просматривать, добавлять и удалять подключенные каталоги.", "Allow the agent to list, add and remove associated directories."), sw(true)) + row(t("Контекст каталогов", "Directory context"), t("Добавлять сведения о каталогах в контекст агента.", "Include associated directories in the agent context."), sw(true)) + row(t("Защита от записи", "Read-only protection"), t("Учитывать ограничения записи в подключенные каталоги.", "Enforce the read-only flags on associated directories."), sw(true)))}<div class="end">${save()}</div>`);
   if (scene === 5) return frame(crumb("Workspace Manager", "27.12.2026"), `<p class="sub">${t("Исходные изображения без изменений. Нажмите на макет, чтобы увидеть его в масштабе 1:1 при достаточной ширине окна.", "Original images, unchanged. Click to view at 1:1 if the window is wide enough.")}</p>` + originals.map((src, i) => `<figure><button data-act="original${i}"><img src="${src}" width="${[704, 784, 424, 424][i]}" alt="${i % 2 ? tree() : perm()}"></button><figcaption>${i % 2 ? tree() : perm()} / ${[640, 720, 360, 360][i]} px</figcaption></figure>`).join(""));
-  return frame(crumb(t("Рабочие пространства", "Workspaces"), "Plugins"), `<div class="flex">${icon("folder")}<h2>Plugins</h2></div><div class="menu"><span class="sub">${t("Изменить рабочее пространство", "Edit workspace")}</span><button data-act="permissions">${perm()}</button><hr><button data-act="worktree">${tree()}</button><span class="sub">${t("Открыть в VS Code", "Open in VS Code")}</span></div>`);
+  const name = scene === 6 ? 'Plugins / feature/search' : workspaceName;
+  const item = (symbol, label, action, danger = false) => `<button role="menuitem" class="${danger ? 'destructive' : ''}" data-act="${action}">${icon(symbol)}${label}</button>`;
+  return frame(crumb(t('Рабочие пространства', 'Workspaces'), esc(name)), `<div class="workspace">
+    <div class="workspace-header flex">${icon('folder')}<strong class="grow">${esc(name)}</strong><button class="icon" data-act="ws:menu" aria-expanded="true" aria-haspopup="menu" aria-controls="workspaceMenu" title="${t('Меню пространства','Workspace menu')}">${icon('dots')}</button>${ib('plus',t('Новая сессия','New session'),'ws:session')}</div>
+    <div class="menu" id="workspaceMenu" role="menu" aria-label="${esc(name)}">
+      ${item('edit',t('Изменить рабочее пространство...', 'Edit workspace...'),'ws:edit')}
+      ${item('lock',perm(),'permissions')}
+      ${item('fork',tree(),'worktree')}
+      ${vscode ? item('vscode',t('Открыть в VS Code','Open in VS Code'),'ws:code') : ''}
+      ${item('folder',t('Показать в папке','Show in folder'),'ws:folder')}
+      ${item('archive',t('Архивировать все сессии','Archive all sessions'),'ws:archive')}
+      <hr>
+      ${scene === 6 ? item('fork',t('Удалить worktree','Delete worktree'),'ws:tree',true) : ''}
+      ${item('trash',t('Удалить рабочее пространство','Delete workspace'),'ws:delete',true)}
+    </div></div>`);
+}
+let workspaceName = 'Plugins', vscode = true;
+function wsMenu(open) {
+  const menu = $('#workspaceMenu');
+  menu.hidden = !open;
+  $('[data-act="ws:menu"]').setAttribute('aria-expanded',String(open));
+  (open ? $('button',menu) : $('[data-act="ws:menu"]')).focus({preventScroll:true});
+}
+document.addEventListener('keydown', e => {
+  const menu = e.target.closest('#workspaceMenu');
+  if (!menu) return;
+  if (e.key === 'Escape') return wsMenu(false);
+  const items = [...menu.querySelectorAll('button')];
+  const i = items.indexOf(e.target);
+  const next = {ArrowDown:i+1, ArrowUp:i-1, Home:0, End:items.length-1}[e.key];
+  if (next !== undefined) {
+    e.preventDefault();
+    items[(next + items.length) % items.length].focus();
+  }
+});
+function workspaceAction(a, el) {
+  if (a === 'ws:menu') return wsMenu($('#workspaceMenu').hidden);
+  if (a === 'ws:edit') return dialog(el.textContent,field(t('Название','Name'),input('wsName',workspaceName)) + `<small>${t('В макете штатного редактора DSH меняется только название примера.', 'Only the sample name can be changed in this DSH editor preview.')}</small>`,cancel()+save('ws:save'));
+  if (a === 'ws:save') {
+    if (!val('wsName')) return $('[data-key=wsName]').focus();
+    workspaceName = val('wsName');
+    modal.close(); render(); saved(); return;
+  }
+  if (a === 'ws:done') {
+    modal.close();
+    return toast(t('Действие подтверждено в макете. Данные DSH не изменены.', 'Confirmed in preview only. DSH data is unchanged.'));
+  }
+  if (a === 'ws:tree') {
+    const check = (label,key,checked=false) => `<label class="check"><input type="checkbox" data-key="${key}" ${checked ? 'checked' : ''}>${label}</label>`;
+    return dialog(el.textContent, '<code>feature/search</code>' + check(t('Удалить папку worktree','Delete worktree folder'),'wsFolder',true) + check(t('Удалить локальную ветку','Delete local branch'),'wsBranch') + check(t('Слить ветку перед удалением','Merge before deletion'),'wsMerge') + `<div id="wsTarget" hidden>${field(t('Слить в локальную ветку','Merge into local branch'),select(['main','release']))}</div>`,cancel()+btn(t('Удалить','Delete'),'ws:done','danger'));
+  }
+  if (a === 'ws:delete' || a === 'ws:archive') return dialog(el.textContent + '?', `<p>${esc(workspaceName)}. ${t('Подтверждение в макете не изменит рабочее пространство и сессии.', 'Confirmation in the preview does not affect real workspaces or sessions.')}</p>`,cancel() + btn(el.textContent,'ws:done','danger'),'confirm');
+  toast(t('Демонстрация команды DSH. Приложения и сессии не запускаются.', 'DSH command preview. No apps or sessions are launched.'), 'info', el.title || el.textContent);
 }
 function permissions() {
   dialog(perm(), `<div class="flex">${icon("folder")}<b>Plugins</b></div>` + box(row("<code>D:\\Git\\DSH\\plugins</code>", "", `<span class="sub">${t("Основная папка", "Primary folder")}</span>`, "folder") + row(`<code>${thin ? "E:\\Development\\shared-workspaces\\workspace-manager-reference" : "E:\\Dev\\DSH"}</code>`, "", `<span class="side">${t("Только чтение", "Read only")}${sw(readonly, "readonly")}</span>`, "folder")), cancel() + save("savePermissions", true));
@@ -2466,33 +3056,400 @@ function treeValid() {
   if (dest) dest.textContent = ok ? base + "\\" + folder : t("Введите имя папки, чтобы увидеть путь.", "Enter the folder name to preview the path.");
   $('[data-act="finishTree"]').toggleAttribute("disabled", !!dest && (!ok || branch === ""));
 }
-const quotas = () => [t("Лимит за 5 часов", "5-hour limit"), t("Недельный лимит", "Weekly limit")].map((v, i) => `<div><div class="split"><span>${v}</span><b>${i ? 46 : 72}%</b></div><progress value="${i ? 46 : 72}" max="100"></progress><small>${t("Обновление через ", "Resets in ")}${i ? t("3 д. 8 ч.", "3d 8h") : t("2 ч. 14 мин.", "2h 14m")}</small></div>`).join("");
-let account = "Studio", provider = "openai-studio";
-const rename = () => t("Переименовать", "Rename");
-const editModels = () => t("Изменить модели", "Edit models");
-function hubPage() {
-  if (scene >= 4) return frame(crumb(t("Сессия", "Session"), "Plugins"), (scene === 5 ? notice(t("Не удалось получить квоту Studio. Проверьте подключение.", "Could not refresh Studio usage. Check your connection."), "danger") : "") + `<div class="box pad block"><p class="sub">${t("Сообщение агенту", "Message the agent")}</p><div class="split"><span>Studio / Astra</span>${btn('<i class="ring"></i>72%', "quota")}</div></div>`);
-  return frame(crumb(settings(), models()), `<h2>${models()}</h2>${box(row("DeepSeek", "api.deepseek.example", `<span class="pill">${t("Настроен", "Configured")}</span>`))}<div class="split footer"><span class="sub">${proxyTitle()}</span><span class="sub">${t("Профилей: 2", "2 profiles")}</span></div>${block("OpenAI Hub", box(row(esc(account), esc(provider), `<div class="tools"><span class="sub">${t("Моделей: 2 из 3", "2 of 3 models")}</span><span class="flex" title="${t("5 часов / неделя", "5 hours / weekly")}"><i class="ring"></i>72% <i class="ring week"></i>46%</span>${sw(true, "refresh", t("Автоматически обновлять сведения о квоте этого аккаунта", "Automatically refresh quota information for this account"))}${gear("account")}</div>`)) + btn(icon("plus") + t("Добавить аккаунт", "Add account"), "addAccount"))}`);
+const hubIds = 'gpt-5.6-luna gpt-5.6-sol gpt-5.6-terra gpt-6-astra gpt-6-luna gpt-6-sol gpt-6.1-sol gpt-6.2-astra gpt-reserve codex-auto-review gpt-6.1-terra gpt-6.2-sol gpt-6.3-astra'.split(' ');
+const hubNew = (name, id, weekly = 100, method = 'device') => ({
+  name, id, method, weekly, auto: true, cards: 1,
+  catalog: hubIds.map((key, i) => ({key, name: ['Terra','Sol','Astra'][i-10] || key, on: i >= 10}))
+});
+const hubAccounts = [hubNew('Home', 'home', 68), hubNew('Work', 'work', 100, 'browser')];
+let hubCurrent = hubAccounts[0], hubPending, hubDrag;
+const hubDelete = () => t('Удалить аккаунт','Delete account');
+const hubRename = () => t('Переименовать','Rename');
+const hubAdd = () => t('Добавить аккаунт','Add account');
+const hubQuota = () => t('Остаток квоты','Remaining quota');
+const hubWeek = () => t('За неделю','Weekly');
+const hubEnabled = () => t('Включена','Enabled');
+const hubWork = hubAccounts[1];
+const hubExpired = c => scene === 6 && c === hubWork && !c.renewed;
+const hubRetryReset = c => scene === 7 && c.cards;
+function hubRing(percent, title) {
+  return `<span class="hub-ring" title="${title}"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="10" pathLength="100" stroke-dasharray="${percent} 100"/></svg>${percent}%</span>`;
 }
-function accountDialog() {
-  dialog("OpenAI Hub: " + esc(account), block(t("Остаток квоты", "Remaining quota"), quotas() + `<div class="end">${btn(t("Обновить квоту", "Refresh usage"), "refreshed")}</div>`) + block(t("Карточки сброса", "Reset cards"), `<p class="sub">${t("Доступно: 0", "Available: 0")}</p>`), btn(rename(), "rename") + ib("refresh", t("Обновить каталог", "Refresh catalog"), "refreshed") + btn(editModels(), "modelsList", "primary"));
+const quotas = (c = hubCurrent) => {
+  if (!c) return t('Нет аккаунтов','No accounts');
+  const bar = (label, rate, time) => `<div class="hub-meter"><div class="split"><b>${label}</b><span>${rate}%</span></div><progress aria-label="${label}" max="100" value="${rate}"></progress><small>${t('Обновится через ','Resets in ')}${time}</small></div>`;
+  return `<div class="hub-usage">${bar(t('За 5 часов','5 hours'), c.weekly === 100 ? 100 : 82, t('2 ч 15 мин','2h 15m'))}${bar(hubWeek(), c.weekly, t('4 дня 6 ч','4d 6h'))}</div>`;
+};
+function hubCard(c, i) {
+  const tooltip = t('Обновлять квоту каждые 5 минут, пока открыты настройки или чат аккаунта. При остатке менее 25% - каждую минуту.','Refresh every 5 minutes while settings or a chat using this account is open. Below 25%, refresh every minute.');
+  const info = `<div class="hub-model-count">${models()}: ${c.catalog.filter(m => m.on).length}/${c.catalog.length}<div class="hub-segments" aria-hidden="true">${c.catalog.map(m => `<i class="${m.on ? 'enabled' : ''}"></i>`).join('')}</div></div>`;
+  const expired = hubExpired(c);
+  const access = `<div class="split hub-access"><span class="sub">${t('Требуется авторизация','Sign-in required')}</span><div class="tools">${btn(t('Войти','Sign in'),'hub:login:'+i,'primary')}${ib('trash',hubDelete(),'hub:remove:'+i)}</div></div>`;
+  return `<div class="box hub-card"><div><strong>${esc(c.name)}</strong>${c.name === c.id ? '' : `<small>${esc(c.id)}</small>`}</div>${info}
+    <div class="flex hub-indicators">${hubRing(c.weekly === 100 ? 100 : 82,t('За 5 часов','5 hours'))}${hubRing(c.weekly,hubWeek())}</div>
+    <div class="flex hub-tools">${expired ? '' : sw(c.auto,'hub:auto:'+i,tooltip)}${ib('gear',settings()+': '+esc(c.name),'hub:account:'+i)}</div>${expired ? access : ''}</div>`;
+}
+function hubPage() {
+  if (scene === 4 || scene === 5) {
+    const c = hubAccounts[0];
+    const model = c?.catalog.findLast(m => m.on);
+    const chat = c ? `<div class="hub-chat"><section class="hub-pop box pad block" id="hub-popup" ${scene === 5 ? 'hidden' : ''}><div class="split"><strong>${hubQuota()}</strong>${ib('close',t('Закрыть','Close'),'hub:quota')}</div>${quotas(c)}</section></div>` : '';
+    const dock = c ? `<div class="split"><span>${esc(c.name)} / ${esc(model.name)}</span><button data-act="hub:quota" aria-controls="hub-popup" aria-expanded="${scene === 4}" title="${hubQuota()}">${hubRing(c.weekly === 100 ? 100 : 82, t('За 5 часов','5 hours'))}</button></div>` : '';
+    return frame(crumb('DSH',t('Чат','Chat')),chat + `<div class="pad block box"><p class="sub">${t('Напишите сообщение','Write a message')}</p>${dock}</div>`);
+  }
+  const outline = (label, action) => `<button class="add-outline" data-act="${action}">${icon('plus')}${label}</button>`;
+  const provider = box(row(providers[1].name, providers[1].host, `<div class="flex ctrl">${select(routes(), bindings[1], "route1")}${gear("openProxy")}</div>`));
+  return frame(crumb(settings(),models()), provider + outline(t('Добавить провайдера моделей','Add model provider'),'hub:provider') +
+    `<div class="box split hub-proxy">${btn(proxyTitle(),'openProxy')}<span class="sub">${proxySummary()}</span></div><div class="hub-list hub-divider">${hubAccounts.map(hubCard).join('')}${outline(hubAdd() + (hubAccounts.length > 1 ? ` (${hubAccounts.length})` : ''),'hub:add')}</div>`);
+}
+function accountDialog(c = hubCurrent) {
+  if (!c) return hubLogin();
+  hubCurrent = c;
+  const expires = t('Доступно: 1. До 31 декабря.','Available: 1. Expires December 31.');
+  const detail = hubRetryReset(c) ? t('Сервер не ответил. Повторите тот же запрос, чтобы узнать результат.','No response from the server. Retry the same request to check the result.') : c.cards ? expires : t('Нет доступных карточек','No cards left');
+  const reset = box(row(t('Карточки сброса квоты','Quota reset cards'),detail,btn(hubRetryReset(c) ? t('Повторить запрос','Retry request') : t('Использовать','Use card'),'hub:reset','',!c.cards)));
+  const usage = block(hubQuota(),quotas(c) + `<div class="split"><span>${t('Кредиты','Credits')}</span><b>24</b></div>`,ib('refresh',t('Обновить квоту','Refresh quota'),'hub:usage')) + reset;
+  const actions = `<div class="split hub-actions"><div class="tools">${btn(hubDelete(),'hub:remove','danger')}${btn(hubRename(),'hub:rename')}</div><div class="tools">${ib('refresh',t('Обновить каталог моделей','Refresh model catalog'),'hub:catalog')}${btn(t('Изменить модели','Edit models'),'hub:models','primary')}</div></div>`;
+  dialog(`${esc(c.name)} <span class="count">${esc(c.id)}</span>`,hubExpired(c) ? btn(t('Войти снова','Sign in again'),'hub:login','primary') : usage,actions,'hub-settings');
+}
+function hubIdentity(c) {
+  return field(t('Название аккаунта','Account name'),input('hub:name',c?.name || '',t('По умолчанию как у провайдера','Defaults to provider ID'))) + field(t('Идентификатор провайдера','Provider ID'),input('hub:id',c?.id || '','personal') + `<small>${t('Начните с латинской буквы. Допустимы строчные буквы, цифры и дефис. До 32 символов.','Start with a letter. Use up to 32 lowercase Latin letters, digits or hyphens.')}${c ? ' ' + t('При смене ID старые ссылки на модели перестанут работать.','Changing the ID breaks existing model references.') : ''}</small>`);
 }
 function renameDialog() {
-  dialog(t("Переименование аккаунта", "Rename account"), field(t("Отображаемое имя", "Display name"), input("display", account)) + field(t("Идентификатор поставщика", "Provider ID"), input("provider", provider)), cancel("account") + save("renameSave"));
+  if (!hubCurrent) return hubLogin();
+  dialog(hubRename()+': '+esc(hubCurrent.name),hubIdentity(hubCurrent),cancel('hub:account') + save('hub:save-name'));
+}
+function hubLogin(existing) {
+  const methods = [['device',t('Код устройства','Device code'),t('Введите код на странице подтверждения.','Enter the code on the verification page.')],['browser',t('Браузер','Browser'),t('Войдите через браузер и вернитесь в DSH.','Sign in in your browser and return to DSH.')]];
+  hubPending = { existing };
+  const choices = methods.map(([id,label,hint]) => `<label class="box pad hub-choice"><input type="radio" name="hub-method" value="${id}" ${id === (existing?.method || 'device') ? 'checked' : ''}><span>${label}<small>${hint}</small></span></label>`).join('');
+  const form = hubIdentity() + block(t('Способ входа','Sign-in method'), choices + `<small>${t('Для каждого аккаунта используйте отдельный профиль ChatGPT. В макете вход имитируется.','Use a different ChatGPT profile for each account. Sign-in is simulated in this preview.')}</small>`);
+  dialog(existing ? t('Повторный вход','Sign in again') : hubAdd(),existing ? `<p>${esc(existing.name)}. ${t('Настройки аккаунта сохранятся.','Account settings will be kept.')}</p>` : form, cancel() + btn(t('Войти через ChatGPT','Sign in with ChatGPT'),'hub:start','primary'));
+}
+function hubWaiting() {
+  const browser = hubPending.method === 'browser';
+  const step = browser ? field(t('Полный адрес после перенаправления','Full redirect URL'),'<input class="dsh-input" readonly value="https://example.invalid/callback">') : `<div class="split box pad"><div>${t('Код устройства','Device code')}<h2>DEMO-0000</h2></div><span class="pill">${t('QR-код (макет)','QR code (preview)')}</span></div>`;
+  const finish = browser ? t('Отправить адрес (макет)','Submit URL (demo)') : t('Завершить вход (макет)','Complete sign-in (demo)');
+  dialog(t('Ожидаем подтверждения','Waiting for verification'),`<p>${t('Завершите вход в браузере. Это демонстрация, реальные данные не нужны.','Finish signing in in your browser. Demo only, no credentials needed.')}</p><div class="split"><button class="hub-link" data-act="hub:link">https://example.invalid/${browser ? 'signin' : 'device'}</button>${btn(t('Копировать ссылку','Copy link'),'hub:copy')}</div>${step}`,cancel()+btn(t('Ошибка (макет)','Error (demo)'),'hub:fail')+btn(finish,'hub:finish','primary'));
 }
 function modelsDialog() {
-  dialog(editModels() + " / " + esc(account), box(["Astra", "Sol", "Terra"].map((v, i) => row(`<code>studio-${v.toLowerCase()}</code>`, "", `<div class="tools">${field(t("Отображаемое имя", "Display name"), input("model" + i, v))}<label class="check"><input type="checkbox" ${i < 2 ? "checked" : ""}>${t("Включена", "Enabled")}</label></div>`)).join("")), cancel("account") + save("account"));
+  if (!hubCurrent) return hubLogin();
+  const label = t('Отображаемое имя','Display name');
+  const tip = t('Перетащите или нажмите стрелку вверх или вниз','Drag or press the up or down arrow key');
+  const grip = `<svg viewBox="0 0 16 24" aria-hidden="true">${[5,11].map(x => [5,12,19].map(y => `<circle cx="${x}" cy="${y}" r="1"/>`).join('')).join('')}</svg>`;
+  const header = `<div class="hub-columns sub"><span></span><span>${t('Идентификатор модели','Model ID')}</span><span>${label}</span><span>${hubEnabled()}</span></div>`;
+  const rows = hubCurrent.catalog.map(m => `<div class="hub-columns hub-item" data-id="${m.key}"><button class="hub-grip" draggable="true" aria-label="${m.key}: ${tip}" title="${tip}">${grip}</button><span>${m.key}</span><input class="dsh-input" aria-label="${label}: ${m.key}" value="${esc(m.name)}" maxlength="200"><label class="check"><input type="checkbox" data-key="hub:enabled" aria-label="${hubEnabled()}: ${m.key}" ${m.on ? 'checked' : ''}>${hubEnabled()}</label></div>`).join('');
+  dialog(`${models()}: ${esc(hubCurrent.name)}`,`<p>${t('Выберите модели для списка. Должна остаться включённой хотя бы одна модель.','Choose models for the list. Keep at least one model enabled.')}</p><div>${header}<div class="hub-rows">${rows}</div></div>`,cancel('hub:account')+save('hub:save-models'),'large');
+  hubLimit();
 }
-const logKey = "D:\\Projects\\integration-environment\\shared-workspace\\.dsh\\logs";
-const levels = ["debug", "info", "warn", "error"];
-const loggerFields = (level, size, path) => ({ level, size, path });
-let logSaved = loggerFields(1, "10", logKey), logDraft = { ...logSaved }, logDirty = false;
+function hubLimit() {
+  const checks = [...modal.querySelectorAll('.hub-item input[type=checkbox]')];
+  const one = checks.filter(el => el.checked).length === 1;
+  for (const el of checks) el.disabled = one && el.checked;
+  const fields = [...modal.querySelectorAll('.hub-item .dsh-input')];
+  const values = fields.map(el => el.value.trim() || el.closest('.hub-item').dataset.id);
+  fields.forEach((el,i) => {
+    const duplicate = values.indexOf(values[i]) !== values.lastIndexOf(values[i]);
+    el.dataset.invalid = String(duplicate);
+    el.setAttribute('aria-invalid',String(duplicate));
+    el.title = duplicate ? t('Имя уже используется в этом аккаунте.', 'Name already used in this account.') : '';
+  });
+  const error = $('.hub-rows [data-invalid=true]',modal);
+  $('[data-act="hub:save-models"]',modal).disabled = !!error;
+  $('.foot .sub',modal)?.remove();
+  if (error) $('.foot',modal).insertAdjacentHTML('afterbegin',`<span class="sub grow" role="alert">${error.title}</span>`);
+}
+function hubMove(from,to) {
+  if (!to || from === to) return;
+  if (from.compareDocumentPosition(to) & Node.DOCUMENT_POSITION_FOLLOWING) to.after(from);
+  else to.before(from);
+  $('.hub-grip',from).focus();
+}
+modal.addEventListener('keydown', e => {
+  if (!e.target.matches('.hub-grip') || !['ArrowUp','ArrowDown'].includes(e.key)) return;
+  e.preventDefault();
+  const from = e.target.closest('.hub-item');
+  hubMove(from,e.key === 'ArrowUp' ? from.previousElementSibling : from.nextElementSibling);
+});
+modal.addEventListener('dragstart', e => {
+  if (!e.target.closest('.hub-grip')) return;
+  hubDrag = e.target.closest('.hub-item');
+  e.dataTransfer.setData('text/plain', hubDrag.dataset.id);
+});
+modal.addEventListener('dragover', e => { if (hubDrag && e.target.closest('.hub-item')) e.preventDefault(); });
+modal.addEventListener('drop', e => {
+  if (!hubDrag) return;
+  e.preventDefault();
+  hubMove(hubDrag,e.target.closest('.hub-item'));
+  hubDrag = null;
+});
+modal.addEventListener('dragend', () => { hubDrag = null; });
+function hubChange(el) {
+  if (el.matches('.hub-item .dsh-input')) { hubLimit(); return true; }
+  const key = el.dataset.key || '';
+  if (!key.startsWith('hub:')) return false;
+  if (key === 'hub:enabled') hubLimit();
+  if (key.startsWith('hub:auto:')) hubAccounts[+key.split(':')[2]].auto = el.dataset.checked === 'true';
+  return true;
+}
+function hubAction(a,el) {
+  if (!a?.startsWith('hub:')) return false;
+  const [,op,index] = a.split(':');
+  if (index !== undefined) hubCurrent = hubAccounts[+index];
+  const c = hubCurrent;
+  const success = msg => toast(msg,'success','',names[3]);
+  const problem = msg => toast(msg,'danger','',names[3]);
+  switch (op) {
+    case 'provider': toast(t('В макете показан только вход в настройки провайдера DSH.','Only the DSH provider entry point is shown in this preview.'),'info','','DSH'); break;
+    case 'account': accountDialog(); break;
+    case 'models': modelsDialog(); break;
+    case 'rename': renameDialog(); break;
+    case 'add': hubLogin(); break;
+    case 'login': hubLogin(c); break;
+    case 'quota': {
+      const pop = $('#hub-popup');
+      pop.hidden = !pop.hidden;
+      const trigger = $('[aria-controls="hub-popup"]');
+      trigger.setAttribute('aria-expanded',String(!pop.hidden));
+      if (pop.hidden) trigger.focus();
+      break;
+    }
+    case 'save-name': case 'start': {
+      const edit = op === 'save-name';
+      const account = edit ? c : hubPending.existing;
+      const id = !edit && account ? account.id : $('[data-key="hub:id"]',modal).value.trim();
+      const name = !edit && account ? account.name : $('[data-key="hub:name"]',modal).value.trim() || id;
+      if (!/^[a-z][a-z0-9-]{0,31}$/.test(id) || hubAccounts.some(other => other !== account && other.id === id)) {
+        problem(t('Проверьте формат и уникальность идентификатора провайдера.','Check the provider ID format and make sure it is unique.'));
+        $('[data-key="hub:id"]',modal)?.focus();
+      } else if (hubAccounts.some(other => other !== account && other.name === name)) {
+        problem(t('Это имя аккаунта уже используется. Укажите другое имя.','This account name is already in use. Choose another name.'));
+        $('[data-key="hub:name"]',modal)?.focus();
+      } else if (edit) {
+        Object.assign(c,{name,id}); render(); accountDialog();
+      } else {
+        Object.assign(hubPending,{name,id,method:account?.method || $('[name="hub-method"]:checked',modal).value});
+        hubWaiting();
+      }
+      break;
+    }
+    case 'link': toast(t('Макет не открывает сайт авторизации.','The preview does not open an authentication website.'),'info','',names[3]); break;
+    case 'copy': Promise.resolve().then(() => navigator.clipboard.writeText($('.hub-link',modal).textContent)).then(() => success(t('Ссылка скопирована.','Link copied.')),() => problem(t('Скопируйте ссылку вручную.','Copy the link manually.'))); break;
+    case 'fail':
+      dialog(t('Не удалось войти','Sign-in failed'),`<p>${esc(hubPending.name)}</p>`,cancel()+btn(t('Повторить','Retry'),'hub:retry','primary'));
+      problem(t('Время подтверждения истекло. Повторите вход.','Verification timed out. Please sign in again.')); break;
+    case 'retry': hubWaiting(); toast(t('Запущена новая попытка входа.','Sign-in restarted.'),'info','',names[3]); break;
+    case 'finish': {
+      const {existing,name,id,method} = hubPending;
+      if (existing) Object.assign(existing,{renewed:true,method});
+      else hubAccounts.push(hubNew(name,id,100,method));
+      hubCurrent = existing || hubAccounts.at(-1);
+      modal.close(); render(); success(t('Вход выполнен.','Signed in.')); break;
+    }
+    case 'catalog': success(t('Каталог обновлён. Моделей: 13.','Catalog refreshed. Models: 13.')); break;
+    case 'usage': success(t('Квота обновлена.','Quota refreshed.')); break;
+    case 'remove': dialog(hubDelete()+'?',`<p>${esc(c.name)} (${esc(c.id)}). ${t('Модели этого аккаунта больше не будут доступны в DSH.','Models from this account will no longer be available in DSH.')}</p>`,cancel()+btn(hubDelete(),'hub:delete','danger'),'confirm',confirmBox); break;
+    case 'delete': hubAccounts.splice(hubAccounts.indexOf(c),1); hubCurrent = hubAccounts[0]; confirmBox.close(); modal.close(); render(); success(t('Аккаунт удалён.','Account deleted.')); break;
+    case 'reset': {
+      const retry = hubRetryReset(c);
+      const text = retry ? t('Повторяем тот же запрос. Дополнительная карточка не будет потрачена.','The same request will be retried. No additional card will be used.') : t('Будет потрачена одна карточка для сброса лимитов всего аккаунта. Отменить это действие нельзя.','One card will be spent to reset limits for the entire account. This cannot be undone.');
+      dialog(retry ? t('Повторить запрос?','Retry request?') : t('Сбросить квоту?','Reset quota?'),`<p>${esc(c.name)}. ${text}</p>`,cancel()+btn(retry ? t('Повторить','Retry') : t('Сбросить','Reset'),'hub:apply','primary'),'confirm',confirmBox); break;
+    }
+    case 'apply': c.cards = 0; c.weekly = 100; confirmBox.close(); render(); accountDialog(); success(t('Квота сброшена.','Quota reset.')); break;
+    case 'save-models': {
+      const draft = [...modal.querySelectorAll('.hub-item')].map(row => ({key:row.dataset.id,name:$('.dsh-input',row).value.trim() || row.dataset.id,on:$('input[type=checkbox]',row).checked}));
+      if (!draft.some(m => m.on)) problem(t('Включите хотя бы одну модель.','Enable at least one model.'));
+      else { c.catalog = draft; render(); accountDialog(); success(t('Список моделей сохранён.','Model list saved.')); }
+      break;
+    }
+  }
+  return true;
+}
+const logPackages = ["agents-router", "openai-hub", "proxy-provider", "workspace-manager"].map(name => "@kalex/dsh-" + name);
+const logLevels = ["Debug", "Info", "Warn", "Error"];
+const logDefaultPath = "D:\\Projects\\integration-environment\\shared-workspace\\.dsh\\dsh-logger";
+const logPolicy = (level = 0) => ({ enabled: true, level, size: "", keys: [], paths: [] });
+let logSaved = [{ ...logPolicy(2), size: "10", path: "" }, logPolicy(), logPolicy(), logPolicy(), logPolicy(1)];
+let logDraft, logQuery, logExpanded, logClosed, logError;
+const logDirty = () => JSON.stringify(logDraft) !== JSON.stringify(logSaved);
+const logMaskTitle = () => t("Дополнительное скрытие данных", "Additional data masking");
+const logChangedText = () => logDirty() ? t("Есть несохранённые изменения", "Unsaved changes") : "";
+const logInherit = () => t("Общий: ", "Global: ") + logLevels[logDraft[0].level];
+const logMatches = name => name.includes(logQuery.trim().toLowerCase());
+const logMib = () => t("МиБ", "MiB");
+const logLimitInvalid = i => {
+  const limit = logDraft[i].size;
+  const bytes = Math.round(Number(limit) * 1048576);
+  return !(i && !limit) && (!Number.isSafeInteger(bytes) || bytes < 1024);
+};
+function loggerJump(s) {
+  logDraft = structuredClone(logSaved);
+  if (s === 2) logDraft[0].size = logSaved[0].size === "32" ? "16" : "32";
+  if (s === 4) logDraft[0].path = "D:\\Restricted\\logs";
+  logError = s === 4;
+  logQuery = s === 3 ? "debug-tools" : "";
+  logExpanded = new Set(s === 1 ? [1] : []);
+  logClosed = new Set();
+}
+function logCollection(i, kind) {
+  const keys = kind === "keys", id = `log:${i}:${kind}`;
+  const list = logDraft[i][kind];
+  const label = keys ? t("Ключ", "Key") : t("Путь", "Path");
+  const rows = list.map((value, j) => `<div class="flex"><input class="dsh-input" autocomplete="off" aria-label="${label} ${j + 1}" data-key="${id}:${j}" value="${esc(value)}">${ib("trash", t("Удалить", "Remove") + ": " + label + " " + (j + 1), id + ":" + j)}</div>`).join("");
+  return `<details class="log-rule" ${logClosed.has(id) ? "" : "open"} data-rule="${id}">
+    <summary>${keys ? t("Ключи", "Keys") : t("Пути", "Paths")}</summary>
+    <small>${keys ? t("Имя ключа на любой глубине, например email или token.", "Key name at any depth, such as email or token.") : t("Точный путь через точку, например user.email или request.headers.authorization.", "Exact dot-separated path, such as user.email or request.headers.authorization.")}</small>
+    ${rows || `<small>${t("Нет дополнительных правил", "No additional rules")}</small>`}
+    <button class="add-outline" data-act="${id}:add">${icon("plus")}${keys ? t("Добавить ключ", "Add key") : t("Добавить путь", "Add path")}</button>
+  </details>`;
+}
+document.addEventListener("toggle", e => {
+  const id = e.target.dataset?.rule;
+  if (id && e.target.isConnected) e.target.open ? logClosed.delete(id) : logClosed.add(id);
+}, true);
+function logFields(i) {
+  const p = logDraft[i], tag = `log:${i}:`;
+  return `<div class="fields">
+    ${field(i ? t("Уровень логирования", "Log level") : t("Уровень по умолчанию", "Default level"), select(i ? [logInherit(), ...logLevels] : logLevels, p.level, tag + "level"))}
+    <div>${field(i ? t("Лимит файла, МиБ", "File limit, MiB") : t("Максимальный размер файла, МиБ", "Maximum file size, MiB"), `<input class="dsh-input" type="number" step="any" data-key="${tag}size" value="${esc(p.size)}" placeholder="${i ? esc(logDraft[0].size) : ""}">`)}
+      <small class="log-error" ${logLimitInvalid(i) ? "" : "hidden"}>${t("Укажите размер файла не меньше 1 КиБ.", "Enter a file limit of at least 1 KiB.")}</small>
+      <small>${i ? t("Пустое поле: общий лимит ", "Empty inherits ") + `<span class="log-limit">${esc(logDraft[0].size)}</span> ` + logMib() : t("Отдельный лимит для каждого файла плагина", "Separate limit for each plugin log file")}</small>
+    </div></div>`;
+}
+function logRules(i) {
+  return `<div class="block"><h3>${logMaskTitle()}</h3><p class="sub">${i ? t("Коллекции плагина дополняют общие правила. Базовая защита всегда включена.", "Plugin rules extend global rules. Base protection is always on.") : t("Общие коллекции для всех плагинов. Базовая защита всегда включена.", "Shared by all plugins. Base protection is always on.")}</p>
+    <div class="fields">${logCollection(i, "keys")}${logCollection(i, "paths")}</div></div>`;
+}
+function logSummary(p) {
+  const parts = [logLevels[p.level - 1], p.size && p.size + " " + logMib(), [...p.keys, ...p.paths].some(x => x.trim()) && logMaskTitle()].filter(Boolean);
+  return parts.length ? t("Собственные настройки: ", "Overrides: ") + parts.join(", ") : "";
+}
+function logCard(name, index) {
+  const i = index + 1, p = logDraft[i], expanded = logExpanded.has(i), summary = logSummary(p);
+  return `<div class="log-policy" data-index="${i}" ${logMatches(name) ? "" : "hidden"}>
+    <div class="log-policy-head"><code>${name}</code><div class="side">${sw(p.enabled, `log:${i}:enabled`, name)}<button class="icon" data-open="${expanded}" aria-expanded="${expanded}" data-act="log:${i}:expand" title="${expanded ? t("Свернуть", "Collapse") : t("Настроить", "Configure")} ${name}">${icon("down")}</button></div></div>
+    <p class="sub log-summary" ${summary ? "" : "hidden"}>${esc(summary)}</p>
+    ${expanded ? logFields(i) + logRules(i) + `<div class="end">${btn(t("Сбросить к общим", "Reset overrides"), `log:${i}:reset`)}</div>` : ""}</div>`;
+}
+function logCount() {
+  return logPackages.length + t(" подключено, ", " connected, ") + logDraft.slice(1).filter(p => p.enabled).length + t(" включено", " enabled");
+}
 function loggerPage() {
-  const size = t("Максимальный размер файла, МиБ", "Maximum file size, MiB");
-  const list = ["agents-router", "proxy-provider", "workspace-manager", "openai-hub"].map((v, i) => `<div class="row searchable block"><div class="grow"><code>@kalex/dsh-${v}</code></div><div class="side">${sw(i !== 3, "log" + i)}${ib("down", settings(), "expand" + i)}</div><div class="fields override" id="plugin${i}" ${scene === 1 && !i ? "" : "hidden"}>${field(t("Уровень", "Level"), select([t("Общий", "Inherit"), ...levels], 0, "overrideLevel"))}${field(size, input("overrideSize", "", "10"))}${btn(t("Сбросить исключения", "Reset overrides"), "resetOverride")}</div></div>`).join("");
-  return frame(crumb(settings(), "DSH logger"), `<div class="split"><h2>${t("Общие настройки", "Global settings")}</h2>${sw(true, "logGlobal")}</div><div class="fields">${field(t("Уровень по умолчанию", "Default level"), select(levels, logDraft.level, "logLevel"))}${field(size, input("logSize", logDraft.size))}</div><div>${field(t("Каталог логов", "Log directory"), input("logPath", logDraft.path))}<small><code>${esc(logSaved.path)}</code></small></div><details class="box pad"><summary>${t("Дополнительное скрытие данных", "Additional data masking")}</summary>${field(t("Имена полей", "Field names"), input("mask", "customerId, contact"))}</details>
- ${block(t("Подключённые плагины", "Connected plugins"), `<div class="box">${list}</div>${noMatch()}`, search(t("Поиск плагина", "Search plugins")))}
- <div id="feedback">${scene === 4 ? notice(t("Нет доступа к каталогу. Укажите другой путь.", "Cannot write to this directory. Choose a different path."), "danger") : feedback}</div><div class="split footer"><span class="sub" id="logState">${logDirty ? t("Не сохранено", "Unsaved") : ""}</span><div class="tools">${ib("refresh", t("Перезагрузить", "Reload"), "reload")}${btn(t("Отменить изменения", "Cancel changes"), "logCancel", "", !logDirty)}${save("logSave", !logDirty)}</div></div>`);
+  const p = logDraft[0];
+  return bundle(`<div class="log-view">
+    <div class="split"><h2>${t("Общие настройки", "Global settings")}</h2>${sw(p.enabled, "log:0:enabled", t("Управляет логированием всех плагинов.", "Enable logging for all plugins."))}</div>
+    ${logFields(0)}
+    <div>${field(t("Каталог логов", "Log directory"), input("log:0:path", p.path))}
+      <small class="log-error" id="logPathError" ${logError ? "" : "hidden"}>${t("Проверьте абсолютный путь и права доступа к каталогу.", "Check the absolute path and directory permissions.")}</small>
+      <small>${t("Фактический путь", "Resolved path")}: <code>${esc(logSaved[0].path || logDefaultPath)}</code></small></div>
+    <div class="block"><h3>${t("Обязательные правила скрытия данных (только для чтения)", "Required masking rules (read-only)")}</h3>
+      <code class="log-base">token, authorization, cookie, password, secret, credential, api_key, access, refresh, accountId, chatgpt-account-id, deviceCode, userCode, codeVerifier, codeChallenge, verificationUri, callbackUrl, authUrl</code>
+      <p class="sub">${t("Регистр и разделители в именах ключей не важны: например, accountId, account_id и ACCOUNT-ID равнозначны. Правила access и refresh действуют только при полном совпадении имени. Значения code и state скрываются только для OAuth.", "Case and separators are ignored: accountId, account_id and ACCOUNT-ID match. The access and refresh rules only match whole names. The code and state values are hidden only for OAuth.")}</p></div>
+    ${logRules(0)}
+    <section class="footer block" id="logPlugins"><h2>${t("Подключённые плагины", "Connected plugins")}</h2><p class="sub" id="logCount">${logCount()}</p>
+      <p class="sub" id="logDisabled" ${p.enabled ? "hidden" : ""}>${t("Глобальное логирование выключено. Настройки пакета не могут его включить.", "Global logging is off. Plugin settings cannot turn it on.")}</p>
+      ${field(t("Поиск плагина", "Search plugins"), input("logQuery", logQuery))}
+      ${logPackages.map(logCard).join("")}<p class="sub" id="logEmpty" ${logPackages.some(logMatches) ? "hidden" : ""}>${t("Плагины не найдены.", "No plugins found.")}</p></section>
+    <div class="split footer"><span class="sub" id="logState">${logChangedText()}</span><div class="tools">${ib("refresh", t("Перезагрузить", "Reload"), "logReload")}${btn(t("Отменить", "Cancel"), "logCancel", "", !logDirty())}${save("logSave", !logDirty())}</div></div>
+  </div>`);
+}
+function loggerChange(el) {
+  const key = el.dataset.key;
+  if (key === "logQuery") {
+    logQuery = el.value;
+    document.querySelectorAll(".log-policy").forEach(card => card.hidden = !logMatches(logPackages[card.dataset.index - 1]));
+    $("#logEmpty").hidden = logPackages.some(logMatches);
+    return true;
+  }
+  if (!key?.startsWith("log:")) return false;
+  const [, id, prop, index] = key.split(":"), p = logDraft[id];
+  if (index !== undefined) p[prop][index] = el.value;
+  else if (prop === "enabled") p.enabled = el.dataset.checked === "true";
+  else if (prop === "level") p.level = el.selectedIndex;
+  else p[prop] = el.value;
+  if (prop === "path") {
+    logError = false;
+    $("#logPathError").hidden = true;
+  }
+  if (prop === "size") $(".log-error", el.closest("label").parentElement).hidden = !logLimitInvalid(+id);
+  if (id !== "0") {
+    const summary = $(".log-summary", el.closest(".log-policy"));
+    summary.textContent = logSummary(p);
+    summary.hidden = !summary.textContent;
+  } else {
+    for (const limit of document.querySelectorAll(".log-limit")) limit.textContent = p.size;
+    for (const size of document.querySelectorAll(".log-policy input[type=number]")) size.placeholder = p.size;
+    for (const level of document.querySelectorAll(".log-policy select")) level.options[0].textContent = logInherit();
+    $("#logDisabled").hidden = p.enabled;
+  }
+  if (el instanceof HTMLSelectElement) el.title = el.selectedOptions[0].textContent;
+  $("#logCount").textContent = logCount();
+  $("#logState").textContent = logChangedText();
+  for (const act of ["logCancel", "logSave"]) $(`[data-act="${act}"]`).disabled = !logDirty();
+  return true;
+}
+function logRepaint(target) {
+  render();
+  if (target) $(target)?.focus();
+}
+function logPreview() {
+  dialog(t("Изменить каталог логов?", "Change the log directory?"), `
+    <p>${t("После успешного сохранения старые логи подключённых плагинов будут удалены.", "After a successful save, old logs for connected plugins will be deleted.")}</p>
+    <p>${t("Текущий каталог", "Current directory")}: <code>${esc(logSaved[0].path || logDefaultPath)}</code></p>
+    <p>${t("Новый каталог", "New directory")}: <code>${esc(logDraft[0].path || logDefaultPath)}</code></p>
+    <p>${t("Файлов под управлением Logger: 2. Других файлов: 1.", "Files managed by Logger: 2. Other files: 1.")}</p>
+    <div><h3>${t("Будут удалены", "Will be deleted")}</h3><ul><li><code>dsh-agents-router.log</code></li><li><code>dsh-openai-hub.log</code></li></ul></div>
+    <div><h3>${t("Будут сохранены", "Will be kept")}</h3><ul><li><code>notes.txt</code></li></ul></div>`, cancel() + btn(t("Изменить", "Change"), "logConfirm", "danger"));
+  const draft = logDraft;
+  modal.addEventListener("close", () => {
+    if (draft !== logDraft || plugin !== 4 || draft[0].path === logSaved[0].path) return;
+    draft[0].path = logSaved[0].path;
+    logRepaint('[data-key="log:0:path"]');
+  }, { once: true });
+}
+function loggerAction(a, el) {
+  if (!a?.startsWith("log")) return false;
+  if (a.startsWith("log:")) {
+    const [, id, action, index] = a.split(":"), i = +id, p = logDraft[i];
+    let target = `[data-act="log:${i}:expand"]`;
+    if (action === "expand") logExpanded.has(i) ? logExpanded.delete(i) : logExpanded.add(i);
+    else if (action === "reset") logDraft[i] = { ...logPolicy(), enabled: p.enabled };
+    else if (index === "add") {
+      p[action].push("");
+      target = `[data-key="log:${id}:${action}:${p[action].length - 1}"]`;
+    } else {
+      p[action].splice(+index, 1);
+      target = `[data-act="log:${id}:${action}:add"]`;
+    }
+    logRepaint(target);
+  } else if (a === "logReload" && logDirty()) {
+    dialog(t("Перезагрузить настройки?", "Reload settings?"), `<p>${t("Несохранённые изменения будут потеряны.", "Unsaved changes will be lost.")}</p>`, cancel() + btn(t("Перезагрузить", "Reload"), "logDiscard", "danger"), "confirm");
+  } else if (["logCancel", "logReload", "logDiscard"].includes(a)) {
+    if (modal.open) modal.close();
+    logDraft = structuredClone(logSaved);
+    logError = false;
+    logRepaint('[data-act="logReload"]');
+    if (a !== "logCancel") toast(t("Настройки логирования обновлены.", "Logger settings reloaded."), "success");
+  } else if (a === "logSave" || a === "logConfirm") {
+    const invalid = logDraft.findIndex((p, i) => logLimitInvalid(i));
+    if (invalid >= 0) {
+      if (invalid) {
+        logQuery = "";
+        logExpanded.add(invalid);
+      }
+      logRepaint(`[data-key="log:${invalid}:size"]`);
+    } else if (logError) {
+      $('[data-key="log:0:path"]').focus();
+      toast(t("Не удалось сохранить настройки логирования. Проверьте каталог.", "Could not save logger settings. Check the directory."), "danger");
+    } else if (a === "logSave" && logDraft[0].path !== logSaved[0].path) logPreview();
+    else {
+      logSaved = structuredClone(logDraft);
+      if (modal.open) modal.close();
+      logRepaint('[data-act="logReload"]');
+      toast(t("Настройки логирования сохранены.", "Logger settings saved."), "success");
+    }
+  } else return false;
+  return true;
 }
 render();
 </script>
