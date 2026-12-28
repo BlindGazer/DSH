@@ -42,7 +42,7 @@ export function NotificationDemo({ theme, locale, onChangeLanguage }: Notificati
                 open={open}
                 onClose={() => setOpen(false)}
                 initialFocus="dialog"
-                title={copy.title}
+                title={<span className={styles.title}>{copy.title}</span>}
                 closeLabel={labels.Close}
                 cardClassName={styles.dialog ?? ''}
                 bodyClassName={styles.body}

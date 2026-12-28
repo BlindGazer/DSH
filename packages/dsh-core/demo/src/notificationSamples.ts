@@ -27,8 +27,8 @@ export const samples = [
         severity: 'info',
         title: { ru: 'Обновление моделей', en: 'Refreshing models' },
         message: {
-            ru: 'До завершения обновления доступен прежний список.',
-            en: 'The previous list is available until the refresh completes.'
+            ru: 'До завершения обновления доступен прежний список.\n\nВыбранные модели сохранят свои имена и порядок. Новые модели появятся в настройках аккаунта. Чтобы изменить выбор, откройте раздел "Модели" и выберите нужный аккаунт.',
+            en: 'The previous list is available until the refresh completes.\n\nSelected models will keep their names and order. New models will appear in the account settings. To change your selection, open Models and choose the account.'
         }
     }
 ] as const satisfies readonly NotificationInput[];

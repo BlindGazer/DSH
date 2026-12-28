@@ -1,14 +1,21 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { expect, it, vi } from 'vitest';
-import { ComponentGallery } from '../demo/src/main.tsx';
+import { afterEach, expect, it, vi } from 'vitest';
 import { TestId } from '../src/index.ts';
 
-// Штатные стили демо скачиваются только при его запуске, не для тестов библиотеки.
-vi.mock('../demo/src/dsh-github-styles.css?inline', () => ({ default: '' }));
+const demoStyles = '../demo/src/dsh-github-styles.css?inline';
 
-it('translates tabs, examples, controls and both open dialogs without resetting state', () => {
+afterEach(() => {
+    vi.doUnmock(demoStyles);
+    vi.resetModules();
+    vi.unstubAllGlobals();
+});
+
+it('translates tabs, examples, controls and both open dialogs without resetting state', async () => {
+    // Штатные стили демо скачиваются только при его запуске, не для тестов библиотеки.
+    vi.doMock(demoStyles, () => ({ default: '' }));
+    const { ComponentGallery } = await import('../demo/src/main.tsx');
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     const host = document.createElement('div');
     document.body.append(host);
@@ -43,6 +50,5 @@ it('translates tabs, examples, controls and both open dialogs without resetting 
     } finally {
         act(() => root.unmount());
         host.remove();
-        vi.unstubAllGlobals();
     }
 });

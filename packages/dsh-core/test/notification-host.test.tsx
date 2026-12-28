@@ -65,6 +65,17 @@ const copy = `${queued} [data-testid="${TestId.Common.Button}"]`;
 const more = `${queued} [data-testid="${TestId.Common.Button}"]:last-child`;
 
 beforeEach(() => {
+    // Очередь живёт дольше всех React-корней. Изолируем её даже при падении до закрытия карточек.
+    const key = Symbol.for('@kalex/dsh-core/notification-queue/v1');
+    const previous = Object.getOwnPropertyDescriptor(document, key);
+    Reflect.deleteProperty(document, key);
+    return () => {
+        if (previous) Object.defineProperty(document, key, previous);
+        else Reflect.deleteProperty(document, key);
+    };
+});
+
+beforeEach(() => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     container = document.createElement('div');
     document.body.append(container);
@@ -454,7 +465,35 @@ describe('Modal (keyboard and queue)', () => {
     });
 });
 
+function button(label: string) {
+    const match = Array.from(container.querySelectorAll('button')).find(item => item.textContent === label);
+    if (!match) throw new Error(`Missing button: ${label}`);
+    return match;
+}
+
 describe('Core notification demo', () => {
+    it('translates pending and visible messages without resetting the selected radio or moving focus', () => {
+        const render = (locale: DshLocaleCode) =>
+            act(() => root.render(<NotificationDemo locale={locale} theme="light" onChangeLanguage={() => render('en')} />));
+        render('ru');
+        act(() => button('Предупреждение').click());
+        act(() => button('Открыть диалог').click());
+        const info = element('input[value="info"]');
+        act(() => info.click());
+        act(() => button('Показать').click());
+        const language = button('English');
+        language.focus();
+        act(() => language.click());
+        expect(document.activeElement).toBe(language);
+        expect(info.matches(':checked')).toBe(true);
+        expect(element(`${queued} strong`).textContent).toBe('Shared host api.deepseek.com');
+        expect(element(more).textContent).toBe('More: 1');
+        act(() => element(more).click());
+        expect(element(`${queued} p`).textContent).toContain('\n\nSelected models');
+        act(() => element(dismiss).click());
+        act(() => element(dismiss).click());
+    });
+
     it('cycles through all four real cards after a host handoff and publishes from the vertical group', () => {
         const changeLanguage = vi.fn();
         act(() =>
