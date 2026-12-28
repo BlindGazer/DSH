@@ -1,5 +1,6 @@
 import styles from '../../theme/coreStyles.module.scss';
 import { cx } from '../../utils/classNames.ts';
+import { Tooltip } from '../Tooltip/Tooltip.tsx';
 
 export interface StatusDotProps {
     readonly title?: string;
@@ -7,5 +8,11 @@ export interface StatusDotProps {
 }
 
 export function StatusDot({ title, className }: StatusDotProps) {
-    return <span className={cx(styles['dsh-status-dot'], className)} title={title} />;
+    const classes = cx(styles['dsh-status-dot'], className);
+    if (!title) return <span className={classes} />;
+    return (
+        <Tooltip content={title} side="top">
+            <span className={classes} role="img" aria-label={title} />
+        </Tooltip>
+    );
 }

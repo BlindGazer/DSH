@@ -96,9 +96,7 @@ afterEach(async () => {
     vi.unstubAllGlobals();
 });
 
-it('runs the real demo with synthetic state, one localized notification, width, theme, models and card navigation', async () => {
-    const network = vi.fn();
-    vi.stubGlobal('fetch', network);
+async function renderDemo() {
     await act(() =>
         root.render(
             <DemoShell title="Proxy Provider">
@@ -106,6 +104,105 @@ it('runs the real demo with synthetic state, one localized notification, width, 
             </DemoShell>
         )
     );
+}
+
+it.each([ProxyTestId.providerCard('deepseek-account'), ProxyTestId.FooterBar])(
+    'recovers the demo draft from %s after leaving the page',
+    async entry => {
+        await renderDemo();
+        await click('Изменить');
+        await enter(input(), 'In progress');
+        await click('Карточки провайдеров');
+        expect(host.querySelector(byId(ProxyTestId.Form))).toBeNull();
+        await click('Настройки прокси', get(byId(entry)));
+        expect(prompt().textContent).toContain('In progress');
+        await click('Остаться', prompt());
+        expect(input().value).toBe('In progress');
+        await click('Сохранить');
+        await act(() => get(byId(TestId.Common.ModalClose)).click());
+        await click('Страница плагина');
+        expect(get('[data-profile=studio]').textContent).toContain('In progress');
+        expect(calls('config')).toHaveLength(1);
+    }
+);
+
+it('offers a retry for a failed settings load in the demo', async () => {
+    await renderDemo();
+    await click('EN');
+    await click('Default view');
+    await click('Settings load failure', document);
+    expect(get('[role=alert]').textContent).toContain('Failed to load proxy settings');
+    await click('Retry');
+    expect(get('[data-profile=studio]').textContent).toContain('Studio EU');
+});
+
+it('ignores a delayed demo import when access is revoked during reading and restored before completion', async () => {
+    vi.useFakeTimers();
+    try {
+        await renderDemo();
+        await click('EN');
+        await click('Default view');
+        await click('Revoke access during import', document);
+        await click('Edit');
+        await enter(input(), 'Saved');
+        await click('Save');
+        await click('Import');
+        expect(get('[role=alert]').textContent).toContain('Only the DSH owner');
+        await click('Retry');
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(1600);
+        });
+        expect(get('[data-profile=studio]').textContent).toContain('Saved');
+        expect(host.textContent).toContain('3 of 45');
+        expect(calls('import')).toHaveLength(0);
+    } finally {
+        vi.useRealTimers();
+    }
+});
+
+it.each([
+    ['TCP failure', 'Could not connect to the proxy over TCP'],
+    ['TLS failure', 'SSL / TLS certificate error'],
+    ['Proxy refusal (407)', 'Proxy authentication required (407)']
+])('simulates %s once in the demo and preserves the profile draft', async (failure, message) => {
+    await renderDemo();
+    await click('EN');
+    await click('Edit');
+    await enter(input(), 'Draft');
+    await click(failure);
+    await click('Test connection');
+    expect(editor().textContent).toContain(message);
+    await click('Test connection');
+    expect(editor().textContent).toContain('HTTP response: 200');
+    expect(input().value).toBe('Draft');
+    await enter(input('input[type=url]'), 'invalid');
+    await click('Test connection');
+    expect(input('input[type=url]').closest('label')?.textContent).toContain('Enter a valid HTTP or HTTPS test URL.');
+});
+
+it('shows the demo password error inline and the transfer failure in the queue without closing the dialog', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await renderDemo();
+    await click('EN');
+    await click('Wrong import password');
+    await click('Import');
+    await enter(get('input[type=password]'), 'synthetic');
+    await click('Decrypt & Import');
+    expect(get('input[type=password]').closest('label')?.textContent).toContain('Invalid password');
+    expect(host.querySelector('aside')).toBeNull();
+    await click('Cancel');
+    await click('Import or export failure');
+    await click('Export');
+    await click('Download Export');
+    expect(get('aside').textContent).toContain('Failed to export proxy configuration');
+    await click('Download Export');
+    expect(host.querySelector('[role=dialog]')).toBeNull();
+});
+
+it('runs the real demo with synthetic state, one localized notification, width, theme, models and card navigation', async () => {
+    const network = vi.fn();
+    vi.stubGlobal('fetch', network);
+    await renderDemo();
     expect(host.textContent).toContain('3 из 45');
     expect(host.querySelector('input[type=file]')).toBeNull();
     await click('Изменить');
@@ -137,7 +234,7 @@ it('runs the real demo with synthetic state, one localized notification, width, 
     await click('EN');
     await click('Stay', prompt());
     expect(input().value).toBe('Example edit');
-    backend.failNextSave();
+    await click('Save failure');
     await click('Save');
     expect(get('aside').textContent).toContain('Failed to save proxy configuration');
     expect(editor().textContent).not.toContain('Failed to save proxy configuration');
@@ -867,7 +964,7 @@ describe.each(['switch', 'import'])('draft guard before %s', destination => {
         expect(sample).not.toHaveBeenCalled();
         expect(prompt().textContent).toContain('Changed');
         expect(document.activeElement === button('Stay', prompt())).toBe(true);
-        if (choice === 'failed save') backend.failNextSave();
+        if (choice === 'failed save') backend.failNext('failSave');
         await click(choice === 'failed save' ? 'Save' : choice, prompt());
         expect(calls('config')).toHaveLength(choice === 'Save' || choice === 'failed save' ? 1 : 0);
         expect(proxyStore.snapshot.config.profiles[0]?.name).toBe(choice === 'Save' ? 'Changed' : 'Studio EU');

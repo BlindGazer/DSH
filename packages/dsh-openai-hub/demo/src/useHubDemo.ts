@@ -1,10 +1,12 @@
 import { useEffectiveTheme } from '@kalex/dsh-core';
 import { type MouseEvent, useMemo, useState } from 'react';
 import type { ModelDirectories } from '../../src/client/features/settings/modelSelectionSource.ts';
+import { notifyHub } from '../../src/client/features/settings/notifyHub.ts';
 import { OpenAICodexController, useCodexState } from '../../src/client/features/settings/openAICodexRuntime.ts';
 import { PendingResets } from '../../src/client/features/settings/pendingResets.ts';
 import { accountName } from '../../src/shared/accountIdentity.ts';
 import { type OpenAICodexText, translateOpenAICodex } from '../../src/shared/constants/localizations/OpenAICodexLocalization.ts';
+import { ProviderRoute } from '../../src/shared/constants/runtime.ts';
 import { callback, type DemoScene, demoRemote } from './demoRemote.ts';
 import { measurePanel } from './measurePanel.ts';
 import { demoText } from './shared/constants/localizations/demo.ts';
@@ -23,24 +25,37 @@ export function useHubDemo() {
     const [locale, setLocale] = useState<'ru' | 'en'>('ru');
     const [width, setWidth] = useState(540);
     const [chat, setChat] = useState(false);
+    const [selected, setSelected] = useState('');
     const [demo, setDemo] = useState(() => createDemo(true, 'accounts'));
     const { controller, scene, twoLimits } = demo;
     const { snapshot } = useCodexState(controller);
-    const account = snapshot?.accounts.find(item => item.loggedIn && item.models.some(model => model.enabled));
-    const model = account?.models.find(item => item.enabled);
-    const route = account && model ? `${account.accountLabel}/${model.id}` : '';
+    const labels = demoText[locale];
+    const account = snapshot?.accounts.find(item => item.loggedIn);
+    const loading = scene === 'loading' && account?.catalogStatus === 'fallback';
+    const models = (chat ? (snapshot?.accounts ?? []) : []).flatMap(item => {
+        if (!item.loggedIn) return [];
+        const name = accountName(item);
+        return item.models
+            .filter(model => model.enabled)
+            .map(model => ({
+                value: `${item.accountLabel}/${model.id}`,
+                label: `${name} / ${model.name}`
+            }));
+    });
+    const options = [...models, { value: 'other', label: labels.other }, { value: 'stale', label: labels.stale }];
+    const route = selected ? (options.find(option => option.value === selected)?.value ?? 'stale') : (models[0]?.value ?? '');
     // Сохраняем ссылку на каталог между опросами, как в DSH.
     const directories = useMemo<ModelDirectories>(() => {
-        const selection = { current: { provider: 'openai-hub', model: route }, routable: true };
+        const selection = { current: { provider: route === 'other' ? 'other' : ProviderRoute, model: route }, routable: route !== 'stale' };
         const source = { store: { getSnapshot: () => selection, subscribe: () => () => undefined }, load: async () => selection };
         return { directoryFor: () => source };
     }, [route]);
     const reset = (next: boolean, nextScene: DemoScene) => {
         setResults([]);
         setChat(false);
+        setSelected('');
         setDemo(createDemo(next, nextScene));
     };
-    const labels = demoText[locale];
     const browser = snapshot?.callbackUrlRequested;
     const text = (key: OpenAICodexText, params?: Readonly<Record<string, string | number>>) => {
         if (key === 'manualCallbackHint') return labels.browser.replace('{url}', callback);
@@ -62,7 +77,7 @@ export function useHubDemo() {
         theme,
         width,
         results,
-        measure: () => setResults(measurePanel()),
+        measure: () => setResults(measurePanel(text('quotaNoData'))),
         setWidth: (next: number) => {
             setResults([]);
             setWidth(next);
@@ -74,7 +89,13 @@ export function useHubDemo() {
         setScene: (next: DemoScene) => reset(twoLimits, next),
         chat,
         directories,
-        modelName: account && model ? `${accountName(account)} / ${model.name}` : labels.noModel,
+        options,
+        route,
+        setSelected,
+        showNotification: () => notifyHub('error', 'catalogError', 'catalogResponseFailed', account && accountName(account)),
+        showCatalogAction: account && (scene === 'catalog' || loading),
+        catalogStatus: scene === 'catalog' && account?.catalogStatus === 'error' ? labels.catalogUnavailable : '',
+        refreshInBackground: () => account && controller.refreshCatalog(account.accountLabel, 'background'),
         toggleChat: () => setChat(!chat),
         toggleLocale: () => {
             setResults([]);

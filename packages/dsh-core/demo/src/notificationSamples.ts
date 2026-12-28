@@ -1,5 +1,12 @@
 import type { NotificationInput } from '../../src/index.ts';
 
+export const loggerSample = {
+    source: 'Logger',
+    severity: 'success',
+    title: { ru: 'Параметры логирования', en: 'Logging configuration' },
+    message: { ru: 'Настройки логирования сохранены.', en: 'Logger settings saved.' }
+} as const satisfies NotificationInput;
+
 export const samples = [
     {
         source: 'Proxy Provider',
@@ -42,6 +49,7 @@ export const demoCopy = {
         dark: 'Темная тема',
         light: 'Светлая тема',
         heading: 'Общая очередь уведомлений',
+        all: 'Пять плагинов',
         description:
             'Добавьте несколько сообщений и смените владельца очереди. Нажимайте Tab: общая карточка не должна закрывать активную кнопку.',
         owner: 'Сменить владельца',
@@ -59,6 +67,7 @@ export const demoCopy = {
         dark: 'Dark theme',
         light: 'Light theme',
         heading: 'Shared notification queue',
+        all: 'Five plugins',
         description:
             'Add several messages and switch the queue owner. Press Tab to check that the shared card keeps the focused button visible.',
         owner: 'Switch owner',

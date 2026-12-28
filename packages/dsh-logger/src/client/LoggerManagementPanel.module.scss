@@ -189,10 +189,15 @@ body:has(aside[data-queued]:not([data-inline])) .section {
 .pluginHeader h3 {
     min-width: 0;
     white-space: nowrap;
-    text-overflow: ellipsis;
-    overflow: hidden;
     color: var(--dsh-ui-muted);
     font-size: 12px;
+}
+
+.pluginHeader .nameHint,
+.nameHint > span {
+    display: block;
+    text-overflow: ellipsis;
+    overflow: hidden;
 }
 
 .pluginHeader code {

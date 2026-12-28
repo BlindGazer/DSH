@@ -24,6 +24,8 @@ export const galleryCopy = {
         sample: 'Пример значения',
         choose: 'Выберите вариант',
         tooltip: 'Стандартная подсказка DSH',
+        longTooltip:
+            'Рекомендательный порог оценки токенов инструкций. Контекст не обрезается и агент не блокируется: превышение только отмечается как выход за бюджет.',
         hover: 'Навести',
         popover: 'Текст можно выделить мышью',
         open: 'Открыть окно',
@@ -61,6 +63,8 @@ export const galleryCopy = {
         sample: 'Sample value',
         choose: 'Choose an option',
         tooltip: 'Standard DSH tooltip',
+        longTooltip:
+            'Suggested token budget for instructions. Going over it only marks the budget as exceeded. The context is not truncated and the agent is not blocked.',
         hover: 'Hover',
         popover: 'You can select this text with the mouse',
         open: 'Open window',

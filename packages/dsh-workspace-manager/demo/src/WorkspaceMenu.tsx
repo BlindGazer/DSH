@@ -1,4 +1,4 @@
-import { type DshLocaleCode, IconButton, TrashIcon } from '@kalex/dsh-core';
+import { type DshLocaleCode, IconButton, Tooltip, TrashIcon } from '@kalex/dsh-core';
 import { PermissionsMenuIcon } from '../../src/client/features/manage-workspaces/components/PermissionsMenuIcon.tsx';
 import { VscodeMenuIcon } from '../../src/client/features/vscode/VscodeMenuIcon.tsx';
 import { WorkspaceFolderIcon } from '../../src/client/features/WorkspaceFolderIcon.tsx';
@@ -63,18 +63,24 @@ export function WorkspaceMenu({ demo, locale }: WorkspaceMenuProps) {
                     <WorkspaceFolderIcon />
                     <strong>{demo.title}</strong>
                 </button>
-                <button
-                    type="button"
-                    ref={demo.trigger}
-                    className={styles.trigger}
-                    title={labels.menu}
-                    aria-expanded={demo.expanded}
-                    onClick={() => demo.toggle(!demo.expanded)}>
-                    <svg viewBox="0 0 16 16">
-                        <path d="M2 8h.1M8 8h.1M14 8h.1" strokeWidth="3.5" />
-                    </svg>
-                </button>
-                <IconButton tooltip={labels.session} variant="neutral" onClick={() => demo.runNative('session')}>
+                <Tooltip content={labels.menu} triggerElement="span" side="top">
+                    <button
+                        type="button"
+                        ref={demo.trigger}
+                        className={styles.trigger}
+                        aria-label={labels.menu}
+                        aria-expanded={demo.expanded}
+                        onClick={() => demo.toggle(!demo.expanded)}>
+                        <svg viewBox="0 0 16 16">
+                            <path d="M2 8h.1M8 8h.1M14 8h.1" strokeWidth="3.5" />
+                        </svg>
+                    </button>
+                </Tooltip>
+                <IconButton
+                    tooltip={labels.session}
+                    variant="neutral"
+                    disabled={demo.scenario === 'restricted'}
+                    onClick={() => demo.runNative('session')}>
                     <svg viewBox="0 0 16 16">
                         <path d="M2 8h12M8 2v12" />
                     </svg>

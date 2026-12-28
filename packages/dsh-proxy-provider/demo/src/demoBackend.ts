@@ -44,11 +44,24 @@ export const demoFiles: FileTransfer = {
 };
 
 const delay = () => new Promise<void>(resolve => setTimeout(resolve, 1500));
-export const plainDemoFiles: FileTransfer = {
+const plainDemoFiles = {
     ...demoFiles,
     async sample() {
         await delay();
         return JSON.stringify(initialConfig);
+    }
+};
+
+export const samples = {
+    slow: plainDemoFiles,
+    revokeImport: {
+        ...demoFiles,
+        sample() {
+            // Отзыв во время чтения не должен позволить старому файлу заменить сохранённые профили.
+            const read = plainDemoFiles.sample();
+            proxyStore.publish({ error: 'proxyOwnerRequired' });
+            return read;
+        }
     }
 };
 
@@ -64,7 +77,9 @@ function sanitize(input: KalexProviderProxyConfig, saved: SanitizedProxyConfig):
     };
 }
 
-export const scenarios = ['normal', 'conflict', 'empty', 'loading', 'denied', 'slow', 'bindError'] as const;
+export const scenarios = ['normal', 'conflict', 'empty', 'loading', 'loadError', 'denied', 'slow', 'revokeImport', 'bindError'] as const;
+export const failures = ['failSave', 'failTest', 'failTcp', 'failTls', 'failPassword', 'failTransfer'] as const;
+export type Failure = (typeof failures)[number];
 
 export function createDemoBackend() {
     let config = initialConfig;
@@ -76,8 +91,15 @@ export function createDemoBackend() {
             return { status: 'ready', value: { routableProviders: catalogState === 'empty' ? [] : [...available] } };
         }
     });
-    let failSave = false;
-    let failTest = false;
+    let failure: Failure | undefined;
+    let onConsumed: (() => void) | undefined;
+    function consume(key: Failure) {
+        if (failure !== key) return false;
+        failure = undefined;
+        onConsumed?.();
+        onConsumed = undefined;
+        return true;
+    }
     function show() {
         proxyStore.publish({ ...demoState(config), loading: false, error: null, routableProviders: available });
     }
@@ -90,8 +112,12 @@ export function createDemoBackend() {
         reset(mode: (typeof scenarios)[number]) {
             models.dispose();
             scenario = mode;
-            failSave = false;
-            failTest = false;
+            failure = undefined;
+            onConsumed = undefined;
+            if (mode === 'denied') {
+                proxyStore.publish({ error: 'proxyOwnerRequired' });
+                return;
+            }
             proxyStore.cancelRefresh();
             config =
                 mode === 'empty'
@@ -99,17 +125,13 @@ export function createDemoBackend() {
                     : mode === 'conflict'
                       ? { ...initialConfig, providerBindings: { 'openai-hub': 'studio', 'deepseek-account': 'build' } }
                       : initialConfig;
-            if (mode === 'denied') proxyStore.publish({ error: 'proxyOwnerRequired' });
-            else {
-                show();
-                if (mode === 'loading') proxyStore.publish({ loading: true });
-            }
+            show();
+            if (mode === 'loading') proxyStore.publish({ loading: true });
+            if (mode === 'loadError') proxyStore.publish({ error: 'Failed to load proxy settings' });
         },
-        failNextSave() {
-            failSave = true;
-        },
-        failNextTest() {
-            failTest = true;
+        failNext(key?: Failure, consumed?: () => void) {
+            failure = key;
+            onConsumed = consumed;
         },
         async request(url: string, init: RequestInit): Promise<Response> {
             if (scenario === 'slow' || scenario === 'bindError') {
@@ -119,12 +141,11 @@ export function createDemoBackend() {
             }
             if (scenario === 'denied') return new Response(null, { status: 403 });
             const body = JSON.parse(String(init.body ?? '{}'));
-            switch (url.split('/').at(-1)) {
+            const operation = url.split('/').at(-1);
+            if ((operation === 'export' || operation === 'import') && consume('failTransfer')) return new Response(null, { status: 400 });
+            switch (operation) {
                 case 'config':
-                    if (failSave) {
-                        failSave = false;
-                        return new Response(null, { status: 503 });
-                    }
+                    if (consume('failSave')) return new Response(null, { status: 503 });
                     config = sanitize(body, config);
                     break;
                 case 'bind':
@@ -132,8 +153,20 @@ export function createDemoBackend() {
                     config = { ...config, providerBindings: { ...config.providerBindings, [body.providerId]: body.profileId } };
                     break;
                 case 'test': {
-                    const failed = failTest;
-                    failTest = false;
+                    if (consume('failTcp'))
+                        return Response.json({
+                            ok: false,
+                            tcpOk: false,
+                            httpOk: false,
+                            tcpTimeoutMs: 5000,
+                            failureReason: 'testTcpUnreachable'
+                        });
+                    const target = typeof body.testUrl === 'string' ? body.testUrl.trim() : '';
+                    if (target && (!/^https?:\/\//i.test(target) || !URL.canParse(target)))
+                        return Response.json({ ok: false, tcpOk: true, httpOk: false, tcpLatencyMs: 18, failureReason: 'testInvalidUrl' });
+                    if (consume('failTls'))
+                        return Response.json({ ok: false, tcpOk: true, httpOk: false, tcpLatencyMs: 18, failureReason: 'testTlsError' });
+                    const failed = consume('failTest');
                     return Response.json({
                         ok: !failed,
                         tcpOk: true,
@@ -145,6 +178,8 @@ export function createDemoBackend() {
                     });
                 }
                 case 'import':
+                    if (body.password && consume('failPassword'))
+                        return Response.json({ ok: false, error: 'Invalid password for encrypted credentials' }, { status: 400 });
                     config = body.skipCredentials
                         ? {
                               ...initialConfig,
@@ -161,6 +196,8 @@ export function createDemoBackend() {
                         exportData: { ...config, version: 1, encryptedCredentials: Boolean(body.includeCredentials) }
                     });
                 case 'state':
+                    if (scenario === 'revokeImport' && proxyStore.snapshot.error === 'proxyOwnerRequired')
+                        proxyStore.publish({ routableProviders: available });
                     break;
                 default:
                     throw new Error('Unexpected demo operation');

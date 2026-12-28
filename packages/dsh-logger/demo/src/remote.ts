@@ -2,15 +2,17 @@ import { LoggerConfigSchema, type LoggerSettingsRemote, type LoggerSettingsSnaps
 
 export const scenarios = ['normal', 'readError', 'saveError', 'conflict', 'previewUnavailable', 'slow', 'cleanup'] as const;
 export type Scenario = (typeof scenarios)[number];
+export const examples = ['normal', 'longName', 'readError', 'slow'] as const;
+export type Example = (typeof examples)[number];
 
 const defaultPath = 'D:\\Projects\\integration-environment\\shared-workspace\\.dsh\\dsh-logger';
 
-export function createDemoRemote() {
-    const params = new URLSearchParams(window.location.search);
-    const initial: Scenario = params.has('readError') ? 'readError' : 'normal';
+export function createDemoRemote(example?: Example) {
+    const params = example ? undefined : new URLSearchParams(window.location.search);
+    const initial: Scenario = example === 'readError' || params?.has('readError') ? 'readError' : example === 'slow' ? 'slow' : 'normal';
     let scenario: Scenario = initial;
     const packageNames = ['@kalex/dsh-agents-router', '@kalex/dsh-openai-hub', '@kalex/dsh-proxy-provider', '@kalex/dsh-workspace-manager'];
-    if (params.has('longName')) packageNames.push(`@example/${'connected-'.repeat(10)}plugin`);
+    if (example === 'longName' || params?.has('longName')) packageNames.push(`@example/${'connected-'.repeat(10)}plugin`);
     let saved: LoggerSettingsSnapshot = {
         config: LoggerConfigSchema.parse({ enabled: true, plugins: { '@kalex/dsh-workspace-manager': { enabled: true, level: 'debug' } } }),
         resolvedPath: defaultPath,

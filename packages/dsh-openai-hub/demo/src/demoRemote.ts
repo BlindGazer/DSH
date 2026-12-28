@@ -8,7 +8,9 @@ export const scenes = [
     'periods',
     'expired',
     'retry',
+    'loading',
     'catalog',
+    'usage',
     'uncertain',
     'conflict',
     'writeFailure',
@@ -74,7 +76,23 @@ function account(accountLabel: string, displayName?: string, weeklyOnly = false,
 function sampleAccounts(twoLimits: boolean, scene: DemoScene): AccountSnapshot[] {
     if (scene === 'empty') return [];
     const home = account('openai-home', 'Home', !twoLimits && scene !== 'periods');
-    const work = account('openai-work', 'Work', true, 0);
+    const work = account('openai-work', 'Work', true, scene === 'usage' ? 100 : 0);
+    if (scene === 'loading') return [{ ...home, catalogStatus: 'fallback' }, work];
+    if (scene === 'usage') {
+        return [
+            {
+                ...home,
+                autoRefreshLimits: false,
+                usageStatus: 'error',
+                usageLimits: [],
+                usageCredits: '',
+                usageResetCredits: 2,
+                resetCards: [],
+                resetCardsStatus: 'error'
+            },
+            { ...work, usageLimited: true }
+        ];
+    }
     if (scene !== 'periods') return [home, { ...work, loggedIn: scene !== 'expired' }];
     const hourly = { name: 'Codex', windowSeconds: 3600, usedPercent: 90, resetAt: Date.now() + 30 * 60000 };
     const daily = { name: 'Codex', windowSeconds: 86400, usedPercent: 32, resetAt: Date.now() + 12 * 3600000 };
@@ -181,13 +199,31 @@ export function demoRemote(twoLimits = true, scene: DemoScene = 'accounts') {
             const models = accounts.find(item => item.accountLabel === accountLabel)?.models ?? [];
             if (scene === 'catalog') return update(accountLabel, { catalogStatus: 'error' });
             if (models.some(model => model.id === 'gpt-reserve')) return snapshot();
-            return update(accountLabel, { models: [...models, { id: 'gpt-reserve', name: 'gpt-reserve', enabled: true }] });
+            return update(accountLabel, {
+                catalogStatus: 'ready',
+                models: [...models, { id: 'gpt-reserve', name: 'gpt-reserve', enabled: true }]
+            });
         },
-        refreshUsage({ accountLabel }) {
-            const limits = accounts.find(item => item.accountLabel === accountLabel)?.usageLimits ?? [];
+        async refreshUsage({ accountLabel, automatic }) {
+            const current = accounts.find(item => item.accountLabel === accountLabel);
+            if (scene === 'usage' && current?.usageStatus === 'error') {
+                if (!automatic && !rejected) {
+                    rejected = true;
+                    throw new Error('Synthetic quota failure');
+                }
+                const fresh = account(accountLabel, current.displayName);
+                return update(accountLabel, {
+                    usageStatus: 'ready',
+                    usageUpdatedAt: fresh.usageUpdatedAt,
+                    usageLimits: twoLimits ? fresh.usageLimits : fresh.usageLimits.slice(-1),
+                    usageCredits: fresh.usageCredits,
+                    resetCards: fresh.resetCards,
+                    resetCardsStatus: 'ready'
+                });
+            }
             return update(accountLabel, {
                 usageUpdatedAt: Date.now(),
-                usageLimits: limits.map(limit => ({ ...limit, usedPercent: Math.min(100, limit.usedPercent + 1) }))
+                usageLimits: current?.usageLimits.map(limit => ({ ...limit, usedPercent: Math.min(100, limit.usedPercent + 1) })) ?? []
             });
         },
         async saveModels({ accountLabel, models }) {

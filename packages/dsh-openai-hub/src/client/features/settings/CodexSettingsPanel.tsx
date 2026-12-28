@@ -37,7 +37,7 @@ export function CodexSettingsPanel({ controller, state, text, reauthenticateAcco
             </>
         ) : undefined;
     return (
-        <section className={styles.panel} data-testid={TestId.OpenAIHub.Settings}>
+        <section className={`${styles.panel} ${styles.addPanel}`} data-testid={TestId.OpenAIHub.Settings}>
             {state.status === 'error' && !panel.snapshot ? (
                 <div className={styles.card}>
                     <p>{text('usageError')}</p>

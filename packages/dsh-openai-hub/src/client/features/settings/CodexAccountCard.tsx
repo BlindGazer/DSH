@@ -292,28 +292,30 @@ export function CodexAccountCard({
                                         );
                                     }}>
                                     <div className={`${styles.modelCell} ${styles.modelGripColumn}`}>
-                                        <button
-                                            type="button"
-                                            title={text('moveModel')}
-                                            data-model={model.id}
-                                            className={styles.modelGrip}
-                                            disabled={panel.busy}
-                                            draggable={!panel.busy}
-                                            onDragStart={event => {
-                                                event.dataTransfer.effectAllowed = 'move';
-                                                event.dataTransfer.setData('text/plain', model.id);
-                                            }}
-                                            onKeyDown={event => {
-                                                if (event.key === 'ArrowUp' && index > 0) {
-                                                    event.preventDefault();
-                                                    panel.moveModel(index, index - 1);
-                                                } else if (event.key === 'ArrowDown' && index < panel.draft.length - 1) {
-                                                    event.preventDefault();
-                                                    panel.moveModel(index, index + 1);
-                                                }
-                                            }}>
-                                            <span />
-                                        </button>
+                                        <Tooltip triggerElement="span" content={text('moveModel')}>
+                                            <button
+                                                type="button"
+                                                data-model={model.id}
+                                                aria-label={text('moveModel')}
+                                                className={styles.modelGrip}
+                                                disabled={panel.busy}
+                                                draggable={!panel.busy}
+                                                onDragStart={event => {
+                                                    event.dataTransfer.effectAllowed = 'move';
+                                                    event.dataTransfer.setData('text/plain', model.id);
+                                                }}
+                                                onKeyDown={event => {
+                                                    if (event.key === 'ArrowUp' && index > 0) {
+                                                        event.preventDefault();
+                                                        panel.moveModel(index, index - 1);
+                                                    } else if (event.key === 'ArrowDown' && index < panel.draft.length - 1) {
+                                                        event.preventDefault();
+                                                        panel.moveModel(index, index + 1);
+                                                    }
+                                                }}>
+                                                <span />
+                                            </button>
+                                        </Tooltip>
                                     </div>
                                     <label
                                         htmlFor={`model-name-${model.id}`}

@@ -11,8 +11,15 @@ const en = {
     preview: 'DSH command preview. No apps or sessions are launched.',
     confirm: 'Confirm in this demo only. No DSH data will change.',
     scenario: 'Example',
+    search: 'Search examples',
+    noMatches: 'No matching examples',
     examples: {
         normal: 'Primary repository',
+        loading: 'Slow loading',
+        pageLoad: 'Plugin page: first load failed',
+        generalLoad: 'General settings: first load failed',
+        settingsFailure: 'Settings: first save rejected',
+        restricted: 'No permission to create sessions',
         linked: 'Linked worktree',
         locked: 'Locked worktree',
         long: 'Long paths and branch',
@@ -20,13 +27,19 @@ const en = {
         conflict: 'Previous folder conflict',
         permissionsFailure: 'Permissions: first load failed',
         rejected: 'Permissions: first save rejected',
-        loading: 'Slow loading',
+        revoked: 'Permissions: access lost on save',
         empty: 'No branches or worktrees',
         git: 'Git unavailable',
         retry: 'Retry opening a session',
+        dirty: 'Delete: uncommitted changes',
+        mergeConflict: 'Delete: merge conflict',
+        ownershipConflict: 'Delete: multiple owners',
+        changed: 'Target changed after selection',
         warning: 'Warning after deletion',
-        vscode: 'VS Code unavailable',
-        settingsFailure: 'Settings: first save rejected'
+        vscodeFile: 'VS Code: one workspace file',
+        vscodeFolder: 'VS Code: no workspace files',
+        vscodeSearch: 'VS Code: search failed',
+        vscode: 'VS Code unavailable'
     }
 };
 
@@ -43,8 +56,15 @@ const ru: typeof en = {
     preview: 'Демонстрация команды DSH. Приложения и сессии не запускаются.',
     confirm: 'Подтверждение только в демо. Данные DSH не изменятся.',
     scenario: 'Пример',
+    search: 'Поиск примера',
+    noMatches: 'Примеры не найдены',
     examples: {
         normal: 'Основной репозиторий',
+        loading: 'Медленная загрузка',
+        pageLoad: 'Страница плагина: сбой загрузки',
+        generalLoad: 'Общие настройки: сбой загрузки',
+        settingsFailure: 'Настройки: отказ при первой записи',
+        restricted: 'Нет прав на создание сессий',
         linked: 'Дополнительное дерево',
         locked: 'Заблокированное дерево',
         long: 'Длинные пути и ветка',
@@ -52,13 +72,19 @@ const ru: typeof en = {
         conflict: 'Конфликт прежних папок',
         permissionsFailure: 'Права: ошибка при первой загрузке',
         rejected: 'Права: отказ при первой записи',
-        loading: 'Медленная загрузка',
+        revoked: 'Права: отзыв при сохранении',
         empty: 'Нет веток и деревьев',
         git: 'Git недоступен',
         retry: 'Повтор открытия сессии',
+        dirty: 'Удаление: есть изменения',
+        mergeConflict: 'Удаление: конфликт слияния',
+        ownershipConflict: 'Удаление: несколько владельцев',
+        changed: 'Цель изменилась после выбора',
         warning: 'Предупреждение при удалении',
-        vscode: 'VS Code недоступен',
-        settingsFailure: 'Настройки: отказ при первой записи'
+        vscodeFile: 'VS Code: один файл проекта',
+        vscodeFolder: 'VS Code: нет файлов проекта',
+        vscodeSearch: 'VS Code: ошибка поиска',
+        vscode: 'VS Code недоступен'
     }
 };
 

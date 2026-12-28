@@ -79,7 +79,7 @@ describe('Workspace Manager demo using client registrations', () => {
     it('keeps one permissions editor across language and theme changes, restores focus and persists changes only in memory', async () => {
         const { runtime, page } = await setup();
         expect(runtime.slots.filter(slot => slot.name === 'plugins.bundle.config')).toMatchObject([{ key: '@kalex/dsh-workspace-manager' }]);
-        const menu = screen.getByTitle(labels.menu);
+        const menu = screen.getByRole('button', { expanded: true });
         const first = await screen.findByText(labels.edit);
         fireEvent.keyDown(first, { key: 'ArrowDown' });
         expect(document.activeElement?.textContent).toBe(en.permissions);
@@ -95,6 +95,55 @@ describe('Workspace Manager demo using client registrations', () => {
         expect(await screen.findByRole('switch', { checked: false })).toBeTruthy();
         fireEvent.keyDown(document, { key: 'Escape' });
         expect(document.activeElement).toBe(menu);
+    });
+
+    it('uses the shared tooltip for the workspace menu without a second native title', async () => {
+        await setup();
+        const menu = await screen.findByRole('button', { name: labels.menu, expanded: true });
+        expect(menu.hasAttribute('title')).toBe(false);
+        fireEvent.pointerEnter(menu, { pointerType: 'mouse' });
+        expect(screen.getAllByText(labels.menu)).toHaveLength(2);
+        fireEvent.pointerLeave(menu, { pointerType: 'mouse' });
+        expect(screen.getAllByText(labels.menu)).toHaveLength(1);
+    });
+
+    it.each([
+        [labels.examples.pageLoad, en.featuresLoadFailed, 1],
+        [labels.examples.generalLoad, en.globalLoadFailed, 3]
+    ] as const)('opens %s and allows an explicit retry on the same tab', async (example, message, count) => {
+        await setup();
+        vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        await click(labels.scenario);
+        fireEvent.change(screen.getByPlaceholderText(labels.search), { target: { value: 'load failed' } });
+        await click(example);
+        expect(await screen.findByText(message)).toBeTruthy();
+        await click(en.retry);
+        expect(screen.getAllByRole('switch')).toHaveLength(count);
+        expect(screen.queryByText(message)).toBeNull();
+        await click(labels.scenario);
+        await click(example);
+        expect(await screen.findByText(message)).toBeTruthy();
+    });
+
+    it('distinguishes lost permission to edit folders from restricted session creation', async () => {
+        await setup();
+        vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        await click(labels.scenario);
+        await click(labels.examples.restricted);
+        expect(screen.queryByText(en.worktreeTitle)).toBeNull();
+        expect(screen.queryByText(en.worktreeDelete)).toBeNull();
+        expect(screen.queryByText(en.vscodeTitle)).toBeNull();
+        expect(screen.getByRole('button', { name: labels.session })).toHaveProperty('disabled', true);
+        expect(screen.getByText(en.permissions)).toBeTruthy();
+        await click(labels.scenario);
+        await click(labels.examples.revoked);
+        await click(en.permissions);
+        fireEvent.click(await screen.findByRole('switch', { checked: true }));
+        await click(en.save);
+        expect(screen.queryByRole('dialog')).toBeNull();
+        await act(async () => { fireEvent.click(screen.getByRole('button', { expanded: false })); });
+        expect(screen.queryByText(en.permissions)).toBeNull();
+        expect(await screen.findByText(en.worktreeDelete)).toBeTruthy();
     });
 
     it('scrolls covered menu actions into view in the native deletion order', async () => {
@@ -191,7 +240,7 @@ describe('Workspace Manager demo using client registrations', () => {
         await setup();
         await click(labels.scenario);
         await click(labels.examples.warning);
-        const menu = screen.getByTitle(labels.menu);
+        const menu = screen.getByRole('button', { expanded: true });
         const remove = async (label: string) => {
             await click(en.worktreeDelete);
             await click(en.worktreeCheckout);
@@ -206,6 +255,50 @@ describe('Workspace Manager demo using client registrations', () => {
         expect(screen.getByText(warning, { exact: false }).textContent).toBe(`${warning}\nD:\\Git\\worktrees\\main`);
         await click('More: 1');
         expect(screen.getByText(warning, { exact: false }).textContent).toBe(`${warning}\nD:\\Git\\worktrees\\detached`);
+    });
+
+    it.each([
+        [labels.examples.dirty, en.worktreeDirty],
+        [labels.examples.changed, en.worktreeChanged],
+        [labels.examples.ownershipConflict, en.worktreeOwnershipConflict],
+        [labels.examples.mergeConflict, en.worktreeMergeConflict]
+    ])('keeps the selected tree in the dialog on %s', async (example, reason) => {
+        mountNotifications();
+        await setup();
+        vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        await click(labels.scenario);
+        await click(example);
+        await click(en.worktreeDelete);
+        await click(en.worktreeCheckout);
+        const tree = 'main (D:\\Git\\worktrees\\main)';
+        await click(tree);
+        if (example === labels.examples.mergeConflict) {
+            fireEvent.click(screen.getByLabelText(en.worktreeMergeFirst));
+            await click(en.worktreeMergeInto);
+            await click('feature/free');
+        }
+        await click(en.worktreeDelete);
+        expect(await screen.findByText(reason, { exact: false })).toBeTruthy();
+        expect(screen.getByText(tree)).toBeTruthy();
+        expect(screen.getByRole('button', { name: en.worktreeDelete })).toHaveProperty('disabled', false);
+    });
+
+    it('keeps the branch available for another worktree after a partial deletion', async () => {
+        mountNotifications();
+        await setup();
+        await click(labels.scenario);
+        await click(labels.examples.warning);
+        await click(en.worktreeDelete);
+        await click(en.worktreeCheckout);
+        await click('main (D:\\Git\\worktrees\\main)');
+        fireEvent.click(screen.getByLabelText(en.worktreeDeleteBranch));
+        await click(en.worktreeDelete);
+        expect(await screen.findByText(en.worktreeBranchDeleteFailed, { exact: false })).toBeTruthy();
+        await act(async () => { fireEvent.click(screen.getByRole('button', { expanded: false })); });
+        await click(en.worktreeTitle);
+        fireEvent.click(await screen.findByRole('radio', { name: new RegExp(`^${en.worktreeExisting}`) }));
+        await click(en.worktreeFreeBranch);
+        expect(screen.getByRole('button', { name: 'main' })).toBeTruthy();
     });
 
     it('uses the DSH directory flow and retries a session without preparing a second worktree', async () => {
@@ -228,6 +321,21 @@ describe('Workspace Manager demo using client registrations', () => {
         await click(en.worktreeRetryOpen);
         expect(requests.mock.calls.filter(([url]) => String(url).endsWith('worktree/prepare'))).toHaveLength(1);
         expect(screen.queryByTestId(TestId.Common.ModalCard)).toBeNull();
+    });
+
+    it.each([
+        [labels.examples.vscodeFile, en.vscodeOpened],
+        [labels.examples.vscodeFolder, en.vscodeOpened],
+        [labels.examples.vscodeSearch, en.vscodeDiscoverFailed]
+    ])('handles %s without a file chooser', async (example, message) => {
+        mountNotifications();
+        await setup();
+        vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        await click(labels.scenario);
+        await click(example);
+        await click(en.vscodeTitle);
+        expect(await screen.findByText(message, { exact: false })).toBeTruthy();
+        expect(screen.queryByRole('dialog')).toBeNull();
     });
 
     it('routes VS Code failures to the shared queue and releases the command for a new attempt', async () => {

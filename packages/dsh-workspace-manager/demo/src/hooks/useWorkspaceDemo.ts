@@ -16,6 +16,7 @@ function preview(action: NativeCommand) {
 export function useWorkspaceDemo(runtime: DemoRuntime, locale: DshLocaleCode) {
     const [scenario, setScenario] = useState<Scenario>('normal');
     const [tab, setTab] = useState<Tab>('menu');
+    const [loadKey, setLoadKey] = useState(0);
     const [title, setTitle] = useState('Plugins');
     const [draft, setDraft] = useState(title);
     const [target, setTarget] = useState(() => runtime.api.target(title));
@@ -48,6 +49,12 @@ export function useWorkspaceDemo(runtime: DemoRuntime, locale: DshLocaleCode) {
         setScenario(value);
         setTarget(runtime.syncWorkspace(title));
         setExpanded(true);
+        if (value === 'pageLoad') setTab('page');
+        else if (value === 'generalLoad') setTab('settings');
+        else if (value === 'settingsFailure') setTab(tab === 'menu' ? 'settings' : tab);
+        else if (value !== 'normal' && value !== 'loading') setTab('menu');
+        // Повтор выбора примера должен запускать чтение и на уже открытой вкладке.
+        if (value === 'pageLoad' || value === 'generalLoad' || value === 'loading') setLoadKey(current => current + 1);
     }
 
     function runNative(action: NativeCommand) {
@@ -84,6 +91,7 @@ export function useWorkspaceDemo(runtime: DemoRuntime, locale: DshLocaleCode) {
     return {
         scenario,
         choose,
+        loadKey,
         tab,
         setTab,
         title: target.displayTitle,

@@ -433,7 +433,18 @@ it('supplies feature CSS matching the compiled panel classes through the DSH loa
     const header = required(plugin.querySelector('header'));
     expect(declarations(header)).toContain('grid-template-columns:minmax(0,1fr)auto');
     expect(declarations(header, ' h3')).toContain('white-space:nowrap');
-    expect(header.querySelector('h3[title="pkg"] label code')?.textContent).toBe('pkg');
+    const name = required(header.querySelector('h3 label code'));
+    expect(name.textContent).toBe('pkg');
+    expect(name.closest('[title]')).toBeNull();
+    React.act(() => {
+        name.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }));
+    });
+    const hint = required(panel.closest('[data-theme]')?.querySelector(':scope > span'));
+    expect(hint.textContent).toBe('pkg');
+    React.act(() => {
+        name.dispatchEvent(new MouseEvent('pointerout', { bubbles: true }));
+    });
+    expect(hint.isConnected).toBe(false);
     expect(required(header.querySelector('label')).control).toBe(header.querySelector('button[data-checked]'));
     expect(required(panel.querySelector<HTMLLabelElement>('h2 label')).control).toBe(panel.querySelector('button[data-checked]'));
     expect(header.querySelector('button[role="switch"][aria-label="pkg"][aria-checked]')).toBe(

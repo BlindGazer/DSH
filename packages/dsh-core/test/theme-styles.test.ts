@@ -23,8 +23,8 @@ afterEach(() => {
 describe('@kalex/dsh-core injected theme styles', () => {
     it('matches native DSH surfaces and progress colors without a tooltip arrow', () => {
         const styles = readFileSync(new URL('../src/theme/coreStyles.module.scss', import.meta.url), 'utf8');
-        expect(styles).toContain('var(--dsw-specific-menu)');
-        expect(styles).toContain('var(--dsw-radius-lg)');
+        expect(styles).toContain('var(--dsw-specific-menu, var(--dsh-ui-bg-modal))');
+        expect(styles).toContain('var(--dsw-radius-lg, 12px)');
         expect(styles).toContain('var(--dsw-alias-label-tertiary)');
         expect(styles).toContain('var(--dsw-alias-border-l3)');
         expect(styles).toMatch(/\.dsh-input\s*\{[^}]*box-sizing: border-box/);

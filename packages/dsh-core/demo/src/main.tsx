@@ -180,7 +180,7 @@ export function ComponentGallery() {
                             <h2>Tooltip</h2>
                             <CodeDisclosure
                                 label={labels.code}
-                                code={`<Tooltip triggerElement="span" content="${labels.tooltip}">\n  <Button>${labels.hover}</Button>\n</Tooltip>`}
+                                code={`<Button tooltip="${labels.tooltip}">${labels.hover}</Button>\n<Tooltip content="${labels.longTooltip}"><InfoIcon /></Tooltip>`}
                             />
                             <h2>Popover</h2>
                             <CodeDisclosure
@@ -188,8 +188,9 @@ export function ComponentGallery() {
                                 code={`<Popover triggerElement="span" content="${labels.popover}">\n  <Button>${labels.open}</Button>\n</Popover>`}
                             />
                             <div className="row">
-                                <Tooltip content={labels.tooltip} triggerElement="span">
-                                    <Button variant="secondary">Tooltip</Button>
+                                <Button tooltip={labels.tooltip}>{labels.hover}</Button>
+                                <Tooltip content={labels.longTooltip}>
+                                    <InfoIcon />
                                 </Tooltip>
                                 <Popover content={labels.popover} triggerElement="span">
                                     <Button variant="secondary">Popover</Button>

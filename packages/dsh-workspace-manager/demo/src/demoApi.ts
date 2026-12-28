@@ -1,5 +1,6 @@
 import { Delay } from '@kalex/dsh-core';
 import type { GlobalConfig } from '../../src/client/features/manage-workspaces/services/addirApi.ts';
+import { createSnapshotStore } from '../../src/client/features/manage-workspaces/services/snapshotStore.ts';
 import type { PermissionFolder } from '../../src/shared/models/WorkspacePermissions.ts';
 import type { WorktreeCheckout, WorktreeDeletion, WorktreeInspection, WorktreeSelection } from '../../src/shared/models/Worktree.ts';
 import { previewDestination, validFolder } from '../../src/shared/utils/worktreeDestination.ts';
@@ -25,6 +26,8 @@ function validBasePath(path: string): boolean {
 }
 
 export function createDemoApi() {
+    const canCreate = createSnapshotStore(true);
+    const canEdit = createSnapshotStore(true);
     let scenario: Scenario = 'normal';
     let config = { enableTools: true, enableContextInjection: true, enforceReadOnly: true, vscodeEnabled: true };
     let rejectOnce = false;
@@ -35,6 +38,8 @@ export function createDemoApi() {
 
     function choose(value: Scenario) {
         scenario = value;
+        canCreate.set(value !== 'restricted');
+        canEdit.set(true);
         rejectOnce = true;
         conflicts = value === 'conflict' ? ['D:\\Git\\old', 'D:\\Archive\\plugins'] : [];
         readOnly = true;
@@ -70,6 +75,10 @@ export function createDemoApi() {
             return failure('unavailable');
         }
         if (change.confirmRoot && conflicts.includes(change.confirmRoot)) conflicts = [];
+        if (change.folders && scenario === 'revoked') {
+            canEdit.set(false);
+            return failure('accessDenied');
+        }
         if (change.folders && scenario === 'rejected' && rejectOnce) {
             rejectOnce = false;
             return failure('conflict');
@@ -85,6 +94,7 @@ export function createDemoApi() {
     }
 
     function prepare(selection: WorktreeSelection) {
+        if (scenario === 'changed') return failure('worktreeChanged');
         if (selection.mode === 'open')
             return trees.some(tree => tree.path === selection.path)
                 ? Response.json({ ok: true, path: selection.path })
@@ -104,12 +114,16 @@ export function createDemoApi() {
         const tree = repository().deletableCheckouts?.find(
             item => item.path === change.worktreePath && item.branch === change.expectedBranch
         );
-        if (!tree) return failure('worktreeChanged');
+        if (!tree || scenario === 'changed') return failure('worktreeChanged');
+        if (scenario === 'dirty') return failure('worktreeDirty');
+        if (scenario === 'ownershipConflict') return failure('ownershipConflict');
+        if (scenario === 'mergeConflict' && change.mergeInto) return failure('mergeConflict');
         trees = trees.filter(item => item !== tree);
-        if (change.deleteBranch) branches = branches.filter(name => name !== tree.branch);
+        if (change.deleteBranch && scenario !== 'warning') branches = branches.filter(name => name !== tree.branch);
+        const warning = change.deleteBranch ? 'branchDeleteFailed' : 'workspaceDeleteFailed';
         return Response.json({
             ok: true,
-            result: { worktreeRemoved: true, warnings: scenario === 'warning' ? ['workspaceDeleteFailed'] : [] }
+            result: { worktreeRemoved: true, warnings: scenario === 'warning' ? [warning] : [] }
         });
     }
 
@@ -122,7 +136,9 @@ export function createDemoApi() {
         init?.signal?.throwIfAborted();
         switch (route) {
             case 'manager/config': {
-                if (init?.method === 'POST' && scenario === 'settingsFailure' && rejectOnce) {
+                const reject =
+                    init?.method === 'POST' ? scenario === 'settingsFailure' : scenario === 'pageLoad' || scenario === 'generalLoad';
+                if (reject && rejectOnce) {
                     rejectOnce = false;
                     return failure('rejected');
                 }
@@ -138,13 +154,14 @@ export function createDemoApi() {
                 return prepare(JSON.parse(body).selection);
             case 'worktree/delete':
                 return remove(JSON.parse(body));
-            case 'vscode/discover':
-                return Response.json({
-                    ok: true,
-                    targetToken: 'demo',
-                    workspaceFiles: scenario === 'vscode' ? [] : [`${root}\\plugins.code-workspace`, `${root}\\tests.workspace`]
-                });
+            case 'vscode/discover': {
+                if (scenario === 'vscodeSearch') return failure('unavailable');
+                const files = [`${root}\\plugins.code-workspace`, `${root}\\tests.workspace`];
+                const count = scenario === 'vscode' || scenario === 'vscodeFolder' ? 0 : scenario === 'vscodeFile' ? 1 : 2;
+                return Response.json({ ok: true, targetToken: 'demo', workspaceFiles: files.slice(0, count) });
+            }
             case 'vscode/launch':
+                if (scenario === 'changed') return failure('worktreeChanged');
                 return scenario === 'vscode' ? failure('vscodeUnavailable') : Response.json({ ok: true });
             default:
                 throw new Error('Unexpected demo route');
@@ -158,5 +175,5 @@ export function createDemoApi() {
         }
     }
 
-    return { choose, target, request, openSession };
+    return { choose, target, request, openSession, canCreate, canEdit };
 }

@@ -951,7 +951,7 @@
 }
 .dsh-tooltip-trigger:focus-visible,
 .dsh-popover-trigger:focus-visible {
-    outline: 2px solid var(--dsw-alias-button-info-fill);
+    outline: 2px solid var(--dsw-alias-button-info-fill, var(--dsh-ui-info));
     outline-offset: 2px;
 }
 .dsh-tooltip-content,
@@ -971,11 +971,13 @@
     width: max-content;
     max-width: min(300px, calc(100vw - 24px));
     padding: 8px 12px;
-    border-radius: var(--dsw-radius-sm);
-    background: var(--dsw-alias-tooltip-bg, var(--dsh-ui-text));
-    --dsh-tooltip-surface: var(--dsw-specific-menu);
-    --dsh-tooltip-radius: var(--dsw-radius-lg);
-    color: var(--dsw-alias-tooltip-label, var(--dsh-ui-bg-modal));
+    border-radius: var(--dsw-radius-sm, 8px);
+    corner-shape: superellipse(1.5);
+    background: var(--dsw-alias-tooltip-bg, var(--dsh-ui-tooltip-bg));
+    color: var(--dsw-alias-tooltip-label, var(--dsh-ui-tooltip-label));
+    font-family: var(--dsw-font-family, "Segoe UI", system-ui, sans-serif);
+    font-weight: 400;
+    text-align: start;
     font-size: 13px;
     line-height: 20px;
     cursor: default;

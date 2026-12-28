@@ -35,10 +35,13 @@ export function SettingsDemo({ locale }: { locale: DshLocaleCode }) {
                                 <strong>{labels.settings}</strong>
                             </div>
                             {mode === 'entries' && (
-                                <div>
+                                <div className={styles.row}>
                                     <Button size="small" onClick={() => setHidden(!hidden)}>
                                         {hidden ? labels.showForm : labels.hideForm}
                                     </Button>
+                                    <a className={styles.jump} href="#router-panel">
+                                        {labels.toRouter}
+                                    </a>
                                 </div>
                             )}
                             <section data-slot="plugins.bundle.config" hidden={hidden}>

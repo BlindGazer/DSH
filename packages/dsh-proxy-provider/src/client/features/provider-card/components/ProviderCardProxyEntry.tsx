@@ -79,8 +79,7 @@ export function ProviderCardProxyEntry({ provider, t }: ProviderCardProxyEntryPr
                 {conflict ? (
                     <Tooltip
                         className={proxyClasses('cardConflict')}
-                        content={t('cardConflictDetails', { host: conflict.host, profile: conflict.appliedProfileName })}
-                        triggerElement="span">
+                        content={t('cardConflictDetails', { host: conflict.host, profile: conflict.appliedProfileName })}>
                         <span className={proxyClasses('badge', 'badgeWarn')}>
                             {t('cardConflict', { host: conflict.host, profile: conflict.appliedProfileName })}
                         </span>

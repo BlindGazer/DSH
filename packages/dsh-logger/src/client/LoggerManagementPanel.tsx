@@ -121,10 +121,12 @@ export function LoggerManagementPanel(props: LoggerManagementPanelProps): React.
                     {visible.map(({ name, policy, expanded, limitId, switchId, pluginLimit, overrides }) => (
                         <article className={styles.plugin} key={name}>
                             <header className={styles.pluginHeader}>
-                                <h3 title={name}>
-                                    <label htmlFor={switchId}>
-                                        <code>{name}</code>
-                                    </label>
+                                <h3>
+                                    <Tooltip triggerElement="span" className={styles.nameHint} content={name} side="top">
+                                        <label htmlFor={switchId}>
+                                            <code>{name}</code>
+                                        </label>
+                                    </Tooltip>
                                 </h3>
                                 <div className={styles.pluginControls}>
                                     <SwitchControl

@@ -21,6 +21,10 @@
     container-type: inline-size;
 }
 
+.addPanel {
+    margin-top: 4px;
+}
+
 .panel :is(h3, p),
 .modalBody p,
 .modalFooter p {

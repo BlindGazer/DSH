@@ -52,7 +52,7 @@ export function DemoPage() {
                 <Suspense fallback={<Spinner />}>
                     {mode === 'config' || mode === 'action' || mode === 'entries' ? <Settings locale={locale} /> : null}
                     {withRouter ? (
-                        <div className={styles.slot} data-slot="conversation.view">
+                        <div id="router-panel" className={styles.slot} data-slot="conversation.view">
                             <Router locale={locale} />
                         </div>
                     ) : null}

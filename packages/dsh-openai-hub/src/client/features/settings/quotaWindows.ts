@@ -10,7 +10,7 @@ const periods = new Map<number, OpenAICodexText>([
 ]);
 
 export function quotaWindows(limits: AccountSnapshot['usageLimits'], locale: DshActiveLocale, text: (key: OpenAICodexText) => string) {
-    const percent = new Intl.NumberFormat(locale, { style: 'percent' });
+    const number = new Intl.NumberFormat(locale);
     return limits.map(({ name, windowSeconds, usedPercent, resetAt }, index) => {
         const period = periods.get(windowSeconds);
         const label = period ? (name === 'Codex' ? text(period) : `${name}: ${text(period)}`) : name;
@@ -20,7 +20,7 @@ export function quotaWindows(limits: AccountSnapshot['usageLimits'], locale: Dsh
             key: `${name}-${windowSeconds}-${index}`,
             label,
             remaining,
-            value: percent.format(remaining / 100),
+            value: `${number.format(remaining)}%`,
             resetAt,
             windowSeconds
         };

@@ -165,6 +165,29 @@ function closeControl() {
     return close;
 }
 
+test.each(['config', 'action', 'router'])('%s: slow settings load leaves the entry available and finishes in place', async mode => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+        await openDemo(`mode=${mode}&example=slow-load`);
+        if (mode !== 'config') {
+            const gear = await openSettings(mode);
+            await pressEscape();
+            expect(document.activeElement).toBe(gear);
+            await openSettings(mode);
+        }
+        const editor = container.querySelector(settingsAnchor);
+        expect(editor?.querySelector(`[data-testid="${TestId.Common.Loading}"]`)).toBeTruthy();
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(2000);
+        });
+        expect(settingsControls().card).toBe(editor);
+        expect(container.querySelectorAll(settingsAnchor)).toHaveLength(1);
+        expect(container.querySelector(queued)).toBeNull();
+    } finally {
+        vi.useRealTimers();
+    }
+});
+
 test.each(['router', 'action'])('%s: close settings during loading and after a failed request', async mode => {
     await openDemo(`mode=${mode}`);
     const { globalSettingsApi } = await import('../src/client/features/global-settings/globalSettingsApi.ts');
@@ -331,6 +354,9 @@ async function renderEntries(locale: 'en' | 'ru', page: boolean, router = true) 
 
 test('the combined entries demo hands the same draft to either gear and back without a reload', async () => {
     await openDemo('mode=entries');
+    const link = container.querySelector<HTMLAnchorElement>('a[href="#router-panel"]');
+    expect(link?.textContent).toBe('К панели Router');
+    expect(container.querySelector(`${link?.hash} .${routerStyles.settingsAction}`)).toBeTruthy();
     const { globalSettingsApi } = await import('../src/client/features/global-settings/globalSettingsApi.ts');
     const load = vi.spyOn(globalSettingsApi, 'load');
     try {

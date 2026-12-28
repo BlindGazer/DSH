@@ -59,6 +59,51 @@ afterEach(() => {
 });
 
 describe('Logger demo (real page with in-memory data)', () => {
+    it('reopens the long-name example in place without losing the selected language, width or theme', async () => {
+        act(() => button('360 px').click());
+        act(() => button('Светлая тема').click());
+        act(() => button('EN').click());
+        input('form input[type="number"]', '25');
+        act(() => element('summary').click());
+        await act(async () => button('Long plugin name').click());
+        expect(element('main').dataset.width).toBe('360');
+        expect(element('main').dataset.theme).toBe('light');
+        expect(document.querySelectorAll('form')).toHaveLength(1);
+        expect(button('Save').disabled).toBe(true);
+        input('form input[id^="search-"]', 'connected-');
+        expect(document.querySelectorAll('form article')).toHaveLength(1);
+        const name = element('article h3 code').textContent;
+        expect(name).toMatch(/^@example\/.{100,}/);
+        act(() => button(`Configure ${name}`).click());
+        expect(document.querySelectorAll('article details')).toHaveLength(2);
+        await act(async () => button('Default data').click());
+        expect(document.querySelectorAll('form article')).toHaveLength(4);
+        expect(element('form').textContent).not.toContain(name);
+    });
+
+    it('offers retry after failed initial loading and ignores a previous slow opening', async () => {
+        vi.useFakeTimers();
+        vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        act(() => element('summary').click());
+        act(() => button('Медленная загрузка').click());
+        expect(document.body.textContent).toContain(loggerDictionaries.ru.loading);
+        expect(button('Перезагрузить').disabled).toBe(true);
+        await act(async () => button('Ошибка при открытии').click());
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(2000);
+        });
+        expect(document.querySelector('form')).toBeNull();
+        expect(element('aside p').textContent).toBe(loggerDictionaries.ru.errorRead);
+        const scenario = element('#logger-scenario');
+        press(scenario, 'ArrowDown');
+        press(scenario, 'ArrowUp');
+        press(scenario, 'Enter');
+        expect(scenario.textContent).toContain('Обычный');
+        await act(async () => button('Перезагрузить').click());
+        expect(document.querySelectorAll('form')).toHaveLength(1);
+        expect(button('Сохранить').disabled).toBe(true);
+    });
+
     it('returns focus to Reload when a fast save disables the active submit button', async () => {
         act(() => element('form [role="switch"]').click());
         const save = button('Сохранить');

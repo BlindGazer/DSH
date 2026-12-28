@@ -33,8 +33,8 @@ export function WorkspaceDemo({ locale, theme, runtime }: WorkspaceDemoProps) {
             </Modal>
         )
     };
-    const render = (name: string) =>
-        runtime.slots.filter(slot => slot.name === name).map(({ id, Component }) => <Component key={id} {...slotProps} />);
+    const render = (name: string, revision = 0) =>
+        runtime.slots.filter(slot => slot.name === name).map(({ id, Component }) => <Component key={`${id}:${revision}`} {...slotProps} />);
     const editing = demo.command === 'edit';
     return (
         <div className={styles.demo}>
@@ -55,15 +55,16 @@ export function WorkspaceDemo({ locale, theme, runtime }: WorkspaceDemoProps) {
                     fullWidth
                     value={demo.scenario}
                     onChange={demo.choose}
+                    search={{ placeholder: labels.search, emptyText: labels.noMatches }}
                     options={(Object.keys(labels.examples) as Scenario[]).map(value => ({ value, label: labels.examples[value] }))}
                 />
             </div>
             {demo.tab === 'page' ? (
                 <PluginPage title="Workspace Manager" locale={locale}>
-                    {render('plugins.bundle.config')}
+                    {render('plugins.bundle.config', demo.loadKey)}
                 </PluginPage>
             ) : demo.tab === 'settings' ? (
-                render('settings.section')
+                render('settings.section', demo.loadKey)
             ) : (
                 <WorkspaceMenu demo={demo} locale={locale} />
             )}

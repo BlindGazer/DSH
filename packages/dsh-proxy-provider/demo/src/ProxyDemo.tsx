@@ -1,4 +1,4 @@
-import { Button, type DshLocaleCode, type DshThemeMode, type DshTranslate, publishNotification, ThemedSelect } from '@kalex/dsh-core';
+import { Button, type DshLocaleCode, type DshThemeMode, type DshTranslate, ThemedSelect } from '@kalex/dsh-core';
 import { PluginPage } from '../../../dsh-core/demo/shared/PluginPage.tsx';
 import { useProxyStore } from '../../src/client/app/proxyStore.ts';
 import { ProviderCardProxyEntry } from '../../src/client/features/provider-card/components/ProviderCardProxyEntry.tsx';
@@ -7,9 +7,9 @@ import { ProxySettingsPage } from '../../src/client/features/settings-modal/comp
 import { openModelSettings } from '../../src/client/features/settings-modal/hooks/useSettingsActions.ts';
 import { proxyDictionaries } from '../../src/shared/constants/localizations/ProxyLocalization.ts';
 import { demoLabels } from './constants/localizations/demo.ts';
-import { type createDemoBackend, demoFiles, plainDemoFiles, scenarios } from './demoBackend.ts';
+import { type createDemoBackend, failures, scenarios } from './demoBackend.ts';
 import styles from './ProxyDemo.module.scss';
-import { available } from './providers.ts';
+import { available, providers } from './providers.ts';
 import { useDemoScenario } from './useDemoScenario.ts';
 
 interface ProxyDemoProps {
@@ -20,9 +20,8 @@ interface ProxyDemoProps {
 
 export function ProxyDemo({ locale, theme, backend }: ProxyDemoProps) {
     const snap = useProxyStore();
-    const { scenario, select, models, showPage } = useDemoScenario(backend, snap.modalOpen);
+    const { scenario, select, models, showPage, showCards, files, failure, toggleFailure } = useDemoScenario(backend, snap.modalOpen);
     const labels = demoLabels[locale];
-    const files = scenario === 'slow' ? plainDemoFiles : demoFiles;
     const dictionary: Readonly<Record<string, string>> = proxyDictionaries[locale];
     const t: DshTranslate = (key, params) =>
         (dictionary[key] ?? key).replace(/\{(\w+)\}/g, (part, k: string) => String(params?.[k] ?? part));
@@ -30,6 +29,7 @@ export function ProxyDemo({ locale, theme, backend }: ProxyDemoProps) {
         <div className={styles.demo} data-scheme={theme}>
             <div className={styles.tools}>
                 <Button onClick={models ? showPage : openModelSettings}>{models ? labels.page : labels.models}</Button>
+                {!models && <Button onClick={showCards}>{labels.cards}</Button>}
                 <ThemedSelect
                     value={scenario}
                     options={scenarios.map(value => ({
@@ -43,6 +43,7 @@ export function ProxyDemo({ locale, theme, backend }: ProxyDemoProps) {
                 </Button>
                 <details className={styles.controls}>
                     <summary>{labels.state}</summary>
+                    <p>{labels.navigation}</p>
                     <p>{labels.keyboard}</p>
                     <div className={styles.tools}>
                         <Button size="small" onClick={() => backend.refreshCatalog('empty')}>
@@ -54,20 +55,15 @@ export function ProxyDemo({ locale, theme, backend }: ProxyDemoProps) {
                         <Button size="small" onClick={() => backend.refreshCatalog('ready')}>
                             {labels.restore}
                         </Button>
-                        {(['failSave', 'failTest'] as const).map(key => (
+                    </div>
+                    <p>{labels.failure}</p>
+                    <div className={styles.tools}>
+                        {failures.map(key => (
                             <Button
                                 key={key}
                                 size="small"
-                                onClick={() => {
-                                    if (key === 'failSave') backend.failNextSave();
-                                    else backend.failNextTest();
-                                    publishNotification({
-                                        source: 'Proxy Provider',
-                                        severity: 'info',
-                                        title: lang => demoLabels[lang].state,
-                                        message: lang => demoLabels[lang][key === 'failSave' ? 'armedSave' : 'armedTest']
-                                    });
-                                }}>
+                                variant={failure === key ? 'primary' : 'secondary'}
+                                onClick={() => toggleFailure(key)}>
                                 {labels[key]}
                             </Button>
                         ))}
@@ -78,7 +74,7 @@ export function ProxyDemo({ locale, theme, backend }: ProxyDemoProps) {
             {models ? (
                 <div className={styles.models}>
                     <h2>{labels.models}</h2>
-                    {snap.providers
+                    {providers
                         .filter(p => available.has(p.id))
                         .map(provider => (
                             <div key={provider.id}>

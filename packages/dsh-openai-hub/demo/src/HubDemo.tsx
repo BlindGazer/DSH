@@ -1,4 +1,4 @@
-import { Button, NotificationHost } from '@kalex/dsh-core';
+import { Button, NotificationHost, ThemedSelect } from '@kalex/dsh-core';
 import { CodexModelsFooterEntry } from '../../src/client/features/settings/CodexModelsFooterEntry.tsx';
 import { CodexQuotaDock } from '../../src/client/features/settings/CodexQuotaDock.tsx';
 import styles from './demo.module.scss';
@@ -48,14 +48,26 @@ export function HubDemo() {
                         </Button>
                     ))}
                     <Button onClick={demo.toggleChat}>{demo.chat ? demo.labels.models : demo.labels.chat}</Button>
+                    <Button onClick={demo.showNotification}>{demo.labels.notification}</Button>
+                    {demo.showCatalogAction && (
+                        <Button onClick={() => void demo.refreshInBackground()}>
+                            {demo.scene === 'loading' ? demo.labels.finish : demo.labels.background}
+                        </Button>
+                    )}
+                    {demo.catalogStatus && <output>{demo.catalogStatus}</output>}
                 </div>
+                <p>{demo.chat ? demo.labels.chatGuide : demo.labels.guide[demo.scene]}</p>
                 {demo.results.length > 0 && <output>{demo.results.join(' / ')}</output>}
             </header>
             <div className={styles.stage}>
                 <div className={styles.frame} data-width={demo.width}>
                     {demo.chat ? (
                         <div className={styles.chat}>
-                            <span>{demo.modelName}</span>
+                            {demo.route ? (
+                                <ThemedSelect value={demo.route} options={demo.options} onChange={demo.setSelected} />
+                            ) : (
+                                <span>{demo.labels.noModel}</span>
+                            )}
                             <CodexQuotaDock
                                 directories={demo.directories}
                                 sessionId="demo"

@@ -1,7 +1,6 @@
 .page {
     /* В автономном окне нет переменных оболочки DSH. Используем соответствия из макета. */
     --dsw-font-family: "Segoe UI", system-ui, sans-serif;
-    --dsw-radius-sm: 6px;
     --dsw-radius-lg: 12px;
     --dsw-alias-label-primary: var(--dsh-ui-text);
     --dsw-alias-label-secondary: color-mix(in srgb, var(--dsh-ui-text) 72%, var(--dsh-ui-muted));
@@ -12,8 +11,6 @@
     --dsw-alias-button-info-fill: var(--dsh-ui-info);
     --dsw-alias-brand-primary: var(--dsh-ui-accent);
     --dsw-alias-state-error-primary: var(--dsh-ui-danger);
-    --dsw-alias-tooltip-bg: var(--dsh-ui-text);
-    --dsw-alias-tooltip-label: var(--dsh-ui-bg-modal);
     position: fixed;
     inset: 0;
     display: grid;

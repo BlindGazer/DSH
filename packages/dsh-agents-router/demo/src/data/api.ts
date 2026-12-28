@@ -94,7 +94,8 @@ export async function request<T = Record<string, string | number | boolean>>(rou
             signal?.addEventListener('abort', () => reject(new DOMException('Cancelled', 'AbortError')), { once: true });
         });
     }
-    if (route === '/global-settings' && options.method === 'POST' && example === 'saving') {
+    const delayed = options.method === 'POST' ? example === 'saving' : example === 'slow-load';
+    if (route === '/global-settings' && delayed) {
         await new Promise<void>(resolve => setTimeout(resolve, 2000));
         signal?.throwIfAborted();
     }

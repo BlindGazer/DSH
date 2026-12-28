@@ -418,7 +418,7 @@ describe('OpenAI Hub account settings', () => {
         const charts = [...footer.querySelectorAll(`.${footerStyles.quotaIndicator} > svg`)];
 
         expect(charts).toHaveLength(2);
-        for (const [index, label] of ['Лимит на 5 часов: 92 %', 'Недельный лимит: 93 %'].entries()) {
+        for (const [index, label] of ['Лимит на 5 часов: 92%', 'Недельный лимит: 93%'].entries()) {
             const chart = charts[index];
             if (!chart) throw new Error('Quota chart missing');
             expect(chart.matches('[title]')).toBe(false);
@@ -727,7 +727,7 @@ describe('OpenAI Hub account settings', () => {
         const t = translateOpenAICodex.bind(undefined, locale);
         render(<CodexModelsFooterEntry controller={controller} locale={locale} text={t} />);
         const row = await screen.findByTestId('openai-hub-models-footer-partial');
-        const value = new Intl.NumberFormat(locale, { style: 'percent' }).format(0.1).replace(/\s/g, ' ');
+        const value = '10%';
         expect(row.querySelectorAll(`.${footerStyles.quotaIndicator} > svg`)).toHaveLength(1);
         expect(within(row).getByText(value)).toBeTruthy();
         expect(within(row).queryByText(t('quotaNoData'))).toBeNull();
@@ -1157,15 +1157,22 @@ describe('OpenAI Hub account settings', () => {
         act(() => gear.focus());
         fireEvent.click(gear);
         fireEvent.click(screen.getByText(text('editModels')));
-        const grip = screen.getAllByTitle(text('moveModel'))[0];
+        const list = screen.getByRole('list');
+        const grips = () => Array.from(list.querySelectorAll<HTMLButtonElement>('button[data-model]'));
+        const grip = grips()[0];
         const target = screen.getAllByRole('listitem')[2];
         if (!grip || !target) throw new Error('Missing model rows');
+        expect(grip.hasAttribute('title')).toBe(false);
+        fireEvent.pointerEnter(grip);
+        expect(screen.getByText(text('moveModel'))).toBeTruthy();
+        fireEvent.pointerLeave(grip);
+        expect(screen.queryByText(text('moveModel'))).toBeNull();
         const data = new Map<string, string>();
         const dataTransfer = { setData: (key: string, value: string) => data.set(key, value), getData: (key: string) => data.get(key) };
         fireEvent.dragStart(grip, { dataTransfer });
         fireEvent.dragOver(target, { dataTransfer });
         fireEvent.drop(target, { dataTransfer });
-        const order = () => screen.getAllByTitle(text('moveModel')).map(button => button.dataset.model);
+        const order = () => grips().map(button => button.dataset.model);
         expect(order()).toEqual(['two', 'three', 'one']);
         expect(document.activeElement).toBe(grip);
         fireEvent.keyDown(grip, { key: 'ArrowUp' });

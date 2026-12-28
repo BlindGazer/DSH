@@ -10,7 +10,7 @@ interface NotificationDemoProps {
 }
 
 export function NotificationDemo({ theme, locale, onChangeLanguage }: NotificationDemoProps) {
-    const { open, setOpen, mode, setMode, options, publishSelected, clients, switchOwner } = useNotificationDemo(locale);
+    const { open, setOpen, mode, setMode, options, publishSelected, publishAll, clients, switchOwner } = useNotificationDemo(locale);
     const copy = demoCopy[locale];
     const labels = CoreLocalization[locale];
 
@@ -26,6 +26,7 @@ export function NotificationDemo({ theme, locale, onChangeLanguage }: Notificati
                 ))}
             </div>
             <div className="row">
+                <Button onClick={publishAll}>{copy.all}</Button>
                 <Button onClick={switchOwner}>
                     {copy.owner} ({clients[0]?.name})
                 </Button>

@@ -48,7 +48,10 @@ export function placeTooltip(input: TooltipPlacementInput): TooltipPlacement {
         }
     };
     const horizontal = input.side === 'right' || input.side === 'left';
-    const candidates = [input.side, opposite[input.side], ...(horizontal ? ['bottom', 'top'] : ['right', 'left'])] as TooltipSide[];
+    // У края окна сначала выходим из ряда кнопок, а не накрываем соседнее действие.
+    const candidates: TooltipSide[] = horizontal
+        ? [input.side, 'bottom', 'top', opposite[input.side]]
+        : [input.side, opposite[input.side], 'right', 'left'];
     for (const side of candidates) {
         const position = positions[side];
         if (

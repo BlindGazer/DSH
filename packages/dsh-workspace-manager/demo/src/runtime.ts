@@ -24,7 +24,6 @@ export function startDemo() {
     };
     const menus = new Set<Contribution>();
     const slots = new Set<Slot>();
-    const access = createSnapshotStore(true);
     const language = createSnapshotStore<DshLocaleSnapshot>({ active: 'ru', revision: 0 });
     const dictionaries = new Map<string, Readonly<Record<string, string>>>();
     const t = (key: string) => dictionaries.get(language.getSnapshot().active)?.[key] ?? key;
@@ -63,7 +62,10 @@ export function startDemo() {
                 return () => menus.delete(contribution);
             }
         },
-        remoteAccess: { source: () => access, whenAccess: (_action, setup) => setup() },
+        remoteAccess: {
+            source: (_resource, _id, action) => (action === 'session/create' ? api.canCreate : api.canEdit),
+            whenAccess: (_action, setup) => setup()
+        },
         workspaces: { list, create: async ({ path }) => ({ ...item, workspaceId: 'checkout', path }) },
         sessions: { create: async () => 'session' },
         uiWorkspace: { openSession: api.openSession }

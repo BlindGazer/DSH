@@ -268,6 +268,32 @@ it('reads and saves models through the mounted Hub service with one subscription
     }
 });
 
+it('keeps the add-account spacing when the quota tooltip joins the footer', async () => {
+    const { apply, css, view, releaseEffects } = loadBundle();
+    const dispose = await apply();
+    const sheet = document.createElement('style');
+    sheet.textContent = css;
+    document.head.append(sheet);
+    try {
+        render(view());
+        const row = await screen.findByTestId('openai-hub-models-footer-work');
+        const panel = document.querySelector('[data-add-account]')?.parentElement;
+        const limit = within(row).getByText('90%');
+        if (!panel) throw new Error('Missing add-account panel');
+        expect(getComputedStyle(panel).marginTop).toBe('4px');
+        fireEvent.pointerEnter(limit);
+        expect(panel.nextElementSibling?.textContent).toContain('5-hour limit: 90%');
+        expect(getComputedStyle(panel).marginTop).toBe('4px');
+        fireEvent.pointerLeave(limit);
+        expect(getComputedStyle(panel).marginTop).toBe('4px');
+    } finally {
+        sheet.remove();
+        cleanup();
+        releaseEffects();
+        await dispose();
+    }
+});
+
 it('relocalizes the built, open OpenAI Hub footer, quota and settings without fetching again', async () => {
     const { apply, wire, css, view, setLocale, resetAt, expiresAt, dictionaries, releaseEffects } = loadBundle();
     const dispose = await apply();
@@ -348,7 +374,7 @@ it('relocalizes the built, open OpenAI Hub footer, quota and settings without fe
         expect(settings.textContent).toContain(new Date(expiresAt).toLocaleString('ru'));
         expect(settings.textContent).toContain(new Intl.NumberFormat('ru').format(1234.5));
         expect(resetTooltip.textContent).toBe(new Date(resetAt).toLocaleString('ru'));
-        expect(within(quotaRoot).getByRole('button').textContent).toContain(new Intl.NumberFormat('ru', { style: 'percent' }).format(0.9));
+        expect(within(quotaRoot).getByRole('button').textContent).toContain('90%');
         expect(calls()).toStrictEqual(before);
 
         setLocale('en');

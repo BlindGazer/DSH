@@ -528,6 +528,17 @@ describe('Core notification demo', () => {
         act(() => element(dismiss).click());
     });
 
+    it('publishes all five plugin samples to the same queue', () => {
+        act(() => root.render(<NotificationDemo locale="ru" theme="dark" onChangeLanguage={vi.fn()} />));
+        act(() => button('Пять плагинов').click());
+        expect(element(more).textContent).toBe('Ещё: 4');
+        for (const source of ['Logger', 'Proxy Provider', 'Agents Router', 'Workspace Manager', 'OpenAI Hub']) {
+            expect(element(queued).textContent).toContain(source);
+            act(() => element(dismiss).click());
+        }
+        expect(container.querySelector(queued)).toBeNull();
+    });
+
     it('cycles through all four real cards after a host handoff and publishes from the vertical group', () => {
         const changeLanguage = vi.fn();
         act(() =>
@@ -537,17 +548,15 @@ describe('Core notification demo', () => {
                 </StrictMode>
             )
         );
-        const actions = container.querySelectorAll<HTMLButtonElement>('section > .row > button');
-        expect(actions).toHaveLength(6);
-        for (const index of [0, 1, 2, 3]) act(() => actions.item(index).click());
+        for (const label of ['Предупреждение', 'Ошибка', 'Готово', 'Информация']) act(() => button(label).click());
         expect(element(`[data-client="A"] ${queued}`).dataset.severity).toBe('warning');
         expect(element(more).textContent).toBe('Ещё: 3');
-        act(() => actions.item(4).click());
+        act(() => button('Сменить владельца (A)').click());
         for (const severity of ['warning', 'error', 'success', 'info']) {
             expect(element(`[data-client="B"] ${queued}`).dataset.severity).toBe(severity);
             act(() => element(dismiss).click());
         }
-        const opener = actions.item(5);
+        const opener = button('Открыть диалог');
         opener.focus();
         act(() => opener.click());
         expect(document.activeElement).toBe(element(card));

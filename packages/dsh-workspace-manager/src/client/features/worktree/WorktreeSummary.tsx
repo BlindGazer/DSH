@@ -1,3 +1,4 @@
+import { Tooltip } from '@kalex/dsh-core';
 import type { Translate } from '../../../shared/constants/localizations/WorkspaceManagerLocalization.ts';
 import { WorkspaceFolderIcon } from '../WorkspaceFolderIcon.tsx';
 import styles from './WorktreeModal.module.scss';
@@ -18,7 +19,7 @@ export function WorktreeSummary({ title, path, branch, t }: WorktreeSummaryProps
                 <p>{path}</p>
             </div>
             {branch !== undefined ? (
-                <span className={styles.branch} title={t('worktreeCurrentBranch')}>
+                <Tooltip className={styles.branch ?? ''} content={t('worktreeCurrentBranch')}>
                     <svg
                         width="13"
                         height="13"
@@ -34,7 +35,7 @@ export function WorktreeSummary({ title, path, branch, t }: WorktreeSummaryProps
                         <path d="M4.5 4.7v6.6m7-6.6c0 4.2-7 1.7-7 6.6" />
                     </svg>
                     <span>{branch ?? t('worktreeDetached')}</span>
-                </span>
+                </Tooltip>
             ) : null}
         </div>
     );

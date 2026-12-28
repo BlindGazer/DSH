@@ -54,6 +54,7 @@ export function ProfilesSection({ t, active, actions, onEdit, blocked }: Profile
                                 </Button>
                                 <IconButton
                                     tooltip={t('Delete')}
+                                    tooltipSide="right"
                                     disabled={busy}
                                     variant="danger"
                                     onClick={() => actions.requestDeleteProfile(profile)}>

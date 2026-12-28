@@ -9,6 +9,7 @@ declare const styles: {
     readonly grid: string;
     readonly field: string;
     readonly pluginHeader: string;
+    readonly nameHint: string;
     readonly pluginControls: string;
     readonly dialogBody: string;
     readonly dialogEdge: string;

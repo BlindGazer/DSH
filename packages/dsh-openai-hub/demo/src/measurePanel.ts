@@ -1,7 +1,7 @@
 import styles from '../../src/client/features/settings/codexFooterStyles.module.scss';
 
 // В демо один экземпляр Hub. Измеряем геометрию браузера, а не значения из таблицы стилей.
-export function measurePanel() {
+export function measurePanel(noData: string) {
     const footer = document.querySelector(`.${styles.footer}`);
     if (!footer) return [];
     const width = footer.getBoundingClientRect().width;
@@ -10,7 +10,8 @@ export function measurePanel() {
         const bar = bounds(styles.modelsEnabledSegments);
         const group = bounds(styles.modelsUsageGroup);
         const metrics = bounds(styles.quotaCharts);
-        const limits = bounds(styles.modelsUsageIndicators);
+        const indicators = row.querySelector(`.${styles.modelsUsageIndicators}`);
+        const limits = indicators?.getBoundingClientRect();
         const actions = bounds(styles.modelsUsageActions);
         const identity = bounds(styles.accountName);
         const rings = row.querySelectorAll(`.${styles.quotaIndicator} > svg`);
@@ -33,10 +34,11 @@ export function measurePanel() {
             edge &&
             size &&
             Math.abs(actions.right - row.getBoundingClientRect().right) < 1 &&
-            circles.length > 0 &&
+            (circles.length > 0 || indicators?.textContent === noData) &&
             circles.every(box => box.width === 20 && box.height === 20) &&
             row.scrollWidth <= row.clientWidth;
         const name = row.querySelector('strong')?.textContent;
-        return `${width.toFixed(2)} px | ${name}: ${Math.round(bar.width)} x ${bar.height} px | ${circles.map(box => `${box.width} x ${box.height} px`).join(', ')} | ${ok ? 'OK' : 'FAIL'}`;
+        const ringsSize = circles.map(box => `${box.width} x ${box.height} px`).join(', ') || noData;
+        return `${width.toFixed(2)} px | ${name}: ${Math.round(bar.width)} x ${bar.height} px | ${ringsSize} | ${ok ? 'OK' : 'FAIL'}`;
     });
 }

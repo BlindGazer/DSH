@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { TestId } from '@kalex/dsh-core';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { DeleteWorktreeModal } from '../src/client/features/worktree/DeleteWorktreeModal.tsx';
 import { WorktreeModal, type WorktreeModalProps } from '../src/client/features/worktree/WorktreeModal.tsx';
@@ -208,9 +208,10 @@ it('only offers free local branches in existing branch mode', async () => {
     const props = renderDialog();
     fireEvent.click(await screen.findByRole('radio', { name: new RegExp(`^${ru.worktreeExisting}`) }));
     fireEvent.click(button(ru.worktreeFreeBranch));
-    expect(screen.queryByRole('button', { name: 'busy' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'main' })).toBeNull();
-    fireEvent.click(button('feature'));
+    const branches = within(screen.getByTestId(TestId.Common.SelectMenu));
+    expect(branches.queryByRole('button', { name: 'busy' })).toBeNull();
+    expect(branches.queryByRole('button', { name: 'main' })).toBeNull();
+    fireEvent.click(branches.getByRole('button', { name: 'feature' }));
     type(ru.worktreeFolderName, 'free-feature');
     fireEvent.click(button(ru.worktreeCreate));
 

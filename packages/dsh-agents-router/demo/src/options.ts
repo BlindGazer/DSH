@@ -1,10 +1,10 @@
 export const modes = [
     { value: 'router', ru: 'Маршрутизатор', en: 'Router' },
-    { value: 'core', ru: 'Эталон Core', en: 'Core reference' },
-    { value: 'combined', ru: 'Core + Router', en: 'Core + Router' },
     { value: 'config', ru: 'Настройки плагина', en: 'Configuration' },
     { value: 'action', ru: 'Действия плагина', en: 'Plugin actions' },
-    { value: 'entries', ru: 'Три входа', en: 'Three entries' }
+    { value: 'entries', ru: 'Настройки: 3 входа', en: 'Settings: 3 entries' },
+    { value: 'core', ru: 'Эталон Core', en: 'Core reference' },
+    { value: 'combined', ru: 'Core + Router', en: 'Core + Router' }
 ] as const;
 export const examples = [
     { value: 'filled', ru: 'Заполнено', en: 'Sample data' },
@@ -13,6 +13,7 @@ export const examples = [
     { value: 'loading', ru: 'Загрузка', en: 'Loading' },
     { value: 'error', ru: 'Ошибка', en: 'Error' },
     { value: 'logging', ru: 'Логи включены', en: 'Logging enabled' },
+    { value: 'slow-load', ru: 'Загрузка настроек: 2 с', en: 'Settings load: 2 sec' },
     { value: 'load-error', ru: 'Ошибка загрузки настроек', en: 'Settings load error' },
     { value: 'save-error', ru: 'Ошибка сохранения', en: 'Save failure' },
     { value: 'incomplete', ru: 'Неполный ответ', en: 'Incomplete response' },
@@ -26,6 +27,7 @@ export const example = examples.find(item => item.value === params.get('example'
 // Новый документ сбрасывает данные и убирает таблицы стилей, добавленные Vite.
 export function navigate(key: 'mode' | 'example', value: string) {
     const url = new URL(location.href);
+    url.hash = '';
     url.searchParams.set(key, value);
     location.assign(url);
 }
