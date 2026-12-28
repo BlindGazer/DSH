@@ -90,6 +90,40 @@ afterEach(() => {
 });
 
 describe('NotificationHost (document queue)', () => {
+    it('keeps the focused page control clear of the single floating notice without moving its own actions', () => {
+        vi.stubGlobal('innerHeight', 640);
+        renderHosts(NotificationHost, 'en', 'light', true, <input id="field" />);
+        const field = element('#field');
+        const bounds = vi.spyOn(field, 'getBoundingClientRect').mockReturnValue(new DOMRect(40, 535, 160, 32));
+        const measure = HTMLElement.prototype.getBoundingClientRect;
+        vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+            if (this.matches(queued)) return new DOMRect(12, this.hasAttribute('data-top') ? 12 : 493, 396, 135);
+            return measure.call(this);
+        });
+        field.focus();
+        act(() => publishNotification(notice));
+        const floating = element(queued);
+        expect(floating.hasAttribute('data-top')).toBe(true);
+        expect(document.activeElement).toBe(field);
+        act(() => element(copy).focus());
+        window.dispatchEvent(new Event('resize'));
+        expect(floating.hasAttribute('data-top')).toBe(true);
+        bounds.mockReturnValue(new DOMRect(40, 40, 160, 32));
+        act(() => field.focus());
+        expect(floating.hasAttribute('data-top')).toBe(false);
+        bounds.mockReturnValue(new DOMRect(40, 458, 160, 32));
+        container.dispatchEvent(new Event('scroll'));
+        expect(floating.hasAttribute('data-top')).toBe(true);
+        bounds.mockReturnValue(new DOMRect(500, 535, 160, 32));
+        window.dispatchEvent(new Event('resize'));
+        expect(floating.hasAttribute('data-top')).toBe(false);
+        act(() => element(dismiss).click());
+        bounds.mockClear();
+        window.dispatchEvent(new Event('resize'));
+        container.dispatchEvent(new Event('scroll'));
+        expect(bounds).not.toHaveBeenCalled();
+    });
+
     it('does not propagate translation errors or put them in the queue', () => {
         const fail = vi.fn(() => {
             throw new Error('Internal detail');

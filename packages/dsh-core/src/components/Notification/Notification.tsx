@@ -6,6 +6,7 @@ import { Button } from '../Button/Button.tsx';
 import { IconButton } from '../Button/IconButton.tsx';
 import CloseIcon from '../icons/CloseIcon.tsx';
 import { NotificationIcon } from './NotificationIcon.tsx';
+import { positionNotification } from './positionNotification.ts';
 import { useNotificationCopy } from './useNotificationCopy.ts';
 
 export interface NotificationProps {
@@ -35,6 +36,7 @@ export function Notification({ inline, severity, title, message, onClose, copyLa
     const { copy, textRef, status } = useNotificationCopy(text, copyKey);
     const notice = (
         <aside
+            ref={queue && !inline ? positionNotification : undefined}
             className={`${coreStyleScopeClass} ${styles['dsh-notification']}`}
             data-severity={severity}
             data-queued={queue ? true : undefined}

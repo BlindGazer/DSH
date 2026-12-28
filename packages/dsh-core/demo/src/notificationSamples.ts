@@ -42,7 +42,8 @@ export const demoCopy = {
         dark: 'Темная тема',
         light: 'Светлая тема',
         heading: 'Общая очередь уведомлений',
-        description: 'Добавьте несколько сообщений и смените владельца очереди. Оба клиента используют одну карточку.',
+        description:
+            'Добавьте несколько сообщений и смените владельца очереди. Нажимайте Tab: общая карточка не должна закрывать активную кнопку.',
         owner: 'Сменить владельца',
         dialog: 'Открыть диалог',
         title: 'Уведомление в диалоге',
@@ -58,7 +59,8 @@ export const demoCopy = {
         dark: 'Dark theme',
         light: 'Light theme',
         heading: 'Shared notification queue',
-        description: 'Add several messages and switch the queue owner. Both clients share one card.',
+        description:
+            'Add several messages and switch the queue owner. Press Tab to check that the shared card keeps the focused button visible.',
         owner: 'Switch owner',
         dialog: 'Open dialog',
         title: 'Notification in a dialog',

@@ -85,7 +85,7 @@
     box-sizing: border-box;
     inset: auto min(20px, 3vw) min(20px, 3vw) auto;
     width: min(408px, 94vw);
-    max-height: calc(100dvh - 36px);
+    max-height: 40dvh;
     margin: 0;
     padding: 12px 14px 10px;
     border: 1px solid color-mix(in srgb, var(--tone) 32%, var(--dsh-ui-border));
@@ -95,6 +95,11 @@
     box-shadow: var(--dsh-ui-shadow-elevated);
     font: 14px / 1.45 var(--dsw-font-family, system-ui, sans-serif);
     pointer-events: auto;
+
+    &[data-top] {
+        top: min(20px, 3vw);
+        bottom: auto;
+    }
 
     &[data-inline] {
         width: 100%;
