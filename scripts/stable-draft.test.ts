@@ -22,6 +22,7 @@ function fixture() {
         fail: '',
         denied: -1,
         assetReads: 0,
+        reads: [] as string[],
         replaceTag: false,
         disagree: '',
         afterWrite: undefined as ((operation: string) => void) | undefined
@@ -34,6 +35,7 @@ function fixture() {
         const path = pathname.replace('/repos/example/repo/', '');
         const method = init?.method ?? 'GET';
         if (method === 'GET') {
+            state.reads.push(path);
             if (path === 'releases' || path === 'releases/31/assets') {
                 if (path === 'releases/31/assets') state.assetReads++;
                 expect(searchParams.get('per_page')).toBe('100');
@@ -82,18 +84,27 @@ function fixture() {
 }
 
 describe('Публикация стабильного выпуска для проверенного слияния', () => {
-    test.each(['описание', 'цель', 'архив'])('не открывает изменённый при создании тега черновик: %s', async change => {
-        const { api, state, release } = fixture();
-        await expect(
-            publishDraft(api, version, after, notes, files, async stage => {
-                if (stage !== 'publish') return;
-                if (change === 'описание') release.body = 'ручная правка';
-                else if (change === 'цель') release.target_commitish = 'b'.repeat(40);
-                else release.assets.pop();
-            })
-        ).rejects.toThrow();
-        expect(state.writes).toEqual(['dsh-core.tgz', 'dsh-logger.tgz']);
-        expect(release.draft).toBe(true);
+    test('использует ID из ответа, читает только список файлов перед публикацией и не перечитывает выпуск после неё', async () => {
+        const { state, publish } = fixture();
+        state.releases = [];
+        state.disagree = 'POST releases';
+        state.afterWrite = operation => {
+            if (operation === 'POST releases') state.releases = [];
+            if (files.has(operation)) expect(state.reads).toEqual(['releases']);
+        };
+        await expect(publish()).resolves.toMatchObject({ id: 31, draft: false });
+        expect(state.reads).toEqual(['releases', 'releases/31/assets']);
+        expect(state.writes).toEqual(['POST releases', 'dsh-core.tgz', 'dsh-logger.tgz', 'PATCH releases/31']);
+    });
+
+    test('правки описания и цели во время загрузки не мешают публикации по ID', async () => {
+        const { state, release, publish } = fixture();
+        state.afterWrite = operation => {
+            if (operation !== 'dsh-core.tgz') return;
+            release.body = 'ручная правка';
+            release.target_commitish = 'main';
+        };
+        await expect(publish()).resolves.toMatchObject({ draft: false, body: 'ручная правка' });
     });
     test('не заменяет согласованный черновик другим с тем же тегом и текстом, допускает эквивалентные переводы строк', async () => {
         const { state, release, publish } = fixture();
@@ -156,7 +167,7 @@ describe('Публикация стабильного выпуска для пр
         expect(state.writes).toEqual([]);
     });
 
-    test.each([0, 1, 2, 3])('перед каждой записью проверяет владельца: запрет после %i записей', async denied => {
+    test.each([0, 3])('проверяет ветку и теги перед созданием и публикацией: запрет после %i записей', async denied => {
         const { state, publish } = fixture();
         state.releases = [];
         state.denied = denied;
@@ -244,40 +255,31 @@ describe('Публикация стабильного выпуска для пр
         expect(state.writes).toEqual([]);
     });
 
-    test.each(['id', 'тег', 'текст', 'готовый', 'хеш'])('после загрузки перечитывает черновик, замечает подмену: %s', async fault => {
-        const { state, release, publish } = fixture();
+    test.each(['пропуск', 'хеш'])('не создаёт тег при ошибке в комплекте архивов: %s', async fault => {
+        const { api, state, release } = fixture();
         state.afterWrite = operation => {
-            if (operation !== 'dsh-core.tgz') return;
-            if (fault === 'id') release.id++;
-            if (fault === 'тег') release.tag_name = '1.2.1';
-            if (fault === 'текст') release.body = 'ручная правка';
-            if (fault === 'готовый') release.draft = false;
+            if (operation !== 'dsh-logger.tgz') return;
+            if (fault === 'пропуск') release.assets.pop();
             if (fault === 'хеш') {
                 for (const asset of release.assets) asset.digest = 'bad';
             }
         };
-        await expect(publish()).rejects.toThrow();
-        expect(state.writes).toEqual(['dsh-core.tgz']);
+        const stages: string[] = [];
+        await expect(
+            publishDraft(api, version, after, notes, files, async stage => {
+                stages.push(stage);
+            })
+        ).rejects.toThrow(/архивов/);
+        expect(stages).toEqual([]);
+        expect(state.writes).toEqual([...files.keys()]);
     });
 
-    test('успешного ответа PATCH недостаточно: повторно проверяет опубликованное состояние', async () => {
-        const { state, release, publish } = fixture();
-        state.afterWrite = operation => {
-            if (operation === 'PATCH releases/31') release.assets.pop();
-        };
-        await expect(publish()).rejects.toThrow();
-        expect(state.writes.at(-1)).toBe('PATCH releases/31');
-        state.writes = [];
-        await expect(publish()).rejects.toThrow();
-        expect(state.writes).toEqual([]);
-    });
-
-    test.each(['POST releases', 'dsh-core.tgz', 'PATCH releases/31'])('не игнорирует противоречие в ответе %s', async operation => {
+    test('сверяет ответы на загрузку до публикации', async () => {
         const { state, publish } = fixture();
         state.releases = [];
-        state.disagree = operation;
+        state.disagree = 'dsh-core.tgz';
         await expect(publish()).rejects.toThrow();
-        expect(state.writes.at(-1)).toBe(operation);
+        expect(state.writes.at(-1)).toBe('dsh-logger.tgz');
     });
 
     test('потеря ответа после открытия: при повторе не публикует заново', async () => {

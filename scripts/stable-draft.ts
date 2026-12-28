@@ -50,7 +50,7 @@ export function checkStableRelease(release: Release, version: string, notes: str
         release.tag_name !== version ||
         // Для существующего тега GitHub игнорирует target_commitish. Цель проверяем по самой ссылке.
         release.name !== version ||
-        release.body?.replaceAll('\r\n', '\n') !== notes.replaceAll('\r\n', '\n') ||
+        (draft && release.body?.replaceAll('\r\n', '\n') !== notes.replaceAll('\r\n', '\n')) ||
         release.prerelease !== false ||
         typeof release.draft !== 'boolean' ||
         release.draft !== draft ||
@@ -59,7 +59,7 @@ export function checkStableRelease(release: Release, version: string, notes: str
         throw new Error(`Не подтверждены владелец, описание или статус выпуска ${version}`);
 }
 
-export type DraftGuard = (stage: 'create' | 'upload' | 'publish' | 'complete' | 'cleanup') => Promise<void>;
+export type DraftGuard = (stage: 'create' | 'publish' | 'complete' | 'cleanup') => Promise<void>;
 
 export async function publishDraft(
     api: GitHub,
@@ -78,20 +78,11 @@ export async function publishDraft(
         if (release.draft && release.target_commitish !== after) throw new Error(`Чужой черновик ${version}`);
     }
 
-    async function reread(id: number, draft: boolean, expected: ReadonlyMap<string, Buffer>, response: Asset[]) {
-        const current = await api.release(version);
-        if (!current) throw new Error(`Исчез выпуск ${version}`);
-        checkStableRelease(current, version, notes, draft, id);
-        checkOwner(current);
-        const release = await withAssets(api, current, response);
-        await verify(api, release, expected);
-        return release;
-    }
-
     const previous = await api.release(version);
     if (expectedId !== undefined && previous?.id !== expectedId) throw new Error(`Изменился идентификатор выпуска ${version}`);
+
     const staged = new Map<string, Buffer>();
-    let id: number;
+    let draft: Release;
     if (previous) {
         checkStableRelease(previous, version, notes);
         checkOwner(previous);
@@ -110,13 +101,13 @@ export async function publishDraft(
             staged.set(asset.name, bytes);
         }
         await verify(api, { ...release, assets: release.assets.filter(asset => !emptyStarter(asset)) }, staged);
-        id = release.id;
+        draft = release;
         const starter = pending[0];
         if (starter) {
             await guard('cleanup');
             const current = await api.release(version);
             if (!current) throw new Error('Исчез черновик после незавершённой загрузки');
-            checkStableRelease(current, version, notes, true, id);
+            checkStableRelease(current, version, notes, true, release.id);
             checkOwner(current);
             const checked = await withAssets(api, current, release.assets);
             if (
@@ -126,7 +117,7 @@ export async function publishDraft(
                 throw new Error('Изменился остаток загрузки');
             await guard('cleanup');
             await api.request(`releases/assets/${starter.id}`, 'DELETE');
-            await reread(id, true, staged, []);
+            draft = { ...release, assets: release.assets.filter(asset => asset.id !== starter.id) };
         }
     } else {
         await guard('create');
@@ -140,23 +131,21 @@ export async function publishDraft(
         });
         checkStableRelease(created, version, notes, true);
         checkOwner(created);
-        id = created.id;
-        await reread(id, true, staged, created.assets);
+        draft = { ...created, assets: [] };
     }
 
-    // После каждого изменения ещё раз доказываем точный состав того же черновика, в том числе перед открытием.
+    const { id } = draft;
+    const uploaded: Asset[] = [];
     for (const [name, bytes] of files) {
         if (staged.has(name)) continue;
-        await guard('upload');
         const asset = await api.request<Asset>(`releases/${id}/assets?name=${encodeURIComponent(name)}`, 'POST', bytes);
         if (asset.name !== name || asset.state !== 'uploaded') throw new Error(`Не подтверждена загрузка ${name}`);
-        staged.set(name, bytes);
-        await reread(id, true, staged, [asset]);
+        uploaded.push(asset);
     }
+    // Сверяем только файлы, до создания тега. При полном черновике они уже проверены выше.
+    if (uploaded.length) await verify(api, await withAssets(api, draft, uploaded), files);
     await guard('publish');
-    // Проверка и создание тега могли занять время. Не открываем изменённый за это время черновик.
-    await reread(id, true, files, []);
     const published = await api.request<Release>(`releases/${id}`, 'PATCH', { draft: false, prerelease: false, make_latest: 'true' });
     checkStableRelease(published, version, notes, false, id);
-    return reread(id, false, files, published.assets);
+    return published;
 }

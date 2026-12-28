@@ -82,9 +82,17 @@ export class GitHub {
         });
     }
 
-    async verifyDownload(tag: string, name: string, expected: Buffer) {
+    private downloadAddress(tag: string, name: string) {
         if (!/^dsh-[a-z0-9-]+\.tgz$/.test(name)) throw new Error('Неверное имя архива');
-        const address = `https://github.com/${this.repository}/releases/download/${encodeURIComponent(tag)}/${name}`;
+        return `https://github.com/${this.repository}/releases/download/${encodeURIComponent(tag)}/${name}`;
+    }
+
+    publicAssetBytes(tag: string, name: string) {
+        return this.#download(this.downloadAddress(tag, name), {});
+    }
+
+    async verifyDownload(tag: string, name: string, expected: Buffer) {
+        const address = this.downloadAddress(tag, name);
         if (!(await this.#download(address, {})).equals(expected)) throw new Error(`Содержимое по ссылке ${address} отличается от выпуска`);
         return address;
     }

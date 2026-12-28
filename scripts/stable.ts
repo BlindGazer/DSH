@@ -11,19 +11,17 @@ import { verifyTarget } from './stable-tag.ts';
 const purpose = {
     select: 'Проверяем источник и состав слияния в main.',
     plan: 'Сверяем выбранный в исходниках номер с предыдущим подтверждённым выпуском.',
-    publish: 'Сверяем сборку с результатом слияния, публикуем архивы .tgz в GitHub Releases и проверяем ссылки для скачивания.',
-    cleanup: 'Повторно проверяем стабильный выпуск и все его архивы перед удалением предварительной версии этого PR.'
+    publish: 'Сверяем сборку с результатом слияния и публикуем архивы .tgz в GitHub Releases.',
+    cleanup: 'Проверяем публичные ссылки на архивы перед удалением предварительной версии этого PR.'
 };
 
 async function publishStable(api: GitHub, plan: StablePlan, dir: string, cwd: string) {
     // Отбор по составу изменений выполняется до установки средств проверки архивов.
     const { checkedSourceArchives } = await import('./release-archives.ts');
-    const { confirmStable } = await import('./stable-confirm.ts');
     const { version, after, notes } = plan;
     if (plan.published) {
         if (!plan.id) throw new Error('Не определён опубликованный выпуск');
-        const count = await confirmStable(api, plan, plan.id, undefined, cwd);
-        report(`Версия \`${version}\` уже опубликована. Проверено архивов: ${count}. Повторная публикация не нужна.`);
+        report(`Версия \`${version}\` уже опубликована. Повторная публикация не нужна.`);
         return plan.id;
     }
     const files = await checkedSourceArchives(dir, version, after, cwd);
@@ -41,9 +39,8 @@ async function publishStable(api: GitHub, plan: StablePlan, dir: string, cwd: st
         }
     };
     const release = await publishDraft(api, version, after, notes, files, guard, plan.id);
-    const count = await confirmStable(api, plan, release.id, files, cwd);
     report(
-        `Опубликована версия \`${version}\` для PR #${plan.number}. Тег указывает на \`${after.slice(0, 12)}\`. Архивов по проверенным ссылкам: ${count}.\n\n` +
+        `Опубликована версия \`${version}\` для PR #${plan.number}. Тег указывает на \`${after.slice(0, 12)}\`. Архивов: ${files.size}.\n\n` +
             [...files.keys()]
                 .map(name => `- [${name}](https://github.com/${api.repository}/releases/download/${version}/${name})`)
                 .join('\n')
@@ -89,11 +86,11 @@ export async function runStable(api: GitHub, event: MergeEvent, stage: keyof typ
         appendFileSync(GITHUB_OUTPUT, `release_id=${id}\n`);
         return;
     }
-    if (!plan.published || !plan.id || !RELEASE_ID) throw new Error('Не подтверждён выпуск для очистки');
+    if (!plan.published || !plan.release || !RELEASE_ID) throw new Error('Не подтверждён выпуск для очистки');
     const { confirmStable } = await import('./stable-confirm.ts');
     const { cleanup } = await import('./pr-cleanup.ts');
-    const count = await confirmStable(api, plan, plan.id, undefined, cwd);
-    report(`Для PR #${plan.number} подтверждены тег \`${plan.version}\`, описание и доступность всех архивов (${count}).`);
+    const count = await confirmStable(api, plan, plan.release, cwd);
+    report(`Для PR #${plan.number} подтверждены тег \`${plan.version}\` и доступность всех архивов (${count}).`);
     await cleanup(api, plan.number, plan.after, plan.tools);
 }
 
