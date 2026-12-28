@@ -516,7 +516,7 @@ describe('Стабильный выпуск по фактическим данн
         prior.head.repo.full_name = 'fork/repo';
         await expect(plan(next)).resolves.toMatchObject({ version: '1.2.0' });
         prior.head.repo.full_name = repository;
-        prior.head.ref = 'pipeline/dsh-11';
+        prior.head.ref = 'pipeline/checks';
         await expect(plan(next)).resolves.toMatchObject({ version: '1.2.0' });
         expect(writes).toEqual([]);
     }, 45000);

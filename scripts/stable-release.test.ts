@@ -106,7 +106,7 @@ describe('Подтверждение прямого слияния перед с
         { head: { ...pr.head, repo: { full_name: 'fork/repo' } } },
         { head: { ...pr.head, repo: null } },
         { head: { ...pr.head, ref: 'Feature/branch' } },
-        { head: { ...pr.head, ref: 'pipeline/dsh-11' } },
+        { head: { ...pr.head, ref: 'pipeline/checks' } },
         { labels: [{ name: 'release:skip' }, { name: 'release:major' }] }
     ])('не допускает к публикации: %j', change => {
         expect(closedEvent(repository, { ...event, pull_request: { ...pr, ...change } })).toBeUndefined();

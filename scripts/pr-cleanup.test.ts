@@ -3,7 +3,7 @@ import { cleanup, stableSweep, sweep } from './pr-cleanup.ts';
 import { fixture } from './preview-fixture.ts';
 import { putPreview } from './preview-state.ts';
 
-const tag = 'dsh-0.4.0';
+const tag = 'test-feature';
 const head = '1'.repeat(40);
 const merged = '2'.repeat(40);
 const other = '3'.repeat(40);
@@ -13,7 +13,7 @@ const skip = [{ name: 'release:skip' }];
 function model(mode: 'merged' | 'skip' | 'closed' | 'edited' | 'labeled', before?: (path: string) => void) {
     const pull = {
         number: 10,
-        head: { sha: head, ref: 'feature/DSH-0.4.0', repo },
+        head: { sha: head, ref: `feature/${tag.toUpperCase()}`, repo },
         base: { sha: other, ref: mode === 'edited' ? 'develop' : 'main', repo },
         state: mode === 'labeled' ? 'open' : 'closed',
         merged: mode === 'merged' || mode === 'skip',
@@ -41,12 +41,12 @@ describe('Очистка только после подтверждения ре
         state.files.set(file.id, Buffer.from('data'));
         using log = vi.spyOn(console, 'log').mockImplementation(() => {});
         await cleanup(api, 10, merged, other);
-        expect(log).toHaveBeenCalledWith(expect.stringContaining('Удалён предварительный выпуск `dsh-0.4.0`'));
+        expect(log).toHaveBeenCalledWith(expect.stringContaining(`Удалён предварительный выпуск \`${tag}\``));
         expect(log).toHaveBeenCalledWith(expect.stringContaining('Вложений удалено вместе с ним: 1'));
-        expect(log).toHaveBeenCalledWith('Удалён тег `dsh-0.4.0`.');
+        expect(log).toHaveBeenCalledWith(`Удалён тег \`${tag}\`.`);
         log.mockClear();
         await cleanup(api, 10, merged, other);
-        expect(log).toHaveBeenCalledWith(expect.stringContaining('Выпуск и тег `dsh-0.4.0` отсутствуют'));
+        expect(log).toHaveBeenCalledWith(expect.stringContaining(`Выпуск и тег \`${tag}\` отсутствуют`));
         expect(log).not.toHaveBeenCalledWith(expect.stringContaining('Удалён'));
     });
     test('при обычном слиянии выпуск остаётся до подтверждения именно этого слияния; повтор безопасен', async () => {
@@ -68,9 +68,9 @@ describe('Очистка только после подтверждения ре
         using log = vi.spyOn(console, 'log').mockImplementation(() => {});
         state.fail = `DELETE git/refs/tags/${tag}`;
         await expect(run()).rejects.toThrow(/503/);
-        expect(log).toHaveBeenCalledWith(expect.stringContaining('Удалён предварительный выпуск `dsh-0.4.0`'));
-        expect(log).toHaveBeenCalledWith(expect.stringContaining('Не удалось завершить очистку `dsh-0.4.0`'));
-        expect(log).not.toHaveBeenCalledWith('Удалён тег `dsh-0.4.0`.');
+        expect(log).toHaveBeenCalledWith(expect.stringContaining(`Удалён предварительный выпуск \`${tag}\``));
+        expect(log).toHaveBeenCalledWith(expect.stringContaining(`Не удалось завершить очистку \`${tag}\``));
+        expect(log).not.toHaveBeenCalledWith(`Удалён тег \`${tag}\`.`);
         expect(state.releases).not.toContain(release);
         expect(state.target(tag)).toBe(head);
         state.fail = '';
@@ -78,7 +78,7 @@ describe('Очистка только после подтверждения ре
         log.mockClear();
         await run();
         expect(state.writes).toEqual([`DELETE git/refs/tags/${tag}`]);
-        expect(log).toHaveBeenCalledWith('Удалён тег `dsh-0.4.0`.');
+        expect(log).toHaveBeenCalledWith(`Удалён тег \`${tag}\`.`);
         expect(log).not.toHaveBeenCalledWith(expect.stringContaining('Удалён предварительный выпуск'));
     });
     test('находит черновик на второй странице, не удаляет старые имена, чужие выпуски или черновик без тега', async () => {
@@ -120,7 +120,7 @@ describe('Очистка только после подтверждения ре
                 if (path !== 'pulls/10' || ++reads !== 3) return;
                 if (reason === 'переоткрытие') pull.state = 'open';
                 if (reason === 'другой SHA') pull.head.sha = other;
-                if (reason === 'другое имя') pull.head.ref = 'bugfix/DSH-0.4.0';
+                if (reason === 'другое имя') pull.head.ref = `bugfix/${tag.toUpperCase()}`;
                 if (reason === 'форк') pull.head.repo = { full_name: 'fork/repo' };
                 if (reason === 'другой запрос') pull.number = 100;
                 if (reason === 'слияние') pull.merged = true;
@@ -210,7 +210,7 @@ describe('Очистка только после подтверждения ре
     test('при повторном использовании имени сначала очищает старый закрытый запрос, затем допускает новую публикацию', async () => {
         const { state, api, release, deferred } = model('closed');
         const publish = () =>
-            putPreview(api, 11, other, `1.1.3-${tag}`, 'Notes', new Map([[file.name, Buffer.from('data')]]), async () => {}, tag);
+            putPreview(api, 11, other, `1.0.0-${tag}`, 'Notes', new Map([[file.name, Buffer.from('data')]]), async () => {}, tag);
         await expect(publish()).rejects.toThrow(/принадлежность/);
         expect(state.writes).toEqual([]);
         await deferred();

@@ -37,7 +37,7 @@ test('последний выпуск требует доступного ста
 });
 
 describe('Решение о выпуске', () => {
-    test.each(['feature/DSH-0.4.0', 'bugfix/Router'])('только внутренний проект и без пропуска: %s', ref => {
+    test.each(['feature/Test-Feature.1', 'bugfix/Example'])('только внутренний проект и без пропуска: %s', ref => {
         const unrelated = labels('release:minor', 'release:major', 'release:patch', 'bug');
         expect(canPublish(ref, true, true, unrelated)).toBe(true);
         expect(canPublish(ref, true, true, [...unrelated, ...labels('release:skip')])).toBe(false);
@@ -48,7 +48,7 @@ describe('Решение о выпуске', () => {
         expect(() => previewVersion('2.0.0', labels('release:skip'), ref)).toThrow(/skip/);
     });
 
-    test.each(['pipeline/dsh-11', 'Feature/branch', 'BUGFIX/branch', 'test/feature/topic', 'feature/'])('нет выпуска: %s', ref => {
+    test.each(['pipeline/checks', 'Feature/branch', 'BUGFIX/branch', 'test/feature/topic', 'feature/'])('нет выпуска: %s', ref => {
         expect(canPublish(ref, true, true, [])).toBe(false);
         expect(canPublish(ref, true, true, labels('release:major'))).toBe(false);
     });
@@ -64,7 +64,7 @@ describe('Решение о выпуске', () => {
         expect(log).not.toHaveBeenCalled();
         expect(checkReleaseVersion('1.1.2', '1.1.2')).toBe(false);
         expect(log).toHaveBeenCalledWith(expect.stringMatching(/^::warning::.*1\.1\.2/));
-        expect(previewVersion('1.1.2', [], 'feature/DSH-0.4.0')).toBe('1.1.2-dsh-0.4.0');
+        expect(previewVersion('1.1.2', [], 'feature/Test-Feature.1')).toBe('1.1.2-test-feature.1');
         expect(compareVersions('1.9007199254740992.9', '1.9007199254740993.0')).toBeLessThan(0);
     });
 
@@ -103,13 +103,14 @@ test('проверяет версии корня и всех пакетов по
 
 describe('Версия Pre-release', () => {
     test.each([
-        ['feature/DSH-0.4.0', 'dsh-0.4.0', '1.1.3-dsh-0.4.0'],
-        ['feature/dsh-unused-code', 'dsh-unused-code', '1.1.3-dsh-unused-code'],
-        ['bugfix/Router', 'router', '1.1.3-router']
-    ])('%s сохраняет суффикс ветки', (ref, tag, expected) => {
+        ['feature/Test-1.2.3', 'test-1.2.3'],
+        ['feature/test-with-hyphens', 'test-with-hyphens'],
+        ['bugfix/Example', 'example']
+    ])('%s сохраняет суффикс ветки', (ref, tag) => {
         expect(previewTag(ref)).toBe(tag);
-        expect(previewVersion('1.1.3', [], ref)).toBe(expected);
-        expect(expected).toMatch(previewPattern);
+        const version = previewVersion('1.0.0', [], ref);
+        expect(version).toBe(`1.0.0-${tag}`);
+        expect(version).toMatch(previewPattern);
     });
 
     test.each([
