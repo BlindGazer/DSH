@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
+
+import { NotificationHost } from '@kalex/dsh-core';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { createElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CodexUsageNotification } from '../src/client/features/settings/CodexUsageNotification.tsx';
 import type { OpenAICodexRemote } from '../src/client/features/settings/openAICodexRuntime.ts';
 import { OpenAICodexController } from '../src/client/features/settings/openAICodexRuntime.ts';
 import { retainQuotaPolling } from '../src/client/features/settings/quotaPolling.ts';
@@ -96,17 +97,17 @@ describe('OpenAI Hub catalog notifications', () => {
 
         const input = { accountLabel: 'work', ...(source === 'login' ? { afterLogin: true } : {}) };
         expect(api.refreshCatalog).toHaveBeenCalledExactlyOnceWith(CatalogRequestSchema.parse(input));
-        const { rerender } = render(createElement(CodexUsageNotification, { controller, text }));
+        const { rerender } = render(createElement(NotificationHost, { locale: 'en' }));
         expect(screen.getByText(`work: ${text('catalogError')}`)).toBeTruthy();
         expect(screen.getByText(text('catalogRequestFailed'))).toBeTruthy();
         expect(screen.queryByText('internal diagnostic')).toBeNull();
         const ru = translateOpenAICodex.bind(undefined, 'ru');
-        rerender(createElement(CodexUsageNotification, { controller, text: ru }));
+        rerender(createElement(NotificationHost, { locale: 'ru' }));
         expect(screen.getByText(`work: ${ru('catalogError')}`)).toBeTruthy();
         expect(screen.getByText(ru('catalogRequestFailed'))).toBeTruthy();
         expect(api.refreshCatalog).toHaveBeenCalledOnce();
         await act(async () => {
-            fireEvent.click(screen.getByRole('button', { name: ru('close') }));
+            fireEvent.click(screen.getByRole('button', { name: 'Закрыть уведомление' }));
         });
         expect(screen.queryByRole('complementary')).toBeNull();
     });
@@ -121,11 +122,15 @@ describe('OpenAI Hub catalog notifications', () => {
         if (path === 'callback') await controller.submitCallbackUrl('synthetic');
         else if (path === 'retry') await controller.retryLogin();
         else await controller.load(true);
-        expect(controller.getSnapshot().catalogNotices).toEqual([{ accountLabel: 'work', reason: 'catalogResponseFailed' }]);
-        controller.dismissCatalogNotice();
-        await controller.load(true);
+        render(createElement(NotificationHost, { locale: 'en' }));
+        expect(screen.getByText(`work: ${text('catalogError')}`)).toBeTruthy();
+        expect(screen.getByText(text('catalogResponseFailed'))).toBeTruthy();
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { name: 'Dismiss notification' }));
+            await controller.load(true);
+        });
         expect(api.refreshCatalog).not.toHaveBeenCalled();
-        expect(controller.getSnapshot().catalogNotices).toEqual([]);
+        expect(screen.queryByRole('complementary')).toBeNull();
         expect(controller.getSnapshot().snapshot).toEqual(failed);
     });
     it('joins the first request during polling without repeating it after dismissal', async () => {
@@ -135,11 +140,14 @@ describe('OpenAI Hub catalog notifications', () => {
         vi.mocked(api.refreshCatalog).mockResolvedValue({ ...snapshot, accounts: [account('work', 'error')] });
         await controller.startLogin('work', 'device-code');
         await controller.load(true);
-        expect(controller.getSnapshot().catalogNotices).toHaveLength(1);
-        controller.dismissCatalogNotice();
-        await controller.load(true);
+        render(createElement(NotificationHost, { locale: 'en' }));
+        expect(screen.getByText(`work: ${text('catalogError')}`)).toBeTruthy();
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { name: 'Dismiss notification' }));
+            await controller.load(true);
+        });
         expect(api.refreshCatalog).toHaveBeenCalledExactlyOnceWith({ accountLabel: 'work', afterLogin: true });
-        expect(controller.getSnapshot().catalogNotices).toEqual([]);
+        expect(screen.queryByRole('complementary')).toBeNull();
     });
     it('merges a manual refresh with a background request and keeps simultaneous failures separate', async () => {
         const { api, controller } = makeController();
@@ -154,12 +162,12 @@ describe('OpenAI Hub catalog notifications', () => {
         first.resolve(failed);
         await Promise.all([background, manual]);
         expect(api.refreshCatalog).toHaveBeenCalledTimes(2);
-        render(createElement(CodexUsageNotification, { controller, text }));
+        render(createElement(NotificationHost, { locale: 'en' }));
         for (const label of ['work', 'home']) {
             expect(screen.getByText(`${label}: ${text('catalogError')}`)).toBeTruthy();
             expect(screen.getByText(text('catalogResponseFailed'))).toBeTruthy();
             await act(async () => {
-                fireEvent.click(screen.getByRole('button', { name: text('close') }));
+                fireEvent.click(screen.getByRole('button', { name: 'Dismiss notification' }));
             });
         }
         expect(screen.queryByRole('complementary')).toBeNull();
@@ -190,7 +198,10 @@ describe('OpenAI Hub catalog notifications', () => {
             await controller.refreshCatalog('work');
             await controller.load(true);
             expect(controller.getSnapshot().snapshot).toEqual(failed);
-            render(createElement(CodexUsageNotification, { controller, text }));
+            render(createElement(NotificationHost, { locale: 'en' }));
+            await act(async () => {
+                await vi.advanceTimersByTimeAsync(0);
+            });
             expect(screen.queryByRole('complementary')).toBeNull();
         } finally {
             stop();

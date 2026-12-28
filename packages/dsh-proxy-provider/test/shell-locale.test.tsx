@@ -45,14 +45,15 @@ it('follows the shell instead of the former plugin setting without touching prof
     const dictionaries = new Map<string, Readonly<Record<string, string>>>();
     const slots: DshSlotRegistrationOptions[] = [];
     const translate = (key: string) => dictionaries.get(snapshot.active)?.[key] ?? key;
-    interface ActionProps extends DshLocalizedSlotProps, DshThemeProps {
-        subject: { pkg: { name: string } };
+    interface PageProps extends DshLocalizedSlotProps, DshThemeProps {
+        view: 'page' | 'summary';
     }
-    let Action: FunctionComponent<ActionProps> | undefined;
+    let Page: FunctionComponent<PageProps> | undefined;
 
     try {
         apply({
             effect: setup => effects.push(setup()),
+            modelDirectories: { readCatalog: async () => ({ status: 'ready', value: { routableProviders: [] } }) },
             remote: { $on: () => () => {} },
             on: () => () => {},
             locale: {
@@ -76,43 +77,47 @@ it('follows the shell instead of the former plugin setting without touching prof
                 },
                 register: <Props,>(options: DshSlotRegistrationOptions, component: FunctionComponent<Props>) => {
                     slots.push(options);
-                    if (options.name === 'plugins.detail.actions') Action = component as typeof Action;
+                    if (options.name === 'plugins.bundle.config') Page = component as typeof Page;
                     return () => {};
                 }
             }
         });
         await vi.waitFor(() => expect(proxyStore.snapshot.config.profiles).toEqual(profiles));
-        const SettingsAction = Action;
-        if (!SettingsAction) throw new Error('Missing Proxy settings action');
-        const renderAction = () =>
+        const SettingsPage = Page;
+        if (!SettingsPage) throw new Error('Missing Proxy settings page');
+        const renderPage = () =>
             renderToString(
-                createElement(SettingsAction, {
+                createElement(SettingsPage, {
                     useTheme: select => select({ active: { colorScheme: 'light' } }),
-                    subject: { pkg: { name: '@kalex/dsh-proxy-provider' } },
+                    view: 'page',
                     t: key => translate(key)
                 })
             );
 
         const registered = [...slots];
-        expect(slots.filter(slot => slot.name === 'plugins.detail.actions')).toHaveLength(1);
+        expect(
+            slots.filter(slot => slot.name === 'plugins.detail.actions' || slot.id === 'dsh-proxy-provider-settings-action')
+        ).toHaveLength(0);
+        expect(slots.filter(slot => slot.name === 'shell.overlay')).toHaveLength(1);
         expect(slots.filter(slot => slot.name === 'settings.models.footer')).toHaveLength(1);
         const footerLabel = slots.find(slot => slot.name === 'settings.models.footer')?.label;
         if (typeof footerLabel !== 'function') throw new Error('Missing localized footer label');
         expect(listeners.size).toBe(0);
-        expect(slots.some(slot => slot.name === 'plugins.bundle.config')).toBe(false);
+        expect(slots.filter(slot => slot.name === 'plugins.bundle.config').map(slot => slot.key)).toEqual(['@kalex/dsh-proxy-provider']);
         expect(footerLabel()).toBe('Proxy settings');
-        expect(renderAction()).toContain('Proxy settings');
-        expect(renderAction()).not.toContain('Interface language');
+        expect(renderPage()).toContain('Proxy settings');
+        expect(renderPage()).toContain('Test Proxy');
+        expect(renderPage()).not.toContain('Interface language');
 
         snapshot = { active: 'ru', revision: 1 };
         for (const listener of listeners) listener();
         expect(footerLabel()).toBe('Настройки прокси');
-        expect(renderAction()).toContain('Настройки прокси');
-        expect(renderAction()).not.toContain('Язык интерфейса');
+        expect(renderPage()).toContain('Настройки прокси');
+        expect(renderPage()).not.toContain('Язык интерфейса');
 
         snapshot = { active: 'en', revision: 2 };
         for (const listener of listeners) listener();
-        expect(renderAction()).toContain('Proxy settings');
+        expect(renderPage()).toContain('Proxy settings');
         expect(slots).toEqual(registered);
         expect(proxyStore.snapshot.config.profiles).toEqual(profiles);
         expect(proxyStore.snapshot.config.providerBindings).toEqual(providerBindings);

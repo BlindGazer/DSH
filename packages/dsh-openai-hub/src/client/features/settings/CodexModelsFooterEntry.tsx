@@ -15,7 +15,11 @@ export function CodexModelsFooterEntry({ controller, locale, text }: CodexModels
     const theme = useEffectiveTheme();
     const panel = useCodexModelsFooterEntry(controller);
     return (
-        <div className={`dsh-core-root ${styles.footer}`} data-theme={theme} data-testid={TestId.OpenAIHub.ModelsFooter}>
+        <div
+            ref={panel.footerRef}
+            className={`dsh-core-root ${styles.footer}`}
+            data-theme={theme}
+            data-testid={TestId.OpenAIHub.ModelsFooter}>
             {panel.accounts.map(account => (
                 <CodexModelsAccountEntry
                     key={account.accountLabel}
@@ -23,7 +27,7 @@ export function CodexModelsFooterEntry({ controller, locale, text }: CodexModels
                     controller={controller}
                     locale={locale}
                     text={text}
-                    open={panel.openAccountLabel === account.accountLabel}
+                    open={panel.openAccountLabel === account.accountLabel && !panel.reauthenticateAccount}
                     autoRefreshBusy={panel.autoRefreshPendingLabel === account.accountLabel}
                     autoRefreshError={panel.autoRefreshErrorLabel === account.accountLabel}
                     accountActionPending={panel.accountActionPendingLabel === account.accountLabel}

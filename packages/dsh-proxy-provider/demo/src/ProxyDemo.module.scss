@@ -1,0 +1,32 @@
+.demo,
+.models {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+    color: var(--dsh-ui-text);
+    overflow-wrap: anywhere;
+}
+.models {
+    padding: 16px;
+}
+.tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    font-size: 13px;
+    small {
+        font-size: 12px;
+        color: var(--dsh-ui-muted);
+    }
+}
+.controls summary {
+    cursor: pointer;
+}
+.controls[open] {
+    width: 100%;
+}
+.controls .tools {
+    margin-top: 8px;
+}

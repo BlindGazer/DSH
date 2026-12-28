@@ -11,13 +11,15 @@ Never start a replacement DSH server for the current GUI or launch a shell brows
 
 ## Optional Playwright for isolated demos and mockups
 
-Playwright is not a project or CI requirement. Prefer existing tools. If DOM geometry, computed styles or repeatable actions are needed on an isolated target, check for an existing library from the repository root:
+Playwright is not a project or CI requirement. Prefer existing tools. If DOM geometry, computed styles or repeatable actions are needed on an isolated target, look for a usable global `playwright-core` first, then fall back to an existing project package. Run from the repository root:
 
 ```powershell
-node -e "for (const p of ['playwright-core','playwright','@playwright/test']) {try {console.log(p,require.resolve(p))} catch {}}"
+$globalRoot = npm.cmd root -g
+if ($LASTEXITCODE -ne 0) { $globalRoot = '' }
+node -e "const path = require('node:path'); const root = process.argv[1]; const local = ['playwright-core', 'playwright', '@playwright/test']; for (const candidate of path.isAbsolute(root || '') ? [path.join(root, 'playwright-core'), ...local] : local) { try { const entry = require.resolve(candidate); if (typeof require(entry).chromium?.launch === 'function') { console.log(entry); break; } } catch {} }" $globalRoot
 ```
 
-- If none resolves, ask before installing. With approval, install a compatible `playwright-core` version to the owned run directory only: `npm install --prefix <run-dir> --cache <run-dir>/npm-cache --ignore-scripts --no-audit --no-fund playwright-core@<version>`. Verify resolution from that directory. Do not add dependencies, change the registry or project lockfile, run an auto-installing `npx` command, or download browsers. Use installed Edge (`channel: 'msedge'`) or Chrome (`channel: 'chrome'`). If no supported combination is available, use the available window tools or report the limitation.
+- Load the library from the printed absolute entry path, including from scenarios stored in the owned run directory. Do not set `NODE_PATH`, install packages, add project dependencies, run an auto-installing `npx` command, or download browsers during a review. Use installed Edge (`channel: 'msedge'`) or Chrome (`channel: 'chrome'`). If no usable path is printed or no supported browser is available, use the available window tools or report the limitation.
 - Use a fresh browser and `browser.newContext()` with synthetic data and a controlled viewport and locale. For HTML files construct the URL with `pathToFileURL`; if HTTP is needed, serve only the intended public content after approval. Register diagnostics before navigation, bound navigation and locator timeouts, wait for an explicit visible locator and `document.fonts.ready`, not a sleep or `networkidle`. Inspect relevant `getBoundingClientRect()`, `getComputedStyle()`, `scrollWidth` and `clientWidth` and take only needed screenshots. Do not use a headless session result as proof of native Desktop behavior.
 
 Inside the TypeScript scenario, start with this layout probe. Replace `readySelector` with a locator for the actual ready panel and use its observed dimensions when choosing follow-up widths:
@@ -38,6 +40,6 @@ An overflow measurement alone is not a defect: inspect clipping, intentional scr
 
 ## Temporary files and cleanup
 
-If browser review needs to write files or launch an isolated browser, create one owned run under `.temp/tests/` using `createTemporary('tests')` in [temporary.ts](../../../../scripts/temporary.ts). Use its absolute `path` for temporary TypeScript scripts, snapshots, npm cache, browser profile data and logs. Before launching any test child process, set `TEMP`, `TMP` and `TMPDIR` to that path in its environment; never change permanent machine settings or move data into the system temp directory. Do not store network bodies, authorization headers, personal data or real profile state.
+If browser review needs to write files or launch an isolated browser, create one owned run under `.temp/tests/` using `createTemporary('tests')` in [temporary.ts](../../../../scripts/temporary.ts). Use its absolute `path` for temporary TypeScript scripts, snapshots, browser profile data and logs. Before launching any test child process, set `TEMP`, `TMP` and `TMPDIR` to that path in its environment; never change permanent machine settings or move data into the system temp directory. Do not store network bodies, authorization headers, personal data or real profile state.
 
 In `finally`, close only the context and browser you created, stop and collect only your own managed jobs, and verify the resolved absolute path is the owned run before calling its `remove()`. Check that it is gone. If cleanup fails, report the actual remaining path and reason. Retain only explicitly requested, sanitized deliverables outside the run and do not link deleted evidence.

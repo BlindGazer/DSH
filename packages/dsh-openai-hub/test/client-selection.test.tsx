@@ -101,6 +101,91 @@ describe('selected OpenAI Hub account', () => {
         expect(h.remote.refreshUsage).not.toHaveBeenCalled();
         expect(vi.getTimerCount()).toBe(0);
     });
+    it.each(['list', 'chat first', 'list first', 'hidden'])(
+        'requests missing windows only once from the switch with credits: %s',
+        async mode => {
+            vi.useFakeTimers();
+            const work = { ...account('work'), usageLimits: [], usageCredits: '12' };
+            const h = harness([work]);
+            const enabled = { ...h.snapshot, accounts: [{ ...work, autoRefreshLimits: true }] };
+            h.remote.updateAccount.mockResolvedValueOnce(enabled);
+            h.remote.refreshUsage.mockResolvedValueOnce(enabled);
+            const view = await act(async () =>
+                render(
+                    <>
+                        {mode === 'chat first' && h.dock('one')}
+                        <CodexModelsFooterEntry controller={h.controller} locale="en" text={text} />
+                        {mode === 'list first' && h.dock('one')}
+                    </>
+                )
+            );
+            const toggle = view.container.querySelector('button[data-checked]');
+            if (!toggle) throw new Error('Missing switch');
+            expect(h.remote.refreshUsage).not.toHaveBeenCalled();
+            if (mode === 'hidden') Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+            await act(async () => {
+                fireEvent.click(toggle);
+            });
+            expect(toggle.getAttribute('data-checked')).toBe('true');
+            if (mode === 'hidden') expect(h.remote.refreshUsage).not.toHaveBeenCalled();
+            else
+                expect(h.remote.refreshUsage).toHaveBeenCalledExactlyOnceWith(
+                    { accountLabel: 'work', automatic: true },
+                    expect.any(AbortSignal)
+                );
+            if (mode === 'list') {
+                await vi.advanceTimersByTimeAsync(600_000);
+                expect(h.remote.refreshUsage).toHaveBeenCalledOnce();
+                expect(vi.getTimerCount()).toBe(0);
+            }
+        }
+    );
+    it.each(['transport', 'validation'])(
+        'does not request missing limits on a remote enable after a rejected local toggle: %s',
+        async failure => {
+            const work = { ...account('work'), usageLimits: [], usageCredits: '12' };
+            const h = harness([work]);
+            if (failure === 'transport') h.remote.updateAccount.mockRejectedValueOnce(new Error('Save failed'));
+            else h.remote.updateAccount.mockResolvedValueOnce({ ...h.snapshot, accountErrors: { accountLabel: 'duplicateLabel' } });
+            render(<CodexModelsFooterEntry controller={h.controller} locale="en" text={text} />);
+            const row = await screen.findByTestId('openai-hub-models-footer-work');
+            const toggle = row.querySelector('button[data-checked]');
+            if (!toggle) throw new Error('Missing switch');
+            await act(async () => {
+                fireEvent.click(toggle);
+            });
+            expect(within(row).getByText(text('actionFailed'))).toBeTruthy();
+            expect(toggle.getAttribute('data-checked')).toBe('false');
+            const enabled = { ...h.snapshot, accounts: [{ ...work, autoRefreshLimits: true }] };
+            h.remote.snapshot.mockResolvedValueOnce(enabled);
+            h.remote.refreshUsage.mockResolvedValueOnce(enabled);
+            await act(async () => {
+                await h.controller.load(true);
+            });
+            expect(toggle.getAttribute('data-checked')).toBe('true');
+            expect(h.remote.refreshUsage).not.toHaveBeenCalled();
+        }
+    );
+    it('cancels an unfinished one-time request on disable', async () => {
+        const work = { ...account('work'), usageLimits: [] };
+        const h = harness([work]);
+        const pending = Promise.withResolvers<typeof h.snapshot>();
+        h.remote.updateAccount.mockResolvedValueOnce({ ...h.snapshot, accounts: [{ ...work, autoRefreshLimits: true }] });
+        h.remote.refreshUsage.mockReturnValueOnce(pending.promise);
+        const view = render(<CodexModelsFooterEntry controller={h.controller} locale="en" text={text} />);
+        await screen.findByTestId('openai-hub-models-footer-work');
+        const toggle = view.container.querySelector('button[data-checked]');
+        if (!toggle) throw new Error('Missing switch');
+        await act(async () => {
+            fireEvent.click(toggle);
+        });
+        expect(h.remote.refreshUsage.mock.calls[0]?.[1]?.aborted).toBe(false);
+        await act(async () => {
+            fireEvent.click(toggle);
+        });
+        expect(h.remote.refreshUsage.mock.calls[0]?.[1]?.aborted).toBe(true);
+        pending.resolve(h.snapshot);
+    });
     it('shares a pending request between the dialog and chat and cancels it only on last close', async () => {
         vi.useFakeTimers();
         const h = harness([

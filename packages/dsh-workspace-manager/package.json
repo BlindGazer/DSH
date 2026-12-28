@@ -73,6 +73,7 @@
     "dsh": ">=0.4.0-rc.1"
   },
   "scripts": {
+    "demo": "vite --config ../../configs/packages/dsh-workspace-manager/vite.config.demo.ts",
     "build": "node scripts/build.ts",
     "build:client": "vite build --config ../../configs/packages/dsh-workspace-manager/vite.config.ts",
     "build:host": "vite build --config ../../configs/packages/dsh-workspace-manager/vite.config.host.ts",

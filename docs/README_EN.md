@@ -29,7 +29,7 @@ If your proxy requires authentication, [export the credentials with a password](
 1. Stop DSH. Back up the profile and plugin data, and record your DSH and package versions. The CLI requires Node.js `^24.22.3 || >=26.13.1`. Desktop includes its own runtime.
 2. Upgrade DSH to `0.4.0-rc.1` or later. If you stay on an older DSH version, keep the previous compatible releases instead of using `latest`. Do not bypass version checks.
 3. Install compatible archives in the same profile using the CLI, or start Web or Desktop and open **Plugins**. Reusing the same URL or path may return `already-installed`. Use the archive URL from a specific release or a different path to the new archive. Restarting alone does not update the package.
-4. Restart DSH. On **Plugins**, check plugin versions and status. Check Workspace Manager settings and the global Agents Router settings on their plugin cards. To check project rules, open a session in that project and select **Router** > **Log and Project** > **Current project settings**. For DSH logger, open **Settings** > **DSH logger**. For Proxy Provider and OpenAI Hub, open **Settings** > **Models**.
+4. Restart DSH. On **Plugins**, check plugin versions and status. Check Workspace Manager, Proxy Provider, Logger and the global Agents Router settings on their plugin pages. To check project rules, open a session in that project and select **Router** > **Log and Project** > **Current project settings**. In **Settings** > **Models**, check OpenAI Hub and proxy selection. Logger settings are available only on the plugin page.
 
 To roll back, stop DSH and restore the previous DSH and plugin versions together with the original profile and data backup. Do not open an upgraded store with an older DSH unless backward compatibility is confirmed.
 
@@ -97,12 +97,16 @@ Run these commands from the repository root:
 | `pnpm demo-core` | Start the Core demo (default port: 5180). |
 | `pnpm demo-agents-router` | Start the Agents Router demo (default port: 5181). |
 | `pnpm demo-openai-hub` | Start the OpenAI Hub demo (default port: 5182). |
+| `pnpm demo-proxy-provider` | Start the Proxy Provider demo (default port: 5183). |
+| `pnpm demo-logger` | Start the Logger demo (default port: 5184). |
+| `pnpm demo-workspace-manager` | Start the Workspace Manager demo (default port: 5185). |
 | `pnpm test` | Run tests. |
 | `pnpm test:watch` | Rerun tests when files change. |
 | `pnpm typecheck` | Check types. |
 | `pnpm check` | Check types, file encoding, and lint rules. |
 | `pnpm fix` | Format code and apply automatic fixes. |
 | `pnpm verify` | Check the contents and layout of release artifacts. |
+| `pnpm verify:code-sharing` | Check shared modules and verify that demos use client components without bundling server code. |
 
 Packages use TypeScript source within the repository. Only the libraries `dsh-core` and `dsh-logger-core` publish `.d.ts` declarations for external projects. Install the other packages as DSH plugins rather than importing them as libraries.
 

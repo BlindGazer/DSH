@@ -7,8 +7,10 @@ import { demoState, initialAudit, initialPath, rulesFor } from './fixtures.ts';
 // Один экземпляр демо живет до перезагрузки страницы, без хранилища и доступа к DSH.
 const paths = new Set(example === 'empty' ? [] : [initialPath]);
 let settings: ProjectSettings = { ...DEFAULT_PROJECT_SETTINGS, projectLogging: true };
-let globalSettings: GlobalSettings = { ...DEFAULT_GLOBAL_SETTINGS, globalLogging: true };
-let audit = initialAudit;
+let globalSettings: GlobalSettings = { ...DEFAULT_GLOBAL_SETTINGS, globalLogging: example === 'logging' };
+let failLoad = example === 'load-error' || example === 'error';
+let failSave = example === 'save-error';
+let audit = globalSettings.globalLogging ? initialAudit : '';
 
 function respond(route: string, options: RequestInit): object {
     const [endpoint, query] = route.split('?');
@@ -21,10 +23,19 @@ function respond(route: string, options: RequestInit): object {
     }
     if (endpoint === '/global-settings') {
         if (method === 'POST') {
+            if (failSave) {
+                failSave = false;
+                throw new Error('HTTP 503');
+            }
             const result = validateGlobalSettings(input);
             if (!result.valid) throw new Error(result.errors.join('; '));
             globalSettings = result.settings;
+            if (!globalSettings.globalLogging) audit = '';
         } else if (method !== 'GET') throw new Error('Unsupported demo method');
+        else if (failLoad) {
+            failLoad = false;
+            throw new Error('HTTP 503');
+        }
         return { settings: globalSettings };
     }
     const sessionId = method === 'GET' ? new URLSearchParams(query).get('sessionId') : id;
@@ -74,13 +85,15 @@ function respond(route: string, options: RequestInit): object {
 export async function request<T = Record<string, string | number | boolean>>(route: string, options: RequestInit = {}): Promise<T> {
     const signal = options.signal;
     signal?.throwIfAborted();
-    if (route.startsWith('/state?')) {
-        if (example === 'error') throw new Error('Не удалось получить данные демонстрационной сессии.');
-        if (example === 'loading') {
-            return new Promise<T>((_, reject) => {
-                signal?.addEventListener('abort', () => reject(new DOMException('Cancelled', 'AbortError')), { once: true });
-            });
-        }
+    if (route.startsWith('/state?') && example === 'error') throw new Error('HTTP 503');
+    if ((route.startsWith('/state?') || route === '/global-settings') && example === 'loading') {
+        return new Promise<T>((_, reject) => {
+            signal?.addEventListener('abort', () => reject(new DOMException('Cancelled', 'AbortError')), { once: true });
+        });
+    }
+    if (route === '/global-settings' && options.method === 'POST' && example === 'saving') {
+        await new Promise<void>(resolve => setTimeout(resolve, 2000));
+        signal?.throwIfAborted();
     }
     return structuredClone(respond(route, options)) as T;
 }

@@ -2,6 +2,7 @@ import { createHostLogger, createOptionalLogger } from '@kalex/dsh-logger-core';
 import { BUILTIN_PROVIDER_ENDPOINTS } from '../shared/constants/endpoints.ts';
 import type { KalexProviderProxyConfig } from '../shared/models/ProxyModels.ts';
 import { extractHost, resolveProviderHosts, sanitizeHostInput } from '../shared/utils/hostUtils.ts';
+import { compileRoutingTable } from '../shared/utils/providerRouting.ts';
 import { type ConnectionHostContext, registerHttpRoutes } from './api/httpRoutes.ts';
 import { normalizeProfile, normalizeProxyConfig, sanitizeConfigForClient } from './services/configNormalizer.ts';
 import { checkTcpReachability, dispatchWithUndiciFetch, testProxyConnection } from './services/connectionTest.ts';
@@ -15,7 +16,6 @@ import {
 } from './services/cryptoStore.ts';
 import { createProfileDispatcher, DispatcherManager } from './services/profileDispatcher.ts';
 import { discoverProviders, type HostDiscoveryContext } from './services/providerDiscovery.ts';
-import { compileRoutingTable } from './services/providerRouting.ts';
 import { establishSocks5Tunnel } from './services/socks5.ts';
 
 export const name = 'dsh-proxy-provider';

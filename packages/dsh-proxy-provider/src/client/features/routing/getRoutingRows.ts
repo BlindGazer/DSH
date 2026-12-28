@@ -9,7 +9,8 @@ export function getRoutingRows(
     providers: readonly DiscoveredProvider[],
     profiles: readonly SanitizedProxyProfile[],
     bindings: Readonly<Record<string, string | null>>,
-    search: string
+    search: string,
+    routableProviders?: ReadonlySet<string> | null
 ): RoutingRow[] {
     const query = search.trim().toLowerCase();
     const profileIds = new Set(profiles.map(profile => profile.id));
@@ -17,6 +18,7 @@ export function getRoutingRows(
     const direct: RoutingRow[] = [];
 
     for (const provider of providers) {
+        if (!query && routableProviders && !routableProviders.has(provider.id)) continue;
         if (
             query &&
             !provider.name.toLowerCase().includes(query) &&

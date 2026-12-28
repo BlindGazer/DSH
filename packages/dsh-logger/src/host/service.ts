@@ -3,6 +3,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths';
 import { type DshLogger, NOOP_LOGGER } from '@kalex/dsh-logger-core';
 import type { LoggerConfig } from '../shared/index.ts';
+import { hasControlCharacter, isValidSanitizerRule, MAX_SANITIZER_RULES } from '../shared/sanitizerRules.ts';
 import { createLogger, type LoggerRuntimeOptions } from './logger.ts';
 
 export interface LoggerContext {
@@ -268,13 +269,6 @@ interface JsonRecord {
     readonly packageName?: string;
 }
 
-function hasControlCharacter(value: string): boolean {
-    return Array.from(value).some(character => {
-        const codePoint = character.codePointAt(0);
-        return codePoint !== undefined && (codePoint < 32 || codePoint === 127);
-    });
-}
-
 export function validateLoggerConfig(config: LoggerConfig): void {
     if (config === null || typeof config !== 'object') throw new Error('config must be an object');
     const allowed = new Set(['enabled', 'level', 'path', 'maxFileBytes', 'sanitizer', 'plugins']);
@@ -317,11 +311,11 @@ function validateSanitizer(sanitizer: LoggerConfig['sanitizer']): void {
     if (Object.keys(sanitizer).some(key => key !== 'keys' && key !== 'paths')) throw new Error('Unknown sanitizer field');
     const keys = sanitizer.keys ?? [];
     const paths = sanitizer.paths ?? [];
-    if (keys.length > 256 || paths.length > 256) throw new Error('Too many sanitizer rules');
+    if (keys.length > MAX_SANITIZER_RULES || paths.length > MAX_SANITIZER_RULES) throw new Error('Too many sanitizer rules');
     for (const key of keys) {
-        if (key.length === 0 || key.length > 128 || hasControlCharacter(key)) throw new Error('Invalid sanitizer key');
+        if (!isValidSanitizerRule('keys', key)) throw new Error('Invalid sanitizer key');
     }
     for (const path of paths) {
-        if (!/^(?:[A-Za-z0-9_-]+|\d+)(?:\.(?:[A-Za-z0-9_-]+|\d+))*$/u.test(path)) throw new Error('Invalid sanitizer path');
+        if (!isValidSanitizerRule('paths', path)) throw new Error('Invalid sanitizer path');
     }
 }

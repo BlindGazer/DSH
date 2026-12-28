@@ -11,42 +11,49 @@ export interface SettingsSectionProps {
 
 export function AddirSettingsSection({ t }: SettingsSectionProps) {
     const theme = useEffectiveTheme();
-    const { config, busy, error, saved, update, save } = useGlobalConfig();
+    const { config, busy, failed, retry, update, save } = useGlobalConfig();
     return (
         <section className={cx('dsh-core-root', styles.settings)} data-theme={theme} data-testid={TestId.WorkspaceManager.Settings}>
             <h2>{t('globalTitle')}</h2>
             <p>{t('globalNote')}</p>
             {config === undefined ? (
-                error === undefined ? (
+                failed ? (
+                    <div className={styles.error}>
+                        <p>{t('featuresLoadFailed')}</p>
+                        <Button onClick={retry}>{t('retry')}</Button>
+                    </div>
+                ) : (
                     <Spinner />
-                ) : undefined
+                )
             ) : (
                 <>
-                    <SettingRow
-                        id="tools"
-                        label={t('tools')}
-                        note={t('toolsNote')}
-                        checked={config.enableTools}
-                        disabled={busy}
-                        onChange={value => update('enableTools', value)}
-                    />
-                    <SettingRow
-                        id="context"
-                        label={t('context')}
-                        note={t('contextNote')}
-                        checked={config.enableContextInjection}
-                        disabled={busy}
-                        onChange={value => update('enableContextInjection', value)}
-                    />
-                    <SettingRow
-                        id="guard"
-                        label={t('guard')}
-                        note={t('guardNote')}
-                        checked={config.enforceReadOnly}
-                        disabled={busy}
-                        onChange={value => update('enforceReadOnly', value)}
-                    />
-                    <div>
+                    <div className={styles.group}>
+                        <SettingRow
+                            id="tools"
+                            label={t('tools')}
+                            note={t('toolsNote')}
+                            checked={config.enableTools}
+                            disabled={busy}
+                            onChange={value => update('enableTools', value)}
+                        />
+                        <SettingRow
+                            id="context"
+                            label={t('context')}
+                            note={t('contextNote')}
+                            checked={config.enableContextInjection}
+                            disabled={busy}
+                            onChange={value => update('enableContextInjection', value)}
+                        />
+                        <SettingRow
+                            id="guard"
+                            label={t('guard')}
+                            note={t('guardNote')}
+                            checked={config.enforceReadOnly}
+                            disabled={busy}
+                            onChange={value => update('enforceReadOnly', value)}
+                        />
+                    </div>
+                    <div className={styles.save}>
                         <Button
                             variant="primary"
                             disabled={busy}
@@ -59,8 +66,6 @@ export function AddirSettingsSection({ t }: SettingsSectionProps) {
                     </div>
                 </>
             )}
-            {error !== undefined ? <div className={styles.error}>{error}</div> : undefined}
-            {saved ? <p>{t('saved')}</p> : undefined}
         </section>
     );
 }

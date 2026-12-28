@@ -1,13 +1,4 @@
-import {
-    Button,
-    CollectionAddButton,
-    type DshTranslate,
-    IconButton,
-    Modal,
-    Notification,
-    RadioCardGroup,
-    TextField
-} from '@kalex/dsh-core';
+import { Button, CollectionAddButton, type DshTranslate, IconButton, Modal, RadioCardGroup, TextField } from '@kalex/dsh-core';
 import { QRCodeSVG } from 'qrcode.react';
 import type { AuthMethod } from '../../../shared/accounts.ts';
 import type { OpenAICodexText } from '../../../shared/constants/localizations/OpenAICodexLocalization.ts';
@@ -63,17 +54,20 @@ export function CodexSettingsPanel({ controller, text, reauthenticateAccount, on
                     <p>{panel.snapshotLoginError}</p>
                 </div>
             ) : undefined}
-            <CollectionAddButton onClick={panel.openLogin}>
-                {panel.snapshot && panel.snapshot.accounts.length > 1
-                    ? text('addAccountWithCount', { count: panel.snapshot.accounts.length })
-                    : text('addAccount')}
-            </CollectionAddButton>
+            <div data-add-account>
+                <CollectionAddButton onClick={panel.openLogin}>
+                    {panel.snapshot && panel.snapshot.accounts.length > 1
+                        ? text('addAccountWithCount', { count: panel.snapshot.accounts.length })
+                        : text('addAccount')}
+                </CollectionAddButton>
+            </div>
             <Modal
                 open={panel.loginOpen}
+                initialFocus="dialog"
                 onClose={panel.closeLogin}
                 title={panel.isReauthentication ? `${text('signIn')}: ${panel.accountName}` : text('addAccountDialog')}
                 closeLabel={text('close')}
-                cardClassName={styles.modalCard ?? ''}
+                cardClassName={`${styles.modalCard} ${styles.loginCard}`}
                 headerClassName={styles.modalHeader}
                 bodyClassName={styles.modalContent}>
                 <div className={styles.modalBody}>
@@ -83,7 +77,9 @@ export function CodexSettingsPanel({ controller, text, reauthenticateAccount, on
                         <>
                             <div className={styles.card}>
                                 <p>{text('waiting')}</p>
-                                {panel.snapshot.deviceCode ? <code>{panel.snapshot.deviceCode}</code> : undefined}
+                                {panel.snapshot.deviceCode ? (
+                                    <code data-testid={TestId.OpenAIHub.DeviceCode}>{panel.snapshot.deviceCode}</code>
+                                ) : undefined}
                                 {verification}
                             </div>
                             {panel.snapshot.callbackUrlRequested ? (
@@ -116,6 +112,7 @@ export function CodexSettingsPanel({ controller, text, reauthenticateAccount, on
                         <>
                             <AccountIdentityFields identity={panel.identity} text={text} disabled={panel.busy} requireProviderId />
                             <RadioCardGroup<AuthMethod>
+                                layout="vertical"
                                 name={`${panel.labelId}-auth-method`}
                                 label={text('authMethod')}
                                 value={panel.authMethod}
@@ -132,15 +129,14 @@ export function CodexSettingsPanel({ controller, text, reauthenticateAccount, on
                         </>
                     )}
                     {panel.loginError ? (
-                        <Notification
-                            inline
-                            severity="error"
-                            title={text('loginFailed')}
-                            message={panel.loginError}
-                            copyLabel={text('copyLoginError')}
-                            closeLabel={text('close')}
-                            onClose={panel.dismissError}
-                        />
+                        <div className={styles.loginError}>
+                            <p>{panel.loginError}</p>
+                            <div className={styles.actionsLeft}>
+                                <Button onClick={() => void panel.copyError()}>{text('copyLoginError')}</Button>
+                                <Button onClick={panel.dismissError}>{text('close')}</Button>
+                                <span>{panel.copyFeedback}</span>
+                            </div>
+                        </div>
                     ) : undefined}
                 </div>
                 <div className={styles.modalFooter}>

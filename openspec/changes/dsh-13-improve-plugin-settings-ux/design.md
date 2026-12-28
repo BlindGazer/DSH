@@ -4,7 +4,7 @@
 
 [Задача](proposal.md) | [Сценарии Proxy Provider](specs/proxy-provider/spec.md) | [Сценарии Workspace Manager](specs/workspace-manager/spec.md)
 
-Сейчас [клиент прокси](../../../packages/dsh-proxy-provider/src/client/app/index.tsx#L51-L101) добавляет действие над вкладками плагина и сохраняет доступ из настроек моделей и карточек провайдеров. [ProxySettingsContent](../../../packages/dsh-proxy-provider/src/client/features/settings-modal/components/ProxySettingsContent.tsx#L15-L65) объединяет редактирование, импорт и экспорт с подложкой и заголовком окна. Второй экземпляр этого компонента создал бы независимый черновик.
+До DSH-13 кнопка над вкладками прокси открывала отдельное окно. Добавление независимого редактора на страницу создало бы второй черновик. Поэтому [страница и входы из моделей](../../../packages/dsh-proxy-provider/src/client/app/index.tsx#L69-L106) используют [общую форму](../../../packages/dsh-proxy-provider/src/client/features/settings-modal/components/ProxySettingsContent.tsx#L16-L32).
 
 ## Goals / Non-Goals
 
@@ -39,11 +39,13 @@ Core поставляется внутри каждого клиента. Рас
 | Плагин | Что проверить на собранном клиенте |
 | --- | --- |
 | [Agents Router](../../../packages/dsh-agents-router/src/client/index.tsx#L27-L38) | Одна форма на странице. Сохранены [все три способа открытия](../../specs/theme-consistency/spec.md#L64-L73): конфигурация, действие плагина и сам маршрутизатор. |
-| [Workspace Manager](../../../packages/dsh-workspace-manager/src/client/index.tsx#L217-L241) | Доступны страница и общий раздел настроек. Права отдельных папок остаются в меню пространства. |
+| [Workspace Manager](../../../packages/dsh-workspace-manager/src/client/index.tsx#L209-L233) | Доступны страница и общий раздел настроек. Права отдельных папок остаются в меню пространства. |
 | [OpenAI Hub](../../../packages/dsh-openai-hub/src/client/index.tsx#L36-L61) | Настройки моделей, квота, уведомления и переименование доступны без повторного опроса при возврате. |
 | [Logger](../../../packages/dsh-logger/src/client/index.tsx) | Только `plugins.bundle.config` с ключом `@kalex/dsh-logger`, без `settings.section`. Сохранить подтверждение "Сменить", а не пример "Изменить". |
 
 Другие входы не добавлять. В моделях порядок Proxy 50, Hub 60. Для Hub сохранить [нормативные размеры полос, проверки полей и правила уведомлений](../../specs/openai-hub/spec.md), а не сокращения макета. Для Router шестерёнка переводит фокус в уже открытый редактор, иначе открывает диалог. Общие элементы брать из исходников `dsh-core`, не добавлять серверные зависимости в клиент.
+
+При синхронизации DSH-13 отдельно сверить [назначение настроек Logger](../../specs/logger-management-ui/spec.md#purpose) с [новым местом редактора](specs/logger-management-ui/spec.md). В описании прежней версии упомянут общий раздел DSH. Перенос редактора не меняет правил наследования, сохранения и смены каталога.
 
 ### Окна Workspace Manager
 

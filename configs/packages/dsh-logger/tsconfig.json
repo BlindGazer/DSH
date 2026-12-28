@@ -4,5 +4,9 @@
         "noEmit": true,
         "types": ["node"]
     },
-    "include": ["../../../packages/dsh-logger/src/**/*", "../../../packages/dsh-core/src/scss.d.ts"]
+    "include": [
+        "../../../packages/dsh-logger/src/**/*",
+        "../../../packages/dsh-logger/demo/src/**/*",
+        "../../../packages/dsh-core/src/scss.d.ts"
+    ]
 }

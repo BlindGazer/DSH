@@ -15,6 +15,7 @@ import { TestId } from '../../../shared/constants/testId.ts';
 import type { AccountSnapshot } from '../../../shared/remote.ts';
 import { CodexAccountCard } from './CodexAccountCard.tsx';
 import styles from './codexFooterStyles.module.scss';
+import { useQuotaToggle } from './hooks/useCodexAccountPolling.ts';
 import type { OpenAICodexController } from './openAICodexRuntime.ts';
 export interface CodexModelsAccountEntryProps {
     readonly account: AccountSnapshot;
@@ -58,6 +59,7 @@ export function CodexModelsAccountEntry({
     onOpen,
     onClose
 }: CodexModelsAccountEntryProps) {
+    const toggleQuota = useQuotaToggle(account, controller, autoRefreshError, onAutoRefreshChange);
     const name = accountName(account);
     const enabled = account.models.filter(model => model.enabled).length;
     const number = new Intl.NumberFormat(locale);
@@ -72,7 +74,10 @@ export function CodexModelsAccountEntry({
     ];
     return (
         <>
-            <section className={styles.container} data-testid={`${TestId.OpenAIHub.ModelsFooter}-${account.accountLabel}`}>
+            <section
+                className={styles.container}
+                data-account={account.accountLabel}
+                data-testid={`${TestId.OpenAIHub.ModelsFooter}-${account.accountLabel}`}>
                 <div className={styles.row}>
                     <div className={styles.accountName}>
                         <strong>{name}</strong>
@@ -111,27 +116,21 @@ export function CodexModelsAccountEntry({
                     <span className={styles.modelsUsageActions}>
                         {!needsAttention ? (
                             <Tooltip content={text('autoRefreshTooltip')} triggerElement="span" side="top">
-                                <SwitchControl
-                                    checked={account.autoRefreshLimits}
-                                    disabled={autoRefreshBusy}
-                                    onChange={onAutoRefreshChange}
-                                />
+                                <SwitchControl checked={account.autoRefreshLimits} disabled={autoRefreshBusy} onChange={toggleQuota} />
                             </Tooltip>
                         ) : undefined}
-                        <Button variant="secondary" size="sm" tooltip={`${text('settingsAction')}: ${name}`} onClick={onOpen}>
-                            <SettingsIcon />
-                        </Button>
+                        <span data-settings>
+                            <Button className={styles.settings ?? ''} tooltip={`${text('settingsAction')}: ${name}`} onClick={onOpen}>
+                                <SettingsIcon />
+                            </Button>
+                        </span>
                     </span>
                     {needsAttention ? (
                         <div className={styles.accountError}>
                             <p>{text('signInRequired')}</p>
                             {accountActionError ? <p>{text('actionFailed')}</p> : undefined}
-                            <div className={styles.accountErrorActions}>
-                                <Button
-                                    variant="primary"
-                                    size="sm"
-                                    disabled={accountActionPending || reauthenticationPending}
-                                    onClick={onSignIn}>
+                            <div className={styles.accountErrorActions} data-row-sign-in>
+                                <Button variant="primary" disabled={accountActionPending || reauthenticationPending} onClick={onSignIn}>
                                     {text('signIn')}
                                 </Button>
                                 <IconButton
@@ -152,11 +151,14 @@ export function CodexModelsAccountEntry({
             </section>
             <Modal
                 open={deleteConfirmOpen}
+                initialFocus="dialog"
+                closeDisabled={accountActionPending}
                 onClose={onCancelDelete}
                 title={text('deleteAccount')}
                 closeLabel={text('close')}
                 {...(styles.modalCard ? { cardClassName: styles.modalCard } : {})}>
                 <div className={styles.confirmationBody}>
+                    <p>{text('confirmAccount', { name, id: account.accountLabel })}</p>
                     <p>{text('deleteAccountConfirm')}</p>
                     {accountActionError ? <p>{text('actionFailed')}</p> : undefined}
                 </div>
@@ -176,6 +178,7 @@ export function CodexModelsAccountEntry({
                     locale={locale}
                     text={text}
                     title={`${text('title')}: ${name}`}
+                    onSignIn={onSignIn}
                     onClose={onClose}
                     onRenamed={onRenamed}
                 />

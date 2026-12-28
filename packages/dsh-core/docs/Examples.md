@@ -37,4 +37,29 @@ export const Toolbar = withDshTheme(function Toolbar({ useMediaQuery }: DshRespo
 
 Для примера добавьте `theme` и `uiResponsive` в `inject` клиента, а `@deepseek-ai/dsh-client-ui-theme` и `@deepseek-ai/dsh-client-ui-responsive` в `dsh.client.inject` пакета. `useMobile()` определяет тип устройства, а не ширину окна. Если меняется только оформление, используйте CSS.
 
+## Общая очередь
+
+После регистрации словарей плагина один раз подключите вывод в `shell.overlay`, а не внутри страницы настроек. Используйте пространство имен своего словаря и уникальный ID слота. Возвращенная функция снимает регистрацию. Независимо собранные клиенты используют одну очередь в документе. Если первый клиент выгружается, следующий продолжает показ.
+
+```tsx
+import { type DshLocalizedClientContext, publishNotification, registerNotificationHost } from '@kalex/dsh-core';
+
+export function connect(ctx: DshLocalizedClientContext) {
+    return registerNotificationHost(ctx, 'example.settings', 'example.notifications');
+}
+
+export function saved() {
+    publishNotification({
+        source: 'Example',
+        severity: 'success',
+        title: { ru: 'Настройки сохранены', en: 'Settings saved' },
+        message: { ru: 'Изменения вступили в силу.', en: 'Changes are in effect.' }
+    });
+}
+```
+
+Допустимые типы: `success`, `warning`, `error`, `info`. Для `source`, `title` и `message` передавайте строку для неизменного имени, пару переводов или функцию вида `locale => dictionaries[locale].saved`. Core сразу получает обе строки и не сохраняет функцию. Не передавайте необработанные ответы, секреты и содержимое черновика. Ошибки отдельных полей оставляйте рядом с полями.
+
+В демо Core добавьте сообщения разных типов, нажмите "Сменить владельца", переключите язык и тему. Откройте диалог, выберите сообщение и нажмите "Показать". Проверьте Tab, Shift+Tab, "Ещё", копирование и закрытие, в том числе в окне 420 на 640 px. При запрете доступа к буферу текст выделяется. Escape закрывает диалог, но не уведомление.
+
 [Установка и команды](Setup.md) | [English](Examples_EN.md)

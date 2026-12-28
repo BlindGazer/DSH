@@ -67,7 +67,7 @@
 }
 
 .example {
-    width: 160px;
+    width: 222px;
 }
 
 @media (max-width: 680px) {
@@ -111,4 +111,134 @@
 
 .row {
     justify-content: space-between;
+}
+
+.settings {
+    padding-inline: 0;
+}
+
+.frame {
+    box-sizing: border-box;
+    width: min(770px, 100%);
+    margin-inline: auto;
+    border: 1px solid var(--dsh-ui-border);
+    border-radius: 12px;
+    background: var(--dsh-ui-surface);
+    overflow-wrap: anywhere;
+    line-height: 1.5;
+}
+
+.frame:has(.tabs) {
+    container-type: inline-size;
+}
+
+.page[data-narrow="true"] {
+    --ar-settings-dialog-width: 360px;
+
+    .frame,
+    .slot {
+        max-width: 360px;
+        margin-inline: auto;
+    }
+}
+
+.crumb {
+    padding: 14px 24px;
+    font-size: 13px;
+    border-bottom: 1px solid var(--dsh-ui-border);
+}
+
+.content,
+.components {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 21px;
+    padding: 22px 24px 24px;
+}
+
+.identity,
+.tabs,
+.component {
+    display: flex;
+    gap: 14px;
+    align-items: center;
+}
+
+.identity img {
+    width: 46px;
+    height: 46px;
+    border-radius: 10px;
+}
+
+.identity > div:first-of-type {
+    min-width: 0;
+    flex: 1;
+}
+
+.identity h1 {
+    margin: 0;
+    font-size: 20px;
+    font-weight: 600;
+    letter-spacing: -0.4px;
+}
+
+.identity code,
+.component code {
+    display: block;
+    font:
+        12px / 1.5 Consolas,
+        monospace;
+    color: var(--dsh-ui-muted);
+}
+
+.tabs {
+    gap: 22px;
+    font-size: 13px;
+    border-bottom: 1px solid var(--dsh-ui-border);
+    color: var(--dsh-ui-muted);
+}
+
+.tabs strong {
+    padding-block: 9px;
+    color: var(--dsh-ui-text);
+    border-bottom: 2px solid currentColor;
+}
+
+.components {
+    gap: 12px;
+    padding: 18px 0 0;
+    border-top: 1px solid var(--dsh-ui-border);
+}
+
+.component {
+    justify-content: space-between;
+    flex-wrap: wrap;
+    border: 1px solid var(--dsh-ui-border);
+    border-radius: 9px;
+    padding: 13px 15px;
+}
+
+.component span {
+    color: var(--dsh-ui-success);
+    font-size: 12px;
+}
+
+@container (max-width: 520px) {
+    .content {
+        gap: 18px;
+        padding: 16px;
+    }
+    .crumb {
+        padding: 12px 16px;
+    }
+    .identity img {
+        width: 38px;
+        height: 38px;
+    }
+    .identity h1 {
+        font-size: 18px;
+    }
+    .tabs {
+        gap: 14px;
+    }
 }

@@ -37,4 +37,29 @@ export const Toolbar = withDshTheme(function Toolbar({ useMediaQuery }: DshRespo
 
 For this example, add `theme` and `uiResponsive` to the client's `inject` and `@deepseek-ai/dsh-client-ui-theme` and `@deepseek-ai/dsh-client-ui-responsive` to the package's `dsh.client.inject`. `useMobile()` identifies device type, not window width. Use CSS for presentation-only changes.
 
+## Shared queue
+
+After registering plugin dictionaries, mount the host once in `shell.overlay`, not inside the settings page. Use your dictionary namespace and a unique slot ID. The returned function unregisters the slot. Independently bundled clients share a document queue. When the first client unloads, the next one takes over.
+
+```tsx
+import { type DshLocalizedClientContext, publishNotification, registerNotificationHost } from '@kalex/dsh-core';
+
+export function connect(ctx: DshLocalizedClientContext) {
+    return registerNotificationHost(ctx, 'example.settings', 'example.notifications');
+}
+
+export function saved() {
+    publishNotification({
+        source: 'Example',
+        severity: 'success',
+        title: { ru: 'Настройки сохранены', en: 'Settings saved' },
+        message: { ru: 'Изменения вступили в силу.', en: 'Changes are in effect.' }
+    });
+}
+```
+
+Supported severities: `success`, `warning`, `error`, `info`. Each of `source`, `title` and `message` accepts a string for a fixed name, a pair of translations or a function like `locale => dictionaries[locale].saved`. Core reads both strings immediately and does not retain the function. Never pass raw responses, secrets or draft contents. Keep field validation messages next to their fields.
+
+In the Core demo, add several message types, click "Switch owner", then change language and theme. Open the dialog, select a message and click "Show". Try Tab, Shift+Tab, "More", copy and dismiss, including at 420 by 640 px. If clipboard access is denied, the text is selected. Escape closes the dialog but keeps the notification.
+
 [Setup and commands](Setup_EN.md) | [Russian](Examples.md)

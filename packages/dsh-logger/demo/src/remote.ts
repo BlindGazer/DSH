@@ -1,0 +1,53 @@
+import { LoggerConfigSchema, type LoggerSettingsRemote, type LoggerSettingsSnapshot } from '../../src/shared/remote.ts';
+
+export const scenarios = ['normal', 'readError', 'saveError', 'conflict', 'slow', 'cleanup'] as const;
+export type Scenario = (typeof scenarios)[number];
+
+const defaultPath = 'D:\\Projects\\integration-environment\\shared-workspace\\.dsh\\dsh-logger';
+
+export function createDemoRemote() {
+    let scenario: Scenario = 'normal';
+    let saved: LoggerSettingsSnapshot = {
+        config: LoggerConfigSchema.parse({ enabled: true, plugins: { '@kalex/dsh-workspace-manager': { enabled: true, level: 'debug' } } }),
+        resolvedPath: defaultPath,
+        packageNames: ['@kalex/dsh-agents-router', '@kalex/dsh-openai-hub', '@kalex/dsh-proxy-provider', '@kalex/dsh-workspace-manager']
+    };
+    const response = async (): Promise<Scenario> => {
+        const mode = scenario;
+        if (mode === 'slow') await new Promise<void>(resolve => setTimeout(resolve, 2000));
+        return mode;
+    };
+    const remote: LoggerSettingsRemote = {
+        async read() {
+            if ((await response()) === 'readError') throw new Error('Demo read failure');
+            return saved;
+        },
+        async previewPath({ path }) {
+            await response();
+            const target = path.trim() || defaultPath;
+            if (!/^(?:[a-z]:[\\/]|\/|\\\\)/i.test(target) || /[\\/]restricted[\\/]/i.test(target)) {
+                throw new Error('Logger path is unavailable');
+            }
+            const deleted = target === saved.resolvedPath ? [] : ['@kalex-dsh-agents-router.jsonl', '@kalex-dsh-openai-hub.jsonl'];
+            const preserved = ['notes.txt'];
+            return { path: target, controlled: deleted.length, unknown: preserved.length, deleted, preserved };
+        },
+        async save({ config, confirmPathChange, cleanupPaths }) {
+            const mode = await response();
+            if (mode === 'saveError') throw new Error('Demo save failure');
+            if (mode === 'conflict') throw new Error('Logger configuration changed');
+            const { path, ...rest } = config;
+            const resolvedPath = path?.trim() || defaultPath;
+            const changed = resolvedPath !== saved.resolvedPath;
+            if (changed && (!confirmPathChange || !cleanupPaths)) throw new Error('Logger path change requires confirmation');
+            saved = { ...saved, config: path?.trim() ? { ...rest, path: path.trim() } : rest, resolvedPath };
+            return mode === 'cleanup' && changed ? { ...saved, cleanupWarning: 'Demo cleanup failure' } : saved;
+        }
+    };
+    return {
+        remote,
+        setScenario(value: Scenario) {
+            scenario = value;
+        }
+    };
+}

@@ -4,8 +4,9 @@ import { act, type FunctionComponent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
 import { apply, ModelsFooterProxyEntry, ProviderCardProxyEntry } from '../src/client/app/index.tsx';
+import type { ModelDirectories } from '../src/client/app/modelCatalog.ts';
 import { proxyStore } from '../src/client/app/proxyStore.ts';
-import { ProxyPluginSettingsAction } from '../src/client/features/locale-settings/components/ProxyPluginSettingsAction.tsx';
+import { profileSession } from '../src/client/features/profiles/profileSession.ts';
 import type { ProviderCardProxyEntryProps } from '../src/client/features/provider-card/components/ProviderCardProxyEntry.tsx';
 import { proxyDictionaries } from '../src/shared/constants/localizations/ProxyLocalization.ts';
 import { ProxyTestId } from '../src/shared/constants/testId.ts';
@@ -29,7 +30,15 @@ const config = { ...initial.config, profiles, providerBindings: { deepseek: 'Fir
 
 const fullState = { ok: true, config, providers: [pi], routes: {}, conflicts: [] };
 
-function mountPlugin() {
+function startWithSettings() {
+    proxyStore.publish({ config, providers: [pi], loading: false });
+}
+
+function mountPlugin(
+    modelDirectories: ModelDirectories = {
+        readCatalog: async () => ({ status: 'ready', value: { routableProviders: [official.id, pi.id, added.id] } })
+    }
+) {
     const effects: Array<() => void> = [];
     const slots = new Map<DshSlotRegistrationOptions, FunctionComponent<ProviderCardProxyEntryProps & DshThemeProps>>();
     const events = new Map<string, () => void>();
@@ -39,6 +48,7 @@ function mountPlugin() {
         return () => events.delete(event);
     };
     apply({
+        modelDirectories,
         effect: setup => effects.push(setup()),
         on: subscribe,
         remote: { $on: subscribe },
@@ -76,6 +86,39 @@ afterEach(() => {
     proxyStore.publish(initial);
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+});
+
+it('uses the shared model catalog once per update, rejects stale responses and cleans up the listener', async () => {
+    const delayed = Promise.withResolvers<Awaited<ReturnType<ModelDirectories['readCatalog']>>>();
+    const readCatalog = vi
+        .fn<ModelDirectories['readCatalog']>()
+        .mockResolvedValueOnce({ status: 'ready', value: { routableProviders: [pi.id] } })
+        .mockReturnValueOnce(delayed.promise)
+        .mockResolvedValueOnce({ status: 'ready', value: { routableProviders: [] } })
+        .mockResolvedValueOnce({ status: 'error', value: { routableProviders: [pi.id] } })
+        .mockRejectedValueOnce(new Error('private catalog detail'));
+    vi.stubGlobal('fetch', async () => Response.json(fullState));
+    const plugin = mountPlugin({ readCatalog });
+    try {
+        await vi.waitFor(() => expect(proxyStore.snapshot.routableProviders).toEqual(new Set([pi.id])));
+        plugin.emit('llm/models-updated');
+        await Promise.resolve();
+        plugin.emit('llm/models-updated');
+        await vi.waitFor(() => expect(proxyStore.snapshot.routableProviders).toEqual(new Set()));
+        delayed.resolve({ status: 'ready', value: { routableProviders: [official.id] } });
+        await delayed.promise;
+        expect(proxyStore.snapshot.routableProviders).toEqual(new Set());
+        plugin.emit('llm/models-updated');
+        await vi.waitFor(() => expect(proxyStore.snapshot.routableProviders).toBeNull());
+        plugin.emit('llm/models-updated');
+        await vi.waitFor(() => expect(readCatalog).toHaveBeenCalledTimes(5));
+        expect(proxyStore.snapshot.error).toBeNull();
+        expect(proxyStore.snapshot.config.providerBindings).toEqual(config.providerBindings);
+        expect(JSON.stringify(proxyStore.snapshot)).not.toContain('private catalog detail');
+    } finally {
+        plugin.dispose();
+    }
+    expect(plugin.events.size).toBe(0);
 });
 
 it('updates the open provider list and keeps exact route bindings through RC1 card and credential changes', async () => {
@@ -124,7 +167,6 @@ it('updates the open provider list and keeps exact route bindings through RC1 ca
                         ));
                     })}
                     <ModelsFooterProxyEntry active="en" t={t} />
-                    <ProxyPluginSettingsAction subject={{ pkg: { name: '@kalex/dsh-proxy-provider' } }} t={t} />
                 </>
             );
         });
@@ -162,7 +204,7 @@ it('updates the open provider list and keeps exact route bindings through RC1 ca
             expect(plugin.cards(added.settingsNs)).toHaveLength(0);
         }
         await render(true, true);
-        const close = Array.from(host.querySelectorAll('button')).find(button => button.textContent === 'Close');
+        const close = host.querySelector<HTMLButtonElement>(`[data-testid="${TestId.Common.ModalClose}"]`);
         await act(() => close?.click());
         expect(host.querySelector('h2')).toBeNull();
         delayRead = true;
@@ -196,6 +238,7 @@ it('updates the open provider list and keeps exact route bindings through RC1 ca
 });
 
 it.each(['bind', 'config', 'import'])('keeps directory updates that overlap a delayed %s reply', async action => {
+    startWithSettings();
     const started = Promise.withResolvers<void>();
     const delayed = Promise.withResolvers<Response>();
     vi.stubGlobal('fetch', (url: string) => {
@@ -218,12 +261,14 @@ it.each(['bind', 'config', 'import'])('keeps directory updates that overlap a de
 });
 
 it('does not reload or publish a write response from a disposed plugin', async () => {
+    startWithSettings();
     const delayed = Promise.withResolvers<Response>();
     const request = vi.fn((_url: string) => delayed.promise);
     vi.stubGlobal('fetch', request);
-    const before = proxyStore.snapshot;
     const write = proxyStore.bindProvider(official.id, 'First');
     proxyStore.cancelRefresh();
+    const before = proxyStore.snapshot;
+    expect(before).toEqual(initial);
     delayed.resolve(Response.json({ ...fullState, providers: [official] }));
     await write;
     expect(proxyStore.snapshot).toBe(before);
@@ -276,7 +321,8 @@ it.each([
             await act(async () => document.querySelector<HTMLButtonElement>(`[data-testid="${TestId.Common.SelectOption}"]`)?.click());
         } else if (action === 'config') {
             await click('Edit');
-            await click('Save Profile');
+            await act(() => host.querySelector<HTMLButtonElement>(`[data-testid="${TestId.Common.Switch}"]`)?.click());
+            await click('Save');
         } else {
             const input = host.querySelector('input[type=file]');
             if (!input) throw new Error('Missing import control');
@@ -347,7 +393,8 @@ it.each(['config', 'import'])('does not let a late %s success affect a new draft
         await act(async () => root.render(<ModelsFooterProxyEntry active="en" t={t} />));
         if (action === 'config') {
             await click('Edit');
-            await click('Save Profile');
+            await act(() => host.querySelector<HTMLButtonElement>(`[data-testid="${TestId.Common.Switch}"]`)?.click());
+            await click('Save');
         } else {
             const input = host.querySelector('input[type=file]');
             if (!input) throw new Error('Missing import control');
@@ -360,11 +407,11 @@ it.each(['config', 'import'])('does not let a late %s success affect a new draft
         expect(host.textContent).toContain('proxyOwnerRequired');
         request.mockResolvedValueOnce(Response.json({ ...state, config: { ...config, defaultTestUrl: 'https://target.test/recovered' } }));
         await act(() => proxyStore.refresh());
-        await click('+ Add Profile');
+        await click('Add profile');
         expect(Array.from(host.querySelectorAll('input'), node => node.value)).toContain('https://target.test/recovered');
-        expect(host.textContent).toContain('Save Profile');
+        expect(host.textContent).toContain('Save');
         await act(async () => pending.resolve(Response.json({ ...state, providers: [added] })));
-        expect(host.textContent).toContain('Save Profile');
+        expect(host.textContent).toContain('Save');
         expect(proxyStore.snapshot.providers).toEqual([pi]);
         expect(host.textContent).not.toContain('importSuccess');
         expect(host.textContent).not.toContain('proxyOwnerRequired');
@@ -374,6 +421,7 @@ it.each(['config', 'import'])('does not let a late %s success affect a new draft
 });
 
 it('keeps owner denial until a successful current reload, not a late reply or a network failure', async () => {
+    startWithSettings();
     const stale = Promise.withResolvers<Response>();
     const request = vi
         .fn<() => Promise<Response>>()
@@ -414,7 +462,70 @@ it('does not send an import whose file was still being read when access was lost
     }
 });
 
+it('drops a pending file read and sensitive state on connection reset even if the replacement GET fails', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    const host = document.createElement('div');
+    const root = createRoot(host);
+    const file = Promise.withResolvers<string>();
+    const next = Promise.withResolvers<Response>();
+    const request = vi.fn(async (_url: string) => Response.json(fullState));
+    vi.stubGlobal('fetch', request);
+    const plugin = mountPlugin();
+    try {
+        await vi.waitFor(() => expect(proxyStore.snapshot.providers).toEqual([pi]));
+        proxyStore.publish({ modalOpen: 'models' });
+        await act(async () => root.render(<ModelsFooterProxyEntry active="en" t={t} />));
+        const input = host.querySelector('input[type=file]');
+        if (!input) throw new Error('Missing import control');
+        const text = vi.fn(() => file.promise);
+        Object.defineProperty(input, 'files', { value: [{ text }] });
+        await act(async () => input.dispatchEvent(new Event('change', { bubbles: true })));
+        expect(text).toHaveBeenCalledOnce();
+        expect(profileSession.current.saving).toBe(true);
+        const owner = proxyStore.lifetime;
+        request.mockReturnValueOnce(next.promise);
+        await act(() => plugin.emit('connection/reset'));
+        expect(proxyStore.lifetime).toBeGreaterThan(owner);
+        expect(proxyStore.snapshot).toMatchObject({ loading: true, providers: [], config: initial.config });
+        expect(profileSession.current.saving).toBe(false);
+        expect(host.textContent).not.toContain('proxy.test');
+        await expect(proxyStore.saveConfig(config)).rejects.toThrow();
+        await act(async () => next.reject(new Error('offline')));
+        expect(host.textContent).toContain('Failed to load proxy settings');
+        expect(host.textContent).not.toContain('proxy.test');
+        expect(host.querySelector('input[type=file]')).toBeNull();
+        await act(() => proxyStore.refresh());
+        expect(host.textContent).toContain('proxy.test');
+        await act(async () => file.resolve(JSON.stringify(config)));
+        expect(request.mock.calls.every(([url]) => url.endsWith('/state'))).toBe(true);
+    } finally {
+        await act(() => root.unmount());
+        plugin.dispose();
+    }
+});
+
+it.each(['config', 'bind', 'import'])('synchronously refuses another write while %s is in flight', async first => {
+    startWithSettings();
+    const delayed = Promise.withResolvers<Response>();
+    const request = vi.fn(() => delayed.promise);
+    vi.stubGlobal('fetch', request);
+    const pending =
+        first === 'config'
+            ? proxyStore.saveConfig(config)
+            : first === 'bind'
+              ? proxyStore.bindProvider(pi.id, 'First')
+              : proxyStore.importConfig(config);
+    await expect(proxyStore.bindProvider(pi.id, 'Second')).rejects.toThrow();
+    await expect(proxyStore.saveConfig(config)).rejects.toThrow();
+    await expect(proxyStore.importConfig(config)).rejects.toThrow();
+    expect(request).toHaveBeenCalledTimes(1);
+    delayed.resolve(Response.json(fullState));
+    await pending;
+    expect(proxyStore.snapshot.writing).toBe(false);
+});
+
 it('ignores a delayed denial after a more recent successful state read', async () => {
+    startWithSettings();
     const pending = Promise.withResolvers<Response>();
     vi.stubGlobal('fetch', (url: string) => (url.endsWith('/bind') ? pending.promise : Response.json(fullState)));
     const write = proxyStore.bindProvider(pi.id, 'First');
@@ -425,19 +536,23 @@ it('ignores a delayed denial after a more recent successful state read', async (
 });
 
 it('honours a newer denial even if an earlier write just succeeded', async () => {
+    startWithSettings();
     const first = Promise.withResolvers<Response>();
     const second = Promise.withResolvers<Response>();
     vi.stubGlobal('fetch', vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise));
     const save = proxyStore.saveConfig(config);
-    const bind = proxyStore.bindProvider(pi.id, 'First');
+    const profile = profiles[0];
+    if (!profile) throw new Error('Missing test profile');
+    const probe = proxyStore.testConnection({ ...profile, auth: { enabled: false, username: '', password: '' } });
     first.resolve(Response.json(fullState));
     await save;
     second.resolve(new Response(null, { status: 403 }));
-    await expect(bind).rejects.toThrow();
+    expect((await probe).ok).toBe(false);
     expect(proxyStore.snapshot).toEqual({ ...initial, loading: false, error: 'proxyOwnerRequired' });
 });
 
 it('ignores a stale read denial after a newer binding has been confirmed', async () => {
+    startWithSettings();
     const pending = Promise.withResolvers<Response>();
     vi.stubGlobal('fetch', (url: string) => (url.endsWith('/state') ? pending.promise : Response.json(fullState)));
     const read = proxyStore.refresh();
@@ -448,6 +563,7 @@ it('ignores a stale read denial after a newer binding has been confirmed', async
 });
 
 it.each(['first', 'repeat'])('accepts a current recovery read after a pending %s denial', async attempt => {
+    startWithSettings();
     const earlier = Promise.withResolvers<Response>();
     const latest = Promise.withResolvers<Response>();
     const request = vi.fn();
@@ -517,6 +633,7 @@ it('explains owner denial even if the added provider card is unregistered', asyn
 });
 
 it('does not treat an incomplete reload during a denied write as confirmed access', async () => {
+    startWithSettings();
     const pending = Promise.withResolvers<Response>();
     vi.stubGlobal(
         'fetch',
@@ -562,6 +679,7 @@ it.each([
     { config: { ...config, profiles: [{}] } },
     { config: { ...config, profiles: [{ ...profiles[0], protocol: 'ftp' }] } },
     { config: { ...config, profiles: [{ ...profiles[0], auth: null }] } },
+    { config: { ...config, profiles: [{ ...profiles[0], auth: { ...profiles[0]?.auth, password: 'private-fragment' } }] } },
     { config: { ...config, providerBindings: { deepseek: false } } },
     { providers: [null] },
     { providers: [{ ...pi, hosts: [42] }] },
@@ -598,10 +716,16 @@ it('keeps the last valid state on a damaged reload', async () => {
 });
 
 it('rejects a damaged write reply without publishing it', async () => {
-    vi.stubGlobal('fetch', async () => Response.json({ ...fullState, providers: [null] }));
+    startWithSettings();
+    const request = vi.fn(async (_url: string) => Response.json({ ...fullState, providers: [null] }));
+    vi.stubGlobal('fetch', request);
     const before = proxyStore.snapshot;
     await expect(proxyStore.saveConfig(config)).rejects.toThrow('Failed to save proxy configuration');
-    expect(proxyStore.snapshot).toBe(before);
+    expect(proxyStore.snapshot).toEqual({ ...before, error: 'Failed to load proxy settings' });
+    await expect(proxyStore.saveConfig(config)).rejects.toThrow();
+    expect(request.mock.calls.map(([url]) => url.split('/').at(-1))).toEqual(['config', 'state']);
+    expect(proxyStore.snapshot.config).toBe(before.config);
+    expect(proxyStore.snapshot.providers).toBe(before.providers);
 });
 
 it('keeps ordinary transport failures distinct from owner denial', async () => {
@@ -643,11 +767,14 @@ it('ignores stale reads after a newer directory event and after unloading', asyn
         await refresh.mock.results[0]?.value;
         expect(proxyStore.snapshot.providers).toEqual([added]);
         plugin.emit('connection/reset');
+        expect(proxyStore.snapshot).toEqual(initial);
         expect(refresh).toHaveBeenCalledTimes(3);
     } finally {
         plugin.dispose();
     }
-    final.resolve(Response.json({ ...fullState, providers: [] }));
+    const unloaded = proxyStore.snapshot;
+    expect(unloaded).toEqual(initial);
+    final.resolve(Response.json({ ...fullState, providers: [official] }));
     await refresh.mock.results[2]?.value;
-    expect(proxyStore.snapshot.providers).toEqual([added]);
+    expect(proxyStore.snapshot).toBe(unloaded);
 });

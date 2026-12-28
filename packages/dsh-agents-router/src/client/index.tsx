@@ -1,4 +1,4 @@
-import { type DshLocalizedClientContext, withDshTheme } from '@kalex/dsh-core';
+import { type DshLocalizedClientContext, registerNotificationHost, withDshTheme } from '@kalex/dsh-core';
 import { CLIENT_PLUGIN_ID, PACKAGE_ID } from '../shared/constants/constants.ts';
 import { locales } from '../shared/constants/localizations/RouterUiLocalization.ts';
 import { RouterViewBoundary } from './app/RouterViewBoundary.tsx';
@@ -36,4 +36,5 @@ export function apply(ctx: RouterClientContext): void {
             withDshTheme(GlobalSettingsCard)
         )
     );
+    registerNotificationHost(ctx, namespace, 'agents-router-notifications');
 }

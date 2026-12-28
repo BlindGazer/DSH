@@ -1,14 +1,17 @@
 // @vitest-environment jsdom
 
+import { NotificationHost } from '@kalex/dsh-core';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, expect, test, vi } from 'vitest';
+import styles from '../src/client/app/routerStyles.module.scss';
 import { locales } from '../src/shared/constants/localizations/RouterUiLocalization.ts';
 
 const labels = locales.ru;
 const transport = '../src/client/utils/api.ts';
 
 afterEach(() => {
+    history.replaceState(null, '', '/');
     vi.doUnmock(transport);
     vi.resetModules();
     vi.unstubAllGlobals();
@@ -21,6 +24,7 @@ function clickButton(container: HTMLElement, text: string) {
 }
 
 test('Router demo integration: all four tabs and settings work without a DSH session', async () => {
+    history.replaceState(null, '', '/?mode=router&example=logging');
     const network = vi.fn().mockRejectedValue(new Error('Unexpected network request'));
     vi.stubGlobal('fetch', network);
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -32,7 +36,14 @@ test('Router demo integration: all four tabs and settings work without a DSH ses
     document.body.append(container);
     const root = createRoot(container);
     try {
-        await act(async () => root.render(<RouterDemo />));
+        await act(async () =>
+            root.render(
+                <>
+                    <RouterDemo />
+                    <NotificationHost locale="ru" />
+                </>
+            )
+        );
         expect(container.textContent).toContain(labels.contextStructure);
         await clickButton(container, labels.catalog);
         const filter = container.querySelector<HTMLInputElement>(`input[placeholder="${labels.filterRules}"]`);
@@ -57,13 +68,17 @@ test('Router demo integration: all four tabs and settings work without a DSH ses
         expect(container.textContent).toContain(labels.projectSettings);
         expect(container.querySelector('pre')?.textContent).toContain('workset.add src/ui/Dialog.tsx');
         await clickButton(container, labels.memory);
-        await clickButton(container, labels.pluginSettings);
+        const gear = container.querySelector<HTMLButtonElement>(`.${styles.settingsAction}`);
+        if (!gear) throw new Error('Missing Router settings gear');
+        await act(async () => gear.click());
         const card = container.querySelector<HTMLElement>('#agents-router-global-settings');
         if (!card) throw new Error('Missing settings');
         expect(card.textContent).toContain(labels.theme);
         await clickButton(card, labels.resetDefaults);
         await clickButton(card, labels.save);
-        expect(card.textContent).toContain(labels.saved);
+        const notice = container.querySelector('aside[data-queued="true"]');
+        expect(notice?.textContent).toContain(labels.saved);
+        await act(async () => notice?.querySelector('button')?.click());
         expect(network).not.toHaveBeenCalled();
     } finally {
         await act(async () => root.unmount());

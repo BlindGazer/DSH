@@ -1,8 +1,19 @@
+import { type NotificationInput, publishNotification } from '@kalex/dsh-core';
 import { useEffect, useRef, useState } from 'react';
+import { type LoggerTextKey, loggerDictionaries } from '../shared/constants/localizations/logger.ts';
 import { loggerFailureKind } from '../shared/failure.ts';
 import type { LoggerConfig } from '../shared/index.ts';
-import type { LoggerTextKey } from '../shared/localization.ts';
 import { LoggerConfigSchema, type LoggerPathPreview, type LoggerSettingsRemote, type LoggerSettingsSnapshot } from '../shared/remote.ts';
+
+function notify(severity: NotificationInput['severity'], message: LoggerTextKey): void {
+    const title = severity === 'success' ? 'successTitle' : severity === 'warning' ? 'warningTitle' : 'errorTitle';
+    publishNotification({
+        source: 'Logger',
+        severity,
+        title: locale => loggerDictionaries[locale][title],
+        message: locale => loggerDictionaries[locale][message]
+    });
+}
 
 function failureText(error: Error | undefined, fallback: LoggerTextKey): LoggerTextKey {
     const kind = loggerFailureKind(error);
@@ -18,10 +29,7 @@ export function useLoggerManagement(remote: LoggerSettingsRemote) {
     const [config, setConfig] = useState<LoggerConfig>();
     const [busy, setBusy] = useState(false);
     const [reloadVersion, setReloadVersion] = useState(0);
-    const [errorKey, setErrorKey] = useState<LoggerTextKey>('errorRead');
-    const [errorMessage, setErrorMessage] = useState('');
-    const [noticeOpen, setNoticeOpen] = useState(false);
-    const [noticeSeverity, setNoticeSeverity] = useState<'error' | 'success' | 'warning'>('error');
+    const [loadedVersion, setLoadedVersion] = useState(0);
     const [status, setStatus] = useState<'loading' | 'ready' | 'saved' | 'error'>('loading');
     const [preview, setPreview] = useState<LoggerPathPreview>();
     const [previewDraft, setPreviewDraft] = useState('');
@@ -29,8 +37,22 @@ export function useLoggerManagement(remote: LoggerSettingsRemote) {
     const previewSequence = useRef(0);
     const mounted = useRef(true);
     const saving = useRef(false);
+    const sectionRef = useRef<HTMLElement>(null);
+    const restoreFocus = useRef(false);
+    useEffect(() => {
+        if (busy || status === 'loading' || !restoreFocus.current) return;
+        restoreFocus.current = false;
+        // После блокировки или замены формы фокус может остаться на body. Не перехватываем его у другого элемента.
+        const section = sectionRef.current;
+        if (section && document.activeElement === document.body) {
+            (section.querySelector<HTMLButtonElement>('footer button') ?? section.querySelector('button'))?.focus();
+        }
+    }, [busy, status]);
     const reload = (): void => {
+        if (saving.current || status === 'loading') return;
+        restoreFocus.current = true;
         previewSequence.current += 1;
+        setPreview(undefined);
         setPreviewStatus('idle');
         setStatus('loading');
         setReloadVersion(value => value + 1);
@@ -38,7 +60,6 @@ export function useLoggerManagement(remote: LoggerSettingsRemote) {
     const updateConfig = (value: LoggerConfig): void => {
         setConfig(value);
         setStatus('ready');
-        if (noticeSeverity === 'success') setNoticeOpen(false);
     };
     useEffect(() => {
         mounted.current = true;
@@ -48,21 +69,20 @@ export function useLoggerManagement(remote: LoggerSettingsRemote) {
         };
     }, []);
     useEffect(() => {
-        let active = reloadVersion >= 0;
+        let active = true;
         void remote
             .read()
             .then(value => {
                 if (!active) return;
                 setSnapshot(value);
+                setLoadedVersion(reloadVersion);
                 setConfig(value.config);
                 setStatus('ready');
+                if (reloadVersion > 0) notify('success', 'reloaded');
             })
             .catch(error => {
                 if (!active) return;
-                setErrorKey(failureText(error instanceof Error ? error : undefined, 'errorRead'));
-                setErrorMessage(error instanceof Error ? error.message : '');
-                setNoticeSeverity('error');
-                setNoticeOpen(true);
+                notify('error', failureText(error instanceof Error ? error : undefined, 'errorRead'));
                 setStatus('error');
             });
         return () => {
@@ -86,10 +106,11 @@ export function useLoggerManagement(remote: LoggerSettingsRemote) {
         }
     };
     const save = async (next: LoggerConfig): Promise<void> => {
-        if (!snapshot || saving.current) return;
+        if (!snapshot || saving.current || status === 'loading') return;
         const pathChanged = next.path !== snapshot.config.path;
         if (pathChanged && (previewStatus !== 'ready' || previewDraft !== (next.path ?? '') || !preview)) return;
         saving.current = true;
+        restoreFocus.current = true;
         setBusy(true);
         try {
             const value = await remote.save({
@@ -98,48 +119,38 @@ export function useLoggerManagement(remote: LoggerSettingsRemote) {
                 confirmPathChange: pathChanged,
                 ...(pathChanged && preview ? { cleanupPaths: preview.deleted } : {})
             });
-            if (!mounted.current) return;
-            setSnapshot(value);
-            setConfig(value.config);
-            setStatus('saved');
-            setNoticeSeverity(value.cleanupWarning ? 'warning' : 'success');
-            if (value.cleanupWarning) setErrorMessage(value.cleanupWarning);
-            setNoticeOpen(true);
+            if (mounted.current) {
+                setSnapshot(value);
+                setConfig(value.config);
+                setStatus('saved');
+            }
+            // Результат записи, особенно предупреждение об очистке, нужен и после ухода со страницы.
+            if (value.cleanupWarning) notify('warning', 'cleanupFailed');
+            else notify('success', 'saved');
         } catch (error) {
-            if (!mounted.current) return;
             const failure = error instanceof Error ? error : undefined;
-            if (pathChanged && loggerFailureKind(failure) === 'invalid') {
+            if (mounted.current && pathChanged && loggerFailureKind(failure) === 'invalid') {
                 console.error('dsh-logger: path rejected during save');
                 setPreviewStatus('error');
                 return;
             }
-            setErrorKey(failureText(failure, 'errorSave'));
-            setErrorMessage(error instanceof Error ? error.message : '');
-            setNoticeSeverity('error');
-            setNoticeOpen(true);
-            setStatus('error');
+            notify('error', failureText(failure, 'errorSave'));
+            if (mounted.current) setStatus('error');
         } finally {
             saving.current = false;
             if (mounted.current) setBusy(false);
         }
     };
     return {
+        sectionRef,
         config,
         snapshot,
         busy,
         status,
-        errorKey,
-        errorMessage,
-        noticeOpen,
-        noticeSeverity,
-        closeNotice: () => setNoticeOpen(false),
-        closeSuccessNotice: () => {
-            if (noticeSeverity === 'success') setNoticeOpen(false);
-        },
         setConfig: updateConfig,
         save,
         reload,
-        reloadVersion,
+        reloadVersion: loadedVersion,
         preview,
         previewDraft,
         previewStatus,

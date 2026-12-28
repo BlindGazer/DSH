@@ -2,6 +2,7 @@ import {
     Button,
     Checkbox,
     type DshActiveLocale,
+    type DshTranslate,
     IconButton,
     LinearProgress,
     Modal,
@@ -20,6 +21,7 @@ import { useCodexAccountCard } from './hooks/useCodexAccountCard.ts';
 import type { OpenAICodexController } from './openAICodexRuntime.ts';
 
 const modalClasses = {
+    initialFocus: 'dialog' as const,
     cardClassName: styles.modalCard ?? '',
     headerClassName: styles.modalHeader,
     bodyClassName: styles.modalContent
@@ -29,16 +31,64 @@ export interface CodexAccountCardProps {
     readonly account: AccountSnapshot;
     readonly controller: OpenAICodexController;
     readonly locale: DshActiveLocale;
-    readonly text: (key: OpenAICodexText) => string;
+    readonly text: DshTranslate<OpenAICodexText>;
     readonly title: string;
     readonly onClose: () => void;
+    readonly onSignIn: () => void;
     readonly onRenamed: (previousLabel: string, newLabel: string) => void;
 }
-export function CodexAccountCard({ account, controller, locale, text, title, onClose, onRenamed }: CodexAccountCardProps) {
-    const panel = useCodexAccountCard(account, controller, text, onRenamed);
+export function CodexAccountCard({ account, controller, locale, text, title, onClose, onSignIn, onRenamed }: CodexAccountCardProps) {
+    const panel = useCodexAccountCard(account, controller, text, onRenamed, onClose);
+    const name = accountName(account);
+    const expiry = (expiresAt?: number) =>
+        expiresAt ? text('expires', { date: new Date(expiresAt).toLocaleString(locale) }) : text('expiresUnknown');
+    if (panel.deleteModalOpen || panel.resetCard) {
+        const deleting = panel.deleteModalOpen;
+        const selected = account.resetCards.find(card => card.id === panel.resetCard);
+        const cancel = () => (deleting ? panel.setDeleteModalOpen(false) : panel.setResetCard(''));
+        return (
+            <Modal
+                key="confirm"
+                open
+                closeDisabled={panel.busy}
+                onClose={cancel}
+                title={text(deleting ? 'deleteAccount' : 'resetConfirmTitle')}
+                closeLabel={text('close')}
+                {...modalClasses}
+                cardClassName={`${styles.modalCard} ${styles.confirmCard}`}
+                footer={
+                    <div className={styles.actionsRight}>
+                        <Button disabled={panel.busy} onClick={cancel}>
+                            {text('cancel')}
+                        </Button>
+                        <Button
+                            variant="danger"
+                            disabled={panel.busy || (!deleting && !selected && !panel.pendingReset)}
+                            onClick={() => void (deleting ? panel.deleteAccount() : panel.confirmReset())}>
+                            {text(panel.busy ? 'working' : deleting ? 'deleteAccount' : 'confirm')}
+                        </Button>
+                    </div>
+                }>
+                <div className={styles.modalBody}>
+                    <p>
+                        {deleting ? text('confirmAccount', { name, id: account.accountLabel }) : `${name}: ${expiry(selected?.expiresAt)}`}
+                    </p>
+                    <p>{text(deleting ? 'deleteAccountConfirm' : 'resetConfirm')}</p>
+                    {panel.error ? <p>{panel.error}</p> : undefined}
+                </div>
+            </Modal>
+        );
+    }
     if (panel.renameOpen) {
         return (
-            <Modal key="rename" open onClose={panel.cancelRename} title={text('renameTitle')} closeLabel={text('close')} {...modalClasses}>
+            <Modal
+                key="rename"
+                open
+                closeDisabled={panel.busy}
+                onClose={panel.cancelRename}
+                title={text('renameTitle')}
+                closeLabel={text('close')}
+                {...modalClasses}>
                 <div className={styles.modalBody}>
                     <AccountIdentityFields identity={panel.identity} text={text} disabled={panel.busy} />
                 </div>
@@ -60,10 +110,30 @@ export function CodexAccountCard({ account, controller, locale, text, title, onC
     const percent = new Intl.NumberFormat(locale, { style: 'percent' });
     const weeklyLimit = account.usageLimits.find(limit => limit.windowSeconds === 604_800);
     const settings = (
-        <section className={`${styles.panel} ${styles.modalLayout}`} data-testid={`${TestId.OpenAIHub.Account}-${account.accountLabel}`}>
+        <section
+            ref={panel.settingsRef}
+            className={`${styles.panel} ${styles.modalLayout}`}
+            data-testid={`${TestId.OpenAIHub.Account}-${account.accountLabel}`}>
             <div className={styles.modalBody}>
-                <section className={styles.card} data-testid={`${TestId.OpenAIHub.Usage}-${account.accountLabel}`}>
-                    <h3 id={`${panel.labelId}-usage`}>{text('usage')}</h3>
+                {!account.loggedIn ? (
+                    <div className={styles.usageRow} data-panel-sign-in>
+                        <p>{text('signInRequired')}</p>
+                        <Button variant="primary" disabled={panel.busy} onClick={onSignIn}>
+                            {text('signIn')}
+                        </Button>
+                    </div>
+                ) : null}
+                <section className={styles.usage} data-testid={`${TestId.OpenAIHub.Usage}-${account.accountLabel}`}>
+                    <div className={styles.header}>
+                        <h3 id={`${panel.labelId}-usage`}>{text('usage')}</h3>
+                        <IconButton
+                            tooltip={text('refreshUsage')}
+                            variant="neutral"
+                            disabled={panel.busy}
+                            onClick={() => void panel.refreshUsage()}>
+                            <RefreshIcon />
+                        </IconButton>
+                    </div>
                     <div className={styles.quotaList}>
                         {account.usageLimits.map(limit => {
                             const remainingPercent = Math.max(0, Math.min(100, Math.round(100 - limit.usedPercent)));
@@ -102,7 +172,7 @@ export function CodexAccountCard({ account, controller, locale, text, title, onC
                     </div>
                     {account.usageLimited ? <p>{text('usageLimited')}</p> : undefined}
                     {account.usageCreditsUnlimited || account.usageCredits !== '' ? (
-                        <p>
+                        <p className={styles.credits}>
                             {text('credits')}:{' '}
                             {account.usageCreditsUnlimited
                                 ? text('unlimited')
@@ -111,11 +181,6 @@ export function CodexAccountCard({ account, controller, locale, text, title, onC
                                   : account.usageCredits}
                         </p>
                     ) : undefined}
-                    <div className={styles.usageActions}>
-                        <Button disabled={panel.busy} onClick={() => void panel.refreshUsage()}>
-                            {text('refreshUsage')}
-                        </Button>
-                    </div>
                 </section>
                 <section className={styles.card}>
                     <h3 id={`${panel.labelId}-reset-cards`}>{text('resetCards')}</h3>
@@ -125,11 +190,8 @@ export function CodexAccountCard({ account, controller, locale, text, title, onC
                     </p>
                     {account.resetCardsStatus === 'error' ? <p>{text('resetDetailsUnavailable')}</p> : undefined}
                     {account.resetCards.map(card => (
-                        <div className={styles.usageRow} key={card.id}>
-                            <span>
-                                {text('resetCardLabel')} ·{' '}
-                                {card.expiresAt ? new Date(card.expiresAt).toLocaleString(locale) : text('expiresUnknown')}
-                            </span>
+                        <div className={styles.usageRow} key={card.id} data-action={`reset-${card.id}`}>
+                            <span>{expiry(card.expiresAt)}</span>
                             <Button
                                 disabled={panel.busy || Boolean(panel.pendingReset && panel.pendingReset.creditId !== card.id)}
                                 onClick={() => panel.setResetCard(card.id)}>
@@ -138,7 +200,7 @@ export function CodexAccountCard({ account, controller, locale, text, title, onC
                         </div>
                     ))}
                     {panel.pendingReset && !account.resetCards.some(card => card.id === panel.pendingReset?.creditId) ? (
-                        <div className={styles.usageRow}>
+                        <div className={styles.usageRow} data-action={`reset-${panel.pendingReset.creditId}`}>
                             <span>{text('resetCardLabel')}</span>
                             <Button disabled={panel.busy} onClick={() => panel.setResetCard(panel.pendingReset?.creditId ?? '')}>
                                 {text('resetRetry')}
@@ -151,15 +213,17 @@ export function CodexAccountCard({ account, controller, locale, text, title, onC
             <footer className={styles.modalFooter} data-testid={TestId.OpenAIHub.ModalFooter}>
                 {panel.error ? <p>{panel.error}</p> : undefined}
                 <div className={styles.modalActionGroups}>
-                    <div className={styles.actionsLeft}>
+                    <div className={styles.actionsLeft} data-action="delete">
                         <Button variant="danger" disabled={panel.busy} onClick={() => panel.setDeleteModalOpen(true)}>
                             {text('deleteAccount')}
                         </Button>
-                        <Tooltip content={text('renameHint')} triggerElement="span" side="top">
-                            <Button disabled={panel.busy} onClick={panel.openRename}>
-                                {text('rename')}
-                            </Button>
-                        </Tooltip>
+                        <span data-action="rename">
+                            <Tooltip content={text('renameHint')} triggerElement="span" side="top">
+                                <Button disabled={panel.busy} onClick={panel.openRename}>
+                                    {text('rename')}
+                                </Button>
+                            </Tooltip>
+                        </span>
                     </div>
                     <div className={styles.actionsRight}>
                         <Tooltip content={text('refreshCatalog')} triggerElement="span" side="top">
@@ -167,9 +231,11 @@ export function CodexAccountCard({ account, controller, locale, text, title, onC
                                 <RefreshIcon />
                             </IconButton>
                         </Tooltip>
-                        <Button variant="primary" disabled={panel.busy} onClick={() => void panel.openModels()}>
-                            {text('editModels')}
-                        </Button>
+                        <span data-action="models">
+                            <Button variant="primary" disabled={panel.busy} onClick={panel.openModels}>
+                                {text('editModels')}
+                            </Button>
+                        </span>
                     </div>
                 </div>
             </footer>
@@ -180,6 +246,7 @@ export function CodexAccountCard({ account, controller, locale, text, title, onC
             <Modal
                 key="models"
                 open
+                closeDisabled={panel.busy}
                 onClose={panel.closeModels}
                 title={`${text('models')} - ${accountName(account)}`}
                 closeLabel={text('close')}
@@ -206,7 +273,7 @@ export function CodexAccountCard({ account, controller, locale, text, title, onC
                             <span className={`${styles.modelCell} ${styles.modelNameColumn}`}>{text('modelName')}</span>
                             <span className={`${styles.modelCell} ${styles.modelEnabledColumn}`}>{text('enabled')}</span>
                         </div>
-                        <ul className={styles.modelRows}>
+                        <ul ref={panel.modelListRef} className={styles.modelRows}>
                             {panel.draft.map((model, index) => (
                                 <li
                                     className={styles.modelRow}
@@ -223,6 +290,8 @@ export function CodexAccountCard({ account, controller, locale, text, title, onC
                                     <div className={`${styles.modelCell} ${styles.modelGripColumn}`}>
                                         <button
                                             type="button"
+                                            title={text('moveModel')}
+                                            data-model={model.id}
                                             className={styles.modelGrip}
                                             disabled={panel.busy}
                                             draggable={!panel.busy}
@@ -281,50 +350,19 @@ export function CodexAccountCard({ account, controller, locale, text, title, onC
         );
     }
     return (
-        <Modal open onClose={onClose} title={title} closeLabel={text('close')} {...modalClasses}>
+        <Modal
+            open
+            closeDisabled={panel.busy}
+            onClose={onClose}
+            title={
+                <>
+                    {title}
+                    {name !== account.accountLabel ? <small className={styles.accountId}>{account.accountLabel}</small> : null}
+                </>
+            }
+            closeLabel={text('close')}
+            {...modalClasses}>
             {settings}
-            <Modal
-                open={Boolean(panel.resetCard)}
-                onClose={() => panel.setResetCard('')}
-                title={text('resetConfirmTitle')}
-                closeLabel={text('close')}
-                {...modalClasses}>
-                <div className={styles.modalBody}>
-                    <p>{text('resetConfirm')}</p>
-                    {panel.error ? <p>{panel.error}</p> : undefined}
-                </div>
-                <div className={styles.modalFooter} data-core-modal-footer>
-                    <div className={styles.actionsRight}>
-                        <Button disabled={panel.busy} onClick={() => panel.setResetCard('')}>
-                            {text('cancel')}
-                        </Button>
-                        <Button variant="danger" disabled={panel.busy} onClick={() => void panel.confirmReset()}>
-                            {text('confirm')}
-                        </Button>
-                    </div>
-                </div>
-            </Modal>
-            <Modal
-                open={panel.deleteModalOpen}
-                onClose={() => panel.setDeleteModalOpen(false)}
-                title={text('deleteAccount')}
-                closeLabel={text('close')}
-                {...modalClasses}>
-                <div className={styles.modalBody}>
-                    <p>{text('deleteAccountConfirm')}</p>
-                    {panel.error ? <p>{panel.error}</p> : undefined}
-                </div>
-                <div className={styles.modalFooter} data-core-modal-footer>
-                    <div className={styles.actionsRight}>
-                        <Button disabled={panel.busy} onClick={() => panel.setDeleteModalOpen(false)}>
-                            {text('cancel')}
-                        </Button>
-                        <Button variant="danger" disabled={panel.busy} onClick={() => void panel.deleteAccount()}>
-                            {text('deleteAccount')}
-                        </Button>
-                    </div>
-                </div>
-            </Modal>
         </Modal>
     );
 }

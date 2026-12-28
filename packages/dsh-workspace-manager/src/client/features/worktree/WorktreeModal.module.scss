@@ -4,13 +4,119 @@ div.dialog {
 }
 
 .dialog.creationDialog {
-    width: min(780px, 100%);
+    width: min(720px, 100%, var(--workspace-dialog-max-width, 100%));
+
+    .creationBody {
+        padding: 16px 19px 11px;
+    }
+
+    .form {
+        gap: 18px;
+    }
+
+    .summary {
+        display: grid;
+        grid-template-columns: 16px fit-content(35%) minmax(0, 1fr) fit-content(40%);
+        gap: 2px 8px;
+        align-items: center;
+    }
+
+    .location {
+        display: contents;
+
+        strong {
+            font-size: 14px;
+            line-height: 20px;
+            font-weight: 600;
+        }
+
+        p {
+            grid-column: 3;
+            margin-left: 6px;
+            padding-left: 12px;
+            border-left: 1px solid var(--dsh-ui-border-strong);
+            font-family: var(--ds-font-family-code, Consolas, monospace);
+        }
+    }
+
+    .branch {
+        grid-column: 4;
+        grid-row: 1;
+        justify-self: end;
+        line-height: 16px;
+    }
+
+    .field {
+        gap: 7px;
+        align-content: start;
+
+        label {
+            font-weight: 600;
+            font-size: 13px;
+            line-height: 18px;
+
+            span {
+                margin-left: 2px;
+                font-size: 12px;
+                font-weight: 400;
+                color: var(--dsh-ui-muted);
+            }
+        }
+    }
+
+    dl > div {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px 12px;
+    }
+
+    dt {
+        min-width: 100px;
+        font-weight: 600;
+    }
+
+    dd {
+        flex: 1 1 220px;
+        min-width: 0;
+
+        &:not(.pathHint) {
+            font-family: var(--ds-font-family-code, Consolas, monospace);
+        }
+    }
 }
 
-.branchFields {
+@container (max-width: 580px) {
+    .dialog.creationDialog .summary {
+        grid-template-columns: 16px minmax(0, 1fr) fit-content(56%);
+
+        .branch {
+            grid-column: 3;
+        }
+
+        .location p {
+            grid-column: 1 / -1;
+            margin: 0;
+            padding: 0;
+            border: 0;
+        }
+    }
+}
+
+.branchFields,
+.destination {
     display: grid;
     gap: 12px;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+    grid-template-columns: minmax(0, 1fr);
+}
+
+@container (min-width: 580px) {
+    .branchFields {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .destination {
+        grid-template-columns: minmax(0, 1.74fr) minmax(0, 1fr);
+    }
 }
 
 .pathHint {
@@ -101,12 +207,13 @@ div.dialog {
 }
 
 .picker {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 84px;
     gap: 8px;
 
     > input {
-        flex: 1 1 240px;
+        font-family: var(--ds-font-family-code, Consolas, monospace);
+        font-size: 13px;
     }
 }
 
@@ -119,6 +226,21 @@ div.dialog {
 .option > span {
     min-width: 0;
     overflow-wrap: anywhere;
+}
+
+.field .selection {
+    height: auto;
+    padding-block: 4px;
+    line-height: 20px;
+
+    > span {
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+
+    > svg {
+        flex: none;
+    }
 }
 
 .error {

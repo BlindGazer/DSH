@@ -1,10 +1,11 @@
-import { type DshLocalizedClientContext, type DshLocalizedSlotProps, withDshTheme } from '@kalex/dsh-core';
+import { type DshLocalizedClientContext, type DshLocalizedSlotProps, registerNotificationHost, withDshTheme } from '@kalex/dsh-core';
 import { KNOWN_SETTINGS_NS } from '../../shared/constants/endpoints.ts';
 import { proxyDictionaries } from '../../shared/constants/localizations/ProxyLocalization.ts';
-import { ProxyPluginSettingsAction } from '../features/locale-settings/components/ProxyPluginSettingsAction.tsx';
 import { ProviderCardProxyEntry } from '../features/provider-card/components/ProviderCardProxyEntry.tsx';
 import { ModelsFooterProxyEntry } from '../features/settings-modal/components/ModelsFooterProxyEntry.tsx';
 import { ProxySettingsModal } from '../features/settings-modal/components/ProxySettingsModal.tsx';
+import { type ProxyPageProps, ProxySettingsPage, proxyPackage } from '../features/settings-modal/components/ProxySettingsPage.tsx';
+import { type ModelDirectories, observeCatalog } from './modelCatalog.ts';
 import { type ProxyClientSnapshot, proxyStore } from './proxyStore.ts';
 
 const namespace = 'dsh-proxy-provider';
@@ -12,10 +13,12 @@ const providerEvents = [
     'settings/document-updated',
     'credentials/record-updated',
     'credentials/reference-updated',
-    'llm/adapters-updated'
+    'llm/adapters-updated',
+    'llm/models-updated'
 ] as const;
 
 interface ProxyClientContext extends DshLocalizedClientContext {
+    readonly modelDirectories: ModelDirectories;
     readonly remote: {
         $on(event: (typeof providerEvents)[number], listener: () => void): () => void;
     };
@@ -24,11 +27,7 @@ interface ProxyClientContext extends DshLocalizedClientContext {
 }
 
 export const name = 'dsh-proxy-provider-client';
-export const inject: readonly string[] = ['slots', 'locale', 'theme', 'remote'];
-
-function refresh(): void {
-    void proxyStore.refresh();
-}
+export const inject: readonly string[] = ['slots', 'locale', 'theme', 'remote', 'modelDirectories'];
 
 /**
  * Точка входа клиентского плагина @kalex/dsh-proxy-provider.
@@ -38,25 +37,39 @@ export function apply(ctx: ProxyClientContext): void {
     ctx.effect(() => ctx.locale.register(namespace, 'en', proxyDictionaries.en), 'proxy: en');
     ctx.effect(() => ctx.locale.register(namespace, 'ru', proxyDictionaries.ru), 'proxy: ru');
     const tLabel = ctx.locale.bind(namespace);
+    registerNotificationHost(ctx, namespace, 'dsh-proxy-provider-notifications');
     ctx.effect(() => {
+        const catalog = observeCatalog(ctx.modelDirectories);
+        const refresh = () => {
+            void proxyStore.refresh();
+            catalog.refresh();
+        };
         const disposers = providerEvents.map(event => ctx.remote.$on(event, refresh));
-        disposers.push(ctx.on('connection/reset', refresh));
+        disposers.push(
+            ctx.on('connection/reset', () => {
+                proxyStore.cancelRefresh(proxyStore.snapshot.modalOpen);
+                refresh();
+            })
+        );
+        let denied = false;
+        disposers.push(
+            proxyStore.subscribe(snapshot => {
+                if (denied && !snapshot.loading && !snapshot.error) catalog.refresh();
+                denied = snapshot.error === 'proxyOwnerRequired';
+            })
+        );
         refresh();
         return () => {
+            catalog.dispose();
             proxyStore.cancelRefresh();
             for (const dispose of disposers) dispose();
         };
     }, 'proxy: provider updates');
 
-    ctx.slots.inject('plugins.detail.actions', () =>
+    ctx.slots.inject('plugins.bundle.config', () =>
         ctx.slots.register(
-            {
-                name: 'plugins.detail.actions',
-                id: 'dsh-proxy-provider-settings-action',
-                locale: namespace,
-                order: 50
-            },
-            withDshTheme<DshLocalizedSlotProps>(props => <ProxyPluginSettingsAction {...props} active={ctx.locale.getSnapshot().active} />)
+            { name: 'plugins.bundle.config', key: proxyPackage, locale: namespace },
+            withDshTheme<ProxyPageProps>(props => <ProxySettingsPage {...props} active={ctx.locale.getSnapshot().active} />)
         )
     );
 

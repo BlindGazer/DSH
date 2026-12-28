@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
@@ -6,6 +7,8 @@ import {
     CircularProgress,
     CodeDisclosure,
     CollectionAddButton,
+    CoreLocalization,
+    type DshLocaleCode,
     ensureCoreStyles,
     IconButton,
     InfoIcon,
@@ -15,7 +18,6 @@ import {
     Popover,
     ProgressBar,
     RadioCardGroup,
-    type SelectOption,
     SettingsIcon,
     Skeleton,
     Spinner,
@@ -27,25 +29,18 @@ import {
     useEffectiveTheme
 } from '../../src/index.ts';
 import dshGithubStyles from './dsh-github-styles.css?inline';
+import { galleryCopy } from './galleryCopy.ts';
+import { NotificationDemo } from './NotificationDemo.tsx';
+import { demoCopy } from './notificationSamples.ts';
 import galleryStyles from './style.module.css';
 
-ensureCoreStyles('kalex-dsh-core-demo-styles', dshGithubStyles);
-
-const options: SelectOption[] = [
-    { value: 'one', label: 'Первый вариант' },
-    { value: 'two', label: 'Второй вариант' }
-];
-const radioOptions = [
-    { value: 'alpha', label: 'Альфа', description: 'Первое значение' },
-    { value: 'beta', label: 'Бета', description: 'Второе значение' }
-] as const;
-const tabs = [
-    { value: 'components', label: 'Компоненты' },
-    { value: 'states', label: 'Состояния' }
-];
-
-function ComponentGallery() {
+export function ComponentGallery() {
     const [dark, setDark] = useState(false);
+    const [locale, setLocale] = useState<DshLocaleCode>('ru');
+    const changeLanguage = () => setLocale(locale === 'ru' ? 'en' : 'ru');
+    const copy = demoCopy[locale];
+    const labels = galleryCopy[locale];
+    const { tabs, options, radioOptions } = labels;
     const theme = useEffectiveTheme(dark ? 'dark' : 'light');
     const [checked, setChecked] = useState(true);
     const [selected, setSelected] = useState('one');
@@ -63,80 +58,84 @@ function ComponentGallery() {
     }, [dark]);
 
     return (
-        <main className={`dsh-core-root ${galleryStyles.gallery}`} data-theme={theme}>
+        <main className={`dsh-core-root ${galleryStyles.gallery}`} data-theme={theme} lang={locale}>
             <header className="gallery-header">
                 <div>
                     <p className="eyebrow">@kalex/dsh-core</p>
-                    <h1>Component gallery</h1>
-                    <p>Компоненты дизайн-системы в двух темах</p>
+                    <h1>{copy.gallery}</h1>
+                    <p>{copy.galleryDescription}</p>
                 </div>
-                <Button onClick={() => setDark(!dark)}>{dark ? 'Светлая тема' : 'Темная тема'}</Button>
+                <div className="row">
+                    <Button onClick={changeLanguage}>{copy.language}</Button>
+                    <Button onClick={() => setDark(!dark)}>{dark ? copy.light : copy.dark}</Button>
+                </div>
             </header>
-            <div className="gallery-summary">{listDshThemes().length} тем зарегистрировано в Core</div>
+            <div className="gallery-summary">
+                {listDshThemes().length} {copy.themeCount}
+            </div>
+            <NotificationDemo locale={locale} theme={theme} onChangeLanguage={changeLanguage} />
             <Tabs items={tabs} activeValue={tab} onChange={setTab} />
             <section className="gallery-grid">
                 {tab === 'components' ? (
                     <>
                         <article className="sample">
                             <h2>CollectionAddButton</h2>
-                            <CollectionAddButton onClick={() => setModalOpen(true)}>Добавить элемент</CollectionAddButton>
-                            <CodeDisclosure code={'<CollectionAddButton>Добавить</CollectionAddButton>'} />
+                            <CollectionAddButton onClick={() => setModalOpen(true)}>{labels.addItem}</CollectionAddButton>
+                            <CodeDisclosure label={labels.code} code={`<CollectionAddButton>${labels.addItem}</CollectionAddButton>`} />
                         </article>
                         <article className="sample">
                             <h2>Button</h2>
                             <div className="row">
                                 <Button variant="primary" size="standard">
-                                    Основная
+                                    {labels.primary}
                                 </Button>
                                 <Button variant="primary" size="small">
-                                    Компактная
+                                    {labels.compact}
                                 </Button>
                             </div>
                             <CodeDisclosure
-                                code={
-                                    '<Button variant="primary" size="standard">Основная</Button>\n<Button variant="primary" size="small">Компактная</Button>'
-                                }
+                                label={labels.code}
+                                code={`<Button variant="primary" size="standard">${labels.primary}</Button>\n<Button variant="primary" size="small">${labels.compact}</Button>`}
                             />
                             <h2>IconButton</h2>
                             <div className="row">
-                                <IconButton size="standard" tooltip="Информация">
+                                <IconButton size="standard" tooltip={labels.info}>
                                     <InfoIcon />
                                 </IconButton>
-                                <IconButton size="small" tooltip="Информация">
+                                <IconButton size="small" tooltip={labels.info}>
                                     <InfoIcon />
                                 </IconButton>
-                                <IconButton size="standard" tooltip="Настройки">
+                                <IconButton size="standard" tooltip={labels.settings}>
                                     <SettingsIcon />
                                 </IconButton>
                             </div>
                             <CodeDisclosure
-                                code={
-                                    '<IconButton size="standard" tooltip="Информация"><InfoIcon /></IconButton>\n<IconButton size="small" tooltip="Информация"><InfoIcon /></IconButton>'
-                                }
+                                label={labels.code}
+                                code={`<IconButton size="standard" tooltip="${labels.info}"><InfoIcon /></IconButton>\n<IconButton size="small" tooltip="${labels.info}"><InfoIcon /></IconButton>`}
                             />
                         </article>
                         <article className="sample">
                             <h2>TextField</h2>
                             <CodeDisclosure
-                                code={
-                                    '<TextField size="standard" value="Пример" onChange={setValue} />\n<TextField size="small" value="Компактное" onChange={setValue} />'
-                                }
+                                label={labels.code}
+                                code={`<TextField size="standard" value="${labels.standard}" onChange={setValue} />\n<TextField size="small" value="${labels.small}" onChange={setValue} />`}
                             />
                             <h2>ThemedSelect</h2>
                             <CodeDisclosure
+                                label={labels.code}
                                 code={
                                     '<ThemedSelect size="standard" options={options} value={value} onChange={setValue} />\n<ThemedSelect size="small" options={options} value={value} onChange={setValue} />'
                                 }
                             />
                             <div className="stack">
-                                <TextField size="standard" value="Standard" onChange={() => undefined} />
-                                <TextField size="small" value="Small" onChange={() => undefined} />
+                                <TextField size="standard" value={labels.standard} onChange={() => undefined} />
+                                <TextField size="small" value={labels.small} onChange={() => undefined} />
                                 <ThemedSelect size="standard" options={options} value={selected} onChange={setSelected} />
                                 <ThemedSelect size="small" options={options} value={selected} onChange={setSelected} />
                                 <label className="field-label" htmlFor="demo-name">
-                                    Название
+                                    {labels.name}
                                 </label>
-                                <TextField id="demo-name" value="Пример значения" onChange={() => undefined} />
+                                <TextField id="demo-name" value={labels.sample} onChange={() => undefined} />
                                 <ThemedSelect options={options} value={selected} onChange={setSelected} />
                             </div>
                         </article>
@@ -145,29 +144,32 @@ function ComponentGallery() {
                             <div className="row">
                                 <Checkbox checked={checked} onChange={setChecked} />
                             </div>
-                            <CodeDisclosure code={'<Checkbox checked={checked} onChange={setChecked} />'} />
+                            <CodeDisclosure label={labels.code} code={'<Checkbox checked={checked} onChange={setChecked} />'} />
                             <h2>SwitchControl</h2>
                             <div className="row">
                                 <SwitchControl checked={checked} onChange={setChecked} />
                             </div>
-                            <CodeDisclosure code={'<SwitchControl checked={enabled} onChange={setEnabled} />'} />
+                            <CodeDisclosure label={labels.code} code={'<SwitchControl checked={enabled} onChange={setEnabled} />'} />
                             <h2>RadioCardGroup</h2>
                             <div className="row">
                                 <RadioCardGroup
                                     name="demo-choice"
-                                    label="Выберите вариант"
+                                    label={labels.choose}
                                     value={radio}
                                     onChange={setRadio}
                                     options={radioOptions}
                                 />
                             </div>
-                            <CodeDisclosure code={'<RadioCardGroup name="choice" label="Выбор" options={options} />'} />
+                            <CodeDisclosure
+                                label={labels.code}
+                                code={`<RadioCardGroup name="choice" label="${labels.choose}" options={options} />`}
+                            />
                             <div className="row">
                                 <Checkbox checked={checked} onChange={setChecked} />
                                 <SwitchControl checked={checked} onChange={setChecked} />
                                 <RadioCardGroup
                                     name="demo-choice"
-                                    label="Выберите вариант"
+                                    label={labels.choose}
                                     value={radio}
                                     onChange={setRadio}
                                     options={radioOptions}
@@ -176,26 +178,33 @@ function ComponentGallery() {
                         </article>
                         <article className="sample">
                             <h2>Tooltip</h2>
-                            <CodeDisclosure code={'<Tooltip content="Подсказка">\n  <Button>Навести</Button>\n</Tooltip>'} />
+                            <CodeDisclosure
+                                label={labels.code}
+                                code={`<Tooltip triggerElement="span" content="${labels.tooltip}">\n  <Button>${labels.hover}</Button>\n</Tooltip>`}
+                            />
                             <h2>Popover</h2>
-                            <CodeDisclosure code={'<Popover content="Текст">\n  <Button>Открыть</Button>\n</Popover>'} />
+                            <CodeDisclosure
+                                label={labels.code}
+                                code={`<Popover triggerElement="span" content="${labels.popover}">\n  <Button>${labels.open}</Button>\n</Popover>`}
+                            />
                             <div className="row">
-                                <Tooltip content="Стандартная подсказка DSH">
+                                <Tooltip content={labels.tooltip} triggerElement="span">
                                     <Button variant="secondary">Tooltip</Button>
                                 </Tooltip>
-                                <Popover content="Текст можно выделить мышью">
+                                <Popover content={labels.popover} triggerElement="span">
                                     <Button variant="secondary">Popover</Button>
                                 </Popover>
-                                <Button onClick={() => setModalOpen(true)}>Открыть окно</Button>
+                                <Button onClick={() => setModalOpen(true)}>{labels.open}</Button>
                             </div>
                         </article>
                         <article className="sample">
                             <h2>Spinner</h2>
-                            <CodeDisclosure code={'<Spinner size="standard" />\n<Spinner size="small" />'} />
+                            <CodeDisclosure label={labels.code} code={'<Spinner size="standard" />\n<Spinner size="small" />'} />
                             <h2>ProgressBar</h2>
-                            <CodeDisclosure code={'<ProgressBar />'} />
-                            <h2>CircularProgress и LinearProgress</h2>
+                            <CodeDisclosure label={labels.code} code={'<ProgressBar />'} />
+                            <h2>{labels.progress}</h2>
                             <CodeDisclosure
+                                label={labels.code}
                                 code={
                                     '<CircularProgress value={64} size="standard" />\n<CircularProgress value={64} size="small" />\n<LinearProgress value={64} size="standard" />\n<LinearProgress value={64} size="small" />'
                                 }
@@ -214,36 +223,42 @@ function ComponentGallery() {
                 ) : (
                     <>
                         <article className="sample">
-                            <h2>Отключенные элементы</h2>
+                            <h2>{labels.disabled}</h2>
                             <div className="row">
-                                <Button disabled>Кнопка</Button>
+                                <Button disabled>{labels.button}</Button>
                                 <Checkbox checked={false} onChange={() => undefined} disabled />
                                 <SwitchControl checked={false} onChange={() => undefined} disabled />
                                 <ThemedSelect options={options} value={selected} onChange={setSelected} disabled />
-                                <TextField value="Недоступно" onChange={() => undefined} disabled />
+                                <TextField value={labels.unavailable} onChange={() => undefined} disabled />
                             </div>
                         </article>
                         <article className="sample">
-                            <h2>Кнопки действий</h2>
+                            <h2>{labels.actions}</h2>
                             <div className="row">
-                                <Button variant="primary">Сохранить</Button>
-                                <Button variant="danger">Удалить</Button>
+                                <Button variant="primary">{CoreLocalization[locale].Save}</Button>
+                                <Button variant="danger">{labels.remove}</Button>
                             </div>
                         </article>
                     </>
                 )}
             </section>
-            <Modal open={modalOpen} onClose={() => setModalOpen(false)} title="Демо модального окна" closeLabel="Закрыть">
-                <p className="modal-copy">Окно использует тему, выбранную в галерее.</p>
+            <Modal
+                open={modalOpen}
+                onClose={() => setModalOpen(false)}
+                title={labels.modalTitle}
+                closeLabel={CoreLocalization[locale].Close}>
+                <p className="modal-copy">{labels.modalText}</p>
             </Modal>
         </main>
     );
 }
 
 const root = document.getElementById('root');
-if (root)
+if (root) {
+    ensureCoreStyles('kalex-dsh-core-demo-styles', dshGithubStyles);
     createRoot(root).render(
         <StrictMode>
             <ComponentGallery />
         </StrictMode>
     );
+}

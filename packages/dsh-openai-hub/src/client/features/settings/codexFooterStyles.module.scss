@@ -2,26 +2,37 @@
     container-type: inline-size;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 8px;
+    gap: 14px;
     width: 100%;
     min-width: 0;
+    margin-top: 4px;
+    padding-top: 20px;
+    border-top: 1px solid var(--dsh-ui-border);
+    color: var(--dsh-ui-text);
+    font-size: 14px;
+    line-height: 20px;
+}
+
+.footer > :last-child {
+    margin-top: 4px;
 }
 
 .container {
     box-sizing: border-box;
     width: 100%;
     min-width: 0;
-    padding: 12px;
-    border: 1px solid var(--dsh-ui-border-strong);
-    border-radius: 12px;
+    padding: 16px 18px;
+    border: 1px solid var(--dsh-ui-border);
+    border-radius: 14px;
+    background: var(--dsh-ui-surface);
 }
 
 .row {
     display: grid;
-    grid-template-columns: minmax(112px, 1fr) minmax(0, 3fr) auto;
+    grid-template-columns: minmax(0, 1fr) minmax(280px, 2fr) minmax(86px, 1fr);
     grid-template-areas: "name usage actions";
     align-items: center;
-    gap: 16px;
+    gap: 24px;
     min-width: 0;
 }
 
@@ -29,11 +40,11 @@
     grid-area: name;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 1px;
+    gap: 2px;
     min-width: 0;
     overflow-wrap: anywhere;
     color: var(--dsh-ui-text);
-    font-size: 15px;
+    font-size: 14px;
     line-height: 1.45;
 }
 
@@ -52,10 +63,10 @@
     align-items: center;
     justify-content: center;
     flex-wrap: wrap;
-    gap: 12px;
+    gap: 24px;
     min-width: 0;
-    color: var(--dsw-alias-label-secondary, var(--dsh-ui-muted));
-    font-size: 14px;
+    color: var(--dsh-ui-text);
+    font-size: 13px;
     line-height: 20px;
 }
 
@@ -64,8 +75,14 @@
     display: inline-flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: 12px;
+    gap: 16px;
     min-width: 0;
+}
+
+.modelsUsageGroup {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 5px;
 }
 
 .modelsUsageActions {
@@ -73,7 +90,22 @@
     justify-self: end;
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 14px;
+}
+
+.modelsUsageActions .settings {
+    padding: 0;
+    width: 32px;
+    height: 32px;
+    border: 1px solid var(--dsh-ui-border-strong);
+    border-radius: 6px;
+    background: transparent;
+    color: var(--dsh-ui-muted);
+}
+
+.modelsUsageActions .settings:hover {
+    color: var(--dsh-ui-text);
+    background: var(--dsh-ui-hover);
 }
 
 @container (540px <= width <= 605px) {
@@ -83,9 +115,8 @@
     }
 
     .quotaCharts,
-    .modelsUsageGroup,
     .modelsUsageIndicators {
-        gap: 8px;
+        gap: 16px;
         flex-wrap: nowrap;
     }
 
@@ -100,8 +131,16 @@
 }
 
 @container (width < 540px) {
+    .container {
+        padding: 12px;
+    }
+
+    .modelsUsageActions {
+        gap: 8px;
+    }
+
     .row {
-        gap: 12px;
+        gap: 14px;
         grid-template-columns: minmax(0, 1fr) auto;
         grid-template-areas:
             "name actions"
@@ -110,6 +149,7 @@
 
     .quotaCharts {
         justify-content: space-between;
+        gap: 12px;
     }
 }
 
@@ -122,17 +162,15 @@
     flex-wrap: wrap;
     gap: 12px;
     min-width: 0;
-    padding: 8px 12px;
-    border: 1px solid var(--dsh-ui-danger);
-    border-radius: 8px;
-    background: var(--dsh-ui-surface);
+    padding-top: 12px;
+    border-top: 1px solid var(--dsh-ui-border);
 }
 
 .accountError p {
     flex: 1 1 180px;
     min-width: 0;
     margin: 0;
-    color: var(--dsh-ui-danger);
+    color: var(--dsh-ui-muted);
     overflow-wrap: anywhere;
 }
 
@@ -199,15 +237,8 @@ button.deletePendingAccountButton {
     gap: 0;
 }
 
-@container (max-width: 535px) {
-    .row {
-        gap: 10px;
-    }
-}
-
 @container (max-width: 360px) {
     .quotaCharts,
-    .modelsUsageGroup,
     .modelsUsageIndicators {
         gap: 8px;
     }
@@ -232,7 +263,7 @@ button.deletePendingAccountButton {
 }
 
 .modelsEnabledSegment[data-enabled="true"] {
-    background: var(--dsw-alias-button-info-fill, var(--dsh-ui-info));
+    background: var(--dsh-ui-info);
 }
 
 .quotaIndicator {
@@ -240,8 +271,8 @@ button.deletePendingAccountButton {
     flex: none;
     align-items: center;
     gap: 6px;
-    color: var(--dsw-alias-label-tertiary, var(--dsh-ui-muted));
-    font-size: var(--dsh-content-font-size-secondary, 13px);
+    color: var(--dsh-ui-text);
+    font-size: 13px;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
 }
@@ -249,9 +280,9 @@ button.deletePendingAccountButton {
 .modelsUsageIndicators .quotaDockTrigger {
     gap: 6px;
     padding: 4px 8px;
-    border-radius: var(--dsw-radius-sm, 6px);
-    color: var(--dsw-alias-label-tertiary, var(--dsh-ui-tertiary));
-    font-size: var(--dsh-content-font-size-secondary, 13px);
+    border-radius: 6px;
+    color: var(--dsh-ui-muted);
+    font-size: 13px;
     font-weight: 400;
     line-height: 18px;
     font-variant-numeric: tabular-nums;
@@ -260,7 +291,7 @@ button.deletePendingAccountButton {
 
 .quotaDockTrigger:hover,
 .quotaDockTrigger:focus-visible {
-    background: var(--dsw-alias-interactive-bg-hover, var(--dsh-ui-hover));
+    background: var(--dsh-ui-hover);
 }
 
 .quotaTooltip {
@@ -284,38 +315,14 @@ button.deletePendingAccountButton {
 }
 
 .quotaTooltipReset {
-    color: var(--dsw-alias-label-tertiary);
+    color: var(--dsh-ui-muted);
     font-size: 12px;
     line-height: 18px;
 }
 
-.summary {
-    flex: 1 1 360px;
-    min-width: 0;
-    color: var(--dsh-ui-tertiary);
-    font-size: 11px;
-    line-height: 16px;
-    overflow-wrap: anywhere;
-}
-
 div.modalCard {
     box-sizing: border-box;
-    display: flex;
-    flex-direction: column;
     background: var(--dsh-ui-bg-modal);
     color: var(--dsh-ui-text);
-    width: min(760px, calc(100vw - 32px));
-    margin: 16px;
-    max-width: 100%;
-    max-height: 88dvh;
-    overflow: hidden;
-}
-
-.modalContent {
-    box-sizing: border-box;
-    min-width: 0;
-    max-width: 100%;
-    padding: 20px 24px 24px;
-    max-height: calc(88dvh - 72px);
-    overflow-y: auto;
+    width: min(480px, 100%);
 }

@@ -24,3 +24,17 @@ export function createGlobalSettingsApi(send: typeof request = request): GlobalS
 }
 
 export const globalSettingsApi = createGlobalSettingsApi();
+
+// Открытые панели должны узнать о записи из любого слота без второго опроса /state.
+const savedListeners = new Set<(settings: GlobalSettings) => void>();
+
+export function onGlobalSettingsSaved(listener: (settings: GlobalSettings) => void) {
+    savedListeners.add(listener);
+    return () => {
+        savedListeners.delete(listener);
+    };
+}
+
+export function notifyGlobalSettingsSaved(settings: GlobalSettings) {
+    for (const listener of savedListeners) listener(settings);
+}

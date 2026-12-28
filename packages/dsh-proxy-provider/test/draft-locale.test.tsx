@@ -14,7 +14,7 @@ it('does not display fragments of malformed import files', async () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     const refresh = vi.spyOn(proxyStore, 'refresh').mockResolvedValue(undefined);
     try {
-        proxyStore.publish({ modalOpen: 'models' });
+        proxyStore.publish({ modalOpen: 'models', loading: false });
         await act(async () => root.render(<ModelsFooterProxyEntry t={key => key} active="en" />));
         const input = host.querySelector('input[type=file]');
         if (!input) throw new Error('Missing import control');
@@ -89,19 +89,20 @@ it('retranslates an open editor and its visible connection failure without reset
                 })),
                 providerBindings: { example: 'proxy-0' }
             },
-            modalOpen: false
+            modalOpen: false,
+            loading: false
         });
         await render('en');
         expect(host.textContent).toContain('1,234 profile(s); 1 proxied provider(s)');
         await act(() => button('Proxy settings').click());
-        await act(() => button('+ Add Profile').click());
-        const input = labelledField('Profile Name');
+        await act(() => button('Add profile').click());
+        const input = labelledField('Profile name');
         const url = labelledField('Test URL');
         await enterValue(input, 'Unsaved proxy');
-        await enterValue(labelledField('Host (IP or domain, scheme stripped automatically)'), 'proxy.test');
+        await enterValue(labelledField('Proxy host'), 'proxy.test');
         await enterValue(labelledField('Port (1–65535)'), '8080');
         await enterValue(url, 'https://target.test/custom-probe');
-        await act(async () => button('Test').click());
+        await act(async () => button('Test connection').click());
         expect(host.textContent).toContain(
             'Proxy authentication required (407): check the username and password. (TCP connected in 1,234 ms, HTTP stage failed)'
         );
@@ -110,7 +111,7 @@ it('retranslates an open editor and its visible connection failure without reset
         const calls = refresh.mock.calls.length;
         await render('ru');
         expect(host.textContent).toContain('Профилей: 1\u00a0234; провайдеров через прокси: 1');
-        expect(host.textContent).toContain('Создать профиль прокси');
+        expect(host.textContent).toContain('Новый профиль');
         expect(host.textContent).toContain(
             'Требуется аутентификация прокси (407): проверьте имя пользователя и пароль. (TCP подключен за 1\u00a0234 мс, этап HTTP завершился ошибкой)'
         );

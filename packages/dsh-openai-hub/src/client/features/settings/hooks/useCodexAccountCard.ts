@@ -1,94 +1,29 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { duplicateModelIds } from '../../../../shared/accounts.ts';
 import type { OpenAICodexText } from '../../../../shared/constants/localizations/OpenAICodexLocalization.ts';
 import type { AccountSnapshot, ModelChoice, OpenAICodexSnapshot, ResetRequest } from '../../../../shared/remote.ts';
+import { notifyHub } from '../notifyHub.ts';
 import { type OpenAICodexController, useCodexState } from '../openAICodexRuntime.ts';
 import { useAccountIdentity } from './useAccountIdentity.ts';
 import { useCodexAccountPolling } from './useCodexAccountPolling.ts';
 
-const RESET_PREFIX = '@kalex/dsh-openai-hub.pending-reset';
-const resetCreditKey = (label: string) => `${RESET_PREFIX}-credit:${label}`;
-const resetRequestKey = (label: string) => `${RESET_PREFIX}-request:${label}`;
-function readPendingReset(accountLabel: string): ResetRequest | undefined {
-    try {
-        const creditId = window.sessionStorage.getItem(resetCreditKey(accountLabel));
-        const idempotencyKey = window.sessionStorage.getItem(resetRequestKey(accountLabel));
-        if (
-            !creditId ||
-            !idempotencyKey ||
-            !/^[A-Za-z0-9_-]{1,200}$/.test(creditId) ||
-            !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(idempotencyKey)
-        )
-            return undefined;
-        return { accountLabel, creditId, idempotencyKey, confirmed: true };
-    } catch {
-        return undefined;
-    }
-}
-function savePendingReset(request: ResetRequest): void {
-    try {
-        window.sessionStorage.setItem(resetCreditKey(request.accountLabel), request.creditId);
-        window.sessionStorage.setItem(resetRequestKey(request.accountLabel), request.idempotencyKey);
-    } catch {
-        /* Storage may be unavailable. */
-    }
-}
-function clearPendingReset(accountLabel: string): void {
-    try {
-        window.sessionStorage.removeItem(resetCreditKey(accountLabel));
-        window.sessionStorage.removeItem(resetRequestKey(accountLabel));
-    } catch {
-        /* Storage may be unavailable. */
-    }
-}
-function clearPendingResetForLastAccount(): void {
-    try {
-        for (let index = window.sessionStorage.length - 1; index >= 0; index -= 1) {
-            const key = window.sessionStorage.key(index);
-            if (key?.startsWith(RESET_PREFIX)) window.sessionStorage.removeItem(key);
-        }
-    } catch {
-        /* Storage may be unavailable. */
-    }
-}
-export interface UseCodexAccountCardResult {
-    readonly labelId: string;
-    readonly modelModalOpen: boolean;
-    readonly deleteModalOpen: boolean;
-    readonly renameOpen: boolean;
-    readonly identity: ReturnType<typeof useAccountIdentity>;
-    readonly draft: readonly ModelChoice[];
-    readonly duplicateIds: ReadonlySet<string>;
-    readonly canSaveModels: boolean;
-    readonly error: string;
-    readonly busy: boolean;
-    readonly resetCard: string;
-    readonly pendingReset: ResetRequest | undefined;
-    readonly resetResult: string;
-    openRename(): void;
-    cancelRename(): void;
-    closeModels(): void;
-    readonly lastEnabledId: string | undefined;
-    setDeleteModalOpen(value: boolean): void;
-    setResetCard(value: string): void;
-    updateModel(index: number, patch: Partial<ModelChoice>): void;
-    moveModel(fromIndex: number, toIndex: number): void;
-    saveRename(): Promise<void>;
-    setAutoRefresh(value: boolean): void;
-    run(action: () => Promise<OpenAICodexSnapshot>): Promise<boolean>;
-    openModels(): void;
-    saveModels(): Promise<void>;
-    confirmReset(): Promise<void>;
-    deleteAccount(): Promise<void>;
-    refreshCatalog(): Promise<boolean>;
-    refreshUsage(): Promise<boolean>;
-}
+const resetMessages = {
+    reset: 'resetSuccess',
+    already_redeemed: 'resetAlreadyUsed',
+    no_credit: 'resetNoCredit',
+    nothing_to_reset: 'resetNothing',
+    unknown: 'resetPending',
+    pending: 'resetPending',
+    account_changed: 'resetAccountChanged',
+    unavailable: 'resetUnavailable'
+} as const;
 export function useCodexAccountCard(
     account: AccountSnapshot,
     controller: OpenAICodexController,
     text: (key: OpenAICodexText) => string,
-    onRenamed: (previousLabel: string, newLabel: string) => void
-): UseCodexAccountCardResult {
+    onRenamed: (previousLabel: string, newLabel: string) => void,
+    onClose: () => void
+) {
     const { snapshot } = useCodexState(controller);
     const identity = useAccountIdentity(snapshot?.accounts ?? [], account);
     const [modelModalOpen, setModelModalOpen] = useState(false),
@@ -98,7 +33,37 @@ export function useCodexAccountCard(
     const [error, setError] = useState<OpenAICodexText>(),
         [busy, setBusy] = useState(false),
         [resetCard, setResetCard] = useState('');
-    const [pendingReset, setPendingReset] = useState<ResetRequest | undefined>(() => readPendingReset(account.accountLabel));
+    const [pendingReset, setPendingReset] = useState(() => controller.pendingResets.get(account.accountLabel));
+    const settingsRef = useRef<HTMLElement>(null);
+    const modelListRef = useRef<HTMLUListElement>(null);
+    const movedModel = useRef<string>('');
+    const opener = useRef('');
+    // Вложенные действия заменяют содержимое окна, поэтому прежней кнопки уже нет в DOM.
+    useLayoutEffect(() => {
+        const action = renameOpen
+            ? 'rename'
+            : modelModalOpen
+              ? 'models'
+              : deleteModalOpen
+                ? 'delete'
+                : resetCard
+                  ? `reset-${resetCard}`
+                  : '';
+        if (action) opener.current = action;
+        else if (opener.current && !busy) {
+            const target = [...(settingsRef.current?.querySelectorAll<HTMLElement>('[data-action]') ?? [])].find(
+                item => item.dataset.action === opener.current
+            );
+            target?.querySelector('button')?.focus();
+            opener.current = '';
+        }
+    }, [renameOpen, modelModalOpen, deleteModalOpen, resetCard, busy]);
+    useLayoutEffect(() => {
+        if (!movedModel.current) return;
+        const index = draft.findIndex(model => model.id === movedModel.current);
+        modelListRef.current?.children[index]?.querySelector<HTMLButtonElement>('button[data-model]')?.focus();
+        movedModel.current = '';
+    }, [draft]);
     useCodexAccountPolling(account, controller);
     const run = async (action: () => Promise<OpenAICodexSnapshot>, showError = true): Promise<boolean> => {
         setBusy(true);
@@ -136,19 +101,17 @@ export function useCodexAccountCard(
                     if (!result.accounts.some(candidate => candidate.accountLabel === label)) return;
                     if (label !== account.accountLabel) {
                         // Переносим повтор сброса и выбор записи до монтирования карточки с новой меткой.
-                        clearPendingReset(label);
-                        if (pendingReset) savePendingReset({ ...pendingReset, accountLabel: label });
-                        clearPendingReset(account.accountLabel);
+                        controller.pendingResets.clear(label);
+                        if (pendingReset) controller.pendingResets.set({ ...pendingReset, accountLabel: label });
+                        controller.pendingResets.clear(account.accountLabel);
                         onRenamed(account.accountLabel, label);
                     }
+                    notifyHub('success', 'renameTitle', 'accountSaved');
                     setRenameOpen(false);
                 },
                 displayName
             )
         );
-    };
-    const setAutoRefresh = (value: boolean) => {
-        void run(() => controller.updateAccount(account.accountLabel, account.accountLabel, value));
     };
     const refreshCatalog = () => run(() => controller.refreshCatalog(account.accountLabel, 'manual'), false);
     const refreshUsage = () => run(() => controller.refreshUsage(account.accountLabel));
@@ -168,34 +131,43 @@ export function useCodexAccountCard(
         if (patch.name !== undefined && model && rejectedIds.includes(model.id)) setRejectedIds([]);
         setDraft(rows => rows.map((row, rowIndex) => (rowIndex === index ? { ...row, ...patch } : row)));
     };
-    const moveModel = (fromIndex: number, toIndex: number) =>
+    const moveModel = (fromIndex: number, toIndex: number) => {
+        if (busy || !draft[fromIndex] || !draft[toIndex] || fromIndex === toIndex) return;
+        movedModel.current = draft[fromIndex].id;
         setDraft(rows => {
-            if (busy || fromIndex < 0 || fromIndex >= rows.length || toIndex < 0 || toIndex >= rows.length || fromIndex === toIndex)
-                return rows;
             const next = [...rows];
             const [model] = next.splice(fromIndex, 1);
             if (!model) return rows;
             next.splice(toIndex, 0, model);
             return next;
         });
+    };
     const saveModels = async () => {
         if (!canSaveModels) return;
         await run(async () => {
             const result = await controller.saveModels(account.accountLabel, draft);
             if (result.duplicateModelIds?.length) setRejectedIds(result.duplicateModelIds);
-            else setModelModalOpen(false);
+            else {
+                setModelModalOpen(false);
+                notifyHub('success', 'models', 'modelsSaved');
+            }
             return result;
         });
     };
     const confirmReset = async () => {
-        if (!resetCard || (pendingReset && pendingReset.creditId !== resetCard)) return;
+        if (
+            busy ||
+            !resetCard ||
+            (pendingReset ? pendingReset.creditId !== resetCard : !account.resetCards.some(card => card.id === resetCard))
+        )
+            return;
         const request: ResetRequest = pendingReset ?? {
             accountLabel: account.accountLabel,
             creditId: resetCard,
             idempotencyKey: crypto.randomUUID(),
             confirmed: true
         };
-        savePendingReset(request);
+        controller.pendingResets.set(request);
         setPendingReset(request);
         setBusy(true);
         setError(undefined);
@@ -203,9 +175,10 @@ export function useCodexAccountCard(
             const resultSnapshot = await controller.consumeReset(request);
             const result = resultSnapshot.accounts.find(candidate => candidate.accountLabel === account.accountLabel)?.resetResult;
             if (result && result !== 'unknown' && result !== 'pending' && result !== 'account_changed') {
-                clearPendingReset(account.accountLabel);
+                controller.pendingResets.clear(account.accountLabel);
                 setPendingReset(undefined);
             }
+            notifyHub(result === 'reset' ? 'success' : 'warning', 'resetResult', resetMessages[result ?? 'unknown']);
             setResetCard('');
         } catch {
             setError('resetError');
@@ -215,32 +188,14 @@ export function useCodexAccountCard(
     };
     const deleteAccount = async () => {
         if (!(await run(() => controller.deleteAccount(account.accountLabel)))) return;
-        clearPendingReset(account.accountLabel);
-        if ((controller.getSnapshot().snapshot?.accounts.length ?? 0) === 0) clearPendingResetForLastAccount();
         setDeleteModalOpen(false);
+        onClose();
     };
-    const resetResult = (() => {
-        switch (account.resetResult) {
-            case 'reset':
-                return text('resetSuccess');
-            case 'already_redeemed':
-                return text('resetAlreadyUsed');
-            case 'no_credit':
-                return text('resetNoCredit');
-            case 'nothing_to_reset':
-                return text('resetNothing');
-            case 'unknown':
-            case 'pending':
-                return text('resetPending');
-            case 'account_changed':
-                return text('resetAccountChanged');
-            case 'unavailable':
-                return text('resetUnavailable');
-            default:
-                return '';
-        }
-    })();
+    const resetStatus = pendingReset && account.resetResult !== 'account_changed' ? 'pending' : account.resetResult;
+    const resetResult = resetStatus ? text(resetMessages[resetStatus]) : '';
     return {
+        settingsRef,
+        modelListRef,
         labelId: identity.labelId,
         modelModalOpen,
         deleteModalOpen,
@@ -262,13 +217,17 @@ export function useCodexAccountCard(
             setModelModalOpen(false);
         },
         lastEnabledId: enabled.length === 1 ? enabled[0]?.id : undefined,
-        setDeleteModalOpen,
-        setResetCard,
+        setDeleteModalOpen(value: boolean) {
+            setError(undefined);
+            setDeleteModalOpen(value);
+        },
+        setResetCard(value: string) {
+            setError(undefined);
+            setResetCard(value);
+        },
         updateModel,
         moveModel,
         saveRename,
-        setAutoRefresh,
-        run,
         openModels,
         saveModels,
         confirmReset,

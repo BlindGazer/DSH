@@ -102,8 +102,13 @@ if (registration) {
         assert.ok(pkg.dsh.client.inject.every(id => typeof id === 'string'));
     });
     await check('apply reads only injected context properties', () => client.apply(strictContext));
-    await check('bundle config registration is keyed by package id', () => {
-        assert.ok(registrations.some(({ options }) => options.name === 'plugins.bundle.config' && options.key === pkg.name));
+    await check('three settings entries and a single localized notification host', () => {
+        for (const name of ['plugins.bundle.config', 'plugins.detail.actions', 'conversation.view', 'shell.overlay']) {
+            const entries = registrations.filter(({ options }) => options.name === name);
+            assert.equal(entries.length, 1, name);
+            assert.equal(entries[0]?.options.locale, 'dsh-agents-router-client');
+            if (name === 'plugins.bundle.config') assert.equal(entries[0]?.options.key, pkg.name);
+        }
     });
     await check('plugin detail action filters unrelated bundles', () => {
         const action = registrations.find(({ options }) => options.name === 'plugins.detail.actions')?.component;

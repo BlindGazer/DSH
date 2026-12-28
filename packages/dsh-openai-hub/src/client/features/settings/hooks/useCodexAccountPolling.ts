@@ -1,7 +1,27 @@
 import { useEffect, useRef } from 'react';
 import type { AccountSnapshot } from '../../../../shared/remote.ts';
 import type { OpenAICodexController } from '../openAICodexRuntime.ts';
-import { retainQuotaPolling } from '../quotaPolling.ts';
+import { requestMissingQuota, retainQuotaPolling } from '../quotaPolling.ts';
+
+export function useQuotaToggle(
+    account: AccountSnapshot,
+    controller: OpenAICodexController,
+    failed: boolean,
+    onChange: (enabled: boolean) => void
+) {
+    const requested = useRef(false);
+    const enabled = account.autoRefreshLimits && account.loggedIn;
+    useEffect(() => {
+        if (failed) requested.current = false;
+        if (!enabled || !requested.current) return;
+        requested.current = false;
+        return requestMissingQuota(controller, account.accountLabel);
+    }, [enabled, failed, controller, account.accountLabel]);
+    return (checked: boolean) => {
+        requested.current = checked && document.visibilityState === 'visible';
+        onChange(checked);
+    };
+}
 
 export function usageRefreshInterval(account: AccountSnapshot, selectedModel?: string): number {
     if (!selectedModel) return 300000;

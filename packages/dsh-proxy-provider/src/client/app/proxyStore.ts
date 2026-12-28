@@ -1,16 +1,25 @@
 import { useSyncExternalStore } from 'react';
 import { API_BASE, DEFAULT_TEST_URL } from '../../shared/constants/endpoints.ts';
+import { proxyDictionaries } from '../../shared/constants/localizations/ProxyLocalization.ts';
 import type {
     ExportedProxyConfigPayload,
     ProxyProfile,
     ProxyStateSnapshot,
     TestConnectionResult
 } from '../../shared/models/ProxyModels.ts';
+import { profileSession } from '../features/profiles/profileSession.ts';
+import { notifyProxy } from './proxyNotifications.ts';
 
 export interface ProxyClientSnapshot extends ProxyStateSnapshot {
     readonly loading: boolean;
-    readonly modalOpen: false | 'models' | 'plugin';
+    readonly writing: false | 'pending' | 'refreshing';
+    readonly modalOpen: false | 'models';
     readonly error: string | null;
+    readonly routableProviders: ReadonlySet<string> | null | undefined;
+}
+
+export function hasCurrentSettings(snap: ProxyClientSnapshot): boolean {
+    return !snap.loading && snap.error !== 'proxyOwnerRequired' && snap.error !== 'Failed to load proxy settings';
 }
 
 interface StateReply extends Partial<ProxyStateSnapshot> {
@@ -41,7 +50,7 @@ function validMap(map: Record<string, string | null> | undefined, allowDirect: b
 }
 
 // Частичный снимок не подтверждает доступ и не должен попадать в подписанные компоненты.
-function hasState(data: StateReply | null): data is ProxyStateSnapshot {
+function hasState(data: StateReply | null | undefined): data is ProxyStateSnapshot {
     if (data?.ok !== true) return false;
     const { config, providers, conflicts, routes } = data;
     return (
@@ -60,6 +69,9 @@ function hasState(data: StateReply | null): data is ProxyStateSnapshot {
                 p.port <= 65535 &&
                 typeof p.ignoreSslErrors === 'boolean' &&
                 typeof p.auth?.enabled === 'boolean' &&
+                !Object.hasOwn(p.auth, 'password') &&
+                !Object.hasOwn(p.auth, 'username') &&
+                !Object.hasOwn(p.auth, 'cipher') &&
                 typeof p.auth.hasCredentials === 'boolean' &&
                 typeof p.auth.usernameMask === 'string' &&
                 optionalString(p.auth.exportCipher)
@@ -93,17 +105,22 @@ function hasState(data: StateReply | null): data is ProxyStateSnapshot {
     );
 }
 
-function publishState({ config, providers, conflicts, routes }: ProxyStateSnapshot, id: number): void {
+function publishState(
+    { config, providers, conflicts, routes }: ProxyStateSnapshot,
+    id: number,
+    writing: ProxyClientSnapshot['writing'] = false
+): void {
     accessDecision = id;
-    proxyStore.publish({ loading: false, config, providers, conflicts, routes, error: null });
+    proxyStore.publish({ loading: false, writing, config, providers, conflicts, routes, error: null });
 }
 
-async function apiFetch<T extends object>(path: string, body?: object, id = ++requestId): Promise<T | null> {
+// undefined: запрос не отправлен или отвергнут. При null неизвестно, успел ли Host применить изменение.
+async function apiFetch<T extends object>(path: string, body?: object, id = ++requestId): Promise<T | null | undefined> {
     const headers = { 'x-kpp-client': 'dsh-web-ui' };
-    if (body && proxyStore.snapshot.error === 'proxyOwnerRequired') return null;
+    if (body && !hasCurrentSettings(proxyStore.snapshot)) return;
     try {
         // Как и в Connection, относительный путь сохраняет префикс развертывания Web.
-        const response = await fetch(`${API_BASE.slice(1)}${path}`, {
+        const response = await proxyStore.request(`${API_BASE.slice(1)}${path}`, {
             mode: 'same-origin',
             headers: body ? { ...headers, 'Content-Type': 'application/json' } : headers,
             ...(body && { method: 'POST', body: JSON.stringify(body) })
@@ -112,18 +129,18 @@ async function apiFetch<T extends object>(path: string, body?: object, id = ++re
             // Начало параллельной загрузки не подтверждает, что доступ восстановлен.
             if (id > accessDecision) {
                 accessDecision = id;
-                if (proxyStore.snapshot.error === 'proxyOwnerRequired') return null;
-                lifetime++;
-                proxyStore.publish({
-                    ...emptySnapshot,
-                    modalOpen: proxyStore.snapshot.modalOpen,
-                    loading: false,
-                    error: 'proxyOwnerRequired'
-                });
+                if (proxyStore.snapshot.error === 'proxyOwnerRequired') return;
+                proxyStore.publish({ error: 'proxyOwnerRequired' });
             }
-            return null;
+            return;
         }
-        if (!response.ok && path !== '/test' && (response.status !== 400 || path === '/state')) return null;
+        if (!response.ok && path !== '/test') {
+            // Сервер может упасть уже после записи, например при перестроении маршрутов.
+            if (response.status >= 500) return null;
+            if (response.status !== 400 || path === '/state') return;
+            const failure: (T & { readonly ok?: boolean }) | undefined = await response.json().catch(() => undefined);
+            return failure?.ok === false ? failure : undefined;
+        }
         return (await response.json()) as T;
     } catch {
         // Не выводим текст ошибки транспорта и фрагменты поврежденного ответа.
@@ -132,6 +149,8 @@ async function apiFetch<T extends object>(path: string, body?: object, id = ++re
 }
 
 const emptySnapshot: ProxyClientSnapshot = {
+    routableProviders: undefined,
+    writing: false,
     loading: true,
     modalOpen: false,
     config: {
@@ -146,6 +165,7 @@ const emptySnapshot: ProxyClientSnapshot = {
 };
 
 export const proxyStore = {
+    request: (url: string, init: RequestInit) => fetch(url, init),
     snapshot: emptySnapshot,
     get lifetime(): number {
         return lifetime;
@@ -160,6 +180,11 @@ export const proxyStore = {
     },
 
     publish(patch: Partial<ProxyClientSnapshot>): void {
+        if (patch.error === 'proxyOwnerRequired') {
+            lifetime++;
+            profileSession.clear();
+            patch = { ...emptySnapshot, loading: false, modalOpen: proxyStore.snapshot.modalOpen, error: 'proxyOwnerRequired' };
+        }
         proxyStore.snapshot = { ...proxyStore.snapshot, ...patch };
         for (const fn of proxyStore.listeners) {
             try {
@@ -170,10 +195,12 @@ export const proxyStore = {
         }
     },
 
-    cancelRefresh(): void {
-        accessDecision = requestId;
+    cancelRefresh(modalOpen: ProxyClientSnapshot['modalOpen'] = false): void {
         lifetime++;
+        accessDecision = requestId;
         refreshGeneration++;
+        profileSession.clear();
+        proxyStore.publish({ ...emptySnapshot, modalOpen });
     },
 
     async refresh(): Promise<void> {
@@ -181,9 +208,11 @@ export const proxyStore = {
         const id = ++requestId;
         const data = await apiFetch<StateReply>('/state', undefined, id);
         if (generation !== refreshGeneration || id <= accessDecision) return;
-        if (hasState(data)) return publishState(data, id);
+        // Только последнее чтение снимает блокировку после пересечения записи с обновлением каталога.
+        const writing = proxyStore.snapshot.writing === 'pending' ? 'pending' : false;
+        if (hasState(data)) return publishState(data, id, writing);
         if (proxyStore.snapshot.error !== 'proxyOwnerRequired') {
-            proxyStore.publish({ loading: false, error: 'Failed to load proxy settings' });
+            proxyStore.publish({ loading: false, writing, error: 'Failed to load proxy settings' });
         }
     },
 
@@ -192,18 +221,39 @@ export const proxyStore = {
     },
 
     async bindProvider(providerId: string, profileId: string | null): Promise<void> {
-        return writeConfig('/bind', { providerId, profileId: profileId || null }, 'Failed to bind provider proxy');
+        const owner = lifetime;
+        try {
+            await writeConfig('/bind', { providerId, profileId: profileId || null }, 'Failed to bind provider proxy');
+            if (owner === lifetime) notifyProxy('Route updated.');
+        } catch (error) {
+            if (owner === lifetime) notifyProxy('Failed to bind provider proxy', 'error');
+            throw error;
+        }
     },
 
     async testConnection(profile: ProxyProfile, testUrl?: string): Promise<TestConnectionResult> {
-        return (
-            (await apiFetch<TestConnectionResult>('/test', { profile, testUrl })) ?? {
+        const result = await apiFetch<TestConnectionResult>('/test', { profile, testUrl });
+        if (
+            !result ||
+            typeof result.ok !== 'boolean' ||
+            typeof result.tcpOk !== 'boolean' ||
+            typeof result.httpOk !== 'boolean' ||
+            (result.failureReason !== undefined &&
+                (typeof result.failureReason !== 'string' ||
+                    !result.failureReason.startsWith('test') ||
+                    !Object.hasOwn(proxyDictionaries.ru, result.failureReason))) ||
+            [result.tcpLatencyMs, result.tcpTimeoutMs, result.latencyMs, result.status].some(
+                value => value !== undefined && !Number.isFinite(value)
+            )
+        ) {
+            return {
                 ok: false,
                 tcpOk: false,
                 httpOk: false,
                 failureReason: 'testRequestFailed'
-            }
-        );
+            };
+        }
+        return result;
     },
 
     async exportConfig(
@@ -211,7 +261,7 @@ export const proxyStore = {
     ): Promise<ExportedProxyConfigPayload> {
         const data = await apiFetch<{ ok?: boolean; error?: string; exportData?: ExportedProxyConfigPayload }>('/export', options);
         if (!data?.ok || !data.exportData) {
-            throw new Error(data?.error || 'Failed to export proxy configuration');
+            throw new Error(safeError(data?.error, 'Failed to export proxy configuration'));
         }
         return data.exportData;
     },
@@ -235,28 +285,46 @@ export const proxyStore = {
     }
 };
 
+// Даже ответ HTTP 400 не должен переносить произвольное содержимое запроса в интерфейс.
+export function safeError(message: string | undefined, fallback: string): string {
+    return typeof message === 'string' && Object.hasOwn(proxyDictionaries.ru, message) ? message : fallback;
+}
+
 async function writeConfig(path: string, body: object, fallbackError: string): Promise<void> {
+    // Один замок для карточек и обеих форм. Отложенный полный /config нельзя ставить в очередь:
+    // его providerBindings уже устареют к окончанию предыдущего /bind.
+    if (proxyStore.snapshot.writing || !hasCurrentSettings(proxyStore.snapshot)) throw new Error(fallbackError);
     const owner = lifetime;
     const generation = refreshGeneration;
     const id = ++requestId;
+    proxyStore.publish({ writing: 'pending' });
     const data = await apiFetch<StateReply>(path, body, id);
     if (!hasState(data)) {
-        const error = data?.ok === false && typeof data.error === 'string' && data.error ? data.error : fallbackError;
-        if (
-            path === '/bind' &&
-            owner === lifetime &&
-            generation === refreshGeneration &&
-            proxyStore.snapshot.error !== 'proxyOwnerRequired'
-        ) {
-            proxyStore.publish({ error });
+        const error = safeError(data?.ok === false ? data.error : undefined, fallbackError);
+        if (owner === lifetime) {
+            if (data !== undefined && data?.ok !== false) {
+                // Потерянный ответ не означает откат. Не повторяем запись и не позволяем следующей затереть её.
+                await reconcileWrite();
+            } else {
+                proxyStore.publish({ writing: false, ...(path === '/bind' && generation === refreshGeneration && { error }) });
+            }
         }
         throw new Error(error);
     }
     if (owner !== lifetime) return;
-    // При пересечении с событием каталога или другой записью порядок ответов не отражает порядок изменений.
-    if (generation !== refreshGeneration) return proxyStore.refresh();
+    if (generation !== refreshGeneration) {
+        // Host подтвердил запись: черновик уже можно очистить. Следующие изменения блокирует
+        // writing до актуального чтения, которое может завершиться раньше этой сверки.
+        void reconcileWrite();
+        return;
+    }
     refreshGeneration++;
     publishState(data, id);
+}
+
+function reconcileWrite(): Promise<void> {
+    proxyStore.publish({ writing: 'refreshing' });
+    return proxyStore.refresh();
 }
 
 function getSnapshot(): ProxyClientSnapshot {

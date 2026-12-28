@@ -1,195 +1,172 @@
 .root,
-.layout {
-    --settings-surface: var(--dsh-ui-surface);
-    --settings-elevated: var(--dsh-ui-elevated);
-    --settings-hover: var(--dsh-ui-hover);
-    --settings-border: var(--dsh-ui-border);
-    --settings-border-strong: var(--dsh-ui-border-strong);
-    --settings-text: var(--dsh-ui-text);
-    --settings-muted: var(--dsh-ui-muted);
-    --settings-accent: var(--dsh-ui-accent);
-    width: 100%;
-    max-width: 960px;
-    color: var(--settings-text);
-    font: inherit;
-    font-size: 13px;
-}
-.root *,
-.layout * {
-    box-sizing: border-box;
-}
+.action,
 .card {
-    padding: 20px;
-    background: var(--settings-surface);
-    border: 1px solid var(--settings-border);
-    border-radius: 10px;
-    color: var(--settings-text);
-}
-.heading {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 20px;
-    padding-bottom: 14px;
-    border-bottom: 1px solid var(--settings-border);
-}
-.headerRight {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 8px;
-}
-.heading h2 {
-    margin: 0 0 4px;
+    min-width: 0;
+    max-width: 100%;
+    color: var(--dsh-ui-text);
+    font: inherit;
     font-size: 14px;
-    font-weight: 600;
-    line-height: 1.4;
-}
-.heading p {
-    margin: 0;
-    color: var(--settings-muted);
-    font-size: 11px;
     line-height: 1.5;
     overflow-wrap: anywhere;
 }
-.scope {
-    padding: 4px 8px;
-    border-radius: 5px;
-    background: var(--settings-elevated);
-    color: var(--settings-muted);
-    font:
-        11px ui-monospace,
-        SFMono-Regular,
-        Consolas,
-        monospace;
-    white-space: nowrap;
+
+.root,
+.root *,
+.action,
+.action * {
+    box-sizing: border-box;
 }
-.row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 20px;
-    min-height: 68px;
-    padding: 12px 0;
-    border-bottom: 1px solid var(--settings-border);
-}
-.copy {
+
+.root {
     display: grid;
-    gap: 4px;
-    min-width: 0;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 21px;
+    width: 100%;
+    background: var(--dsh-ui-surface);
 }
-.copy strong {
-    font-size: 12px;
-    font-weight: 500;
+
+.action {
+    display: inline-flex;
 }
-.copy small {
-    color: var(--settings-muted);
-    font-size: 11px;
-    line-height: 1.4;
+
+.root .heading,
+.dialog .heading {
+    margin: 0;
+    font: inherit;
+    font-size: 16px;
+    line-height: 1.5;
+    font-weight: 600;
+    overflow-wrap: anywhere;
 }
-.row .select {
-    width: 220px;
-    max-width: 100%;
-    min-width: 0;
-    flex-shrink: 0;
-}
-.trigger:focus-visible,
-.switch:focus-visible,
-.button:focus-visible {
-    outline: 2px solid var(--settings-accent);
+
+.heading:focus-visible,
+.card button:focus-visible,
+.action .gear:focus-visible {
+    outline: 2px solid var(--dsh-ui-accent);
     outline-offset: 2px;
 }
-.switch {
-    flex: 0 0 auto;
+
+.dialog.dialog {
+    width: min(var(--ar-settings-dialog-width, 640px), 100%);
+    border-radius: 12px;
+    container-type: inline-size;
 }
-.footer {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
+
+.dialog .header {
+    padding: 12px 20px;
+}
+
+.dialog .body {
+    padding: 18px 20px;
+}
+
+.card {
+    container-type: inline-size;
+}
+
+.form {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 21px;
+    margin: 0;
+}
+
+.dialog .form {
     gap: 16px;
-    min-height: 50px;
-    padding-top: 14px;
 }
-.buttons {
+
+.storage {
+    color: var(--dsh-ui-muted);
+    font:
+        13px / 1.5 Consolas,
+        monospace;
+}
+
+.fields {
+    border: 1px solid var(--dsh-ui-border);
+    border-radius: 9px;
+}
+
+.row {
     display: flex;
-    gap: 8px;
     flex-wrap: wrap;
-}
-.button {
-    display: inline-flex;
     align-items: center;
-    justify-content: center;
-    gap: 6px;
-    height: 32px;
-    min-height: 32px;
-    padding: 0 12px;
-    border: 1px solid var(--settings-border-strong);
-    border-radius: 6px;
-    background: var(--settings-elevated);
-    color: var(--settings-text);
-    font: inherit;
-    font-size: 12px;
-    line-height: 18px;
-    cursor: pointer;
+    justify-content: space-between;
+    gap: 10px;
+    min-height: 54px;
+    padding: 13px 15px;
 }
-.button:hover:not(:disabled) {
-    background: var(--settings-hover);
+
+.row + .row {
+    border-top: 1px solid var(--dsh-ui-border);
 }
-.buttons .primary {
-    background: var(--settings-text);
-    color: var(--settings-surface);
-    border-color: transparent;
+
+.row:has(> .switch) {
+    flex-wrap: nowrap;
+}
+
+.copy {
+    flex: 1 1 158px;
+    min-width: 0;
+}
+
+.copy strong {
     font-weight: 600;
 }
-.buttons .primary:hover:not(:disabled) {
-    opacity: 0.86;
-    background: var(--settings-text);
+
+.copy small {
+    display: block;
+    margin-top: 3px;
+    color: var(--dsh-ui-muted);
+    font-size: 12px;
+    font-weight: 400;
 }
-.button:disabled,
-.trigger:disabled,
-.switch:disabled {
-    opacity: 0.55;
-    cursor: not-allowed;
+
+.row .select {
+    flex: none;
+    width: clamp(148px, 38%, 310px);
 }
+
+.switch {
+    flex: none;
+}
+
+.buttons,
+.retry {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+}
+
+.retry {
+    justify-content: space-between;
+}
+
 .error {
     color: var(--dsh-ui-danger);
 }
-.success {
-    color: var(--dsh-ui-success);
-}
-.modalBackdrop {
-    position: fixed;
-    inset: 0;
-    z-index: 9999;
-    display: grid;
-    place-items: center;
-    padding: 20px;
-    overflow: auto;
-    background: var(--dsh-ui-backdrop);
-}
-.layout {
-    width: min(100%, 760px);
-    max-height: 90vh;
-    overflow: auto;
-}
-@media (max-width: 640px) {
-    .card {
-        padding: 16px;
+
+@container (max-width: 520px) {
+    .dialog .header,
+    .dialog .body {
+        padding: 14px;
     }
+
+    .form {
+        gap: 18px;
+    }
+
     .row {
-        align-items: flex-start;
-        flex-direction: column;
-        gap: 10px;
+        padding: 12px;
     }
+
     .row .select {
         width: 100%;
+    }
+
+    .copy {
         flex-basis: 100%;
-    }
-    .footer {
-        align-items: flex-start;
-        flex-direction: column;
-    }
-    .buttons {
-        align-self: flex-end;
     }
 }

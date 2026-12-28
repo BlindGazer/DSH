@@ -1,14 +1,12 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { workspaceNotice } from '../../../workspaceNotice.ts';
 import { fetchGlobalConfig, saveVscodeEnabled, vscodeEnabled } from '../../manage-workspaces/services/addirApi.ts';
-
-type SettingsError = 'featuresLoadFailed' | 'featuresSaveFailed';
 
 export function useVscodeSettings() {
     const enabled = useSyncExternalStore(vscodeEnabled.subscribe, vscodeEnabled.getSnapshot);
     const [ready, setReady] = useState(false);
     const [loadRequested, setLoadRequested] = useState(true);
     const [saving, setSaving] = useState(false);
-    const [error, setError] = useState<SettingsError>();
     const inFlight = useRef(false);
 
     useEffect(() => {
@@ -20,7 +18,6 @@ export function useVscodeSettings() {
             })
             .catch(() => {
                 if (controller.signal.aborted) return;
-                setError('featuresLoadFailed');
                 setLoadRequested(false);
             });
         return () => controller.abort();
@@ -30,11 +27,11 @@ export function useVscodeSettings() {
         if (!ready || inFlight.current) return;
         inFlight.current = true;
         setSaving(true);
-        setError(undefined);
         try {
             await saveVscodeEnabled(value);
+            workspaceNotice('success', 'featuresTitle', 'saved');
         } catch {
-            setError('featuresSaveFailed');
+            workspaceNotice('error', 'featuresTitle', 'featuresSaveFailed');
         } finally {
             inFlight.current = false;
             setSaving(false);
@@ -45,12 +42,8 @@ export function useVscodeSettings() {
         enabled,
         ready,
         saving,
-        error,
+        failed: !loadRequested,
         update,
-        dismissError: () => setError(undefined),
-        retry: () => {
-            setError(undefined);
-            setLoadRequested(true);
-        }
+        retry: () => setLoadRequested(true)
     };
 }

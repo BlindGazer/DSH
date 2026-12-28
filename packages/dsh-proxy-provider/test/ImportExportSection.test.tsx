@@ -1,49 +1,33 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
-import {
-    ImportExportSection,
-    type ImportExportSectionProps
-} from '../src/client/features/import-export/components/ImportExportSection.tsx';
-
-function renderPrompt(prompt: Pick<ImportExportSectionProps, 'exportPasswordPromptOpen' | 'pendingImportPayload'>): string {
-    return renderToStaticMarkup(
-        <ImportExportSection
-            t={key => key}
-            placement="body"
-            ioNotice={null}
-            exportWithCreds={true}
-            setExportWithCreds={() => {}}
-            setExportPasswordPromptOpen={() => {}}
-            exportPassword=""
-            setExportPassword={() => {}}
-            setPendingImportPayload={() => {}}
-            importPassword=""
-            setImportPassword={() => {}}
-            fileInputRef={{ current: null }}
-            handleExportClick={async () => {}}
-            handleConfirmEncryptedExport={async () => {}}
-            handleImportFileChange={async () => {}}
-            handleConfirmEncryptedImport={async () => {}}
-            {...prompt}
-        />
-    );
-}
+import { describe, expect, it, vi } from 'vitest';
+import { ImportExportSection } from '../src/client/features/import-export/components/ImportExportSection.tsx';
+import type { ImportExportHandlersState } from '../src/client/features/import-export/hooks/useImportExportHandlers.ts';
 
 describe('ImportExportSection (encrypted transfer prompts)', () => {
     it.each([
-        {
-            name: 'export',
-            prompt: { exportPasswordPromptOpen: true, pendingImportPayload: null },
-            buttons: ['Cancel', 'Download Export']
-        },
-        {
-            name: 'import',
-            prompt: { exportPasswordPromptOpen: false, pendingImportPayload: { encryptedCredentials: true } },
-            buttons: ['Import Without Credentials', 'Cancel', 'Decrypt &amp; Import']
-        }
-    ])('puts the primary $name action last', ({ prompt, buttons }) => {
-        const markup = renderPrompt(prompt);
-
-        expect(Array.from(markup.matchAll(/<button\b[^>]*>([^<]*)<\/button>/g), match => match[1])).toStrictEqual(buttons);
+        { importing: false, buttons: ['Cancel', 'Download Export'] },
+        { importing: true, buttons: ['Cancel', 'Import Without Credentials', 'Decrypt &amp; Import'] }
+    ])('puts the primary action last (import=$importing)', ({ importing, buttons }) => {
+        const io: ImportExportHandlersState = {
+            importing,
+            exportOpen: !importing,
+            fileInputRef: { current: null },
+            password: '',
+            error: null,
+            withCredentials: true,
+            chooseFile: false,
+            sampleMode: false,
+            reset: vi.fn(),
+            confirmImport: vi.fn(),
+            confirmExport: vi.fn(),
+            setPassword: vi.fn(),
+            setWithCredentials: vi.fn(),
+            openExport: vi.fn(),
+            openImport: vi.fn(),
+            handleFile: vi.fn()
+        };
+        const markup = renderToStaticMarkup(<ImportExportSection t={key => key} io={io} busy={false} />);
+        expect(Array.from(markup.matchAll(/<button\b[^>]*>([^<]+)<\/button>/g), match => match[1])).toStrictEqual(buttons);
+        expect(markup).toContain('type="password"');
     });
 });

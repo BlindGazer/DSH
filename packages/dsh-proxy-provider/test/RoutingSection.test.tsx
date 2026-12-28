@@ -27,6 +27,10 @@ it('keeps assigned providers first and updates their dots when a filtered route 
         ],
         bindings: { first: null, legacy: 'p', third: 'removed', fourth: 'p' },
         conflicts: [],
+        usedOnly: false,
+        setUsedOnly: vi.fn(),
+        routableProviders: new Set(),
+        disabled: false,
         providerSearch: '',
         setProviderSearch: vi.fn()
     };

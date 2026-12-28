@@ -96,7 +96,7 @@ describe('logger settings client', () => {
         releaseEffects();
         expect(dispose).toHaveBeenCalledTimes(3);
     });
-    it('registers exactly one settings section per activation and releases it before remounting', async () => {
+    it('registers only the keyed bundle page and a global notification host, releasing both before remounting', async () => {
         const { context, mount, get, register, unregisterSlot, registerDictionary, unregister, dispose, releaseEffects } = client();
         for (const activation of [1, 2]) {
             const cleanup = await apply(context);
@@ -104,11 +104,17 @@ describe('logger settings client', () => {
                 expect(mount).toHaveBeenNthCalledWith(activation, TYPERT_REMOTE);
                 expect(get).toHaveBeenCalledTimes(activation);
                 expect(get).toHaveBeenLastCalledWith('remote:loggerSettings');
-                expect(register).toHaveBeenCalledTimes(activation);
-                expect(register).toHaveBeenLastCalledWith(
-                    expect.objectContaining({ name: 'settings.section', id: 'dsh-logger', locale: 'settings.logger' }),
-                    expect.any(Function)
-                );
+                expect(register).toHaveBeenCalledTimes(activation * 2);
+                expect(register.mock.calls.slice(-2)).toEqual([
+                    [
+                        expect.objectContaining({ name: 'plugins.bundle.config', key: '@kalex/dsh-logger', locale: 'settings.logger' }),
+                        expect.any(Function)
+                    ],
+                    [
+                        expect.objectContaining({ name: 'shell.overlay', id: 'dsh-logger-notifications', locale: 'settings.logger' }),
+                        expect.any(Function)
+                    ]
+                ]);
                 expect(registerDictionary.mock.calls.slice(-2)).toEqual([
                     ['settings.logger', 'en', expect.objectContaining({ save: 'Save' })],
                     ['settings.logger', 'ru', expect.objectContaining({ save: 'Сохранить' })]
@@ -117,7 +123,7 @@ describe('logger settings client', () => {
                 releaseEffects();
                 await cleanup();
             }
-            expect(unregisterSlot).toHaveBeenCalledTimes(activation);
+            expect(unregisterSlot).toHaveBeenCalledTimes(activation * 2);
             expect(unregister).toHaveBeenCalledTimes(activation * 2);
             expect(dispose).toHaveBeenCalledTimes(activation);
         }

@@ -14,7 +14,10 @@ export function useRouterAuditLog(sessionId: string, active: boolean, setError: 
             .catch(cause => {
                 if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : String(cause));
             });
-        return () => controller.abort();
+        return () => {
+            controller.abort();
+            setAuditText('');
+        };
     }, [active, sessionId, setError]);
-    return { auditText, setAuditText };
+    return { auditText: active ? auditText : '', setAuditText };
 }

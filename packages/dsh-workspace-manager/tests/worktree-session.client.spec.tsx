@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import type { DshResponsiveProps, DshThemeProps } from '@kalex/dsh-core';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { type ComponentType, createElement } from 'react';
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import type { WorkspaceManagerClientContext } from '../src/client/models/WorkspaceManagerClientContext.ts';
 import { createSnapshotStore } from '../src/client/features/manage-workspaces/services/snapshotStore.ts';
 import { en } from '../src/shared/constants/localizations/WorkspaceManagerLocalization.ts';
+import { mountNotifications } from './utils/tests/mocks/notifications.tsx';
 
 const api = '../src/client/worktreeApi.ts';
 
@@ -77,6 +78,7 @@ it('starts one inspection only while allowed and ignores the result after revoca
 });
 
 it.each([true, false])('shows server warnings without deleting a registration on the client (registered: %s)', async registered => {
+    mountNotifications();
     const { apply } = await import('../src/client/index.tsx');
     const { inspectWorktrees, deleteWorktree } = await import('../src/client/worktreeApi.ts');
     if (registered) vi.mocked(deleteWorktree).mockResolvedValueOnce(['workspaceDeleteFailed']);
@@ -139,8 +141,9 @@ it.each([true, false])('shows server warnings without deleting a registration on
     fireEvent.click(screen.getByRole('button', { name: en.worktreeCheckout }));
     fireEvent.click(screen.getByRole('button', { name: `work (${checkout.path})` }));
     fireEvent.click(screen.getByRole('checkbox', { name: en.worktreeDeleteBranch }));
-    fireEvent.click(screen.getByRole('button', { name: en.worktreeDelete }));
-    expect(await screen.findByText(registered ? en.worktreeWorkspaceDeleteFailed : en.worktreeBranchDeleteFailed)).toBeTruthy();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: en.worktreeDelete })); });
+    const warning = registered ? en.worktreeWorkspaceDeleteFailed : en.worktreeBranchDeleteFailed;
+    expect((await screen.findByText(warning, { exact: false })).textContent).toBe(`${warning}\n${checkout.path}`);
     expect(deleteWorktree).toHaveBeenCalledExactlyOnceWith(target.workspaceId, {
         targetToken: 'inspection', worktreePath: checkout.path, expectedBranch: checkout.branch, deleteBranch: true
     });
@@ -200,7 +203,7 @@ it('opens an explicitly new session in the selected worktree via the native work
     action?.run();
     render(createElement(overlay, { ...shell, t: key => en[key] }));
     fireEvent.click(await screen.findByRole('radio', { name: /Open existing worktree/i }));
-    fireEvent.click(screen.getByRole('button', { name: en.worktreeCheckout }));
+    fireEvent.click(screen.getByRole('button', { name: en.worktreeOpenDirectory }));
     fireEvent.click(screen.getByRole('button', { name: 'work (/repo-worktrees/work)' }));
     fireEvent.click(screen.getByRole('button', { name: en.worktreeOpenAction }));
     const retry = await screen.findByRole('button', { name: en.worktreeRetryOpen });

@@ -4,7 +4,7 @@
 
 > [GitHub BlindGazer/DSH](../../../README.md)
 
-A DeepSeek Harness (DSH) plugin that writes logs for participating packages to JSONL files. File names replace `/` with `-`, so two packages can share a file: `@scope-a/b` and `@scope/a-b` both write to `@scope-a-b.jsonl`. Set the directory, log level, and size limit in DSH settings. Logging is off by default.
+A DeepSeek Harness (DSH) plugin that writes logs for participating packages to JSONL files. File names replace `/` with `-`, so two packages can share a file: `@scope-a/b` and `@scope/a-b` both write to `@scope-a-b.jsonl`. Set the directory, log level, and size limit under **Plugins** > **Plugin logs** > **Settings**. Logging is off by default.
 
 ## Installation
 

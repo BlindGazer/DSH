@@ -1,16 +1,18 @@
 // @vitest-environment jsdom
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol';
+import { NotificationHost } from '@kalex/dsh-core';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useLoggerManagement } from '../src/client/useLoggerManagement.ts';
-import { loggerDictionaries } from '../src/shared/localization.ts';
+import { loggerDictionaries } from '../src/shared/constants/localizations/logger.ts';
 import {
     LoggerConfigSchema,
     type LoggerPathPreview,
     type LoggerSettingsRemote,
     type LoggerSettingsSnapshot
 } from '../src/shared/remote.ts';
+import { dismissNotifications } from './dismissNotifications.ts';
 
 interface Deferred<T> {
     readonly promise: Promise<T>;
@@ -60,12 +62,15 @@ function renderHook(remote: LoggerSettingsRemote): () => ReturnType<typeof useLo
     root = createRoot(host);
     act(() => {
         root?.render(
-            <Harness
-                remote={remote}
-                onState={state => {
-                    current = state;
-                }}
-            />
+            <>
+                <NotificationHost locale="ru" theme="dark" />
+                <Harness
+                    remote={remote}
+                    onState={state => {
+                        current = state;
+                    }}
+                />
+            </>
         );
     });
     return () => {
@@ -77,6 +82,7 @@ beforeEach(() => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
 });
 afterEach(() => {
+    dismissNotifications();
     act(() => {
         root?.unmount();
     });
@@ -114,8 +120,8 @@ describe('useLoggerManagement', () => {
         const state = renderHook(remote);
         await act(async () => undefined);
         expect(state().status).toBe('error');
-        expect(state().errorKey).toBe('errorRead');
-        expect(loggerDictionaries.ru[state().errorKey]).toBe('Не удалось загрузить настройки логирования.');
+        expect(document.querySelector('aside[data-severity="error"] p')?.textContent).toBe(loggerDictionaries.ru.errorRead);
+        expect(document.body.textContent).not.toContain('synthetic-sensitive-read-detail');
         expect(consoleError).toHaveBeenCalledExactlyOnceWith('dsh-logger: client request failed (internal)');
         expect(JSON.stringify(consoleError.mock.calls)).not.toContain('synthetic-sensitive-read-detail');
         await act(async () => {
@@ -178,7 +184,7 @@ describe('useLoggerManagement', () => {
             await state().previewPath('C:/invalid');
         });
         expect(state().previewStatus).toBe('error');
-        expect(state().noticeOpen).toBe(false);
+        expect(document.querySelector('aside')).toBeNull();
         expect(state().preview).toBeUndefined();
         expect(consoleError).toHaveBeenCalledExactlyOnceWith('dsh-logger: path preview failed (internal)');
     });
@@ -299,16 +305,89 @@ describe('useLoggerManagement', () => {
             await state().save(next);
         });
         expect(state().status).toBe('saved');
+        expect(document.querySelector('aside[data-severity="success"] p')?.textContent).toBe(loggerDictionaries.ru.saved);
         expect(remote.save).toHaveBeenLastCalledWith({ config: next, expectedConfig: snapshot().config, confirmPathChange: false });
         remote.save.mockRejectedValueOnce(new RemoteError('gateway/bad-request', 'dsh-logger: save failed (conflict)', {}));
         await act(async () => {
             await state().save({ ...next, level: 'debug' });
         });
         expect(state().status).toBe('error');
-        expect(state().errorKey).toBe('errorConflict');
-        expect(loggerDictionaries.ru[state().errorKey]).toBe('Настройки изменились. Перезагрузите их перед сохранением.');
+        const more = [...document.querySelectorAll('aside button')].find(button => button.textContent === 'Ещё: 1');
+        if (!(more instanceof HTMLButtonElement)) throw new Error('Missing queue navigation');
+        act(() => more.click());
+        expect(document.querySelector('aside[data-severity="error"] p')?.textContent).toBe(loggerDictionaries.ru.errorConflict);
         expect(state().snapshot?.config).toStrictEqual(next);
         expect(state().busy).toBe(false);
         expect(consoleError).toHaveBeenCalledExactlyOnceWith('dsh-logger: client request failed (conflict)');
     });
+    it('commits the new path but reports cleanup separately without disclosing the host response', async () => {
+        const remote = remoteStub();
+        const state = renderHook(remote);
+        await act(async () => undefined);
+        const next = { ...snapshot().config, path: 'C:/new-logs' };
+        remote.save.mockResolvedValueOnce({ ...snapshot(), config: next, resolvedPath: next.path, cleanupWarning: 'synthetic-detail' });
+        await act(async () => state().previewPath(next.path));
+        await act(async () => state().save(next));
+        expect(state().status).toBe('saved');
+        expect(state().snapshot?.resolvedPath).toBe(next.path);
+        expect(document.querySelector('aside[data-severity="warning"] p')?.textContent).toBe(loggerDictionaries.ru.cleanupFailed);
+        expect(document.body.textContent).not.toContain('synthetic-detail');
+        expect(document.body.textContent).not.toContain('Ещё:');
+    });
+
+    it('does not replay a pending write or report a rejected path in the global queue', async () => {
+        vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        const remote = remoteStub();
+        const pending = deferred<LoggerSettingsSnapshot>();
+        remote.save.mockReturnValueOnce(pending.promise);
+        const state = renderHook(remote);
+        await act(async () => undefined);
+        const next = { ...snapshot().config, path: 'C:/new-logs' };
+        await act(async () => state().previewPath(next.path));
+        act(() => {
+            void state().save(next);
+            void state().save(next);
+            state().reload();
+        });
+        expect(state().busy).toBe(true);
+        expect(remote.read).toHaveBeenCalledOnce();
+        expect(remote.save).toHaveBeenCalledOnce();
+        await act(async () => pending.reject(new RemoteError('gateway/bad-request', 'dsh-logger: save failed (invalid)', {})));
+        expect(state().busy).toBe(false);
+        expect(state().snapshot).toEqual(snapshot());
+        expect(state().previewStatus).toBe('error');
+        expect(document.querySelector('aside')).toBeNull();
+    });
+
+    it.each(['saved', 'cleanupFailed', 'errorInvalid'] as const)(
+        'reports %s when a confirmed save settles after leaving the page',
+        async outcome => {
+            vi.spyOn(console, 'error').mockImplementation(() => undefined);
+            const remote = remoteStub();
+            const pending = deferred<LoggerSettingsSnapshot>();
+            remote.save.mockReturnValueOnce(pending.promise);
+            const state = renderHook(remote);
+            await act(async () => undefined);
+            const next = { ...snapshot().config, path: 'C:/new-logs' };
+            await act(async () => state().previewPath(next.path));
+            act(() => {
+                void state().save(next);
+            });
+            act(() => root?.render(<NotificationHost locale="ru" theme="dark" />));
+            expect(document.querySelector('output')).toBeNull();
+            await act(async () => {
+                if (outcome === 'errorInvalid') pending.reject(new Error('Logger path was rejected'));
+                else
+                    pending.resolve({
+                        ...snapshot(),
+                        config: next,
+                        resolvedPath: next.path,
+                        cleanupWarning: outcome === 'cleanupFailed' ? 'host-detail' : undefined
+                    });
+            });
+            expect(document.querySelector('aside p')?.textContent).toBe(loggerDictionaries.ru[outcome]);
+            expect(document.body.textContent).not.toContain('host-detail');
+            expect(remote.save).toHaveBeenCalledOnce();
+        }
+    );
 });

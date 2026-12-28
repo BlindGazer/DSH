@@ -1,15 +1,20 @@
-import type { DshLocalizedSlotProps } from '@kalex/dsh-core';
-import { StatusDot, ThemedSelect, Tooltip } from '@kalex/dsh-core';
-
-import type {
-    DiscoveredProvider,
-    HostConflict,
-    HostConflictProviderEntry,
-    SanitizedProxyProfile
-} from '../../../../shared/models/ProxyModels.ts';
+import {
+    CloseIcon,
+    type DshLocalizedSlotProps,
+    IconButton,
+    Spinner,
+    StatusDot,
+    SwitchControl,
+    TextField,
+    ThemedSelect
+} from '@kalex/dsh-core';
+import { useId, useRef } from 'react';
+import { ProxyTestId } from '../../../../shared/constants/testId.ts';
+import type { DiscoveredProvider, HostConflict, SanitizedProxyProfile } from '../../../../shared/models/ProxyModels.ts';
 import { proxyStore } from '../../../app/proxyStore.ts';
 import { proxyClasses } from '../../../app/proxyStyles.ts';
 import { getRoutingRows } from '../getRoutingRows.ts';
+import { useRouteListFocus } from '../hooks/useRouteListFocus.ts';
 
 export interface RoutingSectionProps extends DshLocalizedSlotProps {
     readonly active: string;
@@ -19,11 +24,12 @@ export interface RoutingSectionProps extends DshLocalizedSlotProps {
     readonly conflicts: readonly HostConflict[];
     readonly providerSearch: string;
     readonly setProviderSearch: (next: string) => void;
+    readonly routableProviders: ReadonlySet<string> | null | undefined;
+    readonly usedOnly: boolean;
+    readonly setUsedOnly: (next: boolean) => void;
+    readonly disabled: boolean;
 }
 
-/**
- * Секция назначения профилей прокси провайдерам с поиском и предупреждениями о конфликтах доменов.
- */
 export function RoutingSection({
     providers,
     profiles,
@@ -32,103 +38,132 @@ export function RoutingSection({
     providerSearch,
     setProviderSearch,
     t,
-    active
+    active,
+    routableProviders,
+    usedOnly,
+    setUsedOnly,
+    disabled
 }: RoutingSectionProps) {
-    // При обновлении снимок API может быть неполным, поэтому рендерим только массивы.
-    const providerList: readonly DiscoveredProvider[] = Array.isArray(providers) ? providers : [];
-    const profileList: readonly SanitizedProxyProfile[] = Array.isArray(profiles) ? profiles : [];
-    const conflictList: readonly HostConflict[] = Array.isArray(conflicts) ? conflicts : [];
-    const routingOptions = [
+    const options = [
         { value: '', label: t('Direct (No proxy)') },
-        ...profileList.map(profile => ({
-            value: profile.id,
-            label: `${profile.name} (${profile.protocol.toUpperCase()} ${profile.host}:${profile.port})`
-        }))
+        ...profiles.map(p => ({ value: p.id, label: `${p.name} (${p.protocol.toUpperCase()} ${p.host}:${p.port})` }))
     ];
-
-    const rows = getRoutingRows(providerList, profileList, bindings, providerSearch);
-
+    const searching = Boolean(providerSearch.trim());
+    const search = useRef<HTMLDivElement>(null);
+    const filterId = useId();
+    const list = useRouteListFocus();
+    const loading = !searching && usedOnly && routableProviders === undefined;
+    const rows = getRoutingRows(providers, profiles, bindings, providerSearch, usedOnly ? routableProviders : null);
+    const format = new Intl.NumberFormat(active);
     return (
-        <div className={proxyClasses('section')}>
-            <div className={proxyClasses('sectionHead')}>
+        <section className={proxyClasses('section')}>
+            <div className={proxyClasses('providerHead')}>
                 <h3 className={proxyClasses('sectionTitle')}>
-                    {t('routingCount', {
-                        shown: new Intl.NumberFormat(active).format(rows.length),
-                        total: new Intl.NumberFormat(active).format(providerList.length)
-                    })}
+                    {t('Routes')}
+                    {!loading && (
+                        <span className={proxyClasses('count')}>
+                            {t('routingCount', { shown: format.format(rows.length), total: format.format(providers.length) })}
+                        </span>
+                    )}
                 </h3>
-                <div
-                    style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '6px',
-                        width: '260px',
-                        maxWidth: '100%'
-                    }}>
-                    <input
-                        type="text"
-                        className={proxyClasses('input')}
-                        placeholder={t('Search provider by name or host...')}
-                        value={providerSearch}
-                        onChange={e => setProviderSearch(e.target.value)}
-                    />
-                    {providerSearch ? (
-                        <Tooltip content={t('Clear search')} triggerElement="span">
-                            <button type="button" className={proxyClasses('button', 'buttonSmall')} onClick={() => setProviderSearch('')}>
-                                ✕
-                            </button>
-                        </Tooltip>
-                    ) : undefined}
+                {searching ? (
+                    <span className={proxyClasses('scopeNote')}>{t('Searching all providers')}</span>
+                ) : (
+                    <span className={proxyClasses('filter')}>
+                        <label htmlFor={filterId}>{t('In use only')}</label>
+                        <SwitchControl
+                            id={filterId}
+                            checked={usedOnly && routableProviders !== null}
+                            disabled={!routableProviders}
+                            onChange={setUsedOnly}
+                        />
+                    </span>
+                )}
+                <div ref={search} className={proxyClasses('search')}>
+                    <TextField type="search" placeholder={t('Name, ID or host')} value={providerSearch} onChange={setProviderSearch} />
+                    {providerSearch && (
+                        <IconButton
+                            tooltip={t('Clear search')}
+                            onClick={() => {
+                                setProviderSearch('');
+                                search.current?.querySelector('input')?.focus();
+                            }}>
+                            <CloseIcon />
+                        </IconButton>
+                    )}
                 </div>
             </div>
-
-            {conflictList.length > 0 ? (
+            {routableProviders === null && !searching && (
+                <div className={proxyClasses('alert', 'alertWarn')}>{t('Model catalog unavailable. Showing all providers.')}</div>
+            )}
+            {conflicts.length > 0 && (
                 <div className={proxyClasses('alert', 'alertWarn')}>
-                    <div style={{ fontWeight: 600, marginBottom: '4px' }}>⚠ {t('Domain / Host Routing Conflict Detected')}</div>
-                    {conflictList.map(c => (
+                    <strong>{t('Domain / Host Routing Conflict Detected')}</strong>
+                    {conflicts.map(c => (
                         <div key={c.host}>
                             {t('routingConflict', {
                                 host: c.host,
                                 providers: c.providers
-                                    .map((p: HostConflictProviderEntry) => `${p.providerName}: ${p.profileName}`)
+                                    .map(p => `${p.providerName}: ${p.profileId === null ? t('Direct') : p.profileName}`)
                                     .join(', '),
                                 profile: c.appliedProfileName
                             })}
                         </div>
                     ))}
                 </div>
-            ) : undefined}
-
-            {rows.length === 0 ? (
-                <div className={proxyClasses('hostSub')}>{t('noMatchingProviders', { query: providerSearch.trim() })}</div>
+            )}
+            {loading ? (
+                <div className={proxyClasses('tools')}>
+                    <Spinner />
+                    {t('Loading models')}
+                </div>
+            ) : !rows.length ? (
+                <div className={proxyClasses('hostSub')}>
+                    {searching
+                        ? t('noMatchingProviders', { query: providerSearch.trim() })
+                        : t(
+                              providers.length && usedOnly
+                                  ? 'No selectable models. Turn off the filter to show all providers.'
+                                  : 'No providers found.'
+                          )}
+                </div>
             ) : (
-                <div className={proxyClasses('list')}>
-                    {rows.map(({ provider: prov, boundId }) => (
-                        <div key={prov.id} className={proxyClasses('row')}>
-                            <div className={proxyClasses('providerDetails')}>
-                                <div className={proxyClasses('providerTitle')}>
-                                    <strong className={proxyClasses('providerName')}>{prov.name}</strong>
-                                    {prov.custom ? <span className={proxyClasses('badge', 'badgeDirect')}>{t('Custom')}</span> : undefined}
-                                    {boundId ? <StatusDot title={t('Proxy profile assigned')} /> : undefined}
+                <div
+                    className={proxyClasses('list', 'providerList')}
+                    data-testid={ProxyTestId.Routes}
+                    ref={list.ref}
+                    tabIndex={list.tabIndex}>
+                    <div>
+                        {rows.map(({ provider, boundId }) => (
+                            <div key={provider.id} className={proxyClasses('row')}>
+                                <div className={proxyClasses('details')}>
+                                    <div className={proxyClasses('tools')}>
+                                        <strong>{provider.name}</strong>
+                                        {provider.custom && <span className={proxyClasses('badge')}>{t('Custom')}</span>}
+                                        {boundId && <StatusDot title={t('Proxy profile assigned')} />}
+                                    </div>
+                                    <div className={proxyClasses('hostSub')}>
+                                        {provider.hosts.length
+                                            ? t('hosts', { hosts: provider.hosts.join(', ') })
+                                            : t('providerId', { id: provider.id })}
+                                    </div>
                                 </div>
-                                <div className={proxyClasses('hostSub')}>
-                                    {prov.hosts && prov.hosts.length > 0
-                                        ? t('hosts', { hosts: prov.hosts.join(', ') })
-                                        : t('providerId', { id: prov.id })}
+                                <div className={proxyClasses('routeControl')}>
+                                    <ThemedSelect
+                                        fullWidth
+                                        value={boundId}
+                                        disabled={disabled}
+                                        options={options}
+                                        onChange={next => void proxyStore.bindProvider(provider.id, next || null).catch(() => {})}
+                                        showCheckmark
+                                    />
                                 </div>
                             </div>
-                            <ThemedSelect
-                                value={boundId}
-                                options={routingOptions}
-                                onChange={nextVal => {
-                                    proxyStore.bindProvider(prov.id, nextVal || null).catch(() => {});
-                                }}
-                                showCheckmark={true}
-                            />
-                        </div>
-                    ))}
+                        ))}
+                    </div>
                 </div>
             )}
-        </div>
+            <small className={proxyClasses('hostSub')}>{t('Route changes apply immediately. Search covers all providers.')}</small>
+        </section>
     );
 }

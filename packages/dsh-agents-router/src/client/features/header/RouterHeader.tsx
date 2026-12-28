@@ -1,4 +1,4 @@
-import { cx, Tooltip } from '@kalex/dsh-core';
+import { cx, IconButton, SettingsIcon, Tooltip } from '@kalex/dsh-core';
 import type React from 'react';
 import type { RouterPostBody, RouterStateResponse } from '../../../shared/models/RouterModels.ts';
 import styles from '../../app/routerStyles.module.scss';
@@ -40,7 +40,7 @@ export function RouterHeader({
             <div className={styles.actions}>
                 <span className={cx(styles.pill, styles.syncBadge, pollActive && styles.live)}>
                     {pollActive
-                        ? `${t('autoSync')}: ${slowPoll ? '10' : pollInterval / 1000}${t('seconds')}`
+                        ? `${t('autoSync')}: ${slowPoll ? '10' : pollInterval / 1000} ${t('seconds')}`
                         : `${t('autoSync')}: ${t('paused')}`}
                 </span>
                 <button
@@ -57,9 +57,9 @@ export function RouterHeader({
                     onClick={() => void run(() => post('reset'))}>
                     {t('reset')}
                 </button>
-                <button className={cx(styles.button, styles.buttonHeader)} type="button" onClick={onSettings}>
-                    {t('pluginSettings')}
-                </button>
+                <IconButton className={styles.settingsAction ?? ''} tooltip={t('pluginSettings')} onClick={onSettings}>
+                    <SettingsIcon />
+                </IconButton>
             </div>
         </header>
     );

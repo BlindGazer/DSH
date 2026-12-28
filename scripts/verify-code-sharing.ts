@@ -14,6 +14,13 @@ function buildOutput(result: Awaited<ReturnType<typeof build>>) {
     return result.output;
 }
 
+function checkNotificationModules(name: string, modules: string[]) {
+    for (const source of ['NotificationHost.tsx', 'notificationQueue.ts']) {
+        const path = `/packages/dsh-core/src/components/Notification/${source}`;
+        assert.equal(modules.filter(id => id.endsWith(path)).length, 1, `${name}: expected one shared ${source}`);
+    }
+}
+
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const consumers = ['dsh-agents-router', 'dsh-proxy-provider', 'dsh-openai-hub', 'dsh-workspace-manager'];
 const targets = consumers.flatMap(name => [
@@ -69,6 +76,7 @@ for (const target of targets) {
                         }
                     }
                     for (const id of modules) {
+                        assert.ok(!/\/packages\/dsh-[^/]+\/demo\//.test(id), `${target.name}: demo code in ${target.side} ${id}`);
                         if (id.includes('/packages/dsh-logger-core/')) {
                             assert.match(
                                 id,
@@ -103,6 +111,7 @@ for (const target of targets) {
                             );
                         }
                         if (target.name !== 'dsh-core') {
+                            checkNotificationModules(target.name, modules);
                             assert.ok(
                                 modules.some(id => id.endsWith('/react/cjs/react-compiler-runtime.production.js')),
                                 `${target.name}: missing compiler helper`
@@ -154,6 +163,22 @@ for (const target of targets) {
             assert.doesNotMatch(registration.factory.toString(), button, `${target.name}: duplicate Core styles`);
         }
     }
+}
+
+// Демо подключают настоящие компоненты клиента, но не реализацию Host.
+for (const { name } of targets.filter(target => target.side === 'client')) {
+    const filename = name === 'dsh-core' || name === 'dsh-agents-router' ? 'vite.demo.config.ts' : 'vite.config.demo.ts';
+    const configFile = resolve(root, 'configs/packages', name, filename);
+    const output = buildOutput(await build({ configFile, logLevel: 'warn', build: { write: false } }));
+    const modules = output.flatMap(file => (file.type === 'chunk' ? Object.keys(file.modules) : [])).map(id => id.replaceAll('\\', '/'));
+    checkNotificationModules(`${name}/demo`, modules);
+    if (name !== 'dsh-core')
+        assert.ok(
+            modules.some(id => id.includes(`/packages/${name}/src/client/`)),
+            `${name}: missing client in demo`
+        );
+    for (const id of modules) assert.ok(!/\/packages\/dsh-[^/]+\/src\/host\//.test(id), `${name}: Host code in demo ${id}`);
+    console.log(`[source-graph] ${name}/demo: ${modules.length} rendered modules; no Host code`);
 }
 
 // Build a real public helper with the production client configuration: unrelated core

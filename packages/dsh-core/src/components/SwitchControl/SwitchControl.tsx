@@ -6,6 +6,7 @@ import { cx } from '../../utils/classNames.ts';
  * Свойства переключателя SwitchControl.
  */
 export interface SwitchControlProps {
+    readonly id?: string;
     readonly checked: boolean;
     readonly onChange: (nextChecked: boolean) => void;
     readonly disabled?: boolean;
@@ -16,9 +17,10 @@ export interface SwitchControlProps {
 /**
  * Переключатель состояния (вкл/выкл) в стиле оболочки DSH.
  */
-export function SwitchControl({ checked, onChange, disabled = false, className, 'aria-label': label }: SwitchControlProps) {
+export function SwitchControl({ id, checked, onChange, disabled = false, className, 'aria-label': label }: SwitchControlProps) {
     return (
         <button
+            id={id}
             type="button"
             {...(label ? { role: 'switch', 'aria-label': label, 'aria-checked': checked } : {})}
             data-testid={TestId.Common.Switch}

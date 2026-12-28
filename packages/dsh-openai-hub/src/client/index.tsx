@@ -1,8 +1,8 @@
+import { NotificationHost } from '@kalex/dsh-core';
 import { openAICodexLocaleDictionaries } from '../shared/constants/localizations/OpenAICodexLocalization.ts';
 import { TYPERT_REMOTE } from '../shared/remote.ts';
 import { CodexModelsFooterEntry } from './features/settings/CodexModelsFooterEntry.tsx';
 import { CodexQuotaDock } from './features/settings/CodexQuotaDock.tsx';
-import { CodexUsageNotification } from './features/settings/CodexUsageNotification.tsx';
 import type { OpenAICodexClientContext } from './features/settings/openAICodexRuntime.ts';
 import { OpenAICodexController, registerCodexSlot } from './features/settings/openAICodexRuntime.ts';
 import { disposeQuotaPolling } from './features/settings/quotaPolling.ts';
@@ -53,8 +53,8 @@ function registerSettings(context: OpenAICodexClientContext): OpenAICodexControl
     registerCodexSlot(
         context,
         { name: 'shell.overlay', id: 'openai-hub-usage-error', locale: namespace },
-        CodexUsageNotification,
-        { controller },
+        NotificationHost,
+        {},
         error => remote.reportUiError(error),
         componentId => remote.reportUiReady(componentId)
     );

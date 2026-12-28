@@ -23,7 +23,7 @@ it('updates permissions labels and warnings without reloading the selected works
     const props = { request, onClose: vi.fn() };
     const { rerender } = render(<PermissionsModal {...props} t={key => en[key]} />);
     await screen.findByText(en.primary);
-    const title = screen.getByText('Access permissions');
+    const title = screen.getByText('Folder permissions');
     const warning = screen.getByText(en.permissionsDisabled);
     const toggle = screen.getByTestId(TestId.Common.Switch);
     fireEvent.click(toggle);

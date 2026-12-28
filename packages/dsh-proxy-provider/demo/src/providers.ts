@@ -1,0 +1,57 @@
+import type { DiscoveredProvider } from '../../src/shared/models/ProxyModels.ts';
+
+const rows: readonly (readonly [string, string?, string?])[] = [
+    ['openai-hub', '', 'OpenAI Hub'],
+    ['deepseek-official', 'api.deepseek.com', 'DeepSeek API'],
+    ['deepseek-account', 'api.deepseek.com', 'DeepSeek Account'],
+    ['amazon-bedrock'],
+    ['ant-ling', 'api.ant-ling.com'],
+    ['anthropic', 'api.anthropic.com'],
+    ['azure'],
+    ['baseten', 'inference.baseten.co'],
+    ['cerebras', 'api.cerebras.ai'],
+    ['cloudflare-ai-gateway'],
+    ['cloudflare-workers-ai'],
+    ['deepseek', 'api.deepseek.com'],
+    ['fireworks', 'api.fireworks.ai'],
+    ['github-copilot', 'api.individual.githubcopilot.com'],
+    ['google', 'generativelanguage.googleapis.com'],
+    ['google-vertex'],
+    ['groq', 'api.groq.com'],
+    ['huggingface', 'router.huggingface.co'],
+    ['kimi-coding', 'api.kimi.com'],
+    ['meta', 'api.meta.ai'],
+    ['minimax', 'api.minimax.io'],
+    ['minimax-cn', 'api.minimaxi.com'],
+    ['mistral', 'api.mistral.ai'],
+    ['moonshotai', 'api.moonshot.ai'],
+    ['moonshotai-cn', 'api.moonshot.cn'],
+    ['nvidia', 'integrate.api.nvidia.com'],
+    ['openai', 'api.openai.com'],
+    ['openai-codex', 'chatgpt.com'],
+    ['opencode'],
+    ['opencode-go'],
+    ['openrouter', 'openrouter.ai'],
+    ['qwen-token-plan', 'token-plan.maas.qwencloudapi.com'],
+    ['qwen-token-plan-cn', 'token-plan.maas.qianwenaiapi.com'],
+    ['qwen-token-plan-individual', 'token-plan.maas.qwencloudapi.com'],
+    ['qwen-token-plan-individual-cn', 'token-plan.maas.qianwenaiapi.com'],
+    ['radius', 'radius.pi.dev'],
+    ['together', 'api.together.ai'],
+    ['vercel-ai-gateway', 'ai-gateway.vercel.sh'],
+    ['xai', 'api.x.ai'],
+    ['xiaomi', 'api.xiaomimimo.com'],
+    ['xiaomi-token-plan-ams', 'token-plan-ams.xiaomimimo.com'],
+    ['xiaomi-token-plan-cn', 'token-plan-cn.xiaomimimo.com'],
+    ['xiaomi-token-plan-sgp', 'token-plan-sgp.xiaomimimo.com'],
+    ['zai', 'api.z.ai'],
+    ['zai-coding-cn', 'open.bigmodel.cn']
+];
+
+export const providers: readonly DiscoveredProvider[] = rows.map(([id, host, name]) => ({
+    id,
+    name: name ?? id,
+    hosts: host ? [host] : [],
+    custom: id === 'openai-hub'
+}));
+export const available = new Set(['openai-hub', 'deepseek-official', 'deepseek-account']);

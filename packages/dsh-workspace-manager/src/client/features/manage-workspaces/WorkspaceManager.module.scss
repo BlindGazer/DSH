@@ -1,14 +1,8 @@
 .root .modal {
-    box-sizing: border-box;
-    display: flex;
-    flex-direction: column;
-    width: min(640px, calc(100vw - 32px));
-    max-height: calc(100dvh - 32px);
-    background: var(--dsh-ui-bg-modal);
-    color: var(--dsh-ui-text);
+    width: min(640px, 100%, var(--workspace-dialog-max-width, 100%));
 }
 
-.permissions,
+.permissions *,
 .settings * {
     box-sizing: border-box;
 }
@@ -26,8 +20,8 @@
 
 .folderList {
     min-width: 0;
-    border: 1px solid var(--dsh-ui-border);
-    border-radius: 12px;
+    box-shadow: inset 0 0 0 1px var(--dsh-ui-border);
+    border-radius: 9px;
 }
 
 .folder {
@@ -36,7 +30,10 @@
     flex-wrap: wrap;
     gap: 12px;
     min-width: 0;
+    min-height: 48px;
     padding: 12px 14px;
+    font-size: 12px;
+    line-height: 18px;
 
     & + & {
         border-top: 1px solid var(--dsh-ui-border);
@@ -46,6 +43,8 @@
 .folderPath {
     flex: 1 1 180px;
     min-width: 0;
+    font-family: var(--ds-font-family-code, Consolas, monospace);
+    font-size: 13px;
 }
 
 .primary {
@@ -56,12 +55,18 @@
     display: inline-flex;
     align-items: center;
     gap: 8px;
-    min-height: 32px;
     min-width: 0;
+    margin-inline-start: auto;
 }
 
-.modalActions {
-    flex-wrap: wrap;
+@container (max-width: 480px) {
+    .folder {
+        gap: 6px;
+    }
+
+    .folderPath {
+        flex-basis: 100%;
+    }
 }
 
 .warning {
@@ -83,7 +88,7 @@
 .settings {
     display: flex;
     flex-direction: column;
-    gap: 20px;
+    gap: 12px;
     width: 100%;
     max-width: 720px;
     min-width: 0;
@@ -91,30 +96,65 @@
 
     &.features {
         max-width: 100%;
+
+        h2 {
+            font-size: 14px;
+            line-height: 20px;
+        }
     }
 
     h2 {
         margin: 0;
-        font-size: 20px;
+        font-size: 16px;
+        line-height: 22px;
         font-weight: 600;
     }
 
     p {
         margin: 0;
         color: var(--dsh-ui-muted);
-        font-size: 13px;
-        line-height: 1.6;
+        font-size: 12px;
+        line-height: 18px;
+        overflow-wrap: anywhere;
     }
+
+    > p {
+        font-size: 13px;
+    }
+}
+
+.group {
+    border: 1px solid var(--dsh-ui-border);
+    border-radius: 9px;
+}
+
+.save {
+    display: flex;
+    justify-content: flex-end;
 }
 
 .setting {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 16px;
+    gap: 10px;
     min-width: 0;
-    padding: 14px 0;
-    border-bottom: 1px solid var(--dsh-ui-border);
+    min-height: 54px;
+    padding: 13px 15px;
+    font-size: 14px;
+    line-height: 20px;
+
+    & + & {
+        border-top: 1px solid var(--dsh-ui-border);
+    }
+
+    p {
+        margin-top: 3px;
+    }
+
+    > div > span {
+        font-weight: 600;
+    }
 
     > span,
     > div {
@@ -132,7 +172,7 @@
     outline-color: var(--dsh-ui-focus-ring);
 }
 
-.root button:focus-visible {
+.settings button:focus-visible {
     outline: 2px solid var(--dsh-ui-focus-ring);
     outline-offset: 2px;
 }

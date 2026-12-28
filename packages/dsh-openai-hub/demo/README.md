@@ -2,11 +2,24 @@
 
 Из корня репозитория после `pnpm install` запустите `pnpm demo-openai-hub` и откройте локальный адрес Vite. Установка плагина и запуск DSH не нужны. Остановка: Ctrl+C.
 
-Страница использует реальные компоненты, контроллер, переводы и стили Hub. Только сервер заменен данными в памяти: у `Work` и `Home` по одному недельному лимиту и по 4 включенные модели из 13. Кнопка над панелью добавляет или убирает пятичасовой лимит у `Home` и сбрасывает тестовые данные. Вход, операции с аккаунтами и картами не обращаются к внешним службам. Не вводите реальные данные.
+Страница использует настоящие компоненты, контроллер, переводы и стили Hub. Выбор модели и ответы сервера имитируются в памяти. У `Home` есть пятичасовой и недельный лимиты, две карты сброса с разными сроками. У `Work` только недельный лимит. Включены по 4 модели из 13. Вход, операции с аккаунтами и картами не обращаются к внешним службам. Не вводите реальные данные.
 
 - Переключайте ширину, язык и тему над панелью. Начальные 540 пикселей относятся к самой панели без внешних отступов. На 539 пикселях показатели переходят под имя. В узком окне браузера ширина ограничена доступным местом. Для проверки модальных окон меняйте размер самого окна.
 - Нажмите "Измерить панель" после выбора ширины. Для каждого аккаунта появятся размеры полосы моделей и колец в пикселях, результат проверки компоновки и переполнения. От 540 пикселей замер также проверяет, что свободное место слева и справа от группы показателей одинаковое. Повторите замер после изменений.
 - Откройте настройки через шестеренку, переименуйте запись или измените модели. Кнопка добавления открывает настоящую форму входа. Красная звездочка отмечает обязательный идентификатор поставщика. При открытии пустой формы ошибка не появляется.
-- Для возврата к исходным данным нажмите "Сбросить данные" или перезагрузите страницу.
+- Для входа по коду нажмите "Завершить вход в демо" рядом с QR-кодом. Для входа по ссылке вставьте только `https://example.invalid/callback`. В сценарии "Повтор входа по ссылке" после первой попытки нажмите "Повторить", адрес повторно не нужен. В сценарии "Повторный вход Work" проверьте отмену и успешное завершение.
+- В сценарии "Неизвестный результат сброса" выберите карту `Home` и подтвердите. Переименуйте ID и повторите сброс. Демо примет только тот же запрос по той же карте. В сценарии "Ошибка каталога" обновите модели вручную. При "Отказе при первой записи" попробуйте добавить аккаунт, переименовать его или сохранить модели. Проверьте причину под полем и исправьте значение.
+- В редакторе моделей перетаскивайте строки за точки или нажимайте стрелки на этой кнопке. После сохранения обновите модели: появится `gpt-reserve`, а порядок, имена и выбор сохранятся. Нажмите "Квота в чате" и откройте индикатор. Для возврата нажмите "Вернуться к моделям".
+- Смена сценария, лимитов и кнопка "Сбросить данные" восстанавливают исходные записи. Уведомления остаются до закрытия. Перезагрузка сбрасывает всю страницу.
 
 Демо не проверяет загрузчик DSH, выбор модели в оболочке, сеть или хранение данных.
+
+## OpenAI Hub demo
+
+After `pnpm install`, run `pnpm demo-openai-hub` from the repository root. Open the local Vite URL. Stop with Ctrl+C. No DSH installation or credentials are needed. The demo uses the real Hub UI and controller with in-memory model selection and server responses. It does not test DSH loading, networking or persistence. Never enter real data.
+
+- Switch language, theme and panel width. Start at 540 px, try 539 and 360 px, and click "Measure panel". The readout checks alignment, bar and ring sizes and overflow. Resize the browser itself to check dialogs. Home has both quota windows and two reset cards; Work has a weekly quota only.
+- For device sign-in, use "Complete demo sign-in" beside the QR code. For browser sign-in, paste only `https://example.invalid/callback`. In "Retry browser sign-in", retry without entering the URL again. In "Sign in to Work again", check cancellation and completion.
+- In "Unknown reset result", confirm one Home card, change its account ID, then retry. Only the original request and card are accepted. In "Catalog error", refresh models manually. "First save rejected" shows an inline error on the first add, rename or model save. Correct the field to proceed.
+- Drag a grip or use the up and down arrow keys. Save and refresh models: `gpt-reserve` appears without losing order, names or selection. Open "Chat quota" and select the quota indicator, then return to models.
+- Changing scenarios or limits and "Reset data" restore the sample accounts. Notifications stay until dismissed. Reload the page for a full reset.

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { normalizeProxyConfig } from '../src/host/services/configNormalizer.ts';
-import { compileRoutingTable } from '../src/host/services/providerRouting.ts';
 import { extractHost, resolveProviderHosts, sanitizeHostInput } from '../src/shared/utils/hostUtils.ts';
+import { compileRoutingTable } from '../src/shared/utils/providerRouting.ts';
 
 describe('proxy host normalization', () => {
     it.each([

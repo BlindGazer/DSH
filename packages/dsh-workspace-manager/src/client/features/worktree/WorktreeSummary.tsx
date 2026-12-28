@@ -1,4 +1,5 @@
 import type { Translate } from '../../../shared/constants/localizations/WorkspaceManagerLocalization.ts';
+import { WorkspaceFolderIcon } from '../WorkspaceFolderIcon.tsx';
 import styles from './WorktreeModal.module.scss';
 
 interface WorktreeSummaryProps {
@@ -12,17 +13,7 @@ export function WorktreeSummary({ title, path, branch, t }: WorktreeSummaryProps
     return (
         <div className={styles.summary}>
             <div className={styles.location}>
-                <svg
-                    width="16"
-                    height="16"
-                    viewBox="0 0 16 16"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.2"
-                    strokeLinejoin="round"
-                    aria-hidden="true">
-                    <path d="M1.75 12.5v-9h4.5l1.5 1.75h6.5v7.25z" />
-                </svg>
+                <WorkspaceFolderIcon />
                 <strong>{title}</strong>
                 <p>{path}</p>
             </div>

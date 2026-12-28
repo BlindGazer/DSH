@@ -6,6 +6,7 @@ import type {
     SanitizedProxyConfig,
     TestConnectionResult
 } from '../../shared/models/ProxyModels.ts';
+import { compileRoutingTable } from '../../shared/utils/providerRouting.ts';
 import type {
     MasterKeyProvider,
     ProfileDispatcherLifecycle,
@@ -25,7 +26,6 @@ import { fileMasterKeyProvider } from './cryptoStore.ts';
 import { DispatcherManager } from './profileDispatcher.ts';
 import { DEFAULT_PROVIDER_IDS, discoverProviders, type HostDiscoveryContext, type ProviderInfoCandidate } from './providerDiscovery.ts';
 import { currentNetworkProvider } from './providerNetwork.ts';
-import { compileRoutingTable } from './providerRouting.ts';
 import { fileProxyConfigStorage, resolveStoragePath } from './storage.ts';
 
 function extractTargetUrlString(input: string | URL | { readonly url?: string } | undefined | null): string | null {

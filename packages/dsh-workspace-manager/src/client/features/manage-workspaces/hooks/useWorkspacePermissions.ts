@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { PermissionFolder, WorkspacePermissions } from '../../../../shared/models/WorkspacePermissions.ts';
+import { workspaceNotice } from '../../../workspaceNotice.ts';
 import type { PermissionsRequest } from '../models/PermissionsRequest.ts';
 import { fetchWorkspacePermissions } from '../services/addirApi.ts';
 
@@ -75,6 +76,7 @@ export function useWorkspacePermissions({ workspaceId, access }: PermissionsRequ
         try {
             const saved = await fetchWorkspacePermissions(workspaceId, controller.signal, change);
             if (controller.signal.aborted || !access.getSnapshot()) return;
+            workspaceNotice('success', 'permissions', conflicting ? 'ownershipConfirmed' : 'permissionsSaved');
             if (conflicting) reset(saved);
             else onClose();
         } catch {

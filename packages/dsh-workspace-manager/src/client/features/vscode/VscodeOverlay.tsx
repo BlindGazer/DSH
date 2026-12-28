@@ -1,4 +1,4 @@
-import { Button, cx, Modal, Notification, RadioCardGroup, Spinner, useEffectiveTheme } from '@kalex/dsh-core';
+import { Button, cx, Modal, RadioCardGroup, Spinner, useEffectiveTheme } from '@kalex/dsh-core';
 import { useId, useSyncExternalStore } from 'react';
 import type { Translate } from '../../../shared/constants/localizations/WorkspaceManagerLocalization.ts';
 import type { WorkspaceEditTarget } from '../manage-workspaces/models/WorkspaceEditTarget.ts';
@@ -25,18 +25,10 @@ export function VscodeOverlay({ request, t }: VscodeOverlayProps) {
                         <Spinner /> {t('vscodeOpening')}
                     </div>
                 </Modal>
-            ) : view.kind === 'error' ? (
-                <Notification
-                    severity="error"
-                    title={t('vscodeErrorTitle')}
-                    message={`${t(view.key)}\n${view.path}`}
-                    onClose={close}
-                    copyLabel={t('vscodeCopy')}
-                    closeLabel={t('close')}
-                />
             ) : (
                 <Modal
                     open
+                    closeDisabled={isLaunching}
                     title={t('vscodeTitle')}
                     closeLabel={t('close')}
                     onClose={close}

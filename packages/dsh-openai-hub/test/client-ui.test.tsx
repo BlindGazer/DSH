@@ -1,12 +1,11 @@
 // @vitest-environment jsdom
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { buildCoreThemeStyles, getDshTheme } from '@kalex/dsh-core';
+import { buildCoreThemeStyles, getDshTheme, NotificationHost } from '@kalex/dsh-core';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CodexModelsFooterEntry } from '../src/client/features/settings/CodexModelsFooterEntry.tsx';
 import { CodexSettingsPanel } from '../src/client/features/settings/CodexSettingsPanel.tsx';
-import { CodexUsageNotification } from '../src/client/features/settings/CodexUsageNotification.tsx';
 import footerStyles from '../src/client/features/settings/codexFooterStyles.module.scss';
 import styles from '../src/client/features/settings/codexStyles.module.scss';
 import type { OpenAICodexRemote } from '../src/client/features/settings/openAICodexRuntime.ts';
@@ -78,7 +77,7 @@ describe('OpenAI Hub account settings', () => {
         const api = makeRemote({ ...snapshot, accounts: [work] });
         vi.mocked(api.refreshUsage).mockResolvedValue({ ...snapshot, accounts: [{ ...work, usageStatus: 'error', usageError: reason }] });
         const controller = new OpenAICodexController(api);
-        render(<CodexUsageNotification controller={controller} text={text} />);
+        render(<NotificationHost locale="en" />);
         render(<CodexModelsFooterEntry controller={controller} locale="en" text={text} />);
         const button = settingsButton(await screen.findByTestId('openai-hub-models-footer-work'));
         vi.useFakeTimers();
@@ -439,6 +438,44 @@ describe('OpenAI Hub account settings', () => {
         expect(dialog?.closest('.dsh-core-root')).toBe(screen.getByTestId('openai-hub-models-footer'));
         expect(card.hasAttribute('data-theme')).toBe(false);
         expect(buildCoreThemeStyles()).toContain(`--dsh-ui-bg-modal:${getDshTheme(theme).tokens.bgModal}`);
+    });
+    it('returns focus to settings when successful reauthentication removes the sign-in button', async () => {
+        const work = account('work');
+        const api = makeRemote({ ...snapshot, accounts: [{ ...work, loggedIn: false }] });
+        vi.mocked(api.startLogin).mockResolvedValueOnce({ ...snapshot, accounts: [work] });
+        render(<CodexModelsFooterEntry controller={new OpenAICodexController(api)} locale="en" text={text} />);
+        const row = await screen.findByTestId('openai-hub-models-footer-work');
+        const signIn = within(row).getByRole('button', { name: 'Sign in' });
+        act(() => signIn.focus());
+        fireEvent.click(signIn);
+        fireEvent.click(within(screen.getByTestId('dsh-modal-card')).getByRole('button', { name: 'Sign in' }));
+        await waitFor(() => expect(screen.queryByTestId('dsh-modal-card')).toBeNull());
+        expect(signIn.isConnected).toBe(false);
+        expect(document.activeElement).toBe(settingsButton(row));
+    });
+    it('locks sign-in during account operations and restores focus to sign-in on cancel in settings', async () => {
+        const expired = { ...snapshot, accounts: [{ ...account('work'), loggedIn: false }] };
+        const api = makeRemote(expired);
+        const pending = Promise.withResolvers<OpenAICodexSnapshot>();
+        vi.mocked(api.refreshUsage).mockReturnValueOnce(pending.promise);
+        render(<CodexModelsFooterEntry controller={new OpenAICodexController(api)} locale="en" text={text} />);
+        const gear = settingsButton(await screen.findByTestId('openai-hub-models-footer-work'));
+        act(() => gear.focus());
+        fireEvent.click(gear);
+        const card = within(screen.getByTestId('dsh-modal-card'));
+        const signIn = card.getByRole('button', { name: 'Sign in' });
+        fireEvent.click(card.getByRole('button', { name: text('refreshUsage') }));
+        expect(signIn.hasAttribute('disabled')).toBe(true);
+        await act(async () => {
+            pending.resolve(expired);
+        });
+        act(() => signIn.focus());
+        fireEvent.click(signIn);
+        expect(screen.getByText('Sign in: work')).toBeTruthy();
+        fireEvent.keyDown(document, { key: 'Escape' });
+        expect(document.activeElement).toBe(within(screen.getByTestId('dsh-modal-card')).getByRole('button', { name: 'Sign in' }));
+        fireEvent.keyDown(document, { key: 'Escape' });
+        expect(document.activeElement).toBe(gear);
     });
     it('shows account authorization errors and supports reauthentication or deletion', async () => {
         const failedAccount = { ...account('failed'), loggedIn: false, usageStatus: 'error' as const };
@@ -967,6 +1004,85 @@ describe('OpenAI Hub account settings', () => {
             expect.objectContaining({ accountLabel: 'alpha', creditId: 'credit-1', confirmed: true })
         );
     });
+    it('does not replay an uncertain reset until the same card is confirmed again after an ID change', async () => {
+        const original = { ...account('alpha'), resetCards: [{ id: 'credit-1' }, { id: 'credit-2' }], resetCardsStatus: 'ready' as const };
+        const api = makeRemote({ ...snapshot, accounts: [original] });
+        const controller = new OpenAICodexController(api);
+        const renamed = { ...original, accountLabel: 'office', resetCards: [{ id: 'credit-1' }] };
+        vi.mocked(api.consumeReset)
+            .mockResolvedValueOnce({ ...snapshot, accounts: [{ ...original, resetResult: 'unknown' }] })
+            .mockResolvedValueOnce({ ...snapshot, accounts: [{ ...renamed, resetResult: 'reset' }] });
+        vi.mocked(api.updateAccount).mockResolvedValueOnce({ ...snapshot, accounts: [renamed] });
+        render(<CodexModelsFooterEntry controller={controller} locale="en" text={text} />);
+        fireEvent.click(settingsButton(await screen.findByTestId('openai-hub-models-footer-alpha')));
+        const second = screen.getAllByText(text('resetUse')).at(-1);
+        if (!second) throw new Error('Missing card');
+        fireEvent.click(second);
+        expect(api.consumeReset).not.toHaveBeenCalled();
+        fireEvent.click(screen.getByText(text('confirm')));
+        expect(await screen.findByText(text('resetRetry'))).toBeTruthy();
+        const firstRequest = vi.mocked(api.consumeReset).mock.calls[0]?.[0];
+        expect(firstRequest).toMatchObject({
+            accountLabel: 'alpha',
+            creditId: 'credit-2',
+            confirmed: true,
+            idempotencyKey: expect.any(String)
+        });
+        expect(screen.getByText(text('resetUse'))).toHaveProperty('disabled', true);
+        fireEvent.click(screen.getByText(text('rename')));
+        fireEvent.change(screen.getByLabelText(text('accountLabel')), { target: { value: 'office' } });
+        fireEvent.click(screen.getByText(text('save')));
+        await screen.findByTestId('openai-hub-account-office');
+        fireEvent.keyDown(document, { key: 'Escape' });
+        const opener = settingsButton(screen.getByTestId('openai-hub-models-footer-office'));
+        expect(document.activeElement).toBe(opener);
+        fireEvent.click(opener);
+        fireEvent.click(screen.getByText(text('resetRetry')));
+        fireEvent.keyDown(document, { key: 'Escape' });
+        expect(api.consumeReset).toHaveBeenCalledOnce();
+        fireEvent.click(screen.getByText(text('resetRetry')));
+        fireEvent.click(screen.getByText(text('confirm')));
+        expect(await screen.findByText(text('resetSuccess'))).toBeTruthy();
+        expect(api.consumeReset).toHaveBeenCalledTimes(2);
+        expect(api.consumeReset).toHaveBeenLastCalledWith({ ...firstRequest, accountLabel: 'office' });
+        expect(controller.pendingResets.get('office')).toBeUndefined();
+    });
+    it('moves by drag and arrow keys, keeps focus on the grip and returns it to the correct opener', async () => {
+        const models = ['one', 'two', 'three'].map(id => ({ id, name: id, enabled: id !== 'two' }));
+        const api = makeRemote({ ...snapshot, accounts: [{ ...account('alpha'), models }] });
+        render(<CodexModelsFooterEntry controller={new OpenAICodexController(api)} locale="en" text={text} />);
+        const gear = settingsButton(await screen.findByTestId('openai-hub-models-footer-alpha'));
+        act(() => gear.focus());
+        fireEvent.click(gear);
+        fireEvent.click(screen.getByText(text('editModels')));
+        const grip = screen.getAllByTitle(text('moveModel'))[0];
+        const target = screen.getAllByRole('listitem')[2];
+        if (!grip || !target) throw new Error('Missing model rows');
+        const data = new Map<string, string>();
+        const dataTransfer = { setData: (key: string, value: string) => data.set(key, value), getData: (key: string) => data.get(key) };
+        fireEvent.dragStart(grip, { dataTransfer });
+        fireEvent.dragOver(target, { dataTransfer });
+        fireEvent.drop(target, { dataTransfer });
+        const order = () => screen.getAllByTitle(text('moveModel')).map(button => button.dataset.model);
+        expect(order()).toEqual(['two', 'three', 'one']);
+        expect(document.activeElement).toBe(grip);
+        fireEvent.keyDown(grip, { key: 'ArrowUp' });
+        expect(order()).toEqual(['two', 'one', 'three']);
+        expect(document.activeElement).toBe(grip);
+        fireEvent.keyDown(document, { key: 'Escape' });
+        expect(document.activeElement).toBe(screen.getByText(text('editModels')));
+        fireEvent.click(screen.getByText(text('rename')));
+        fireEvent.keyDown(document, { key: 'Escape' });
+        expect(document.activeElement).toBe(screen.getByText(text('rename')));
+        fireEvent.click(screen.getByText(text('deleteAccount')));
+        expect(screen.getAllByTestId('dsh-modal-card')).toHaveLength(1);
+        fireEvent.keyDown(document, { key: 'Escape' });
+        expect(document.activeElement).toBe(screen.getByText(text('deleteAccount')));
+        expect(api.deleteAccount).not.toHaveBeenCalled();
+        fireEvent.keyDown(document, { key: 'Escape' });
+        expect(document.activeElement).toBe(gear);
+        expect(api.saveModels).not.toHaveBeenCalled();
+    });
     it('submits the pasted localhost callback without logging its contents', async () => {
         const waiting = {
             ...snapshot,
@@ -987,6 +1103,39 @@ describe('OpenAI Hub account settings', () => {
         fireEvent.click(within(dialog).getByRole('button', { name: 'Complete sign-in' }));
         await waitFor(() => expect(api.submitCallbackUrl).toHaveBeenCalledWith({ url: callbackUrl }));
         expect(api.startLogin).not.toHaveBeenCalled();
+    });
+    it('polls an open login only once per second and releases the timer on cancel', async () => {
+        const waiting = { ...snapshot, status: 'waiting' as const, deviceCode: 'DEMO-0000' };
+        const api = makeRemote(snapshot);
+        vi.mocked(api.startLogin).mockResolvedValueOnce(waiting);
+        const controller = new OpenAICodexController(api);
+        render(<CodexModelsFooterEntry controller={controller} locale="en" text={text} />);
+        fireEvent.click(await screen.findByText('Add account (2)'));
+        fireEvent.change(screen.getByLabelText(text('accountLabel')), { target: { value: 'new' } });
+        vi.mocked(api.snapshot).mockResolvedValue(waiting);
+        vi.useFakeTimers();
+        try {
+            await act(async () => {
+                fireEvent.click(screen.getByText(text('login')));
+            });
+            expect(screen.getByText('DEMO-0000')).toBeTruthy();
+            vi.mocked(api.snapshot).mockClear();
+            await act(async () => {
+                await vi.advanceTimersByTimeAsync(5100);
+            });
+            expect(api.snapshot).toHaveBeenCalledTimes(5);
+            await act(async () => {
+                fireEvent.click(screen.getByText(text('cancel')));
+            });
+            expect(api.cancelLogin).toHaveBeenCalledOnce();
+            vi.mocked(api.snapshot).mockClear();
+            await act(async () => {
+                await vi.advanceTimersByTimeAsync(5100);
+            });
+            expect(api.snapshot).not.toHaveBeenCalled();
+        } finally {
+            vi.useRealTimers();
+        }
     });
     it('keeps the login dialog open through the device challenge and displays a later failure', async () => {
         const empty = { ...snapshot, accounts: [], status: 'idle' as const },

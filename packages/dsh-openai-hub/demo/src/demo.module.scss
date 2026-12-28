@@ -12,8 +12,8 @@
     --dsw-alias-button-info-fill: var(--dsh-ui-info);
     --dsw-alias-brand-primary: var(--dsh-ui-accent);
     --dsw-alias-state-error-primary: var(--dsh-ui-danger);
-    --dsw-alias-tooltip-bg: black;
-    --dsw-alias-tooltip-label: white;
+    --dsw-alias-tooltip-bg: var(--dsh-ui-text);
+    --dsw-alias-tooltip-label: var(--dsh-ui-bg-modal);
     position: fixed;
     inset: 0;
     display: grid;
@@ -44,6 +44,7 @@
     padding: 16px clamp(12px, 3vw, 40px);
     background: var(--dsh-ui-surface);
     border-bottom: 1px solid var(--dsh-ui-border-strong);
+    overflow-wrap: anywhere;
 
     h1 {
         margin: 0;
@@ -56,10 +57,20 @@
 }
 
 .options {
+    min-width: 0;
     display: flex;
     align-items: center;
     flex-wrap: wrap;
     gap: 8px;
+}
+
+.chat {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    overflow-wrap: anywhere;
 }
 
 .stage {
@@ -91,7 +102,24 @@
     &[data-width="390"] {
         width: 390px;
     }
+    &[data-width="360"] {
+        width: 360px;
+    }
     &[data-width="320"] {
         width: 320px;
+    }
+}
+
+@media (max-width: 425px) {
+    .stage {
+        padding-inline: 0;
+        background: var(--dsh-ui-bg-modal);
+    }
+
+    .stage .frame {
+        padding: 0;
+        max-width: 100%;
+        border: none;
+        box-shadow: none;
     }
 }

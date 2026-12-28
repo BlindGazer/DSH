@@ -1,0 +1,50 @@
+import { createPortal } from 'react-dom';
+import { notificationLabels } from '../../constants/localizations/notificationLabels.ts';
+import { useEffectiveTheme } from '../../hooks/useEffectiveTheme.ts';
+import { resolveDshLocale } from '../../hooks/useLocalePreference.ts';
+import type { DshThemePreference } from '../../models/DshContext.ts';
+import { Notification } from './Notification.tsx';
+import { advanceNotification } from './notificationQueue.ts';
+import { useNotificationQueue } from './useNotificationQueue.ts';
+
+export interface NotificationHostProps {
+    readonly locale: string;
+    readonly theme?: DshThemePreference;
+}
+
+/** Один экземпляр в локализованном shell.overlay каждого клиента. */
+export function NotificationHost({ locale, theme }: NotificationHostProps) {
+    const activeTheme = useEffectiveTheme(theme);
+    const view = useNotificationQueue();
+    const entry = view?.entries[0];
+    if (!view || !entry) return null;
+    const language = resolveDshLocale('auto', locale);
+    const labels = notificationLabels[language];
+    const dock = view.dialogs.at(-1)?.dock;
+    const notice = (
+        <Notification
+            inline={Boolean(dock)}
+            severity={entry.severity}
+            title={entry.title[language]}
+            message={entry.message[language]}
+            copyLabel={labels.copy}
+            closeLabel={labels.close}
+            onClose={() => advanceNotification(entry, false)}
+            queue={{
+                id: entry.id,
+                heading: `${entry.source[language]} / ${labels[entry.severity]}`,
+                copied: labels.copied,
+                selected: labels.selected,
+                more: view.entries.length > 1 ? `${labels.more}: ${view.entries.length - 1}` : '',
+                onNext: () => advanceNotification(entry, true)
+            }}
+        />
+    );
+    // В окне используем его тему и место в сетке. Само дерево остается у текущего владельца.
+    if (dock) return createPortal(notice, dock);
+    return (
+        <div className="dsh-core-root" data-theme={activeTheme}>
+            {notice}
+        </div>
+    );
+}

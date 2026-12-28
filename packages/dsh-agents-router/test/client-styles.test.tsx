@@ -107,7 +107,9 @@ test('released stylesheet matches Router markup without adding selectors on Core
             if (!button) throw new Error(`Missing button: ${label}`);
             await act(async () => button.click());
         };
-        await click('pluginSettings');
+        const gear = container.querySelector<HTMLButtonElement>(`.${router.settingsAction}`);
+        if (!gear) throw new Error('Missing router settings gear');
+        await act(async () => gear.click());
         await click('Диалог Core');
         const control = container.querySelector('[aria-label="Контроль Core"]');
         const main = container.querySelector('main.ar-root[data-theme]');
@@ -141,10 +143,13 @@ test('released stylesheet matches Router markup without adding selectors on Core
         expect(tabs.padding).toBe('5px 6px');
         expect(declarations(`.${router.tabs} button.${router.selected}`).borderColor).toBe('var(--ar-border)');
         expect(declarations(`.${router.root}`).getPropertyValue('--ar-bg')).toContain('--dsh-ui-');
-        expect(declarations(`.${router.modal}`).position).toBe('fixed');
-        expect(declarations(`.${settings.card}`).padding).toBe('20px');
-        expect(declarations(`.${settings.button}`).height).toBe('32px');
-        expect(declarations(`.${settings.row} .${settings.select}`).width).toBe('220px');
+        const modal = main.querySelector(`[data-testid="${TestId.Common.ModalCard}"]`);
+        expect(modal?.classList.contains(settings.dialog ?? '')).toBe(true);
+        expect(modal?.querySelector(`[data-testid="${TestId.Common.ModalClose}"]`)).toBeTruthy();
+        expect(modal?.querySelectorAll(`form [data-testid="${TestId.Common.Button}"]`)).toHaveLength(2);
+        expect(declarations(`.${settings.fields}`).borderRadius).toBe('9px');
+        expect(declarations(`.${settings.row}`).padding).toBe('13px 15px');
+        expect(declarations(`.${settings.row} .${settings.select}`).width).toBe('clamp(148px, 38%, 310px)');
     } finally {
         await act(async () => root.unmount());
         container.remove();

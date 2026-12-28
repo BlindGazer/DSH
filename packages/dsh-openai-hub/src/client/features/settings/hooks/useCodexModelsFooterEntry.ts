@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { AccountSnapshot } from '../../../../shared/remote.ts';
 import type { OpenAICodexController } from '../openAICodexRuntime.ts';
 import { useCodexState } from '../openAICodexRuntime.ts';
@@ -12,11 +12,33 @@ export function useCodexModelsFooterEntry(controller: OpenAICodexController) {
     const [reauthenticateAccount, setReauthenticateAccount] = useState<Pick<AccountSnapshot, 'accountLabel' | 'authMethod'> | undefined>();
     const clearReauthenticate = useCallback(() => setReauthenticateAccount(undefined), []);
     const state = useCodexState(controller);
+    // Пока идет вход, снимок уже запрашивает панель авторизации.
     const initializing =
-        state.snapshot?.status === 'waiting' ||
-        state.snapshot?.status === 'starting' ||
+        state.snapshot?.status !== 'waiting' &&
+        state.snapshot?.status !== 'starting' &&
         state.snapshot?.accounts.some(account => account.catalogStatus === 'fallback') === true;
     const accounts: readonly AccountSnapshot[] = state.snapshot?.accounts ?? [];
+    const footerRef = useRef<HTMLDivElement>(null);
+    const previous = useRef({ label: '', signingIn: false });
+    // После входа кнопка может исчезнуть вместе с предупреждением или появиться в заново открытом окне.
+    useLayoutEffect(() => {
+        const label = openAccountLabel || deleteConfirmLabel || reauthenticateAccount?.accountLabel || '';
+        const { label: lastLabel, signingIn } = previous.current;
+        const root = footerRef.current;
+        if (signingIn && !reauthenticateAccount && openAccountLabel) {
+            root?.querySelector<HTMLButtonElement>('[data-panel-sign-in] button')?.focus();
+        } else if (lastLabel && !label) {
+            const account = [...(root?.querySelectorAll<HTMLElement>('[data-account]') ?? [])].find(
+                item => item.dataset.account === lastLabel
+            );
+            if (!account) root?.querySelector<HTMLButtonElement>('[data-add-account] button')?.focus();
+            else if (signingIn || document.activeElement === document.body) {
+                const signIn = signingIn ? account.querySelector<HTMLButtonElement>('[data-row-sign-in] button') : null;
+                (signIn ?? account.querySelector<HTMLButtonElement>('[data-settings] button'))?.focus();
+            }
+        }
+        previous.current = { label, signingIn: Boolean(reauthenticateAccount) };
+    }, [openAccountLabel, deleteConfirmLabel, reauthenticateAccount]);
     useEffect(() => {
         if (document.visibilityState === 'visible') void controller.load(true);
     }, [controller]);
@@ -65,7 +87,8 @@ export function useCodexModelsFooterEntry(controller: OpenAICodexController) {
         setAutoRefreshPendingLabel(accountLabel);
         setAutoRefreshErrorLabel('');
         try {
-            await controller.updateAccount(accountLabel, accountLabel, enabled);
+            const result = await controller.updateAccount(accountLabel, accountLabel, enabled);
+            if (result.accountErrors) setAutoRefreshErrorLabel(accountLabel);
         } catch {
             setAutoRefreshErrorLabel(accountLabel);
         } finally {
@@ -73,6 +96,7 @@ export function useCodexModelsFooterEntry(controller: OpenAICodexController) {
         }
     };
     return {
+        footerRef,
         accounts,
         openAccountLabel,
         setOpenAccountLabel,

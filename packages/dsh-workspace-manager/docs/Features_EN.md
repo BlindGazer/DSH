@@ -5,7 +5,9 @@
 In the sidebar, click `...` or right-click a workspace. Two adjacent commands serve different purposes:
 
 - **Edit workspace** opens the built-in DSH editor. Change the name, add or remove folders, or choose the main folder there. Save those changes first.
-- **Access permissions** lists the saved folders for the selected workspace. Turn **Read only** on or off for additional folders and click **Save**. **Cancel** and Escape close the dialog without saving. The main folder has a label instead of a switch. If it is the only folder, there is nothing to change here.
+- **Folder permissions** lists the saved folders for the selected workspace. Turn **Read only** on or off for additional folders and click **Save**. Reverting all changes disables **Save**. **Cancel** and Escape close the dialog without saving. The primary folder has a label instead of a switch. If it is the only folder, there is nothing to change here.
+
+Under **Settings** > **Linked directories**, configure agent directory tools, directory context and read-only protection for all workspaces. Click **Save** to apply these options. Operation notifications stay visible until dismissed. Copy a message or use **More** to view the next one.
 
 Changing the main folder does not clear an existing restriction. If a protected folder becomes the main folder, its flag stays visible. To change it, make the folder an additional folder again in the DSH editor. If a save is not confirmed, the dialog stays open. Check your access, then choose **Reload permissions** to discard the draft and read the saved list and flags from the Host. Check the new paths before reapplying your changes.
 
@@ -13,7 +15,7 @@ Changing the main folder does not clear an existing restriction. If a protected 
 
 Saved links belong to a workspace by ID, not by its name or the session's working directory. If the previous main folder has one verified owner, the plugin transfers the links with their aliases, descriptions and restrictions. They do not automatically become DSH folders. To manage a previously linked folder in the permissions dialog, add it in the DSH editor if it is not listed yet.
 
-If a path matches several workspaces, open **Access permissions** in the intended workspace. Compare its ID and previous main folder against your [backup](Migration_EN.md). Select the path and click **Confirm ownership**. This separate action assigns the old links to that workspace immediately. Clicking **Cancel** afterwards does not undo the transfer. If you cannot identify the owner, do not confirm. Check the original data first. Existing restrictions remain in effect until the conflict is resolved.
+If a path matches several workspaces, open **Folder permissions** in the intended workspace. Compare its ID and previous main folder against your [backup](Migration_EN.md). Select the path and click **Confirm ownership**. This separate action assigns the old links to that workspace immediately. Clicking **Cancel** afterwards does not undo the transfer. If you cannot identify the owner, do not confirm. Check the original data first. Existing restrictions remain in effect until the conflict is resolved.
 
 ### What protection covers
 
@@ -29,7 +31,13 @@ Changing the working directory does not rebind `addir_list`, `addir_add` or `add
 
 ## Git worktrees
 
-Choose **New worktree session** from the `...` menu. You can create a branch from a local or remote-tracking branch, use a free local branch or create one tracking an origin branch with no local counterpart, or select an existing worktree from the same repository. The original session stays unchanged, and uncommitted changes are not copied.
+Choose **New worktree session** from the `...` menu. The original session stays unchanged and uncommitted changes are not copied. Choose one of three modes:
+
+- **New branch**: find a local or remote-tracking source branch and enter a new name.
+- **Existing branch**: select a free local branch or track a branch from `origin` with no local counterpart.
+- **Open existing worktree**: search by branch or path, select a registered directory and click **Open**.
+
+For the first two modes, use **Browse** or enter an absolute base path. Enter a single folder name, check **Resulting path** and click **Create**. If the worktree is ready but the session failed to open, click **Retry opening**. The plugin reuses the prepared worktree.
 
 By default, the plugin creates worktrees under `.worktrees` in the workspace directory. You can change the base path. When creating a worktree in the default location, the plugin adds `/.worktrees/` to `.gitignore` if Git does not already ignore that directory.
 
@@ -43,7 +51,7 @@ The built-in DSH service follows different rules. When you archive the session t
 
 ## VS Code
 
-If **Open in VS Code** is enabled in the plugin settings, the action is available in the workspace menu. VS Code opens on the DSH Host, so install it on that machine.
+The **Open in VS Code** switch on the plugin page changes the workspace menu immediately. If several workspace files are available, choose one before opening. VS Code opens on the DSH Host, so install it on that machine.
 
 ## Stack and structure
 

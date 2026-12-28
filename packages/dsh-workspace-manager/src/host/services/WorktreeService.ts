@@ -12,6 +12,7 @@ import type {
     WorktreeRepository,
     WorktreeSelection
 } from '../../shared/models/Worktree.ts';
+import { validFolder } from '../../shared/utils/worktreeDestination.ts';
 
 const BRANCH_PREFIX = 'refs/heads/';
 const REMOTE_PREFIX = 'refs/remotes/';
@@ -313,15 +314,6 @@ async function resolveBranch(state: RepositoryState, selection: Exclude<Worktree
     const commit = await git(root, ['show-ref', '--hash', '--verify', '--', ref], [0, 128]);
     if (commit.status !== 0) throw new WorktreeError('sourceMissing');
     return line(commit.stdout);
-}
-
-function validFolder(name: string): boolean {
-    return (
-        name.length > 0 &&
-        !/[<>:"/\\|?*\p{Cc}]/u.test(name) &&
-        !/[. ]$/.test(name) &&
-        !/^(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(?:COM|LPT)[1-9¹²³]) *(?:\.|$)/i.test(name)
-    );
 }
 
 async function baseDirectory(path: string): Promise<string> {

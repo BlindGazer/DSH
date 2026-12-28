@@ -1,0 +1,40 @@
+export const demoLabels = {
+    ru: {
+        note: 'Используйте только вымышленные данные. Импорт загружает пример, экспорт не скачивает файл.',
+        models: 'Модели',
+        page: 'Страница плагина',
+        normal: 'Обычный вид',
+        reset: 'Сбросить пример',
+        empty: 'Без профилей',
+        conflict: 'Конфликт',
+        loading: 'Загрузка',
+        denied: 'Отозвать доступ',
+        none: 'Нет доступных моделей',
+        error: 'Ошибка каталога',
+        restore: 'Обновить каталог',
+        failSave: 'Ошибка записи',
+        failTest: 'Ошибка проверки',
+        armedSave: 'Следующее сохранение завершится ошибкой.',
+        armedTest: 'Следующая проверка вернёт HTTP 407.',
+        state: 'Состояние примера'
+    },
+    en: {
+        note: 'Use fictional data only. Import loads an example and export does not download a file.',
+        models: 'Models',
+        page: 'Plugin page',
+        normal: 'Default view',
+        reset: 'Reset example',
+        empty: 'No profiles',
+        conflict: 'Conflict',
+        loading: 'Loading',
+        denied: 'Revoke access',
+        none: 'No available models',
+        error: 'Catalog failure',
+        restore: 'Refresh catalog',
+        failSave: 'Save failure',
+        failTest: 'Connection failure',
+        armedSave: 'The next save will fail.',
+        armedTest: 'The next test will return HTTP 407.',
+        state: 'Example state'
+    }
+};

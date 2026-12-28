@@ -5,7 +5,7 @@ interface PollingEntry {
     timer: ReturnType<typeof setInterval> | undefined;
     delay: number;
     pending: AbortController | undefined;
-    readonly refresh: () => void;
+    readonly refresh: () => Promise<void> | undefined;
     readonly unsubscribe: () => void;
 }
 const visibilityListeners = new Set<() => void>();
@@ -43,6 +43,17 @@ export function disposeQuotaPolling(controller: OpenAICodexController): void {
     controllers.get(controller)?.forEach(stop);
     controllers.delete(controller);
 }
+// После явного включения в списке нужна одна загрузка, а не таймер. Открытый чат или окно уже запрашивают её.
+export function requestMissingQuota(controller: OpenAICodexController, accountLabel: string) {
+    const account = controller.getSnapshot().snapshot?.accounts.find(item => item.accountLabel === accountLabel);
+    if (!account?.loggedIn || !account.autoRefreshLimits || account.usageLimits.length || document.visibilityState !== 'visible') return;
+    if (controllers.get(controller)?.has(accountLabel)) return;
+    const release = retainQuotaPolling(controller, accountLabel, Infinity);
+    const request = controllers.get(controller)?.get(accountLabel)?.refresh();
+    if (request) void request.finally(release);
+    else release();
+    return release;
+}
 export function retainQuotaPolling(
     controller: OpenAICodexController,
     accountLabel: string,
@@ -68,7 +79,7 @@ export function retainQuotaPolling(
                 if (document.visibilityState !== 'visible' || created.pending || !created.owners.size) return;
                 const request = new AbortController();
                 created.pending = request;
-                void controller.pollUsage(accountLabel, request.signal).finally(() => {
+                return controller.pollUsage(accountLabel, request.signal).finally(() => {
                     if (created.pending === request) created.pending = undefined;
                 });
             },

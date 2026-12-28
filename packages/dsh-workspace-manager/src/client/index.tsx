@@ -1,6 +1,6 @@
-import { type DshLocalizedSlotProps, Notification, useEffectiveTheme, withDshTheme } from '@kalex/dsh-core';
+import { type DshLocalizedSlotProps, registerNotificationHost, useEffectiveTheme, withDshTheme } from '@kalex/dsh-core';
 import { useSyncExternalStore } from 'react';
-import { type CopyKey, en, ru } from '../shared/constants/localizations/WorkspaceManagerLocalization.ts';
+import { en, ru } from '../shared/constants/localizations/WorkspaceManagerLocalization.ts';
 import { DirectoryPicker, type DirectoryPickerProps } from './features/manage-workspaces/components/DirectoryPicker.tsx';
 import { PermissionsMenuIcon } from './features/manage-workspaces/components/PermissionsMenuIcon.tsx';
 import { PermissionsModal } from './features/manage-workspaces/components/PermissionsModal.tsx';
@@ -18,6 +18,7 @@ import { DeleteWorktreeModal, type DeleteWorktreeModalProps } from './features/w
 import { WorktreeOverlay, type WorktreeRequest } from './features/worktree/WorktreeOverlay.tsx';
 import { createWorktreeMenuSource } from './features/worktree/worktreeMenuSource.ts';
 import type { WorkspaceManagerClientContext } from './models/WorkspaceManagerClientContext.ts';
+import { workspaceNotice } from './workspaceNotice.ts';
 
 export * from './features/manage-workspaces/components/SettingsSection.tsx';
 export * from './features/manage-workspaces/services/addirApi.ts';
@@ -32,7 +33,6 @@ export function apply(context: WorkspaceManagerClientContext): void {
     const permissionsRequest = createSnapshotStore<PermissionsRequest | undefined>(undefined);
     const worktreeRequest = createSnapshotStore<WorktreeRequest | undefined>(undefined);
     const deleteRequest = createSnapshotStore<Omit<DeleteWorktreeModalProps, 't' | 'onClose'> | undefined>(undefined);
-    const deleteWarnings = createSnapshotStore<readonly CopyKey[]>([]);
     const vscodeRequest = createSnapshotStore<WorkspaceEditTarget | undefined>(undefined);
     const canCreate = (workspaceId: string) => context.remoteAccess.source('workspace', workspaceId, 'session/create');
     const worktreeSources = new WeakMap<WorkspaceEditTarget, ReturnType<typeof createWorktreeMenuSource>>();
@@ -144,8 +144,9 @@ export function apply(context: WorkspaceManagerClientContext): void {
                     deleteRequest.set({
                         target,
                         repository,
-                        onDeleted: warnings => {
-                            deleteWarnings.set(warnings);
+                        onDeleted: (warnings, path) => {
+                            if (warnings.length) workspaceNotice('warning', 'worktreeFolderRemoved', warnings, path);
+                            else workspaceNotice('success', 'worktreeDelete', 'worktreeFolderRemoved', path);
                             deleteRequest.set(undefined);
                         }
                     });
@@ -185,22 +186,11 @@ export function apply(context: WorkspaceManagerClientContext): void {
             { name: 'shell.overlay', id: '@kalex/dsh-workspace-manager.delete-worktree', locale: namespace },
             withDshTheme<DshLocalizedSlotProps>(({ t }) => {
                 const current = useSyncExternalStore(deleteRequest.subscribe, deleteRequest.getSnapshot);
-                const warnings = useSyncExternalStore(deleteWarnings.subscribe, deleteWarnings.getSnapshot);
                 const theme = useEffectiveTheme();
-                if (!current && warnings.length === 0) return null;
+                if (!current) return null;
                 return (
                     <div className="dsh-core-root" data-theme={theme}>
-                        {current ? <DeleteWorktreeModal {...current} t={t} onClose={() => deleteRequest.set(undefined)} /> : null}
-                        {warnings.length > 0 ? (
-                            <Notification
-                                severity="warning"
-                                title={t('worktreeFolderRemoved')}
-                                message={warnings.map(key => t(key)).join('\n')}
-                                copyLabel={t('vscodeCopy')}
-                                closeLabel={t('close')}
-                                onClose={() => deleteWarnings.set([])}
-                            />
-                        ) : null}
+                        <DeleteWorktreeModal {...current} t={t} onClose={() => deleteRequest.set(undefined)} />
                     </div>
                 );
             })
@@ -213,6 +203,8 @@ export function apply(context: WorkspaceManagerClientContext): void {
             withDshTheme<DshLocalizedSlotProps>(({ t }) => <VscodeOverlay request={vscodeRequest} t={t} />)
         )
     );
+
+    registerNotificationHost(context, namespace, '@kalex/dsh-workspace-manager.notifications');
 
     context.slots.inject('plugins.bundle.config', () =>
         context.slots.register(

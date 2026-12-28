@@ -19,7 +19,10 @@
     "version:sync": "node scripts/version-sync.ts",
     "demo-core": "pnpm --filter @kalex/dsh-core demo",
     "demo-agents-router": "pnpm --filter @kalex/dsh-agents-router demo",
-    "demo-openai-hub": "pnpm --filter @kalex/dsh-openai-hub demo"
+    "demo-openai-hub": "pnpm --filter @kalex/dsh-openai-hub demo",
+    "demo-proxy-provider": "pnpm --filter @kalex/dsh-proxy-provider demo",
+    "demo-logger": "pnpm --filter @kalex/dsh-logger demo",
+    "demo-workspace-manager": "pnpm --filter @kalex/dsh-workspace-manager demo"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.11",

@@ -13,8 +13,7 @@ const styleNames = [
     'gradient-shadow-text.css',
     'onboarding.css',
     'scrollbar.css',
-    'shiki.css',
-    'brand-font.css'
+    'shiki.css'
 ];
 const manifestName = 'manifest.json';
 

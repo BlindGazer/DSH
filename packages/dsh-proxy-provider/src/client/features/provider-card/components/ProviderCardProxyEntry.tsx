@@ -1,9 +1,10 @@
 import type { DshLocalizedSlotProps } from '@kalex/dsh-core';
-import { SettingsIcon, Spinner, ThemedSelect, Tooltip, useEffectiveTheme } from '@kalex/dsh-core';
+import { IconButton, SettingsIcon, Spinner, ThemedSelect, Tooltip, useEffectiveTheme } from '@kalex/dsh-core';
 
 import { ProxyTestId } from '../../../../shared/constants/testId.ts';
-import { proxyStore, useProxyStore } from '../../../app/proxyStore.ts';
+import { hasCurrentSettings, proxyStore, useProxyStore } from '../../../app/proxyStore.ts';
 import { proxyClasses } from '../../../app/proxyStyles.ts';
+import { openModelSettings } from '../../settings-modal/hooks/useSettingsActions.ts';
 
 export interface ProviderCardProxyEntryProps extends DshLocalizedSlotProps {
     readonly provider: { readonly provider: string };
@@ -29,13 +30,18 @@ export function ProviderCardProxyEntry({ provider, t }: ProviderCardProxyEntryPr
         );
     }
 
-    if (snap.error === 'proxyOwnerRequired') {
+    if (!hasCurrentSettings(snap)) {
         return (
             <div
                 className={`dsh-core-root ${proxyClasses('cardBar')}`}
                 data-theme={effectiveTheme}
                 data-testid={ProxyTestId.providerCard(providerId)}>
-                <span className={proxyClasses('alert', 'alertError')}>{t('proxyOwnerRequired')}</span>
+                <span className={proxyClasses('alert', 'alertError')}>{t(snap.error ?? 'Failed to load proxy settings')}</span>
+                {snap.error !== 'proxyOwnerRequired' && (
+                    <IconButton tooltip={t('Proxy settings')} onClick={openModelSettings}>
+                        <SettingsIcon />
+                    </IconButton>
+                )}
             </div>
         );
     }
@@ -61,6 +67,8 @@ export function ProviderCardProxyEntry({ provider, t }: ProviderCardProxyEntryPr
             data-testid={ProxyTestId.providerCard(providerId)}>
             <div className={proxyClasses('cardLeft')}>
                 <ThemedSelect
+                    fullWidth
+                    disabled={Boolean(snap.writing)}
                     value={activeProfile ? activeProfile.id : ''}
                     options={dropdownOptions}
                     onChange={nextVal => {
@@ -79,15 +87,9 @@ export function ProviderCardProxyEntry({ provider, t }: ProviderCardProxyEntryPr
                 ) : undefined}
             </div>
             <div className={proxyClasses('cardRight')}>
-                <Tooltip content={t('Proxy settings')} triggerElement="span">
-                    <button
-                        type="button"
-                        aria-label={t('Proxy settings')}
-                        className={proxyClasses('button', 'buttonIcon')}
-                        onClick={() => proxyStore.publish({ modalOpen: 'models' })}>
-                        <SettingsIcon />
-                    </button>
-                </Tooltip>
+                <IconButton tooltip={t('Proxy settings')} onClick={openModelSettings}>
+                    <SettingsIcon />
+                </IconButton>
             </div>
         </div>
     );

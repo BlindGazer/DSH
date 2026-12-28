@@ -4,12 +4,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import vm from 'node:vm';
 import type { DshThemeProps } from '@kalex/dsh-core';
-import {
-    assertDetailAction,
-    type ClientRegistration,
-    createReleaseChecks,
-    type SlotRegistration
-} from '../../../scripts/release-checks.ts';
+import { type ClientRegistration, createReleaseChecks, type SlotRegistration } from '../../../scripts/release-checks.ts';
 import type manifest from '../package.json';
 
 function assertFooterLabel(options: SlotRegistration['options']): asserts options is SlotRegistration['options'] & { label: () => string } {
@@ -77,7 +72,13 @@ const sandbox = {
     URL,
     fetch: async () => ({
         ok: true,
-        json: async () => ({ ok: true, config: { profiles: [], providerBindings: {} }, providers: [], conflicts: [], routes: {} })
+        json: async () => ({
+            ok: true,
+            config: { profiles: [], providerBindings: {}, defaultTestUrl: 'https://check.example' },
+            providers: [],
+            conflicts: [],
+            routes: {}
+        })
     }),
     setInterval: () => 1,
     clearInterval() {},
@@ -153,7 +154,14 @@ if (registration) {
         getSnapshot: () => ({ active, revision })
     };
     const allowed = new Set([...(client.inject || []), 'effect', 'on']);
-    const rawContext = { slots, locale, effect, on: () => () => {}, remote: { $on: () => () => {} } };
+    const rawContext = {
+        slots,
+        locale,
+        effect,
+        on: () => () => {},
+        remote: { $on: () => () => {} },
+        modelDirectories: { readCatalog: async () => ({ status: 'ready', value: { routableProviders: [] } }) }
+    };
     const strictContext = new Proxy(rawContext, {
         get(target, key, receiver) {
             if (typeof key === 'string' && !allowed.has(key)) throw new Error(`undeclared ctx property: ${key}`);
@@ -164,18 +172,42 @@ if (registration) {
     await check('settings.models.provider-card is registered with keyed options', () => {
         assert.ok(registrations.some(({ options }) => options.name === 'settings.models.provider-card' && typeof options.key === 'string'));
     });
-    await check('Plugin Manager detail action is registered and ignores unrelated packages', () => {
-        const action = registrations.find(
-            ({ options }) => options.name === 'plugins.detail.actions' && options.id === 'dsh-proxy-provider-settings-action'
-        )?.component;
-        assertDetailAction(action);
-        const element = react.createElement(action, { useTheme, subject: { kind: 'row', pkg: { name: '@other/plugin' } } });
-        assert.equal(renderToStaticMarkup(element), '');
+    // Дожидаемся чтения синтетических ответов клиента в контексте VM до проверки разметки.
+    await new Promise<void>(done => setImmediate(done));
+    await check('single keyed page without a host form; no old action, foreign package or summary output', () => {
+        const pages = registrations.filter(({ options }) => options.name === 'plugins.bundle.config');
+        assert.deepEqual(
+            pages.map(({ options }) => options.key),
+            [pkg.name]
+        );
+        assert.ok(
+            !registrations.some(
+                ({ options }) => options.name === 'plugins.detail.actions' || options.id === 'dsh-proxy-provider-settings-action'
+            )
+        );
+        assert.equal(registrations.filter(({ options }) => options.name === 'shell.overlay').length, 1);
+        const page = pages[0];
+        assert.ok(page);
+        const render = (view: 'summary' | 'page', pkgName?: string) => {
+            const props = {
+                useTheme,
+                t: locale.bind(page.options.locale),
+                view,
+                ...(pkgName ? { subject: { kind: 'row' as const, pkg: { name: pkgName } } } : {})
+            };
+            return renderToStaticMarkup(react.createElement(page.component, props));
+        };
+        assert.equal(render('page', '@other/plugin'), '');
+        assert.equal(render('summary'), '');
+        const markup = render('page');
+        for (const key of ['Proxy settings', 'Profiles', 'Routes', 'Import', 'Export', 'Add profile']) assert.ok(markup.includes(key), key);
+        assert.ok(!markup.includes('aria-label="Close"'));
     });
     await check('localized slots use the registered dictionaries and active shell locale', () => {
         const footer = registrations.find(({ options }) => options.name === 'settings.models.footer');
         assert.ok(footer);
         const footerOptions = footer.options;
+        assert.equal(footerOptions.order, 50);
         const namespace = footerOptions.locale;
         assert.equal(typeof namespace, 'string');
         assert.deepEqual([...(dictionaries.get(namespace)?.keys() ?? [])].toSorted(), ['en', 'ru']);

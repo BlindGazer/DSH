@@ -4,11 +4,17 @@
 
 - Buttons: `Button`, `IconButton`, `CollectionAddButton`.
 - Inputs and controls: `TextField`, `ThemedSelect`, `Checkbox`, `SwitchControl`, `RadioCardGroup`.
-- Tabs and overlays: `Tabs`, `Modal`, `Popover`, `Tooltip`, `Notification`.
+- Tabs and overlays: `Tabs`, `Modal`, `Popover`, `Tooltip`, `Notification`, `NotificationHost`.
 - Loading and progress: `Skeleton`, `Spinner`, `ProgressBar`, `ChildrenLazy`, `CircularProgress`, `LinearProgress`.
 - Expandable code block: `CodeDisclosure`.
 
 `Notification` stays open until dismissed. You can select the text or use the copy button; if copying through the Clipboard API fails, the component selects the text for manual copying. Keep secrets out of the title and message.
+
+For operation results, use the [shared queue](Examples_EN.md#shared-queue). `publishNotification` adds a message with a source, severity, title and description. "More" shows the number of other messages and moves the current one to the end. Dismiss removes only the visible message. Identical queued messages are not repeated. Changing the language, theme or client displaying the queue preserves the messages in the current document. Reloading the page clears them.
+
+In an open `Modal`, the notification has its own space below the card. Tab and Shift+Tab cycle through the dialog and notification actions. Escape closes the top dialog and returns focus to its opener. Use `initialFocus="dialog"` to focus the dialog rather than the first button. While saving, `closeDisabled` blocks the close icon, Escape and backdrop clicks. Disable the `footer` actions separately in the client.
+
+`RadioCardGroup` keeps the responsive card grid by default. With `layout="vertical"`, options stay in a single column at any width. Below 540 px of container width, descriptions wrap below their labels and rows grow to fit. Set `shortDescription` on an option to show a shorter version in narrow rows.
 
 On hover or keyboard focus, `Tooltip` fits short labels to their text and wraps long ones, including unbroken strings. Width is capped at 300 px including 8 px vertical and 12 px horizontal padding, with 12 px clearance from the window edges. Without `side`, multiline tips try above first, then below; single lines prefer the right. Placement tracks wrapping after a language change, window resizing and scrolling. Use `Popover` for interactive content.
 

@@ -1,8 +1,9 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { LoggerSanitizerRulesProps } from './LoggerSanitizerRules.tsx';
+import { ruleFieldId } from './ruleFields.ts';
 
-export function useLoggerSanitizerRules({ rules, onChange }: LoggerSanitizerRulesProps) {
-    const pendingFocus = useRef<string | undefined>(undefined);
+export function useLoggerSanitizerRules({ scope, rules, onChange }: LoggerSanitizerRulesProps) {
+    const pendingFocus = useRef<string | HTMLButtonElement | undefined>(undefined);
     const [rowIds, setRowIds] = useState(() => ({
         keys: (rules?.keys ?? []).map(() => crypto.randomUUID()),
         paths: (rules?.paths ?? []).map(() => crypto.randomUUID())
@@ -15,7 +16,8 @@ export function useLoggerSanitizerRules({ rules, onChange }: LoggerSanitizerRule
     }
     useLayoutEffect(() => {
         if (!pendingFocus.current) return;
-        document.getElementById(pendingFocus.current)?.focus();
+        const target = typeof pendingFocus.current === 'string' ? document.getElementById(pendingFocus.current) : pendingFocus.current;
+        target?.focus();
         pendingFocus.current = undefined;
     });
     const update = (kind: 'keys' | 'paths', values: readonly string[]): void => {
@@ -27,11 +29,15 @@ export function useLoggerSanitizerRules({ rules, onChange }: LoggerSanitizerRule
         update,
         add: (kind: 'keys' | 'paths') => {
             const id = crypto.randomUUID();
-            pendingFocus.current = id;
+            pendingFocus.current = ruleFieldId(scope, kind, rules?.[kind]?.length ?? 0);
             setRowIds(ids => ({ ...ids, [kind]: [...ids[kind].slice(0, rules?.[kind]?.length ?? 0), id] }));
             update(kind, [...(rules?.[kind] ?? []), '']);
         },
         remove: (kind: 'keys' | 'paths', index: number) => {
+            const id = ruleFieldId(scope, kind, index);
+            // На пределе количества правил кнопка добавления станет активной только после удаления.
+            pendingFocus.current =
+                document.getElementById(id)?.closest('details')?.querySelector<HTMLButtonElement>(':scope > button') ?? undefined;
             setRowIds(ids => ({ ...ids, [kind]: ids[kind].filter((_id, position) => position !== index) }));
             update(
                 kind,

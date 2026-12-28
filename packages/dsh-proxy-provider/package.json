@@ -50,6 +50,7 @@
       "platform": "web",
       "inject": [
         "@deepseek-ai/dsh-api-gateway",
+        "@deepseek-ai/dsh-client-ui-model-selection",
         "@deepseek-ai/dsh-client-ui-settings-models",
         "@deepseek-ai/dsh-client-ui-settings",
         "@deepseek-ai/dsh-client-ui-theme",
@@ -64,6 +65,7 @@
     "dsh": ">=0.4.0-rc.1"
   },
   "scripts": {
+    "demo": "vite --config ../../configs/packages/dsh-proxy-provider/vite.config.demo.ts",
     "build": "node scripts/build.ts",
     "build:client": "vite build --config ../../configs/packages/dsh-proxy-provider/vite.config.ts",
     "build:host": "vite build --config ../../configs/packages/dsh-proxy-provider/vite.config.host.ts",

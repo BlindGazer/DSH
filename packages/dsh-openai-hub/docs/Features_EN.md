@@ -46,6 +46,8 @@ Hub merges catalogs by ID. Unknown models inherit a Codex metadata template. The
 
 Each account has its own model list settings. Refresh preserves display names, order, and enabled state for models that remain in the merged catalog. New models are enabled by default, and models no longer in the merged catalog are removed from the list.
 
+Open the account gear in model settings and select **Edit models**. Drag a row by the dots on its left or focus that grip and press the up or down arrow key. Keep at least one model enabled. Correct any errors under the fields and select **Save**. Escape discards changes and returns to account settings.
+
 With Logger enabled, look for `data.operation: saveModels` to trace model settings saves. `started` is followed by `completed` or `failed` even if DSH restarts Hub during the save. A `plugin` event with phase `stopped` is not by itself a failure. During catalog refresh, `response_received` marks the response, not the end of the refresh. New records store UTC time in the top-level `timestamp` field. Older Hub records used `data.timestamp`.
 
 ### Model limits
@@ -64,17 +66,21 @@ The chat indicator is shown only for the selected OpenAI Hub model and its accou
 
 When you open or switch to a chat with a Hub model or change the selected Hub model, Hub checks the accounts and models for changes made in other clients. You do not need to open settings. The chat waits for DSH to confirm model availability before requesting quota data.
 
-Automatic quota refresh is configured per account and enabled by default. Hub polls only while the account settings dialog or a chat using a valid model from that account is open. The account list alone does not start polling. The dialog and chat share one request. Closing the last view or turning off auto-refresh cancels any pending background request.
+Automatic quota refresh is configured per account and enabled by default. Hub checks limits at regular intervals only while the account settings dialog or a chat using a valid model from that account is open. The account list alone does not start polling. The dialog and chat share one request. Closing the last view or turning off auto-refresh cancels any pending background request.
 
-If you enable auto-refresh with the dialog or a matching chat open and no limit windows are available, Hub requests them immediately, even if the credit balance is already known. It then normally polls every five minutes. For the account of the selected chat model, it runs every minute if less than 25% of the applicable quota remains. Window priority for choosing the interval is hourly, then five-hour, then daily. Polling pauses while the DSH page is hidden and runs once when it becomes visible again.
+If you enable auto-refresh in the list on a visible page and no limit windows are available, Hub requests them once immediately, even if the credit balance is already known. With the account dialog or a matching chat open, Hub normally polls every five minutes. For the account of the selected chat model, it runs every minute if less than 25% of the applicable quota remains. Window priority for choosing the interval is hourly, then five-hour, then daily. Polling pauses while the DSH page is hidden and runs once when it becomes visible again.
 
 If the first model list request after sign-in or a manual **Refresh models** request fails, Hub shows one notification for that account. Background retries, returning to the tab and quota refreshes do not trigger these notifications. Opening the panel does not replay earlier errors.
+
+Notifications from Hub and other plugins appear one at a time. **More** cycles through them without deleting any. You can copy or dismiss a message without closing the dialog. The refresh button next to **Remaining quota** requests usage, while the one next to **Edit models** updates the catalog.
 
 Hub stores its cache in the `openai-hub` folder under the DSH home directory (`~/.dsh/openai-hub` by default, or `$DSH_HOME/openai-hub` if configured). It keeps profiles and accounts separate and restores the data on startup. Turning off auto-refresh does not discard it.
 
 - **Limits** remain available even if a new response contains no limit windows.
 - **Credits** shows the ordinary balance. A failed request or missing credit information leaves it unchanged. An explicit response that there are no credits clears it.
 - **Reset cards** shows a separate count of available resets. It can update even when the quota request fails. If card details are unavailable, Hub keeps the last known count. Opening the section does not request cards. Using one requires the specific card details and your confirmation.
+
+Check the account and the selected card's expiry before confirming. If the result is uncertain, select **Retry same reset**. In the same tab, Hub keeps the selected card and request ID even after you change the account ID. Other cards remain disabled until the result is known.
 
 See the [service outage example](Examples_EN.md#quotas).
 

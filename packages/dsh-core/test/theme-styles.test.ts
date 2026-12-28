@@ -64,6 +64,15 @@ describe('@kalex/dsh-core injected theme styles', () => {
         expect(styles).toContain('outline: 2px solid var(--dsh-ui-focus-ring)');
     });
 
+    it('reserves an independent row for queued notices and constrains each surface to its share of the viewport', () => {
+        const styles = readFileSync(new URL('../src/theme/coreStyles.module.scss', import.meta.url), 'utf8');
+        expect(styles).toContain('.dsh-modal-backdrop:has(> .dsh-modal-notifications:not(:empty))');
+        expect(styles).toContain('grid-template: minmax(0, 1fr) auto / minmax(0, 1fr)');
+        expect(styles).toMatch(/> \.dsh-modal-card\s*\{[^}]*max-height: 100%;[^}]*overflow: auto;/);
+        expect(styles).toMatch(/\[data-inline\]\s*\{[^}]*max-height: 35dvh;/);
+        expect(styles).toContain('width: min(408px, 94vw)');
+    });
+
     it('keeps the shared spinner circular, neutral and fixed-size inside native DSH surfaces', () => {
         const source = readFileSync(new URL('../src/theme/coreStyles.module.scss', import.meta.url), 'utf8');
         const spinner = /\.dsh-spinner\s*\{([^}]+)\}/.exec(source)?.[1] ?? '';

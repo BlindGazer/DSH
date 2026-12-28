@@ -1,21 +1,54 @@
+import type { DshLocaleCode } from '@kalex/dsh-core';
 import { PluginSettingsAction, PluginSettingsView } from '../../src/client/features/global-settings/PluginSettings.tsx';
 import { PACKAGE_ID } from '../../src/shared/constants/constants.ts';
 import styles from './demo.module.scss';
 import { mode } from './options.ts';
-import { translate } from './translate.ts';
+import { demoLabels, translate } from './translate.ts';
 
-export function SettingsDemo() {
+export function SettingsDemo({ locale }: { locale: DshLocaleCode }) {
+    const t = translate(locale);
+    const labels = demoLabels[locale];
+    const bundle = mode === 'config';
     return (
         <div className={styles.settings}>
-            {mode === 'config' ? (
-                <section data-slot="plugins.bundle.config">
-                    <PluginSettingsView t={translate} />
-                </section>
-            ) : (
-                <section data-slot="plugins.detail.actions">
-                    <PluginSettingsAction t={translate} subject={{ pkg: { name: PACKAGE_ID } }} />
-                </section>
-            )}
+            <div className={styles.frame}>
+                <div className={styles.crumb}>
+                    {labels.plugins} / <strong>{bundle ? labels.installed : 'Agents Router'}</strong>
+                </div>
+                <div className={styles.content}>
+                    <div className={styles.identity}>
+                        {bundle ? <img src={new URL('../../assets/icon.svg', import.meta.url).href} alt="" /> : null}
+                        <div>
+                            <h1>Agents Router</h1>
+                            <code>{PACKAGE_ID}</code>
+                        </div>
+                        <div data-slot="plugins.detail.actions">
+                            <PluginSettingsAction t={t} subject={{ kind: bundle ? 'bundle' : 'row', pkg: { name: PACKAGE_ID } }} />
+                        </div>
+                    </div>
+                    {bundle ? (
+                        <>
+                            <div className={styles.tabs}>
+                                <span>{labels.overview}</span>
+                                <strong>{labels.settings}</strong>
+                            </div>
+                            <section data-slot="plugins.bundle.config">
+                                <PluginSettingsView t={t} />
+                            </section>
+                            <div className={styles.components}>
+                                <strong>{labels.components}</strong>
+                                <div className={styles.component}>
+                                    <div>
+                                        <strong>Agents Router</strong>
+                                        <code>{PACKAGE_ID}</code>
+                                    </div>
+                                    <span>{labels.enabled}</span>
+                                </div>
+                            </div>
+                        </>
+                    ) : null}
+                </div>
+            </div>
         </div>
     );
 }

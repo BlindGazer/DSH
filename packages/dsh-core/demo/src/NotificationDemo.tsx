@@ -1,0 +1,65 @@
+import { Button, CoreLocalization, type DshLocaleCode, type DshThemeId, Modal, NotificationHost, RadioCardGroup } from '../../src/index.ts';
+import styles from './notificationDemo.module.scss';
+import { demoCopy } from './notificationSamples.ts';
+import { useNotificationDemo } from './useNotificationDemo.ts';
+
+interface NotificationDemoProps {
+    readonly theme: DshThemeId;
+    readonly locale: DshLocaleCode;
+    readonly onChangeLanguage: () => void;
+}
+
+export function NotificationDemo({ theme, locale, onChangeLanguage }: NotificationDemoProps) {
+    const { open, setOpen, mode, setMode, options, publishSelected, clients, switchOwner } = useNotificationDemo(locale);
+    const copy = demoCopy[locale];
+    const labels = CoreLocalization[locale];
+
+    return (
+        <section className={styles.panel}>
+            <h2>{copy.heading}</h2>
+            <p>{copy.description}</p>
+            <div className="row">
+                {options.map(option => (
+                    <Button key={option.value} onClick={option.publish}>
+                        {option.label}
+                    </Button>
+                ))}
+            </div>
+            <div className="row">
+                <Button onClick={switchOwner}>
+                    {copy.owner} ({clients[0]?.name})
+                </Button>
+                <Button variant="primary" onClick={() => setOpen(true)}>
+                    {copy.dialog}
+                </Button>
+            </div>
+            {clients.map(client => (
+                <div key={client.id} data-client={client.name}>
+                    <NotificationHost locale={locale} theme={theme} />
+                </div>
+            ))}
+            <Modal
+                open={open}
+                onClose={() => setOpen(false)}
+                initialFocus="dialog"
+                title={copy.title}
+                closeLabel={labels.Close}
+                cardClassName={styles.dialog ?? ''}
+                bodyClassName={styles.body}
+                footer={
+                    <>
+                        <Button onClick={() => setOpen(false)}>{labels.Close}</Button>
+                        <Button variant="primary" onClick={publishSelected}>
+                            {copy.publish}
+                        </Button>
+                    </>
+                }>
+                <p>{copy.hint}</p>
+                <div>
+                    <Button onClick={onChangeLanguage}>{copy.language}</Button>
+                </div>
+                <RadioCardGroup layout="vertical" name="sample-mode" label={copy.mode} options={options} value={mode} onChange={setMode} />
+            </Modal>
+        </section>
+    );
+}

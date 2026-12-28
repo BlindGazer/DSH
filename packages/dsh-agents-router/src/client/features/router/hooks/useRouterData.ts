@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { ProjectSettings, RouterPostBody, RouterStateResponse } from '../../../../shared/models/RouterModels.ts';
+import type { GlobalSettings, ProjectSettings, RouterPostBody, RouterStateResponse } from '../../../../shared/models/RouterModels.ts';
+import { onGlobalSettingsSaved } from '../../global-settings/globalSettingsApi.ts';
 import { routerApi } from '../services/routerApi.ts';
 
 export function useRouterData(sessionId: string) {
@@ -13,6 +14,16 @@ export function useRouterData(sessionId: string) {
     const loadRequestRef = useRef<AbortController | undefined>(undefined);
     const postRequestsRef = useRef(new Set<AbortController>());
     const activeRef = useRef(true);
+    const lastSaved = useRef<GlobalSettings | undefined>(undefined);
+
+    useEffect(
+        () =>
+            onGlobalSettingsSaved(globalSettings => {
+                lastSaved.current = globalSettings;
+                setData(current => current && { ...current, globalSettings });
+            }),
+        []
+    );
 
     const reload = useCallback(
         async (signal?: AbortSignal): Promise<boolean> => {
@@ -24,10 +35,13 @@ export function useRouterData(sessionId: string) {
             else signal?.addEventListener('abort', abortLoad, { once: true });
             loadRequestRef.current = controller;
             try {
+                const before = lastSaved.current;
                 const body = await routerApi.loadState(sessionId, controller.signal);
                 if (controller.signal.aborted) return false;
                 setError('');
-                setData(body);
+                // Запоздалый ответ опроса не должен откатывать подтверждённую запись.
+                const saved = lastSaved.current;
+                setData(saved && saved !== before ? { ...body, globalSettings: saved } : body);
                 setSettings(body.settings);
                 setSlowPoll(false);
                 setPoints(current => [...current, { timestamp: Date.now(), tokens: body.metrics.estimatedTokens }].slice(-30));

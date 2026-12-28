@@ -1,133 +1,70 @@
-import type { DshLocalizedSlotProps } from '@kalex/dsh-core';
+import { Button, type DshLocalizedSlotProps, IconButton, TrashIcon } from '@kalex/dsh-core';
 import { proxyClasses } from '../../../app/proxyStyles.ts';
-
+import { useEditorFocus } from '../hooks/useEditorFocus.ts';
 import type { ProfileActionsState } from '../hooks/useProfileActions.ts';
 import { ProfileEditor } from './ProfileEditor.tsx';
 
-interface ProfilesSectionProps extends Omit<ProfileActionsState, 'resetForOpen'>, DshLocalizedSlotProps {
+interface ProfilesSectionProps extends DshLocalizedSlotProps {
     readonly active: string;
+    readonly actions: ProfileActionsState;
+    readonly blocked: boolean;
+    readonly onEdit: (profileId: string) => void;
 }
 
-/**
- * Секция списка профилей прокси с подтверждением удаления и встроенным редактором.
- */
-export function ProfilesSection(props: ProfilesSectionProps) {
-    const { t, active } = props;
-    const {
-        profiles,
-        editingDraft,
-        isNewDraft,
-        startAddProfile,
-        deleteConfirmProfile,
-        saving,
-        performDeleteProfile,
-        setDeleteConfirmProfile,
-        startEditProfile,
-        requestDeleteProfile,
-        formError,
-        showPassword,
-        setEditingDraft,
-        setShowPassword,
-        testUrl,
-        setTestUrl,
-        testing,
-        handleRunTest,
-        testResult,
-        cancelEditProfile,
-        handleSaveDraft
-    } = props;
-
+export function ProfilesSection({ t, active, actions, onEdit, blocked }: ProfilesSectionProps) {
+    const { profiles, editingDraft, busy } = actions;
+    const section = useEditorFocus(editingDraft?.id, actions.formError, blocked);
     return (
-        <div className={proxyClasses('section')}>
+        <section className={proxyClasses('section')} ref={section}>
             <div className={proxyClasses('sectionHead')}>
-                <h3 className={proxyClasses('sectionTitle')}>{t('1. Proxy Profiles')}</h3>
-                {!editingDraft ? (
-                    <button type="button" className={proxyClasses('button', 'buttonPrimary', 'buttonSmall')} onClick={startAddProfile}>
-                        {t('+ Add Profile')}
-                    </button>
-                ) : undefined}
+                <h3 className={proxyClasses('sectionTitle')}>
+                    {t('Profiles')}
+                    <span className={proxyClasses('count')}>{new Intl.NumberFormat(active).format(profiles.length)}</span>
+                </h3>
+                {!editingDraft && (
+                    <Button variant="primary" disabled={busy} onClick={() => actions.edit()}>
+                        <svg width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" strokeWidth="1.5">
+                            <path d="M8 2v12M2 8h12" />
+                        </svg>
+                        {t('Add profile')}
+                    </Button>
+                )}
             </div>
-
-            {deleteConfirmProfile ? (
-                <div className={proxyClasses('alert', 'alertWarn')}>
-                    <div>
-                        {t('deleteAssigned', {
-                            profile: deleteConfirmProfile.profile.name,
-                            providers: deleteConfirmProfile.affectedProviders.join(', ')
-                        })}
-                    </div>
-                    <div style={{ display: 'flex', gap: '8px', marginTop: '8px' }}>
-                        <button
-                            type="button"
-                            className={proxyClasses('button', 'buttonDanger', 'buttonSmall')}
-                            disabled={saving}
-                            onClick={() => {
-                                performDeleteProfile(deleteConfirmProfile.profile.id).catch(() => {});
-                            }}>
-                            {t('Confirm Delete & Reset to Direct')}
-                        </button>
-                        <button
-                            type="button"
-                            className={proxyClasses('button', 'buttonSmall')}
-                            onClick={() => setDeleteConfirmProfile(null)}>
-                            {t('Cancel')}
-                        </button>
-                    </div>
+            {!profiles.length && !editingDraft && (
+                <div className={proxyClasses('alert', 'alertInfo')}>
+                    {t('Create an HTTP, HTTPS or SOCKS5 profile. All connections are currently direct.')}
                 </div>
-            ) : undefined}
-
-            {profiles.length === 0 && !editingDraft ? (
-                <div className={proxyClasses('hostSub')}>
-                    {t('No proxy profiles created yet. Click "+ Add Profile" to configure HTTP, HTTPS, or SOCKS5 proxy.')}
-                </div>
-            ) : (
+            )}
+            {profiles.length > 0 && (
                 <div className={proxyClasses('list')}>
-                    {profiles.map(p => (
-                        <div key={p.id} className={proxyClasses('row')}>
-                            <div>
-                                <div style={{ fontWeight: 600, fontSize: '13px' }}>{p.name}</div>
+                    {profiles.map(profile => (
+                        <div key={profile.id} className={proxyClasses('row')} data-profile={profile.id}>
+                            <div className={proxyClasses('details')}>
+                                <strong>{profile.name}</strong>
                                 <div className={proxyClasses('hostSub')}>
-                                    {`${p.protocol.toUpperCase()}://${p.host}:${p.port}${
-                                        p.auth?.enabled ? ` • ${t('profileAuth', { username: p.auth.usernameMask || t('Encrypted') })}` : ''
-                                    }${p.ignoreSslErrors ? ` • ${t('Ignore SSL Errors')}` : ''}`}
+                                    <code>{`${profile.protocol.toUpperCase()} / ${profile.host}:${profile.port}`}</code>
+                                    {profile.auth.enabled &&
+                                        ` / ${t('profileAuth', { username: profile.auth.usernameMask || t('Encrypted') })}`}
+                                    {profile.ignoreSslErrors && ` / ${t('Ignore SSL Errors')}`}
                                 </div>
                             </div>
-                            <div style={{ display: 'flex', gap: '6px' }}>
-                                <button type="button" className={proxyClasses('button', 'buttonSmall')} onClick={() => startEditProfile(p)}>
-                                    {t('Edit')}
-                                </button>
-                                <button
-                                    type="button"
-                                    className={proxyClasses('button', 'buttonDanger', 'buttonSmall')}
-                                    onClick={() => requestDeleteProfile(p)}>
-                                    {t('Delete')}
-                                </button>
+                            <div className={proxyClasses('tools')}>
+                                <Button disabled={busy || editingDraft?.id === profile.id} onClick={() => onEdit(profile.id)}>
+                                    {t(editingDraft?.id === profile.id ? 'Editing' : 'Edit')}
+                                </Button>
+                                <IconButton
+                                    tooltip={t('Delete')}
+                                    disabled={busy}
+                                    variant="danger"
+                                    onClick={() => actions.requestDeleteProfile(profile)}>
+                                    <TrashIcon />
+                                </IconButton>
                             </div>
                         </div>
                     ))}
                 </div>
             )}
-
-            {editingDraft ? (
-                <ProfileEditor
-                    active={active}
-                    t={t}
-                    editingDraft={editingDraft}
-                    isNewDraft={isNewDraft}
-                    formError={formError}
-                    setEditingDraft={d => setEditingDraft(d)}
-                    showPassword={showPassword}
-                    setShowPassword={setShowPassword}
-                    testUrl={testUrl}
-                    setTestUrl={setTestUrl}
-                    testing={testing}
-                    handleRunTest={handleRunTest}
-                    testResult={testResult}
-                    cancelEditProfile={cancelEditProfile}
-                    handleSaveDraft={handleSaveDraft}
-                    saving={saving}
-                />
-            ) : undefined}
-        </div>
+            {editingDraft && <ProfileEditor key={editingDraft.id} active={active} t={t} editingDraft={editingDraft} actions={actions} />}
+        </section>
     );
 }

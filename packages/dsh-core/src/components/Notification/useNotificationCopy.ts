@@ -1,22 +1,26 @@
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 
-export function useNotificationCopy(text: string) {
+export function useNotificationCopy(text: string, key: string) {
     const textRef = useRef<HTMLDivElement>(null);
-    const select = (): void => {
+    const [feedback, setFeedback] = useState<{ key: string; status: 'copied' | 'selected' }>();
+    if (feedback && feedback.key !== key) setFeedback(undefined);
+
+    const copy = async (): Promise<void> => {
         const element = textRef.current;
         if (!element) return;
-        const range = document.createRange();
-        range.selectNodeContents(element);
-        const selection = window.getSelection();
-        selection?.removeAllRanges();
-        selection?.addRange(range);
-    };
-    const copy = (): void => {
-        if (!navigator.clipboard) {
-            select();
-            return;
+        try {
+            await navigator.clipboard.writeText(text);
+            if (textRef.current === element) setFeedback({ key, status: 'copied' });
+        } catch {
+            // Пока браузер спрашивал разрешение, пользователь мог переключить или закрыть карточку.
+            if (textRef.current !== element) return;
+            const range = element.ownerDocument.createRange();
+            range.selectNodeContents(element);
+            const selection = element.ownerDocument.getSelection();
+            selection?.removeAllRanges();
+            selection?.addRange(range);
+            setFeedback({ key, status: 'selected' });
         }
-        void navigator.clipboard.writeText(text).catch(select);
     };
-    return { copy, textRef };
+    return { copy, textRef, status: feedback?.status };
 }

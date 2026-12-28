@@ -66,8 +66,9 @@ it('places one permissions command between native workspace.edit and Git/VS Code
     const slots = vi.mocked(context.slots.register).mock.calls.map(([slot]) => slot);
     expect(slots.filter(slot => slot.name === 'shell.overlay').map(slot => slot.id)).toEqual([
         '@kalex/dsh-workspace-manager.picker', '@kalex/dsh-workspace-manager.permissions', '@kalex/dsh-workspace-manager.worktree',
-        '@kalex/dsh-workspace-manager.delete-worktree', '@kalex/dsh-workspace-manager.vscode'
+        '@kalex/dsh-workspace-manager.delete-worktree', '@kalex/dsh-workspace-manager.vscode', '@kalex/dsh-workspace-manager.notifications'
     ]);
+    expect(slots.find(slot => slot.id?.endsWith('.notifications'))).toMatchObject({ locale: 'dsh-workspace-manager' });
     expect(slots.filter(slot => slot.name === 'settings.section')).toHaveLength(1);
     expect(slots.filter(slot => slot.name === 'plugins.bundle.config')).toHaveLength(1);
 });

@@ -1,5 +1,11 @@
-import { modelName } from '../../src/shared/accounts.ts';
-import type { AccountSnapshot, OpenAICodexSnapshot, OpenAIHubRemote } from '../../src/shared/remote.ts';
+import { accountErrors } from '../../src/shared/accountIdentity.ts';
+import { duplicateModelIds, modelName } from '../../src/shared/accounts.ts';
+import type { AccountSnapshot, LoginRequest, OpenAICodexSnapshot, OpenAIHubRemote, ResetRequest } from '../../src/shared/remote.ts';
+
+export const scenes = ['accounts', 'expired', 'retry', 'catalog', 'uncertain', 'conflict', 'empty'] as const;
+export type DemoScene = (typeof scenes)[number];
+export const callback = 'https://example.invalid/callback';
+const deviceUri = 'https://example.invalid/device';
 
 const ids = [
     'gpt-6.3-astra',
@@ -20,7 +26,7 @@ const ids = [
 function account(accountLabel: string, displayName?: string, weeklyOnly = false, usedPercent = 32): AccountSnapshot {
     const now = Date.now();
     const weekly = { name: 'weekly', windowSeconds: 604800, usedPercent, resetAt: now + 78 * 3600000 };
-    const hours = { name: '5h', windowSeconds: 18000, usedPercent: 77, resetAt: now + 138 * 60000 };
+    const hours = { name: '5h', windowSeconds: 18000, usedPercent: 18, resetAt: now + 135 * 60000 };
     return {
         accountLabel,
         displayName,
@@ -38,10 +44,15 @@ function account(accountLabel: string, displayName?: string, weeklyOnly = false,
         usageStatus: 'ready',
         usageLimited: false,
         usageLimits: weeklyOnly ? [weekly] : [hours, weekly],
-        usageCredits: '',
+        usageCredits: '24',
         usageCreditsUnlimited: false,
-        usageResetCredits: weeklyOnly ? 0 : 1,
-        resetCards: weeklyOnly ? [] : [{ id: 'demo-reset' }],
+        usageResetCredits: weeklyOnly ? 0 : 2,
+        resetCards: weeklyOnly
+            ? []
+            : [
+                  { id: 'demo-reset', expiresAt: now + 86400000 },
+                  { id: 'demo-next', expiresAt: now + 864000000 }
+              ],
         resetCardsStatus: 'ready',
         usageUpdatedAt: now,
         usageError: ''
@@ -49,29 +60,75 @@ function account(accountLabel: string, displayName?: string, weeklyOnly = false,
 }
 
 // Вместо сетевой границы используем состояние одной страницы. Контроллер и формы остаются настоящими.
-export function demoRemote(twoLimits = false): OpenAIHubRemote {
-    let accounts = [account('openai-work', 'Work', true, 39), account('openai-home', 'Home', !twoLimits)];
-    const snapshot = async (): Promise<OpenAICodexSnapshot> => ({
-        accounts,
-        status: 'done',
-        deviceCode: '',
-        verificationUri: '',
-        error: ''
-    });
+export function demoRemote(twoLimits = true, scene: DemoScene = 'accounts') {
+    let accounts =
+        scene === 'empty'
+            ? []
+            : [account('openai-home', 'Home', !twoLimits), { ...account('openai-work', 'Work', true, 0), loggedIn: scene !== 'expired' }];
+    let pending: LoginRequest | undefined;
+    let retry = false;
+    let rejected = false;
+    let uncertain: ResetRequest | undefined;
+    const snapshot = async (): Promise<OpenAICodexSnapshot> => {
+        const browser = pending?.authMethod === 'browser-oauth';
+        return {
+            accounts,
+            status: retry ? 'error' : pending ? 'waiting' : 'done',
+            deviceCode: pending && !browser ? 'DEMO-0000' : '',
+            verificationUri: pending ? (browser ? callback : deviceUri) : '',
+            error: '',
+            retryAvailable: retry,
+            callbackUrlRequested: browser && !retry
+        };
+    };
+    const finishLogin = () => {
+        if (!pending) return snapshot();
+        const { accountLabel, displayName, authMethod, reauthenticate } = pending;
+        const connected = accounts.find(item => item.accountLabel === accountLabel);
+        const result: AccountSnapshot = {
+            ...(reauthenticate && connected ? connected : account(accountLabel, displayName)),
+            authMethod,
+            loggedIn: true,
+            catalogStatus: scene === 'catalog' ? 'error' : 'ready'
+        };
+        accounts = connected ? accounts.map(item => (item === connected ? result : item)) : [...accounts, result];
+        pending = undefined;
+        retry = false;
+        return snapshot();
+    };
     const update = (label: string, patch: Partial<AccountSnapshot>) => {
         accounts = accounts.map(item => (item.accountLabel === label ? { ...item, ...patch } : item));
         return snapshot();
     };
-    return {
+    const remote: OpenAIHubRemote = {
         snapshot,
-        startLogin({ accountLabel, displayName, authMethod, reauthenticate }) {
-            if (!reauthenticate) accounts = [...accounts, { ...account(accountLabel, displayName), authMethod }];
+        async startLogin(input) {
+            const errors = !input.reauthenticate && accountErrors(input, accounts);
+            if (errors) return { ...(await snapshot()), loginErrors: errors, status: 'error' };
+            if (scene === 'conflict' && !input.reauthenticate && !rejected) {
+                rejected = true;
+                return { ...(await snapshot()), loginErrors: { accountLabel: 'duplicateLabel' }, status: 'error' };
+            }
+            pending = input;
             return snapshot();
         },
-        cancelLogin: snapshot,
-        retryLogin: snapshot,
-        submitCallbackUrl: snapshot,
-        updateAccount({ accountLabel, newLabel, autoRefreshLimits, displayName }) {
+        cancelLogin() {
+            retry = false;
+            pending = undefined;
+            return snapshot();
+        },
+        retryLogin: () => (retry ? finishLogin() : snapshot()),
+        async submitCallbackUrl({ url }) {
+            if (url !== callback || pending?.authMethod !== 'browser-oauth') throw new Error('Expected the example URL');
+            retry = scene === 'retry';
+            return retry ? snapshot() : finishLogin();
+        },
+        async updateAccount({ accountLabel, newLabel, autoRefreshLimits, displayName }) {
+            if (scene === 'conflict' && displayName !== undefined && !rejected) {
+                rejected = true;
+                return { ...(await snapshot()), accountErrors: { displayName: 'duplicateName' } };
+            }
+            if (uncertain?.accountLabel === accountLabel) uncertain = { ...uncertain, accountLabel: newLabel };
             return update(accountLabel, {
                 accountLabel: newLabel,
                 autoRefreshLimits,
@@ -79,15 +136,57 @@ export function demoRemote(twoLimits = false): OpenAIHubRemote {
             });
         },
         deleteAccount({ accountLabel }) {
+            if (uncertain?.accountLabel === accountLabel) uncertain = undefined;
             accounts = accounts.filter(item => item.accountLabel !== accountLabel);
             return snapshot();
         },
-        refreshCatalog: snapshot,
-        refreshUsage: snapshot,
-        saveModels: ({ accountLabel, models }) =>
-            update(accountLabel, { models: models.map(model => ({ ...model, name: modelName(model) })) }),
-        consumeReset: ({ accountLabel }) => update(accountLabel, { resetCards: [], usageResetCredits: 0, resetResult: 'reset' }),
+        refreshCatalog({ accountLabel }) {
+            const models = accounts.find(item => item.accountLabel === accountLabel)?.models ?? [];
+            if (scene === 'catalog') return update(accountLabel, { catalogStatus: 'error' });
+            if (models.some(model => model.id === 'gpt-reserve')) return snapshot();
+            return update(accountLabel, { models: [...models, { id: 'gpt-reserve', name: 'gpt-reserve', enabled: true }] });
+        },
+        refreshUsage({ accountLabel }) {
+            const limits = accounts.find(item => item.accountLabel === accountLabel)?.usageLimits ?? [];
+            return update(accountLabel, {
+                usageUpdatedAt: Date.now(),
+                usageLimits: limits.map(limit => ({ ...limit, usedPercent: Math.min(100, limit.usedPercent + 1) }))
+            });
+        },
+        async saveModels({ accountLabel, models }) {
+            const duplicates = duplicateModelIds(models);
+            if (scene === 'conflict' && !rejected && models[0]) {
+                rejected = true;
+                duplicates.add(models[0].id);
+            }
+            if (duplicates.size) return { ...(await snapshot()), duplicateModelIds: [...duplicates] };
+            if (!models.some(model => model.enabled)) throw new Error('Expected an enabled model');
+            return update(accountLabel, { models: models.map(model => ({ ...model, name: modelName(model) })) });
+        },
+        async consumeReset(request) {
+            const { accountLabel, creditId, idempotencyKey } = request;
+            const current = accounts.find(item => item.accountLabel === accountLabel);
+            if (!current?.resetCards.some(card => card.id === creditId) || !request.confirmed) throw new Error('Unknown card');
+            if (scene === 'uncertain' && !uncertain) {
+                uncertain = request;
+                return update(accountLabel, { resetResult: 'unknown' });
+            }
+            if (
+                uncertain &&
+                (uncertain.idempotencyKey !== idempotencyKey || uncertain.creditId !== creditId || uncertain.accountLabel !== accountLabel)
+            )
+                throw new Error('Expected the same request');
+            uncertain = undefined;
+            const resetCards = current.resetCards.filter(card => card.id !== creditId);
+            return update(accountLabel, {
+                resetCards,
+                usageResetCredits: resetCards.length,
+                resetResult: 'reset',
+                usageLimits: current.usageLimits.map(limit => ({ ...limit, usedPercent: 0 }))
+            });
+        },
         reportUiError: async () => true as const,
         reportUiReady: async () => true as const
     };
+    return { remote, approveDevice: () => (pending?.authMethod === 'device-code' ? finishLogin() : snapshot()) };
 }

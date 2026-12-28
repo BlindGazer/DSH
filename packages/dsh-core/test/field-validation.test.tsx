@@ -30,6 +30,17 @@ it('keeps the native TextField as the layout item when validation is not enabled
     expect(host.querySelector('[data-invalid]')).toBeNull();
 });
 
+it('passes numeric bounds through to native input validation', () => {
+    act(() => root.render(<TextField type="number" min={1} max={65535} value="0" onChange={onChange} />));
+    const field = host.querySelector('input');
+    if (!field) throw new Error('Missing input');
+    expect(field.validity.rangeUnderflow).toBe(true);
+    field.value = '65536';
+    expect(field.validity.rangeOverflow).toBe(true);
+    field.value = '65535';
+    expect(field.validity.valid).toBe(true);
+});
+
 it.each([
     ['TextField', (error?: string) => <TextField id="field" value="" onChange={onChange} error={error} />],
     ['ThemedSelect', (error?: string) => <ThemedSelect id="field" value="http" options={options} onChange={onChange} error={error} />]

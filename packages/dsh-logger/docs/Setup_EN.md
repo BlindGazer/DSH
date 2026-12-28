@@ -33,4 +33,8 @@ dsh plugin --profile web add C:\git\DSH\packages\dsh-logger
 
 Restart DSH if it still uses the previous version after an update.
 
+## Demo without a profile
+
+After `pnpm install`, run `pnpm demo-logger` from the checkout root and open the [Logger demo](http://127.0.0.1:5184/). The editor uses in-memory sample data. It does not read a profile or create or delete files. Switch the language, theme and panel width. Choose a simulated server response above the plugin page, then perform the action in the editor. Enter a relative path to see a directory error. To see a cleanup warning, choose the cleanup failure scenario and confirm a different absolute path. Refresh the page to reset the sample data.
+
 [Settings](Examples_EN.md) | [Русский](Setup.md)

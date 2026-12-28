@@ -2,6 +2,8 @@ import { Button, cx, Modal, RadioCardGroup, Spinner, SwitchControl, useEffective
 import { useId } from 'react';
 import type { Translate } from '../../../../shared/constants/localizations/WorkspaceManagerLocalization.ts';
 import { TestId } from '../../../../shared/constants/testId.ts';
+import dialogStyles from '../../WorkspaceDialog.module.scss';
+import { WorkspaceFolderIcon } from '../../WorkspaceFolderIcon.tsx';
 import { useWorkspacePermissions } from '../hooks/useWorkspacePermissions.ts';
 import type { PermissionsRequest } from '../models/PermissionsRequest.ts';
 import styles from '../WorkspaceManager.module.scss';
@@ -23,12 +25,15 @@ export function PermissionsModal({ request, onClose, t }: PermissionsModalProps)
             <Modal
                 open
                 initialFocus="dialog"
+                closeDisabled={saving}
                 aria-label={t('permissions')}
                 title={t('permissions')}
                 closeLabel={t('close')}
                 onClose={close}
-                cardClassName={styles.modal ?? ''}
-                footerClassName={styles.modalActions}
+                cardClassName={cx(styles.modal, dialogStyles.dialog)}
+                headerClassName={dialogStyles.header}
+                bodyClassName={dialogStyles.body}
+                footerClassName={dialogStyles.actions}
                 footer={
                     <>
                         <Button disabled={saving} onClick={close}>
@@ -47,7 +52,10 @@ export function PermissionsModal({ request, onClose, t }: PermissionsModalProps)
                     </>
                 }>
                 <div className={styles.permissions} data-testid={TestId.WorkspaceManager.Permissions}>
-                    <strong>{request.displayTitle}</strong>
+                    <strong className={dialogStyles.name}>
+                        <WorkspaceFolderIcon />
+                        {request.displayTitle}
+                    </strong>
                     {result === undefined ? (
                         <Spinner />
                     ) : result === 'failed' ? (

@@ -23,6 +23,7 @@ function resolveRuntime(name: string) {
 interface SlotOptions {
     readonly name: string;
     readonly id?: string;
+    readonly order?: number;
     readonly locale: string;
 }
 
@@ -174,10 +175,13 @@ function loadBundle() {
     function view() {
         const footer = registrations.get('settings.models.footer:openai-hub-models');
         const quota = registrations.get('conversation.composer.dock:openai-hub-quota');
-        if (!footer || !quota) throw new Error('OpenAI Hub slots did not register');
+        const overlay = registrations.get('shell.overlay:openai-hub-usage-error');
+        if (!footer || !quota || !overlay) throw new Error('OpenAI Hub slots did not register');
+        expect(footer.options.order).toBe(60);
         return React.createElement(
             React.Fragment,
             undefined,
+            React.createElement(overlay.component, { useTheme, t: bind(overlay.options.locale) }),
             React.createElement(footer.component, { useTheme, t: (key, params) => bind(footer.options.locale)(key, params) }),
             React.createElement(quota.component, {
                 useTheme,
@@ -249,6 +253,10 @@ it('reads and saves models through the mounted Hub service with one subscription
                 accountLabel: 'work',
                 models: [{ id: 'model', name: 'Renamed', enabled: true }]
             });
+            const notice = await screen.findByRole('complementary');
+            expect(notice.dataset.queued).toBe('true');
+            expect(notice.textContent).toContain('Model settings saved.');
+            fireEvent.click(within(notice).getByRole('button', { name: 'Dismiss notification' }));
         } finally {
             cleanup();
             releaseEffects();
@@ -288,10 +296,21 @@ it('relocalizes the built, open OpenAI Hub footer, quota and settings without fe
         expect(compact).toContain(`.${metrics.parentElement?.className}{grid-template-columns:minmax(88px,1fr) minmax(0,4fr) auto`);
         expect(compact).toContain(`.${metrics.className}`);
         expect(compact).toContain('flex-wrap:nowrap');
-        expect(css.split('@container (width<540px)')[1]?.split('@container')[0]).toContain(
-            `.${metrics.className}{justify-content:space-between`
-        );
-        fireEvent.click(within(row).getByTestId('dsh-button'));
+        const narrow = css
+            .split('@container (width<540px)')
+            .slice(1)
+            .map(block => block.split('@container')[0])
+            .find(block => block?.includes(`.${metrics.className}{`));
+        expect(narrow).toContain(`.${metrics.className}{justify-content:space-between`);
+        expect(narrow).toContain('"name actions"');
+        expect(narrow).toContain('"usage usage"');
+        const gear = within(row).getByTestId('dsh-button');
+        const gearRule = [...gear.classList]
+            .map(name => css.split(` .${name}{`)[1]?.split('}')[0])
+            .find(rule => rule?.includes('width:32px'));
+        expect(gearRule).toContain('height:32px');
+        expect(gearRule).toContain('border:1px solid var(--dsh-ui-border-strong)');
+        fireEvent.click(gear);
         const settings = screen.getByTestId('dsh-modal-card');
         const quotaRoot = await screen.findByTestId('openai-hub-quota-dock');
         fireEvent.click(within(quotaRoot).getByRole('button'));

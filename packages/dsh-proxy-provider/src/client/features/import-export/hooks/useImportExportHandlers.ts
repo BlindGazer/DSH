@@ -1,236 +1,168 @@
-import { useCallback, useRef, useState } from 'react';
-import type { ProfileDraft } from '../../../../shared/models/ProxyModels.ts';
-import { proxyStore } from '../../../app/proxyStore.ts';
+import { useRef, useState } from 'react';
+import { notifyProxy } from '../../../app/proxyNotifications.ts';
+import { proxyStore, safeError } from '../../../app/proxyStore.ts';
+import { profileSession } from '../../profiles/profileSession.ts';
 
-export interface IoNotice {
-    readonly ok: boolean;
-    readonly text: string;
-    readonly params?: Readonly<Record<string, string | number>>;
-}
-
-export interface ImportedPayloadCandidate {
+interface ImportedPayloadCandidate {
     readonly encryptedCredentials?: boolean;
-    readonly profiles?: ReadonlyArray<{
-        readonly auth?: { readonly exportCipher?: string };
-    }>;
-    readonly config?: {
-        readonly profiles?: ReadonlyArray<{
-            readonly auth?: { readonly exportCipher?: string };
-        }>;
-    };
+    readonly profiles?: ReadonlyArray<{ readonly auth?: { readonly exportCipher?: string } }>;
+    readonly config?: { readonly profiles?: ImportedPayloadCandidate['profiles'] };
 }
 
-export interface ImportExportHandlersState {
-    readonly ioNotice: IoNotice | null;
-    readonly exportWithCreds: boolean;
-    readonly setExportWithCreds: (next: boolean) => void;
-    readonly exportPasswordPromptOpen: boolean;
-    readonly setExportPasswordPromptOpen: (next: boolean) => void;
-    readonly exportPassword: string;
-    readonly setExportPassword: (next: string) => void;
-    readonly pendingImportPayload: ImportedPayloadCandidate | null;
-    readonly setPendingImportPayload: (next: ImportedPayloadCandidate | null) => void;
-    readonly importPassword: string;
-    readonly setImportPassword: (next: string) => void;
-    readonly fileInputRef: { current: HTMLInputElement | null };
-    readonly resetForOpen: () => void;
-    readonly handleExportClick: () => Promise<void>;
-    readonly handleConfirmEncryptedExport: () => Promise<void>;
-    readonly handleImportFileChange: (event: { target?: { files?: ArrayLike<File> | null; value?: string } }) => Promise<void>;
-    readonly handleConfirmEncryptedImport: (skipCredentials?: boolean) => Promise<void>;
+export interface FileTransfer {
+    readonly sample?: () => Promise<string>;
+    readonly download: (data: object) => void;
 }
 
-/**
- * Хук управления экспортом и импортом профилей прокси (включая парольное шифрование AES-256-GCM).
- */
-export function useImportExportHandlers(options: {
-    readonly setEditingDraft: (draft: ProfileDraft | null) => void;
-}): ImportExportHandlersState {
-    const [ioNotice, setIoNotice] = useState<IoNotice | null>(null);
-    const [exportWithCreds, setExportWithCreds] = useState(false);
-    const [exportPasswordPromptOpen, setExportPasswordPromptOpen] = useState(false);
-    const [exportPassword, setExportPassword] = useState('');
-    const [pendingImportPayload, setPendingImportPayload] = useState<ImportedPayloadCandidate | null>(null);
-    const [importPassword, setImportPassword] = useState('');
-    const fileInputRef = useRef<HTMLInputElement | null>(null);
-
-    const resetForOpen = useCallback((): void => {
-        setIoNotice(null);
-        setExportPasswordPromptOpen(false);
-        setExportPassword('');
-        setPendingImportPayload(null);
-        setImportPassword('');
-    }, []);
-
-    const triggerDownloadJson = (exportData: object, withCreds: boolean): void => {
-        const blob = new Blob([JSON.stringify(exportData, null, 2)], {
-            type: 'application/json;charset=utf-8'
-        });
+const localFiles: FileTransfer = {
+    download(data) {
+        const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json;charset=utf-8' });
         const url = URL.createObjectURL(blob);
         const link = document.createElement('a');
         link.href = url;
         link.download = 'dsh-proxy-provider-settings.json';
         document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        URL.revokeObjectURL(url);
-        setIoNotice({
-            ok: true,
-            text: withCreds
-                ? 'Settings and password-encrypted credentials exported to dsh-proxy-provider-settings.json'
-                : 'Proxy settings (without credentials) exported to dsh-proxy-provider-settings.json'
-        });
-    };
-
-    const handleExportClick = async (): Promise<void> => {
-        setIoNotice(null);
-        setPendingImportPayload(null);
-        if (exportWithCreds) {
-            setExportPassword('');
-            setExportPasswordPromptOpen(true);
-            return;
-        }
-        const owner = proxyStore.lifetime;
         try {
-            const exportData = await proxyStore.exportConfig({
-                includeCredentials: false
-            });
-            if (owner !== proxyStore.lifetime) return;
-            triggerDownloadJson(exportData, false);
+            link.click();
+        } finally {
+            link.remove();
+            URL.revokeObjectURL(url);
+        }
+    }
+};
+
+export function useImportExportHandlers(files: FileTransfer = localFiles) {
+    const [exportOpen, setExportOpen] = useState(false);
+    const [withCredentials, setWithCredentials] = useState(false);
+    const [payload, setPayload] = useState<ImportedPayloadCandidate | null>(null);
+    const [password, setPassword] = useState('');
+    const [error, setError] = useState<string | null>(null);
+    const [chooseFile, setChooseFile] = useState(false);
+    const fileInputRef = useRef<HTMLInputElement>(null);
+
+    function reset() {
+        setChooseFile(false);
+        setExportOpen(false);
+        setWithCredentials(false);
+        setPayload(null);
+        setPassword('');
+        setError(null);
+    }
+
+    async function transfer(action: (current: () => boolean) => Promise<void>, fallback: string) {
+        if (profileSession.current.saving || proxyStore.snapshot.error === 'proxyOwnerRequired') return;
+        const owner = proxyStore.lifetime;
+        const current = () => owner === proxyStore.lifetime;
+        profileSession.update({ saving: true });
+        setError(null);
+        try {
+            await action(current);
         } catch (err) {
-            const errorObj = err as { message?: string };
-            setIoNotice({
-                ok: false,
-                text: errorObj?.message || 'Failed to export settings'
-            });
+            if (current()) setError(safeError(err instanceof Error ? err.message : undefined, fallback));
+        } finally {
+            if (current()) profileSession.update({ saving: false });
         }
-    };
+    }
 
-    const handleConfirmEncryptedExport = async (): Promise<void> => {
-        if (!exportPassword) {
-            setIoNotice({
-                ok: false,
-                text: 'Please enter a password to encrypt credentials.'
-            });
-            return;
-        }
-        setIoNotice(null);
-        const owner = proxyStore.lifetime;
-        try {
-            const exportData = await proxyStore.exportConfig({
-                includeCredentials: true,
-                password: exportPassword
-            });
-            if (owner !== proxyStore.lifetime) return;
-            setExportPasswordPromptOpen(false);
-            setExportPassword('');
-            triggerDownloadJson(exportData, true);
-        } catch (err) {
-            const errorObj = err as { message?: string };
-            setIoNotice({
-                ok: false,
-                text: errorObj?.message || 'Failed to export encrypted settings'
-            });
-        }
-    };
+    function confirmExport() {
+        if (withCredentials && !password) return setError('Please enter a password to encrypt credentials.');
+        void transfer(async current => {
+            const data = await proxyStore.exportConfig(
+                withCredentials ? { includeCredentials: true, password } : { includeCredentials: false }
+            );
+            if (!current()) return;
+            files.download(data);
+            reset();
+            notifyProxy(
+                withCredentials
+                    ? 'Settings and password-encrypted credentials exported to dsh-proxy-provider-settings.json'
+                    : 'Proxy settings (without credentials) exported to dsh-proxy-provider-settings.json'
+            );
+        }, 'Failed to export settings');
+    }
 
-    const handleImportFileChange = async (event: { target?: { files?: ArrayLike<File> | null; value?: string } }): Promise<void> => {
-        const file = event.target?.files?.[0];
-        if (event.target) event.target.value = '';
-        if (!file) return;
-        setIoNotice(null);
-        setExportPasswordPromptOpen(false);
-        const owner = proxyStore.lifetime;
-        let parsed: ImportedPayloadCandidate;
-        try {
-            parsed = JSON.parse(await file.text()) as ImportedPayloadCandidate;
-            if (owner !== proxyStore.lifetime) return;
-        } catch {
-            // Сообщение JSON.parse может содержать фрагмент файла с учетными данными.
-            setIoNotice({ ok: false, text: 'Invalid JSON file for proxy settings import' });
-            return;
-        }
-        try {
-            const candidateProfiles = parsed?.profiles || parsed?.config?.profiles || [];
-            const hasEncryptedCreds =
-                Boolean(parsed?.encryptedCredentials) ||
-                (Array.isArray(candidateProfiles) &&
-                    candidateProfiles.some(
-                        profile => typeof profile?.auth?.exportCipher === 'string' && profile.auth.exportCipher.length > 0
-                    ));
-
-            if (hasEncryptedCreds) {
-                setPendingImportPayload(parsed);
-                setImportPassword('');
+    function readFile(text: () => Promise<string>) {
+        if (profileSession.dirty) return;
+        reset();
+        void transfer(async current => {
+            let parsed: ImportedPayloadCandidate;
+            try {
+                parsed = JSON.parse(await text()) as ImportedPayloadCandidate;
+            } catch {
+                // Сообщение JSON.parse может содержать фрагмент файла с учётными данными.
+                if (current()) setError('Invalid JSON file for proxy settings import');
                 return;
             }
-
+            if (!current()) return;
+            const profiles = parsed?.profiles ?? parsed?.config?.profiles ?? [];
+            if (
+                parsed?.encryptedCredentials ||
+                (Array.isArray(profiles) && profiles.some(p => typeof p?.auth?.exportCipher === 'string' && p.auth.exportCipher))
+            ) {
+                setPayload(parsed);
+                return;
+            }
             await proxyStore.importConfig(parsed);
-            options.setEditingDraft(null);
-            setIoNotice({
-                ok: true,
-                text: 'importSuccess',
-                params: { count: candidateProfiles.length }
-            });
-        } catch (err) {
-            const errorObj = err as { message?: string };
-            setIoNotice({
-                ok: false,
-                text: errorObj?.message || 'Invalid JSON file for proxy settings import'
-            });
-        }
-    };
+            if (!current()) return;
+            profileSession.clear();
+            notifyProxy('importSuccess', 'success', profiles.length);
+        }, 'Failed to import proxy configuration');
+    }
 
-    const handleConfirmEncryptedImport = async (skipCredentials = false): Promise<void> => {
-        if (!pendingImportPayload) return;
-        if (!skipCredentials && !importPassword) {
-            setIoNotice({
-                ok: false,
-                text: 'Please enter the password to decrypt imported credentials.'
-            });
-            return;
-        }
-        setIoNotice(null);
-        try {
-            await proxyStore.importConfig(pendingImportPayload, {
-                password: importPassword,
-                skipCredentials
-            });
-            const count = (pendingImportPayload?.profiles || pendingImportPayload?.config?.profiles || []).length;
-            setPendingImportPayload(null);
-            setImportPassword('');
-            options.setEditingDraft(null);
-            setIoNotice({
-                ok: true,
-                text: skipCredentials ? 'importWithoutCredentials' : 'importWithCredentials',
-                params: { count }
-            });
-        } catch (err) {
-            const errorObj = err as { message?: string };
-            setIoNotice({
-                ok: false,
-                text: errorObj?.message || 'Failed to decrypt and import proxy settings'
-            });
-        }
-    };
+    function confirmImport(skipCredentials: boolean) {
+        if (!payload || profileSession.dirty) return;
+        if (!skipCredentials && !password) return setError('Please enter the password to decrypt imported credentials.');
+        void transfer(async current => {
+            await proxyStore.importConfig(payload, { password: skipCredentials ? '' : password, skipCredentials });
+            if (!current()) return;
+            const count = (payload.profiles ?? payload.config?.profiles ?? []).length;
+            reset();
+            profileSession.clear();
+            notifyProxy(skipCredentials ? 'importWithoutCredentials' : 'importWithCredentials', 'success', count);
+        }, 'Failed to decrypt and import proxy settings');
+    }
 
     return {
-        ioNotice,
-        exportWithCreds,
-        setExportWithCreds,
-        exportPasswordPromptOpen,
-        setExportPasswordPromptOpen,
-        exportPassword,
-        setExportPassword,
-        pendingImportPayload,
-        setPendingImportPayload,
-        importPassword,
-        setImportPassword,
         fileInputRef,
-        resetForOpen,
-        handleExportClick,
-        handleConfirmEncryptedExport,
-        handleImportFileChange,
-        handleConfirmEncryptedImport
+        exportOpen,
+        password,
+        error,
+        withCredentials,
+        importing: Boolean(payload),
+        reset,
+        confirmImport,
+        confirmExport,
+        chooseFile,
+        sampleMode: Boolean(files.sample),
+        setPassword: (value: string) => {
+            setPassword(value);
+            setError(null);
+        },
+        setWithCredentials: (checked: boolean) => {
+            setWithCredentials(checked);
+            setPassword('');
+            setError(null);
+        },
+        openExport: () => {
+            reset();
+            setExportOpen(true);
+        },
+        openImport: (afterSave = false) => {
+            if (files.sample) readFile(files.sample);
+            // Диалог выбора файла требует живого пользовательского жеста даже после долгого сохранения.
+            else if (
+                !fileInputRef.current ||
+                (afterSave ? !navigator.userActivation?.isActive : navigator.userActivation?.isActive === false)
+            )
+                setChooseFile(true);
+            else fileInputRef.current.click();
+        },
+        handleFile: (input: HTMLInputElement) => {
+            const file = input.files?.[0];
+            input.value = '';
+            if (file) readFile(() => file.text());
+        }
     };
 }
+
+export type ImportExportHandlersState = ReturnType<typeof useImportExportHandlers>;

@@ -161,6 +161,7 @@ describe('legacy folder ownership', () => {
             .mockResolvedValueOnce(reply({ revision: 'saved', folders: [main, { ...docs, readOnly: false }, src] }));
         open();
         const choice = await screen.findByRole('radio');
+        expect(choice.closest('fieldset')?.dataset.layout).toBeUndefined();
         expect(choice).toHaveProperty('checked', false);
         expect(screen.getByText(saved.workspaceId)).toBeTruthy();
         expect(button(en.permissionsConfirm)).toHaveProperty('disabled', true);
