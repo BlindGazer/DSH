@@ -151,7 +151,7 @@ function model(cwd: string, strategy = 'merge', sourceNumber = '1.1.3') {
     const releases: Release[] = [];
     const bytes = new Map<number, Buffer>();
     const writes: string[] = [];
-    const state = { latest: '1.1.2', tip: second, failure: '', cleanups: 0 };
+    const state = { latest: '1.1.2', tip: second, failure: '', cleanups: 0, links: [] as string[] };
     const api = new GitHub(repository, 'fixture', async (url, init) => {
         const { hostname, pathname, searchParams } = new URL(String(url));
         if (hostname === 'github.com') {
@@ -160,6 +160,8 @@ function model(cwd: string, strategy = 'merge', sourceNumber = '1.1.3') {
                 if (release.draft) continue;
                 for (const asset of release.assets) {
                     if (pathname !== `/${repository}/releases/download/${release.tag_name}/${asset.name}`) continue;
+                    state.links.push(asset.name);
+                    if (state.failure === 'download') return new Response(null, { status: 503 });
                     const data = bytes.get(asset.id);
                     if (data) return new Response(new Uint8Array(data));
                 }
@@ -208,7 +210,6 @@ function model(cwd: string, strategy = 'merge', sourceNumber = '1.1.3') {
             return Response.json(release);
         }
         for (const release of releases) {
-            if (path === `releases/${release.id}` && method === 'GET') return Response.json(release);
             if (path === `releases/${release.id}/assets`) {
                 if (method === 'GET') return Response.json(release.assets);
                 const content = Buffer.from(await new Response(init?.body).arrayBuffer());
@@ -302,7 +303,7 @@ describe('Стабильный выпуск по фактическим данн
         expect(report).toHaveBeenCalledWith(
             expect.stringContaining('При сбое обязательной проверки публикация и очистка этого запроса не запускаются')
         );
-        expect(report).toHaveBeenCalledWith(expect.stringContaining('Архивов по проверенным ссылкам: 2'));
+        expect(state.links).toEqual([]);
         expect(state.cleanups).toBe(0);
         writes.length = 0;
         const [release] = releases;
@@ -310,14 +311,17 @@ describe('Стабильный выпуск по фактическим данн
         release.id = 56;
         await expect(finish(target)).rejects.toThrow(/изменилось/);
         release.id = 55;
+        release.body = 'Описание изменено администратором';
         await expect(finish({ ...target, RELEASE_ID: '' })).rejects.toThrow(/очистки/);
         await expect(finish({ ...target, TOOLS: after })).rejects.toThrow(/изменилось/);
         state.failure = 'download';
         await expect(finish(target)).rejects.toThrow(/503/);
         expect(state.cleanups).toBe(0);
         state.failure = '';
+        state.links.length = 0;
         report.mockClear();
         await run();
+        expect(state.links).toEqual(release.assets.map(asset => asset.name));
         expect(report).toHaveBeenCalledWith(expect.stringContaining('уже опубликована'));
         expect(report).toHaveBeenCalledWith(expect.stringContaining('доступность всех архивов (2)'));
         expect(report).not.toHaveBeenCalledWith(expect.stringContaining('публикуем архивы'));
@@ -340,6 +344,7 @@ describe('Стабильный выпуск по фактическим данн
             await pack(tmp.path, '1.1.3');
             await run();
             expect(state.latest).toBe('1.1.3');
+            expect(state.links).toEqual(releases[0]?.assets.map(asset => asset.name));
             expect(tags.get('1.1.3')).toBe(after);
             expect(releases).toMatchObject([
                 {

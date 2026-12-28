@@ -44,8 +44,7 @@ function fixture() {
             digest: `sha256:${createHash('sha256').update(bytes).digest('hex')}`
         }))
     };
-    const tag = { ref: `refs/tags/${plan.version}`, object: { type: 'commit', sha: plan.after } };
-    const state = { main: plan.tools, fault: '', downloaded: [] as number[], links: [] as string[], tags: [tag] };
+    const state = { main: plan.tools, fault: '', lists: 0, links: [] as string[] };
     const api = new GitHub(plan.repository, 'fixture', async (url, init) => {
         expect(init?.method ?? 'GET').toBe('GET');
         const { hostname, pathname } = new URL(String(url));
@@ -62,22 +61,9 @@ function fixture() {
         }
         const path = pathname.slice(`/repos/${plan.repository}/`.length);
         if (path === 'git/ref/heads/main') return Response.json({ ref: 'refs/heads/main', object: { type: 'commit', sha: state.main } });
-        if (path === `git/matching-refs/tags/${plan.version}`) return Response.json(state.tags);
-        if (path === `git/ref/tags/${plan.version}`) return Response.json(tag);
-        if (path === 'releases/latest') return Response.json(release);
-        if (path === 'releases') return Response.json([release]);
-        if (path === 'releases/31/assets') return Response.json(release.assets);
-        for (const asset of release.assets) {
-            if (path !== `releases/assets/${asset.id}`) continue;
-            state.downloaded.push(asset.id);
-            if (asset.id === 7) {
-                if (state.fault === 'disappear') return new Response(null, { status: 404 });
-                if (state.fault === 'corrupt') return new Response('не тот архив');
-                if (state.fault === 'retag') state.tags = [];
-                if (state.fault === 'replace') release.assets.pop();
-                if (state.fault === 'edit') release.body = '';
-            }
-            return new Response(new Uint8Array(files.get(asset.name) ?? Buffer.alloc(0)));
+        if (path === 'releases/31/assets') {
+            state.lists++;
+            return Response.json(release.assets);
         }
         throw new Error(`Неожиданный запрос: ${path}`);
     });
@@ -86,12 +72,10 @@ function fixture() {
         return files;
     });
     return {
-        tag,
         release,
         state,
         validation,
-        confirm: () => confirmStable(api, plan, 31, files),
-        retry: () => confirmStable(api, { ...plan, published: true, latest: plan.version }, 31)
+        confirm: () => confirmStable(api, plan, release)
     };
 }
 
@@ -101,44 +85,34 @@ describe('Подтверждение выпуска до очистки', () => 
     test('скачивает все семь файлов даже при наличии digest и сверяет с манифестами слияния', async () => {
         const { confirm, state, validation } = fixture();
         await confirm();
-        expect(state.downloaded).toEqual([1, 2, 3, 4, 5, 6, 7]);
+        expect(state.lists).toBe(1);
         expect(state.links).toEqual([...files.keys()]);
         expect(validation).toHaveBeenCalledWith(files, '1.1.3', plan.after, process.cwd());
     });
     test.each(['late', 'missing', 'invalid', 'unpublished'])('при повторе требует загрузку в черновик: %s', async fault => {
-        const { release, retry } = fixture();
+        const { release, confirm } = fixture();
         const [asset] = release.assets;
         if (!asset) throw new Error('Нет архива в примере');
         if (fault === 'missing') delete asset.created_at;
         if (fault === 'late') asset.created_at = '2026-01-01T00:00:02Z';
         if (fault === 'invalid') asset.created_at = 'нет даты';
         if (fault === 'unpublished') release.published_at = null;
-        await expect(retry()).rejects.toThrow(/время загрузки/);
+        await expect(confirm()).rejects.toThrow(/время загрузки/);
     });
-    test.each(['disappear', 'corrupt', 'retag', 'replace', 'edit', 'unavailable', 'stale'])(
-        'ошибка при последней загрузке: %s',
-        async fault => {
-            const { confirm, state } = fixture();
-            state.fault = fault;
-            await expect(confirm()).rejects.toThrow();
-            expect(state.downloaded).toHaveLength(7);
-        }
-    );
-    test.each(['draft', 'tag', 'alias', 'branch', 'body', 'digest', 'id', 'duplicate'])(
-        'отвергает неподтверждённое состояние: %s',
-        async fault => {
-            const { confirm, release, state, tag } = fixture();
-            const [asset] = release.assets;
-            if (!asset) throw new Error('Нет архива в примере');
-            if (fault === 'draft') release.draft = true;
-            if (fault === 'tag') tag.object.sha = plan.tools;
-            if (fault === 'alias') tag.object.type = 'tag';
-            if (fault === 'branch') state.main = plan.after;
-            if (fault === 'body') release.body = 'подмена';
-            if (fault === 'digest') asset.digest = 'sha256:wrong';
-            if (fault === 'id') release.id++;
-            if (fault === 'duplicate') release.assets.push({ ...asset, id: 8 });
-            await expect(confirm()).rejects.toThrow();
-        }
-    );
+    test.each(['unavailable', 'stale'])('ошибка при последней загрузке: %s', async fault => {
+        const { confirm, state } = fixture();
+        state.fault = fault;
+        await expect(confirm()).rejects.toThrow();
+        expect(state.links).toHaveLength(7);
+    });
+    test.each(['branch', 'digest', 'duplicate', 'starter'])('отвергает неподтверждённое состояние: %s', async fault => {
+        const { confirm, release, state } = fixture();
+        const [asset] = release.assets;
+        if (!asset) throw new Error('Нет архива в примере');
+        if (fault === 'starter') asset.state = 'starter';
+        if (fault === 'branch') state.main = plan.after;
+        if (fault === 'digest') asset.digest = 'sha256:wrong';
+        if (fault === 'duplicate') release.assets.push({ ...asset, id: 8 });
+        await expect(confirm()).rejects.toThrow();
+    });
 });
