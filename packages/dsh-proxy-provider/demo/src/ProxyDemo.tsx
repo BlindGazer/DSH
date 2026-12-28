@@ -43,6 +43,7 @@ export function ProxyDemo({ locale, theme, backend }: ProxyDemoProps) {
                 </Button>
                 <details className={styles.controls}>
                     <summary>{labels.state}</summary>
+                    <p>{labels.keyboard}</p>
                     <div className={styles.tools}>
                         <Button size="small" onClick={() => backend.refreshCatalog('empty')}>
                             {labels.none}

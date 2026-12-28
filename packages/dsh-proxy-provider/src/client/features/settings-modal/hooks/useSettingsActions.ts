@@ -129,6 +129,15 @@ export function useSettingsActions(snap: ProxyClientSnapshot, onClose?: () => vo
 
 export type SettingsActions = ReturnType<typeof useSettingsActions>;
 
+// После установки фокуса Modal выбираем безопасное действие только при открытии, не при смене языка.
+export function useConfirmationFocus(open: boolean) {
+    const label = useRef<HTMLSpanElement>(null);
+    useLayoutEffect(() => {
+        if (open) label.current?.closest('button')?.focus();
+    }, [open]);
+    return label;
+}
+
 // После записи Modal может закрыться до разблокировки кнопки, а удалённой строки уже нет.
 export function useActionFocus(blocked: boolean) {
     const opener = useRef<HTMLButtonElement | null>(null);

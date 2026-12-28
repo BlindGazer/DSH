@@ -130,6 +130,11 @@ it('runs the real demo with synthetic state, one localized notification, width, 
     report.mockClear();
     await click('Models');
     expect(get('h2', prompt()).textContent).toBe('Unsaved changes');
+    expect(document.activeElement === button('Stay', prompt())).toBe(true);
+    await act(() => button('Discard', prompt()).focus());
+    await click('RU');
+    expect(document.activeElement === button('Отбросить', prompt())).toBe(true);
+    await click('EN');
     await click('Stay', prompt());
     expect(input().value).toBe('Example edit');
     backend.failNextSave();
@@ -714,6 +719,7 @@ describe('Proxy settings (operations shared with the window)', () => {
         const target = id === 'studio' ? get(byId(TestId.Common.ModalCard)) : row;
         if (target !== row) {
             expect(get('h2', target).textContent).toBe('Delete profile');
+            expect(document.activeElement === button('Cancel', target)).toBe(true);
             await click('Delete', target);
         }
         expectProgress(button('Delete', target));
@@ -860,6 +866,7 @@ describe.each(['switch', 'import'])('draft guard before %s', destination => {
         await click(destination === 'switch' ? 'Edit' : 'Import');
         expect(sample).not.toHaveBeenCalled();
         expect(prompt().textContent).toContain('Changed');
+        expect(document.activeElement === button('Stay', prompt())).toBe(true);
         if (choice === 'failed save') backend.failNextSave();
         await click(choice === 'failed save' ? 'Save' : choice, prompt());
         expect(calls('config')).toHaveLength(choice === 'Save' || choice === 'failed save' ? 1 : 0);
@@ -888,7 +895,7 @@ it('protects one draft across page unmount and entry through the models gear, in
     await act(() => gear.focus());
     await act(async () => gear.click());
     expect(prompt().textContent).toContain('Draft');
-    expect(prompt().contains(document.activeElement)).toBe(true);
+    expect(document.activeElement === button('Stay', prompt())).toBe(true);
     await click('Stay', prompt());
     expect(input().value).toBe('Draft');
     expect(document.activeElement).toBe(input());
@@ -896,6 +903,7 @@ it('protects one draft across page unmount and entry through the models gear, in
         document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
     });
     expect(prompt().textContent).toContain('Before closing settings');
+    expect(document.activeElement === button('Stay', prompt())).toBe(true);
     await click('Save', prompt());
     expect(proxyStore.snapshot.modalOpen).toBe(false);
     expect(document.activeElement).toBe(gear);

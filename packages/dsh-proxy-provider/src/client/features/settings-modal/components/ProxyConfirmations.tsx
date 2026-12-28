@@ -1,7 +1,7 @@
 import { Button, type DshLocalizedSlotProps, Modal, Spinner } from '@kalex/dsh-core';
 import { ProxyTestId } from '../../../../shared/constants/testId.ts';
 import { proxyClasses } from '../../../app/proxyStyles.ts';
-import type { SettingsActions } from '../hooks/useSettingsActions.ts';
+import { type SettingsActions, useConfirmationFocus } from '../hooks/useSettingsActions.ts';
 
 const destinations = {
     import: 'Before importing settings',
@@ -18,12 +18,14 @@ interface ProxyConfirmationsProps extends DshLocalizedSlotProps {
 export function ProxyConfirmations({ t, settings, unavailable }: ProxyConfirmationsProps) {
     const { actions, pending, decide } = settings;
     const { busy, deleteConfirmProfile: deletion } = actions;
+    const stayLabel = useConfirmationFocus(Boolean(pending || deletion));
     if (!pending && !deletion) return null;
     const title = t(deletion ? 'Delete profile' : 'Unsaved changes');
     const stay = () => (deletion ? actions.setDeleteConfirmProfile(null) : void decide('stay'));
     return (
         <Modal
             open
+            initialFocus="dialog"
             onClose={stay}
             closeDisabled={busy}
             closeLabel={t('Close')}
@@ -34,7 +36,7 @@ export function ProxyConfirmations({ t, settings, unavailable }: ProxyConfirmati
             footer={
                 <>
                     <Button disabled={busy} onClick={stay}>
-                        {t(deletion ? 'Cancel' : 'Stay')}
+                        <span ref={stayLabel}>{t(deletion ? 'Cancel' : 'Stay')}</span>
                     </Button>
                     <Button
                         disabled={busy || (unavailable && (Boolean(deletion) || pending === 'import' || typeof pending === 'object'))}
