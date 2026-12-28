@@ -2,8 +2,6 @@
 
 [Русский](Versioning.md) | [Project lifecycle and GitHub Actions mockups](Lifecycle_EN.md)
 
-> Both workflows are implemented on this branch. GitHub Actions validation after deployment to `main` is still pending.
-
 ## Prepare packages
 
 All packages share the version from the [root manifest](../package.json). Before releasing, compare it with current `origin/main` and the [latest stable release](https://github.com/BlindGazer/DSH/releases/latest). Do not bump an already correct version. To select a new number, edit the root `version` field manually and run `pnpm version:sync --sync-only`. This copies the selected version into the package manifests without another bump.
@@ -32,7 +30,7 @@ If an unchanged version prevented publication, rerunning the same commit cannot 
 
 ## Changelog
 
-For each independent OpenSpec change with release notes, add one regular UTF-8 file named `docs/changes/<change-id>.md` using the example below. Use lowercase ASCII letters, digits and hyphens before the extension. Edit that file until merge. After merge, keep it unchanged and use a unique suffix on a new file for follow-up work. The shared changelog is no longer used. Do not reset it.
+For each independent OpenSpec change with release notes, add one regular UTF-8 file named `docs/changes/<change-id>.md` using the example below. Use lowercase ASCII letters, digits and hyphens before the extension. Edit that file until merge. After merge, keep it unchanged and use a unique suffix on a new file for follow-up work.
 
 Each file needs both sections in the order shown below, at least one `### ` heading per section and at least one non-empty single-line `- ` bullet per heading. Blank lines are allowed. Do not include other lines or reserved markers. With `release:skip`, the file is optional but any supplied notes still undergo validation. A version-only change that releases accumulated notes needs no new note.
 

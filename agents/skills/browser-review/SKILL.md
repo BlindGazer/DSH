@@ -5,7 +5,7 @@ description: Verify real rendered DSH UI, an existing project demo, or a standal
 
 # Browser review
 
-Record the exact target, UI state, expected outcome and build or artifact revision. Use the [runbook](references/run.md) to select the target and tools. Browser review does not authorize a new server, installation, access to credentials, changes to a live profile, or edits to the implementation.
+Record the exact target, UI state, expected outcome and build or artifact revision. Follow the [runbook](references/run.md): if the agent environment supports MCP, check for Playwright MCP first. If missing, explain how to connect it in that environment. Without MCP support, use the existing non-MCP routes. Browser review does not authorize a new server, installation, access to credentials, changes to a live profile, or edits to the implementation.
 
 1. Navigate to the requested screen and wait for its visible ready state, relevant images and fonts. Check whether the loaded assets match the requested revision; if unverified, label coverage accordingly. A demo cannot verify host slots, overlays between plugins, or DSH client module loading.
 2. Compare like with like: same locale, theme, data, panel width and scale. Measure the actual panel and control bounds and computed styles where available; check clipping, overflow and wrapping at narrow and typical widths. Review the captured images before describing visual results. For loading or transitions, observe the state or coordinate change; two still images alone do not prove there was no flicker.

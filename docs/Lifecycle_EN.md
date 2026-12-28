@@ -2,7 +2,7 @@
 
 [Русский](Lifecycle.md) | [Development](README_EN.md#development) | [Versions and notes](Versioning_EN.md)
 
-> **Status: implemented on this branch.** Validation is local until the workflows reach `main` and are tested in GitHub Actions. The images are mockups, not run reports. Run numbers, timings and statuses are illustrative.
+> The images are mockups, not run reports. Run numbers, timings and statuses are illustrative.
 
 ## Choose a branch
 
@@ -14,7 +14,7 @@ The files changed determine the checks. Publication also depends on the **source
 | --- | --- | --- |
 | `feature/*` or `bugfix/*` | Checks and a preview update | Stable release for a new version |
 | `feature/*` or `bugfix/*` with `release:skip` | Checks without packaging or publication | No release or version warning |
-| Any other branch, such as `pipeline/dsh-11` | Checks without packaging or publication | `Skipped`; no version bump needed |
+| Any other branch, such as `pipeline/checks` | Checks without packaging or publication | `Skipped`; no version bump needed |
 
 `release:skip` is the only release control label. Other branches do not need it. Labels do not select a version. Changes limited to documentation, scripts or both produce no packages regardless of branch.
 

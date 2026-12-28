@@ -9,7 +9,7 @@ Work on the named screen, slot, flow or mockup. In review mode, do not edit impl
 
 ## Establish the reference
 
-Read [design principles](../../front/skills/design-principles/SKILL.md), [design-system rules](../../front/rules/design-system.md) and the [theme consistency spec](../../../openspec/specs/theme-consistency/spec.md). Start with existing [Core primitives](../../../packages/dsh-core/src/) and a comparable DSH surface. Use DSH plus Material 3 as implemented by Core, not a separate Material UI theme. Identify the slot or container and its neighbors, the relevant Core component and its variants, and the approved mockup revision, if any.
+Read [design principles](../../front/skills/design-principles/skill.md), [design-system rules](../../front/rules/design-system.md) and the [theme consistency spec](../../../openspec/specs/theme-consistency/spec.md). Start with existing [Core primitives](../../../packages/dsh-core/src/) and a comparable DSH surface. Use DSH plus Material 3 as implemented by Core, not a separate Material UI theme. Identify the slot or container and its neighbors, the relevant Core component and its variants, and the approved mockup revision, if any.
 
 ## Review a design or implementation
 
@@ -21,5 +21,6 @@ Read [design principles](../../front/skills/design-principles/SKILL.md), [design
 ## Create or revise a mockup
 
 - Show the change in the actual DSH surface context and reuse the existing Core component vocabulary and theme tokens. Do not redesign unaffected areas. Use synthetic data and real-length labels, paths and identifiers. Include the interaction states and narrow layout needed to communicate the decision.
-- Revise the requested artifact in place; for a new mockup without a specified path, deliver a standalone preview under `docs/`. Treat it as a design artifact, not plugin or demo implementation. Show deliberate deviations and state how affected actions and states should behave.
+- Keep change-specific design artifacts in `openspec/changes/<change-id>/`, not `docs/`. Put the standalone preview and reference images in `mockups/` and designer notes next to `design.md`. Link them with relative paths. Revise existing artifacts in place unless asked to move them.
+- A mockup is not plugin or demo implementation. Show deliberate deviations and state how affected actions and states should behave.
 - Open the mockup in a browser when available and verify the intended states. Report what was checked, the references used and any constraints that the prototype does not validate in the real DSH host.

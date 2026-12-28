@@ -65,7 +65,7 @@ describe('Примеры в инструкциях по выпуску', () => {
         }
         expect(guide).toContain('20%');
         expect(guide).toContain('`release:skip`');
-        expect(guide).toContain('`pipeline/dsh-11`');
+        expect(guide).toContain('`pipeline/checks`');
         expect(guide).toContain('| `feature/DSH-0.4.0` | `1.1.3` | `1.1.3-dsh-0.4.0` | `dsh-0.4.0` |');
         expect(guide).toContain('| `bugfix/Router` | `1.1.3` | `1.1.3-router` | `router` |');
     });

@@ -86,6 +86,8 @@ Libraries are available under **Assets** in the stable release. Add them to a pr
 
 [Project lifecycle](Lifecycle_EN.md) covers branch selection, checks, GitHub Actions mockups, publication and cleanup. See the [versioning guide](Versioning_EN.md) for package preparation, release notes and recovery.
 
+Record bugs and ideas for future changes in the [project backlog](../openspec/backlog/README.md) (in Russian).
+
 Use Node.js `26.x` and pnpm `12.x` to match CI builds. Running DSH from the CLI requires Node.js `^24.22.3 || >=26.13.1`. Desktop includes its own runtime.
 
 Run these commands from the repository root:

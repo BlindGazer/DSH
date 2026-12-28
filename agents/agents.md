@@ -38,9 +38,14 @@ The agent's base role is defined by the active profile and system instructions; 
 - The owner selects the root version manually. Never infer a bump from labels, a merge or task completion. Use `pnpm version:sync --sync-only` to propagate the selected version and `pnpm version:sync --check` to verify it. An unchanged stable number warns but allows preview updates. Use a version-only change to release accumulated notes.
 - In GitHub Actions, skip tests and builds only when the entire PR changes scripts or documentation alone or together. Keep full checks for project changes even with `release:skip`. This does not waive local verification of changed automation.
 
+## Documentation and backlog
+
+- Follow the [documentation standard](/docs/DOCUMENTATION_SPEC.md). Keep `docs/` and READMEs independent of individual changes. Only `docs/changes/` holds release notes. Keep change-specific plans, mockups and reviews in `openspec/changes/<change-id>/`.
+- Use the [project backlog](/openspec/backlog/BACKLOG.md) for unplanned work and `openspec/backlog/files/` for its attachments. Follow [backlog-add](/agents/skills/backlog-add/SKILL.md) to record items and [backlog-plan](/agents/skills/backlog-plan/SKILL.md) to plan them.
+
 ## Changelog
 
-- After verification, use [changelog-update](/agents/skills/changelog-update/SKILL.md) for one bilingual `docs/changes/<change-id>.md` per independent OpenSpec change. Never reset a shared changelog or edit, rename or delete notes already in `main`.
+- After verification, use [changelog-update](/agents/skills/changelog-update/SKILL.md) for one bilingual `docs/changes/<change-id>.md` per independent OpenSpec change. Never edit, rename or delete notes already in `main`.
 - Combine PRs only at the owner's explicit request. Keep their files separate. Review the [combined notes](/docs/Versioning_EN.md#changelog) from the previous confirmed stable tag through the exact releasing merge. The preview and request description use only current notes. `release:skip` suppresses both publications, not the applicable checks.
 
 ## Language and reports
