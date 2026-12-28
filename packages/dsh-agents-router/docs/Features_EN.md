@@ -101,7 +101,7 @@ If you add or remove a skill file without changing isolation settings, refresh t
 
 ## Audit log
 
-The routing event log is available on the **Log and Project** tab. Logging requires both switches: `globalLogging` (**Global logging (master switch)**) and `projectLogging` (**Logging for this project**).
+The routing event log is available on the **Log and Project** tab. Logging requires both switches: `globalLogging` (**Global logging**) and `projectLogging` (**Logging for this project**).
 
 On the **Log and Project** tab, click **Delete session logs**. This clears only the current session's log. Other sessions' logs and your logging settings stay unchanged.
 

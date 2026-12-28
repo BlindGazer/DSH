@@ -77,6 +77,27 @@ test('passes cancellation through to the state request', async () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
 });
 
+test.each([
+    {},
+    { ok: true },
+    { settings: null },
+    { ok: false, settings: globalSettings },
+    { settings: { theme: 'auto', pollingIntervalMs: 5000 } },
+    { settings: { theme: 'dark', globalLogging: true } },
+    { settings: { pollingIntervalMs: 3000, globalLogging: false } },
+    { settings: { ...globalSettings, pollingIntervalMs: 4000 } },
+    { settings: { ...globalSettings, theme: 'invalid' } },
+    { settings: { ...globalSettings, globalLogging: 'true' } }
+])('rejects malformed global settings on both load and save: %j', async reply => {
+    vi.stubGlobal(
+        'fetch',
+        vi.fn<typeof fetch>(async () => jsonResponse(reply))
+    );
+    const signal = new AbortController().signal;
+    await expect(globalSettingsApi.load(signal)).rejects.toThrow('Invalid global settings response');
+    await expect(globalSettingsApi.save(globalSettings, signal)).rejects.toThrow('Invalid global settings response');
+});
+
 test('saves and returns the global settings response', async () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(jsonResponse({ settings: globalSettings }));
     vi.stubGlobal('fetch', fetchMock);

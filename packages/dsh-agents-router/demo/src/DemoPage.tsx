@@ -11,7 +11,7 @@ const Settings = lazy(async () => ({ default: (await import('./SettingsDemo.tsx'
 
 export function DemoPage() {
     const theme = useEffectiveTheme();
-    const withRouter = mode === 'router' || mode === 'combined';
+    const withRouter = mode === 'router' || mode === 'combined' || mode === 'entries';
     const { locale, narrow, toggleLocale, toggleWidth } = useDemoOptions();
     const labels = demoLabels[locale];
     const scenes = withRouter ? examples : examples.filter(item => item.value !== 'long' && item.value !== 'empty');
@@ -50,12 +50,12 @@ export function DemoPage() {
             <div className={styles.workspace}>
                 {mode === 'core' || mode === 'combined' ? <CoreControl locale={locale} /> : null}
                 <Suspense fallback={<Spinner />}>
+                    {mode === 'config' || mode === 'action' || mode === 'entries' ? <Settings locale={locale} /> : null}
                     {withRouter ? (
                         <div className={styles.slot} data-slot="conversation.view">
                             <Router locale={locale} />
                         </div>
                     ) : null}
-                    {mode === 'config' || mode === 'action' ? <Settings locale={locale} /> : null}
                 </Suspense>
                 {mode === 'config' || mode === 'action' ? <CoreControl locale={locale} /> : null}
             </div>

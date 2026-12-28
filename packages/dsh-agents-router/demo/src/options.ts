@@ -3,7 +3,8 @@ export const modes = [
     { value: 'core', ru: 'Эталон Core', en: 'Core reference' },
     { value: 'combined', ru: 'Core + Router', en: 'Core + Router' },
     { value: 'config', ru: 'Настройки плагина', en: 'Configuration' },
-    { value: 'action', ru: 'Действия плагина', en: 'Plugin actions' }
+    { value: 'action', ru: 'Действия плагина', en: 'Plugin actions' },
+    { value: 'entries', ru: 'Три входа', en: 'Three entries' }
 ] as const;
 export const examples = [
     { value: 'filled', ru: 'Заполнено', en: 'Sample data' },
@@ -14,6 +15,7 @@ export const examples = [
     { value: 'logging', ru: 'Логи включены', en: 'Logging enabled' },
     { value: 'load-error', ru: 'Ошибка загрузки настроек', en: 'Settings load error' },
     { value: 'save-error', ru: 'Ошибка сохранения', en: 'Save failure' },
+    { value: 'incomplete', ru: 'Неполный ответ', en: 'Incomplete response' },
     { value: 'saving', ru: 'Медленная запись', en: 'Slow save' }
 ] as const;
 

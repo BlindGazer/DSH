@@ -169,6 +169,7 @@ test.each(['router', 'action'])('%s: close settings during loading and after a f
     await openDemo(`mode=${mode}`);
     const { globalSettingsApi } = await import('../src/client/features/global-settings/globalSettingsApi.ts');
     const load = vi.spyOn(globalSettingsApi, 'load');
+    const diagnostic = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
         load.mockImplementationOnce(
             signal =>
@@ -181,13 +182,18 @@ test.each(['router', 'action'])('%s: close settings during loading and after a f
         await act(async () => closeControl().click());
         expect(container.querySelector(settingsAnchor)).toBeNull();
         expect(load.mock.calls[0]?.[0]?.aborted).toBe(true);
+        expect(diagnostic).not.toHaveBeenCalled();
 
         load.mockRejectedValueOnce(new Error('Settings unavailable'));
         await openSettings(mode);
-        expect(container.querySelector(settingsAnchor)?.textContent).toContain('Settings unavailable');
+        expect(diagnostic).toHaveBeenCalledTimes(1);
+        expect(JSON.stringify(diagnostic.mock.calls)).not.toContain('Settings unavailable');
+        expect(container.querySelector(settingsAnchor)?.textContent).toContain(labels.retry);
+        expect(container.textContent).not.toContain('Settings unavailable');
         await act(async () => closeControl().click());
         expect(container.querySelector(settingsAnchor)).toBeNull();
     } finally {
+        diagnostic.mockRestore();
         load.mockRestore();
     }
 });
@@ -322,6 +328,36 @@ async function renderEntries(locale: 'en' | 'ru', page: boolean, router = true) 
         );
     });
 }
+
+test('the combined entries demo hands the same draft to either gear and back without a reload', async () => {
+    await openDemo('mode=entries');
+    const { globalSettingsApi } = await import('../src/client/features/global-settings/globalSettingsApi.ts');
+    const load = vi.spyOn(globalSettingsApi, 'load');
+    try {
+        await selectByKeyboard(settingsControls().polling, 'ArrowDown');
+        for (const mode of ['config', 'router']) {
+            const title = container.querySelector('#agents-router-settings-title');
+            if (!title) throw new Error('Missing page heading');
+            const scroll = vi.fn();
+            Object.assign(title, { scrollIntoView: scroll, getBoundingClientRect: () => new DOMRect(20, -640, 300, 24) });
+            await openSettings(mode);
+            expect(scroll).toHaveBeenCalledExactlyOnceWith({ block: 'center' });
+            expect(document.activeElement?.textContent).toBe(labels.globalSettings);
+            await click('Скрыть форму');
+            const gear = await openSettings(mode);
+            expect(container.querySelectorAll(settingsAnchor)).toHaveLength(1);
+            expect(settingsControls().polling.textContent).toBe(`5 ${labels.seconds}`);
+            expect(closeControl().disabled).toBe(false);
+            await pressEscape();
+            expect(document.activeElement).toBe(gear);
+            await click('Показать форму');
+            expect(settingsControls().polling.textContent).toBe(`5 ${labels.seconds}`);
+        }
+        expect(load).not.toHaveBeenCalled();
+    } finally {
+        load.mockRestore();
+    }
+});
 
 test('three simultaneous entries reuse the page draft and the original Router poller across locale changes', async () => {
     history.replaceState(null, '', '/?mode=config');
@@ -491,7 +527,7 @@ test.each(['success', 'failure'])('an in-flight page save survives a handoff to 
         expect(container.querySelectorAll(settingsAnchor)).toHaveLength(1);
         await act(async () => {
             if (result === 'success') pending.resolve({ settings: { ...DEFAULT_GLOBAL_SETTINGS, pollingIntervalMs: 5000 } });
-            else pending.reject(new Error('HTTP 503'));
+            else pending.reject(new Error('synthetic-private-fragment'));
         });
         expect(closeControl().disabled).toBe(false);
         await pressEscape();
@@ -499,7 +535,8 @@ test.each(['success', 'failure'])('an in-flight page save survives a handoff to 
         expect(settingsControls().polling.textContent).toBe(`5 ${labels.seconds}`);
         expect(settingsControls().polling.disabled).toBe(false);
         expect(container.querySelector(queued)?.textContent).toContain(result === 'success' ? labels.saved : labels.settingsSaveFailed);
-        expect(settingsControls().card.textContent?.includes('HTTP 503')).toBe(result === 'failure');
+        expect(container.textContent).not.toContain('synthetic-private-fragment');
+        expect(settingsControls().card.textContent).not.toContain(labels.settingsSaveFailed);
         expect(signal?.aborted).toBe(false);
         expect(load).toHaveBeenCalledTimes(1);
         expect(save).toHaveBeenCalledTimes(1);
@@ -621,15 +658,99 @@ test.each(['config', 'action', 'router'])(
         await openDemo(`mode=${mode}&example=load-error`);
         if (mode !== 'config') await openSettings(mode);
         const card = container.querySelector(settingsAnchor);
-        expect(card?.textContent).toContain('HTTP 503');
+        expect(card?.textContent).toContain(labels.retry);
+        expect(card?.textContent).not.toContain('HTTP 503');
         expect(container.querySelector(queued)?.textContent).toContain(labels.settingsLoadFailed);
         expect(container.querySelector(queued)?.textContent).not.toContain('HTTP 503');
+        await act(async () => card?.querySelector('button')?.focus());
         await click(labels.retry);
+        expect(document.activeElement).toBe(settingsControls().theme);
         expect(settingsControls().card).toBe(card);
         expect(card?.textContent).not.toContain('HTTP 503');
         expect(container.querySelectorAll(queued)).toHaveLength(1);
     }
 );
+
+test('the page scrolls only fields covered by the notification into view, without dismissing it', async () => {
+    await openDemo('mode=config&example=incomplete&width=360');
+    await click(labels.retry);
+    const { theme, polling, logging } = settingsControls();
+    const notice = container.querySelector(queued);
+    expect(notice?.textContent).toContain(labels.settingsLoadFailed);
+    expect(document.activeElement).toBe(theme);
+    expect(logging.dataset.checked).toBe('true');
+    const scroll = vi.fn();
+    const original = Object.getOwnPropertyDescriptor(document, 'elementFromPoint');
+    Object.assign(polling, { scrollIntoView: scroll });
+    Object.assign(logging, { scrollIntoView: scroll });
+    Object.defineProperty(document, 'elementFromPoint', {
+        configurable: true,
+        value: () => (document.activeElement === polling ? notice : logging)
+    });
+    try {
+        polling.focus();
+        expect(scroll).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ block: 'center' }));
+        logging.focus();
+        expect(scroll).toHaveBeenCalledTimes(1);
+        expect(container.querySelector(queued)).toBe(notice);
+    } finally {
+        if (original) Object.defineProperty(document, 'elementFromPoint', original);
+        else Reflect.deleteProperty(document, 'elementFromPoint');
+    }
+});
+
+test('incomplete HTTP 200 replies allow retry without losing edits or notifying open panels of a save', async () => {
+    vi.doUnmock(transport);
+    history.replaceState(null, '', '/?mode=config');
+    const settings = { ...DEFAULT_GLOBAL_SETTINGS, globalLogging: true };
+    const draft = { ...settings, pollingIntervalMs: 5000 };
+    const send = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(Response.json({ settings: { theme: 'auto', pollingIntervalMs: 3000 }, error: 'private-fragment' }))
+        .mockResolvedValueOnce(Response.json({ settings }))
+        .mockResolvedValueOnce(Response.json({ ok: true, error: 'private-fragment' }))
+        .mockResolvedValueOnce(Response.json({ ok: true, settings: draft }));
+    vi.stubGlobal('fetch', send);
+    const { onGlobalSettingsSaved } = await import('../src/client/features/global-settings/globalSettingsApi.ts');
+    const saved = vi.fn();
+    const unsubscribe = onGlobalSettingsSaved(saved);
+    const diagnostic = vi.spyOn(console, 'error').mockImplementation(() => {});
+    async function checkError(message: string, operation: 'load' | 'save') {
+        expect(diagnostic).toHaveBeenCalledExactlyOnceWith('Agents Router global settings request failed', {
+            event: 'global_settings',
+            operation,
+            errorCode: 'request_failed'
+        });
+        diagnostic.mockClear();
+        expect(container.querySelector(queued)?.textContent).toContain(message);
+        expect(container.textContent).not.toContain('private-fragment');
+        expect(container.textContent).not.toContain(labels.saved);
+        expect(saved).not.toHaveBeenCalled();
+        await act(async () => container.querySelector<HTMLButtonElement>(`${queued} button`)?.click());
+        expect(container.querySelector(queued)).toBeNull();
+    }
+    try {
+        await renderEntries('ru', true, false);
+        await checkError(labels.settingsLoadFailed, 'load');
+        await click(labels.retry);
+        expect(diagnostic).not.toHaveBeenCalled();
+        expect(settingsControls().logging.dataset.checked).toBe('true');
+        await selectByKeyboard(settingsControls().polling, 'ArrowDown');
+        await click(labels.save);
+        await checkError(labels.settingsSaveFailed, 'save');
+        expect(settingsControls().polling.textContent).toBe(`5 ${labels.seconds}`);
+        expect(settingsControls().logging.dataset.checked).toBe('true');
+        await click(labels.save);
+        expect(saved).toHaveBeenCalledExactlyOnceWith(draft);
+        expect(diagnostic).not.toHaveBeenCalled();
+        expect(container.querySelector(queued)?.textContent).toContain(labels.saved);
+        expect(send).toHaveBeenCalledTimes(4);
+        expect(send.mock.calls[3]?.[1]?.body).toBe(JSON.stringify({ settings: draft }));
+    } finally {
+        diagnostic.mockRestore();
+        unsubscribe();
+    }
+});
 
 test('save error, language, theme and width changes preserve edits and translate the active notification', async () => {
     await openDemo('mode=config&example=save-error&lang=en');
@@ -638,7 +759,8 @@ test('save error, language, theme and width changes preserve edits and translate
     await selectByKeyboard(polling, 'ArrowUp');
     await act(async () => logging.click());
     await click(locales.en.save);
-    expect(card.textContent).toContain(locales.en.settingsSaveFailed);
+    expect(card.textContent).not.toContain(locales.en.settingsSaveFailed);
+    expect(container.querySelector(queued)?.textContent).toContain(locales.en.settingsSaveFailed);
     expect(container.querySelector(queued)?.textContent).toContain(locales.en.retrySave);
     await click('RU');
     await click('360 px');
@@ -646,7 +768,8 @@ test('save error, language, theme and width changes preserve edits and translate
     expect(settingsControls().card).toBe(card);
     expect(card.closest('[data-theme]')?.getAttribute('data-theme')).toBe('dark');
     expect(card.closest('[data-narrow="true"]')).toBeTruthy();
-    expect(card.textContent).toContain(labels.settingsSaveFailed);
+    expect(card.textContent).not.toContain(labels.settingsSaveFailed);
+    expect(container.querySelector(queued)?.textContent).toContain(labels.settingsSaveFailed);
     expect(logging.dataset.checked).toBe('true');
     expect(polling.textContent).toBe(`2 ${labels.seconds}`);
     expect(container.querySelector(queued)?.textContent).toContain(labels.retrySave);
@@ -666,7 +789,10 @@ test('saving blocks another submit, edits, reset, Escape and closing until the s
         const gear = await openSettings('action');
         const { card, logging } = settingsControls();
         await act(async () => logging.click());
+        const submit = card.querySelector<HTMLButtonElement>('button[type=submit]');
+        await act(async () => submit?.focus());
         await click(labels.save);
+        await act(async () => submit?.blur());
         expect(card.querySelectorAll('form button:disabled')).toHaveLength(5);
         expect(closeControl().disabled).toBe(true);
         await act(async () => {
@@ -677,6 +803,7 @@ test('saving blocks another submit, edits, reset, Escape and closing until the s
         expect(save).toHaveBeenCalledTimes(1);
         expect(settingsControls().card).toBe(card);
         await act(async () => pending.resolve({ settings: { ...DEFAULT_GLOBAL_SETTINGS, globalLogging: true } }));
+        expect(document.activeElement).toBe(submit);
         expect(closeControl().disabled).toBe(false);
         expect(logging.disabled).toBe(false);
         expect(container.querySelector(queued)?.textContent).toContain(labels.saved);

@@ -7,9 +7,10 @@ import { demoState, initialAudit, initialPath, rulesFor } from './fixtures.ts';
 // Один экземпляр демо живет до перезагрузки страницы, без хранилища и доступа к DSH.
 const paths = new Set(example === 'empty' ? [] : [initialPath]);
 let settings: ProjectSettings = { ...DEFAULT_PROJECT_SETTINGS, projectLogging: true };
-let globalSettings: GlobalSettings = { ...DEFAULT_GLOBAL_SETTINGS, globalLogging: example === 'logging' };
-let failLoad = example === 'load-error' || example === 'error';
-let failSave = example === 'save-error';
+const incomplete = example === 'incomplete';
+let globalSettings: GlobalSettings = { ...DEFAULT_GLOBAL_SETTINGS, globalLogging: example === 'logging' || incomplete };
+let failLoad = example === 'load-error' || example === 'error' || incomplete;
+let failSave = example === 'save-error' || incomplete;
 let audit = globalSettings.globalLogging ? initialAudit : '';
 
 function respond(route: string, options: RequestInit): object {
@@ -25,6 +26,7 @@ function respond(route: string, options: RequestInit): object {
         if (method === 'POST') {
             if (failSave) {
                 failSave = false;
+                if (incomplete) return { ok: true };
                 throw new Error('HTTP 503');
             }
             const result = validateGlobalSettings(input);
@@ -34,6 +36,7 @@ function respond(route: string, options: RequestInit): object {
         } else if (method !== 'GET') throw new Error('Unsupported demo method');
         else if (failLoad) {
             failLoad = false;
+            if (incomplete) return { settings: { theme: globalSettings.theme, pollingIntervalMs: globalSettings.pollingIntervalMs } };
             throw new Error('HTTP 503');
         }
         return { settings: globalSettings };

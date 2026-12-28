@@ -16,7 +16,9 @@ pnpm demo-agents-router
 - `core` - независимые вкладки и диалог Core без кода и стилей плагина.
 - `combined` - те же вкладки и диалог. Прокрутите вниз до Router: он уже смонтирован в том же документе. Для сравнения вернитесь наверх и нажмите "Диалог Core". Сравнивайте область под панелью демо при одинаковом размере окна.
 - `config` - форма на странице плагина. Измените интервал и нажмите шестерёнку: фокус вернётся к заголовку, ввод сохранится. `action` - действие отдельного компонента, открывающее окно. Для проверки влияния стилей прокрутите вниз до контрольного блока Core.
+- `entries` - три входа в одном документе. Измените интервал на странице и нажмите шестерёнку Router ниже. Затем нажмите "Скрыть форму" и откройте настройки любой шестерёнкой. После Escape нажмите "Показать форму": на странице останутся правки из окна.
 - Для всех трёх входов доступны `logging` (логирование включено), `load-error` (ошибка первой загрузки настроек), `save-error` (ошибка первой записи) и `saving` (запись длится две секунды). После ошибки загрузки нажмите "Повторить", после отказа записи сохраните ещё раз.
+- В примере `incomplete` в первом ответе нет признака логирования. Нажмите "Повторить": логирование включено. Измените интервал и сохраните. В первом ответе на запись нет настроек, поэтому правки остаются в форме до повторного сохранения.
 
 Смена режима или примера заново открывает страницу, чтобы стили и данные не остались от прошлого примера. "Сбросить пример" возвращает начальные данные. Тема (`light`, `dark`), язык (`lang=ru`, `lang=en`) и ширина панели (`width=360` или `width=770`) меняются без перезагрузки. Для наследования темы страницы оставьте "Авто". Пример: `/?mode=config&example=save-error&lang=en&theme=dark&width=360`.
 
@@ -32,4 +34,6 @@ Run `pnpm demo-agents-router` from the repository root and open the URL printed 
 
 - `/?mode=config&lang=en&theme=dark&width=360` opens the narrow plugin page. Edit a value and use the gear to focus the same form. Reset defaults changes the draft only. Save, then change language to check the shared notification.
 - `/?mode=action&lang=en` and `/?mode=router&lang=en` open the component actions and Router view. Use the gear and press Escape twice with a list open to return to the gear.
+- `/?mode=entries&lang=en` shows all three entries together. Edit the interval, then use the Router gear below the page to focus the form. Choose "Hide form" and open either gear to continue editing in a dialog. Press Escape and choose "Show form" to see the same draft.
 - Append `&example=logging`, `&example=load-error`, `&example=save-error` or `&example=saving` for enabled logging, a one-off load or save failure, or a two-second write lock. Retry without reloading the page.
+- With `&example=incomplete`, the first response omits the logging flag. Choose Retry to see logging enabled. Change the interval and save. The first save response omits the settings, so your edits stay in the form. Save again to confirm them.

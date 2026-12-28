@@ -1,31 +1,28 @@
 import { Button, type DshLocalizedSlotProps, Spinner, SwitchControl, ThemedSelect } from '@kalex/dsh-core';
 import { useId } from 'react';
 import type { useGlobalSettings } from './hooks/useGlobalSettings.ts';
+import { useSettingsFocus } from './hooks/useSettingsFocus.ts';
 import styles from './settingsStyles.module.scss';
 
 const intervals = [2000, 3000, 5000, 10000] as const;
 
 interface GlobalSettingsFormProps extends DshLocalizedSlotProps {
     editor: NonNullable<ReturnType<typeof useGlobalSettings>>;
+    readonly onPage?: boolean;
 }
 
-export function GlobalSettingsForm({ editor, t }: GlobalSettingsFormProps) {
+export function GlobalSettingsForm({ editor, t, onPage = false }: GlobalSettingsFormProps) {
     const loggingId = useId();
-    const { settings, error, busy, reload, update, resetDefaults, save } = editor;
-    const failure =
-        error !== null ? (
-            <span className={styles.error}>
-                {t(settings ? 'settingsSaveFailed' : 'settingsLoadFailed')}
-                {error ? `: ${error}` : null}
-            </span>
-        ) : null;
+    const { settings, loadFailed, busy, reload, update, resetDefaults, save } = editor;
+    const focus = useSettingsFocus(busy || (!settings && !loadFailed), onPage);
     return (
-        <section id="agents-router-global-settings" className={styles.card}>
+        <section ref={focus.section} id="agents-router-global-settings" className={styles.card} onFocusCapture={focus.onFocusCapture}>
             {settings ? (
                 <form
                     className={styles.form}
                     onSubmit={event => {
                         event.preventDefault();
+                        focus.remember('save');
                         void save();
                     }}>
                     <code className={styles.storage}>~/.dsh/agents-router/global-settings.json</code>
@@ -79,7 +76,6 @@ export function GlobalSettingsForm({ editor, t }: GlobalSettingsFormProps) {
                             />
                         </div>
                     </div>
-                    {failure}
                     <div className={styles.buttons}>
                         <Button disabled={busy} onClick={resetDefaults}>
                             {t('resetDefaults')}
@@ -89,10 +85,15 @@ export function GlobalSettingsForm({ editor, t }: GlobalSettingsFormProps) {
                         </Button>
                     </div>
                 </form>
-            ) : failure ? (
+            ) : loadFailed ? (
                 <div className={styles.retry}>
-                    {failure}
-                    <Button onClick={() => void reload()}>{t('retry')}</Button>
+                    <Button
+                        onClick={() => {
+                            focus.remember('retry');
+                            void reload();
+                        }}>
+                        {t('retry')}
+                    </Button>
                 </div>
             ) : (
                 <Spinner />

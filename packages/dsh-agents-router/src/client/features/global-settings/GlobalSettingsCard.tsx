@@ -17,7 +17,7 @@ export function GlobalSettingsCard({ t }: DshLocalizedSlotProps) {
             <h2 className={styles.heading} id={settingsTitleId} tabIndex={-1}>
                 {t('globalSettings')}
             </h2>
-            <GlobalSettingsForm t={t} editor={editor} />
+            <GlobalSettingsForm t={t} editor={editor} onPage />
         </div>
     );
 }

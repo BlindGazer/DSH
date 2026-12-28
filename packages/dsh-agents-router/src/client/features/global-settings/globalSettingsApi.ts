@@ -1,4 +1,6 @@
+import { DEFAULT_GLOBAL_SETTINGS } from '../../../shared/constants/constants.ts';
 import type { GlobalSettings } from '../../../shared/models/RouterModels.ts';
+import { validateGlobalSettings } from '../../../shared/utils/validation.ts';
 import { request } from '../../utils/api.ts';
 
 interface GlobalSettingsResponse {
@@ -11,10 +13,20 @@ export interface GlobalSettingsApi {
 }
 
 export function createGlobalSettingsApi(send: typeof request = request): GlobalSettingsApi {
+    async function exchange(options: RequestInit): Promise<GlobalSettingsResponse> {
+        const reply = await send<{ ok?: boolean; settings?: object | null } | null>('/global-settings', options);
+        const settings = reply?.settings;
+        // В отличие от файла, ответ обязан быть полным: подстановка globalLogging=false может привести к удалению журналов.
+        const complete = settings && Object.keys(DEFAULT_GLOBAL_SETTINGS).every(key => Object.hasOwn(settings, key));
+        const checked = complete ? validateGlobalSettings(settings) : undefined;
+        if (!checked?.valid || (reply?.ok !== undefined && reply.ok !== true)) throw new Error('Invalid global settings response');
+        return { settings: checked.settings };
+    }
+
     return {
-        load: signal => send<GlobalSettingsResponse>('/global-settings', { headers: { accept: 'application/json' }, signal }),
+        load: signal => exchange({ headers: { accept: 'application/json' }, signal }),
         save: (settings, signal) =>
-            send<GlobalSettingsResponse>('/global-settings', {
+            exchange({
                 method: 'POST',
                 headers: { 'content-type': 'application/json', accept: 'application/json' },
                 body: JSON.stringify({ settings }),

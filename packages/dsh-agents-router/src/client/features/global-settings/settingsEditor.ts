@@ -1,4 +1,5 @@
 import { publishNotification } from '@kalex/dsh-core';
+import { createClientLogger } from '@kalex/dsh-logger-core';
 import { DEFAULT_GLOBAL_SETTINGS } from '../../../shared/constants/constants.ts';
 import { locales } from '../../../shared/constants/localizations/RouterUiLocalization.ts';
 import type { GlobalSettings } from '../../../shared/models/RouterModels.ts';
@@ -6,11 +7,12 @@ import { globalSettingsApi, notifyGlobalSettingsSaved } from './globalSettingsAp
 
 interface EditorState {
     readonly settings: GlobalSettings | undefined;
-    readonly error: string | null;
+    readonly loadFailed: boolean;
     readonly busy: boolean;
 }
 
-const initial: EditorState = { settings: undefined, error: null, busy: false };
+const logger = createClientLogger({ sink: (level, message, context) => console[level](message, context) });
+const initial: EditorState = { settings: undefined, loadFailed: false, busy: false };
 export const emptyEditorState = () => initial;
 
 // Запрос принадлежит редактору, а не странице или окну, которое сейчас его показывает.
@@ -28,13 +30,13 @@ export function createSettingsEditor() {
         if (request || !listeners.size) return;
         const controller = new AbortController();
         request = controller;
-        publish({ settings: draft, error: null, busy: Boolean(draft) });
+        publish({ settings: draft, loadFailed: false, busy: Boolean(draft) });
         try {
             const { settings } = draft
                 ? await globalSettingsApi.save(draft, controller.signal)
                 : await globalSettingsApi.load(controller.signal);
             if (controller.signal.aborted) return;
-            publish({ settings, busy: false, error: null });
+            publish({ settings, busy: false, loadFailed: false });
             if (draft) {
                 notifyGlobalSettingsSaved(settings);
                 publishNotification({
@@ -44,9 +46,15 @@ export function createSettingsEditor() {
                     message: locale => locales[locale].saved
                 });
             }
-        } catch (cause) {
+        } catch {
             if (controller.signal.aborted) return;
-            publish({ settings: draft, busy: false, error: cause instanceof Error ? cause.message : String(cause) });
+            // Не сохраняем и не показываем непроверенный текст ответа сервера.
+            logger.error('Agents Router global settings request failed', {
+                event: 'global_settings',
+                operation: draft ? 'save' : 'load',
+                errorCode: 'request_failed'
+            });
+            publish({ settings: draft, busy: false, loadFailed: !draft });
             publishNotification({
                 source: 'Agents Router',
                 severity: 'error',
@@ -78,11 +86,11 @@ export function createSettingsEditor() {
     }
 
     function update<K extends keyof GlobalSettings>(key: K, value: GlobalSettings[K]) {
-        if (!request && state.settings) publish({ ...state, settings: { ...state.settings, [key]: value }, error: null });
+        if (!request && state.settings) publish({ ...state, settings: { ...state.settings, [key]: value } });
     }
 
     function resetDefaults() {
-        if (!request && state.settings) publish({ ...state, settings: DEFAULT_GLOBAL_SETTINGS, error: null });
+        if (!request && state.settings) publish({ ...state, settings: DEFAULT_GLOBAL_SETTINGS });
     }
 
     return {

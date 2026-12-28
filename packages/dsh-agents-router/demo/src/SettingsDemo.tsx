@@ -1,4 +1,5 @@
-import type { DshLocaleCode } from '@kalex/dsh-core';
+import { Button, type DshLocaleCode } from '@kalex/dsh-core';
+import { useState } from 'react';
 import { PluginSettingsAction, PluginSettingsView } from '../../src/client/features/global-settings/PluginSettings.tsx';
 import { PACKAGE_ID } from '../../src/shared/constants/constants.ts';
 import styles from './demo.module.scss';
@@ -8,7 +9,8 @@ import { demoLabels, translate } from './translate.ts';
 export function SettingsDemo({ locale }: { locale: DshLocaleCode }) {
     const t = translate(locale);
     const labels = demoLabels[locale];
-    const bundle = mode === 'config';
+    const bundle = mode !== 'action';
+    const [hidden, setHidden] = useState(false);
     return (
         <div className={styles.settings}>
             <div className={styles.frame}>
@@ -20,7 +22,7 @@ export function SettingsDemo({ locale }: { locale: DshLocaleCode }) {
                         {bundle ? <img src={new URL('../../assets/icon.svg', import.meta.url).href} alt="" /> : null}
                         <div>
                             <h1>Agents Router</h1>
-                            <code>{PACKAGE_ID}</code>
+                            <code className={styles.packageName}>{PACKAGE_ID}</code>
                         </div>
                         <div data-slot="plugins.detail.actions">
                             <PluginSettingsAction t={t} subject={{ kind: bundle ? 'bundle' : 'row', pkg: { name: PACKAGE_ID } }} />
@@ -32,7 +34,14 @@ export function SettingsDemo({ locale }: { locale: DshLocaleCode }) {
                                 <span>{labels.overview}</span>
                                 <strong>{labels.settings}</strong>
                             </div>
-                            <section data-slot="plugins.bundle.config">
+                            {mode === 'entries' && (
+                                <div>
+                                    <Button size="small" onClick={() => setHidden(!hidden)}>
+                                        {hidden ? labels.showForm : labels.hideForm}
+                                    </Button>
+                                </div>
+                            )}
+                            <section data-slot="plugins.bundle.config" hidden={hidden}>
                                 <PluginSettingsView t={t} />
                             </section>
                             <div className={styles.components}>
@@ -40,7 +49,7 @@ export function SettingsDemo({ locale }: { locale: DshLocaleCode }) {
                                 <div className={styles.component}>
                                     <div>
                                         <strong>Agents Router</strong>
-                                        <code>{PACKAGE_ID}</code>
+                                        <code className={styles.packageName}>{PACKAGE_ID}</code>
                                     </div>
                                     <span>{labels.enabled}</span>
                                 </div>
