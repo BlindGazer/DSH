@@ -3,9 +3,10 @@ import { duplicateModelIds } from '../../../../shared/accounts.ts';
 import type { OpenAICodexText } from '../../../../shared/constants/localizations/OpenAICodexLocalization.ts';
 import type { AccountSnapshot, ModelChoice, OpenAICodexSnapshot, ResetRequest } from '../../../../shared/remote.ts';
 import { notifyHub } from '../notifyHub.ts';
-import { type OpenAICodexController, useCodexState } from '../openAICodexRuntime.ts';
+import type { OpenAICodexController } from '../openAICodexRuntime.ts';
 import { useAccountIdentity } from './useAccountIdentity.ts';
 import { useCodexAccountPolling } from './useCodexAccountPolling.ts';
+import { useHubActionFocus } from './useHubActionFocus.ts';
 
 const resetMessages = {
     reset: 'resetSuccess',
@@ -19,21 +20,22 @@ const resetMessages = {
 } as const;
 export function useCodexAccountCard(
     account: AccountSnapshot,
+    accounts: readonly AccountSnapshot[],
     controller: OpenAICodexController,
     text: (key: OpenAICodexText) => string,
     onRenamed: (previousLabel: string, newLabel: string) => void,
     onClose: () => void
 ) {
-    const { snapshot } = useCodexState(controller);
-    const identity = useAccountIdentity(snapshot?.accounts ?? [], account);
+    const identity = useAccountIdentity(accounts, account);
     const [modelModalOpen, setModelModalOpen] = useState(false),
         [deleteModalOpen, setDeleteModalOpen] = useState(false);
     const [renameOpen, setRenameOpen] = useState(false);
-    const [draft, setDraft] = useState<ModelChoice[]>(account.models.map(model => ({ ...model })));
-    const [error, setError] = useState<OpenAICodexText>(),
+    const [draft, setDraft] = useState<readonly ModelChoice[]>([]);
+    const [usageFailed, setUsageFailed] = useState(false),
         [busy, setBusy] = useState(false),
         [resetCard, setResetCard] = useState('');
     const [pendingReset, setPendingReset] = useState(() => controller.pendingResets.get(account.accountLabel));
+    const rememberAction = useHubActionFocus(busy);
     const settingsRef = useRef<HTMLElement>(null);
     const modelListRef = useRef<HTMLUListElement>(null);
     const movedModel = useRef<string>('');
@@ -65,14 +67,14 @@ export function useCodexAccountCard(
         movedModel.current = '';
     }, [draft]);
     useCodexAccountPolling(account, controller);
-    const run = async (action: () => Promise<OpenAICodexSnapshot>, showError = true): Promise<boolean> => {
+    const run = async (action: () => Promise<OpenAICodexSnapshot>): Promise<boolean> => {
+        rememberAction();
         setBusy(true);
-        setError(undefined);
+        setUsageFailed(false);
         try {
             await action();
             return true;
         } catch {
-            if (showError) setError('actionFailed');
             return false;
         } finally {
             setBusy(false);
@@ -80,12 +82,10 @@ export function useCodexAccountCard(
     };
     const openRename = () => {
         identity.reset();
-        setError(undefined);
         setRenameOpen(true);
     };
     const cancelRename = () => {
         if (busy) return;
-        setError(undefined);
         setRenameOpen(false);
     };
     const saveRename = async () => {
@@ -113,17 +113,18 @@ export function useCodexAccountCard(
             )
         );
     };
-    const refreshCatalog = () => run(() => controller.refreshCatalog(account.accountLabel, 'manual'), false);
-    const refreshUsage = () => run(() => controller.refreshUsage(account.accountLabel));
+    const refreshCatalog = () => run(() => controller.refreshCatalog(account.accountLabel, 'manual'));
+    const refreshUsage = async () => {
+        if (!(await run(() => controller.refreshUsage(account.accountLabel)))) setUsageFailed(true);
+    };
     const [rejectedIds, setRejectedIds] = useState<readonly string[]>([]);
     const duplicateIds = duplicateModelIds(draft);
     for (const id of rejectedIds) duplicateIds.add(id);
     const enabled = draft.filter(model => model.enabled);
     const canSaveModels = !busy && !duplicateIds.size && enabled.length > 0;
     const openModels = () => {
-        setError(undefined);
         setRejectedIds([]);
-        setDraft(account.models.map(model => ({ ...model })));
+        setDraft(account.models);
         setModelModalOpen(true);
     };
     const updateModel = (index: number, patch: Partial<ModelChoice>) => {
@@ -169,9 +170,7 @@ export function useCodexAccountCard(
         };
         controller.pendingResets.set(request);
         setPendingReset(request);
-        setBusy(true);
-        setError(undefined);
-        try {
+        await run(async () => {
             const resultSnapshot = await controller.consumeReset(request);
             const result = resultSnapshot.accounts.find(candidate => candidate.accountLabel === account.accountLabel)?.resetResult;
             if (result && result !== 'unknown' && result !== 'pending' && result !== 'account_changed') {
@@ -180,11 +179,8 @@ export function useCodexAccountCard(
             }
             notifyHub(result === 'reset' ? 'success' : 'warning', 'resetResult', resetMessages[result ?? 'unknown']);
             setResetCard('');
-        } catch {
-            setError('resetError');
-        } finally {
-            setBusy(false);
-        }
+            return resultSnapshot;
+        });
     };
     const deleteAccount = async () => {
         if (!(await run(() => controller.deleteAccount(account.accountLabel)))) return;
@@ -204,7 +200,7 @@ export function useCodexAccountCard(
         draft,
         duplicateIds,
         canSaveModels,
-        error: error ? text(error) : '',
+        usageFailed,
         busy,
         resetCard,
         pendingReset,
@@ -213,18 +209,11 @@ export function useCodexAccountCard(
         cancelRename,
         closeModels() {
             if (busy) return;
-            setError(undefined);
             setModelModalOpen(false);
         },
         lastEnabledId: enabled.length === 1 ? enabled[0]?.id : undefined,
-        setDeleteModalOpen(value: boolean) {
-            setError(undefined);
-            setDeleteModalOpen(value);
-        },
-        setResetCard(value: string) {
-            setError(undefined);
-            setResetCard(value);
-        },
+        setDeleteModalOpen,
+        setResetCard,
         updateModel,
         moveModel,
         saveRename,

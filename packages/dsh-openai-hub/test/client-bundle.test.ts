@@ -278,6 +278,19 @@ it('relocalizes the built, open OpenAI Hub footer, quota and settings without fe
         const summary = await screen.findByText('Models: 1/1');
         const row = screen.getByTestId('openai-hub-models-footer-work');
         // Проверяем подключенные к реальной разметке правила, а не хеши CSS Modules или размеры из jsdom.
+        const ring = row.querySelector<SVGElement>('svg[data-size="standard"]');
+        expect(ring?.style.getPropertyValue('--dsh-progress-color')).toBe('var(--dsh-ui-info)');
+        const hasFocusRule = (root: HTMLElement) =>
+            css
+                .split('}')
+                .some(
+                    rule =>
+                        [...root.classList].some(name => rule.includes(`.${name} `)) &&
+                        rule.includes(':focus-visible') &&
+                        rule.includes('outline:2px solid var(--dsh-ui-info)') &&
+                        rule.includes('outline-offset:2px')
+                );
+        expect(hasFocusRule(screen.getByTestId('openai-hub-models-footer'))).toBe(true);
         const bar = row.querySelector('[data-enabled]')?.parentElement;
         const metrics = bar?.parentElement?.parentElement;
         if (!bar || !metrics) throw new Error('Missing model count or quota group');
@@ -290,17 +303,17 @@ it('relocalizes the built, open OpenAI Hub footer, quota and settings without fe
         expect(rules[0]).toContain('width:98px');
         expect(rules[0]).toContain('height:4px');
         expect(rules[0]).toContain('flex:none');
-        expect(css.split('@container (width<=360px)')[1]?.split('@container')[0]).toContain(`.${bar.className}{width:72px`);
+        const narrowRules = css
+            .split('@container (width<540px)')
+            .slice(1)
+            .map(block => block.split('@container')[0]);
+        expect(narrowRules.some(rule => rule?.includes(`.${bar.className}{width:72px`))).toBe(true);
         expect(css.split(`.${metrics.className}{`)[1]?.split('}')[0]).toContain('justify-content:center');
         const compact = css.split('@container (540px<=width<=605px)')[1]?.split('@container')[0];
         expect(compact).toContain(`.${metrics.parentElement?.className}{grid-template-columns:minmax(88px,1fr) minmax(0,4fr) auto`);
         expect(compact).toContain(`.${metrics.className}`);
         expect(compact).toContain('flex-wrap:nowrap');
-        const narrow = css
-            .split('@container (width<540px)')
-            .slice(1)
-            .map(block => block.split('@container')[0])
-            .find(block => block?.includes(`.${metrics.className}{`));
+        const narrow = narrowRules.find(block => block?.includes(`.${metrics.className}{`));
         expect(narrow).toContain(`.${metrics.className}{justify-content:space-between`);
         expect(narrow).toContain('"name actions"');
         expect(narrow).toContain('"usage usage"');
@@ -312,6 +325,7 @@ it('relocalizes the built, open OpenAI Hub footer, quota and settings without fe
         expect(gearRule).toContain('border:1px solid var(--dsh-ui-border-strong)');
         fireEvent.click(gear);
         const settings = screen.getByTestId('dsh-modal-card');
+        expect(hasFocusRule(settings)).toBe(true);
         const quotaRoot = await screen.findByTestId('openai-hub-quota-dock');
         fireEvent.click(within(quotaRoot).getByRole('button'));
         const quotaDetails = screen.getAllByText('5-hour limit').find(node => !settings.contains(node));

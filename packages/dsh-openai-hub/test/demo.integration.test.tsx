@@ -1,29 +1,23 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest';
 import { callback } from '../demo/src/demoRemote.ts';
 import { HubDemo } from '../demo/src/HubDemo.tsx';
 import footerStyles from '../src/client/features/settings/codexFooterStyles.module.scss';
 import { translateOpenAICodex } from '../src/shared/constants/localizations/OpenAICodexLocalization.ts';
 import { TestId } from '../src/shared/constants/testId.ts';
+import { isolateHubDocument } from './isolateHubDocument.ts';
+
+beforeEach(isolateHubDocument);
 
 function openSettings(panel: HTMLElement) {
-    const settings = within(panel)
-        .getAllByRole('button', { name: '' })
-        .find(button => !button.hasAttribute('data-checked'));
-    if (!settings) throw new Error('Missing settings button');
+    const settings = within(panel).getByRole('button', { name: /OpenAI Hub.*Home/ });
     fireEvent.click(settings);
 }
 
-afterEach(async () => {
-    for (let index = 0; index < 8 && screen.queryByRole('complementary'); index++) {
-        await act(async () => {
-            fireEvent.click(screen.getByRole('button', { name: /Dismiss notification|Закрыть уведомление/ }));
-        });
-    }
+afterEach(() => {
     cleanup();
     document.documentElement.removeAttribute('data-theme');
-    document.documentElement.removeAttribute('data-input-modality');
     vi.unstubAllGlobals();
 });
 
@@ -67,6 +61,7 @@ it.each(['ru', 'en'] as const)('shows field help only on hover or keyboard focus
             expect(within(caption).queryByText('*') !== null).toBe(required);
             const trigger = within(caption).getByRole('button');
             const hint = t(`${field}Hint`);
+            expect(within(caption).getByRole('button', { name: hint })).toBe(trigger);
             expect(trigger.tabIndex).toBe(0);
             expect(screen.queryByText(hint)).toBeNull();
             fireEvent.pointerEnter(trigger, { pointerType: 'mouse' });
@@ -82,6 +77,7 @@ it.each(['ru', 'en'] as const)('shows field help only on hover or keyboard focus
         if (form === 'add') {
             fireEvent.click(screen.getByText(t('login')));
             expect(screen.getByText(t('requiredLabel'))).toBeTruthy();
+            expect(document.activeElement).toBe(screen.getByLabelText(t('accountLabel')));
         } else {
             fireEvent.change(screen.getByLabelText(t('accountLabel')), { target: { value: 'new-home' } });
             expect(screen.getByText(t('labelWarning'))).toBeTruthy();
@@ -137,21 +133,106 @@ it('retries a synthetic browser sign-in without an extra callback, including aft
     render(<HubDemo />);
     fireEvent.click(screen.getByText('EN'));
     fireEvent.click(screen.getByText('Retry browser sign-in'));
-    fireEvent.click(await screen.findByText('Add account (2)'));
+    const add = await screen.findByRole('button', { name: 'Add account (2)' });
+    act(() => add.focus());
+    fireEvent.click(add);
     fireEvent.change(screen.getByLabelText('Display name'), { target: { value: 'Browser' } });
     fireEvent.click(screen.getByDisplayValue('browser-oauth'));
-    fireEvent.click(screen.getByText('Sign in with ChatGPT'));
+    const start = screen.getByText('Sign in with ChatGPT');
+    act(() => start.focus());
+    fireEvent.click(start);
     const field = await screen.findByLabelText('Paste the full redirect URL');
+    expect(document.activeElement).toBe(screen.getByRole('link'));
+    fireEvent.change(field, { target: { value: 'https://example.invalid/wrong' } });
+    expect(screen.getByText(`Use only the demo URL ${callback}.`)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Complete sign-in' })).toHaveProperty('disabled', true);
+    expect(screen.queryByRole('complementary')).toBeNull();
     fireEvent.change(field, { target: { value: callback } });
-    fireEvent.click(screen.getByText('Complete sign-in'));
+    const submit = screen.getByText('Complete sign-in');
+    act(() => submit.focus());
+    fireEvent.click(submit);
     const retry = await screen.findByRole('button', { name: 'Retry' });
+    expect(document.activeElement).toBe(retry);
+    expect(screen.getAllByText('Could not complete sign-in.')).toHaveLength(1);
+    expect(screen.getByRole('dialog').textContent).toContain('You do not need to paste the redirect URL again.');
     expect(screen.queryByLabelText('Paste the full redirect URL')).toBeNull();
     expect(screen.getByRole('complementary').textContent).not.toContain(callback);
     fireEvent.click(screen.getByText('RU'));
     expect(retry.textContent).toBe('Повторить');
-    fireEvent.click(retry);
-    expect(await screen.findByText('browser')).toBeTruthy();
+    expect(screen.getByRole('dialog').textContent).toContain('Вставлять адрес перенаправления заново не нужно.');
+    // При выходе из окна Core переносит сообщение из диалога в новый узел страницы.
+    const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+        if (this === add) return new DOMRect(30, 580, 360, 44);
+        if (this.matches('aside[data-queued]')) return new DOMRect(0, 490, 388, 135);
+        return new DOMRect();
+    });
+    const reveal = vi.fn();
+    add.scrollIntoView = reveal;
+    vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] });
+    onTestFinished(() => {
+        vi.useRealTimers();
+        rect.mockRestore();
+    });
+    await act(async () => {
+        fireEvent.click(retry);
+    });
+    expect(screen.getByText('browser')).toBeTruthy();
+    expect(document.activeElement).toBe(add);
+    vi.advanceTimersToNextFrame();
+    expect(reveal).toHaveBeenCalledOnce();
     expect(network).not.toHaveBeenCalled();
+});
+
+it('shows a duplicate account exactly once across login, dismissal and reopening', async () => {
+    render(<HubDemo />);
+    fireEvent.click(screen.getByText('EN'));
+    fireEvent.click(screen.getByText('Account already connected'));
+    fireEvent.click(await screen.findByText('Add account (2)'));
+    fireEvent.change(screen.getByLabelText('Display name'), { target: { value: 'Another' } });
+    fireEvent.click(screen.getByText('Sign in with ChatGPT'));
+    fireEvent.click(await screen.findByRole('link'));
+    const reason = translateOpenAICodex('en', 'accountAlreadyConnected');
+    expect((await screen.findByRole('complementary')).textContent).toContain(reason);
+    expect(screen.getByDisplayValue('Another')).toBeTruthy();
+    await act(async () => {
+        fireEvent.click(screen.getByText('Cancel'));
+    });
+    expect(screen.getAllByText(reason)).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss notification' }));
+    expect(screen.queryByText(reason)).toBeNull();
+    fireEvent.click(screen.getByText('Add account (2)'));
+    expect(screen.queryByText(reason)).toBeNull();
+});
+
+it.each([
+    ['Edit models', 'Save', 'models'],
+    ['Rename', 'Save', 'renameTitle'],
+    ['Delete account', 'Delete account', 'deleteAccount'],
+    ['Reset limit', 'Confirm reset', 'resetResult']
+] as const)('queues a single safe failure for %s and allows another attempt', async (open, submit, title) => {
+    render(<HubDemo />);
+    fireEvent.click(screen.getByText('EN'));
+    fireEvent.click(screen.getByText('Save failure'));
+    openSettings(await screen.findByTestId(`${TestId.OpenAIHub.ModelsFooter}-openai-home`));
+    const button = screen.getAllByRole('button', { name: open })[0];
+    if (!button) throw new Error('Missing action');
+    fireEvent.click(button);
+    const draft = screen.queryAllByRole('textbox')[0];
+    if (draft) fireEvent.change(draft, { target: { value: 'Unpublished draft' } });
+    const action = screen.getByRole('button', { name: submit });
+    fireEvent.click(action);
+    const notice = await screen.findByRole('complementary');
+    expect(notice.textContent).toContain(`Home: ${translateOpenAICodex('en', title)}`);
+    expect(notice.textContent).not.toMatch(/Unpublished draft|Synthetic write failure/);
+    const message = translateOpenAICodex('en', title === 'resetResult' ? 'resetError' : 'actionFailed');
+    expect(screen.getAllByText(message)).toHaveLength(1);
+    expect(notice.textContent).toContain(message);
+    if (draft) expect(screen.getByDisplayValue('Unpublished draft')).toBe(draft);
+    fireEvent.click(within(notice).getByRole('button', { name: 'Dismiss notification' }));
+    expect(screen.queryByRole('complementary')).toBeNull();
+    expect(action).toHaveProperty('disabled', false);
+    fireEvent.click(action);
+    expect((await screen.findByRole('complementary')).textContent).toContain('Success');
 });
 
 it('keeps draft errors local and the chat dock available on return without duplicating the account list', async () => {
@@ -160,8 +241,12 @@ it('keeps draft errors local and the chat dock available on return without dupli
     fireEvent.click(screen.getByText('First save rejected'));
     fireEvent.click(await screen.findByText('Add account (2)'));
     fireEvent.change(screen.getByLabelText('Display name'), { target: { value: 'New Office' } });
-    fireEvent.click(screen.getByText('Sign in with ChatGPT'));
+    const submit = screen.getByText('Sign in with ChatGPT');
+    act(() => submit.focus());
+    fireEvent.click(submit);
     expect((await screen.findByText(/This provider ID is already in use/)).previousElementSibling).toHaveProperty('value', 'new-office');
+    expect(document.activeElement).toBe(screen.getByLabelText('Provider ID'));
+    expect(submit).toHaveProperty('disabled', true);
     expect(screen.queryByRole('complementary')).toBeNull();
     fireEvent.click(screen.getByText('Cancel'));
     fireEvent.click(screen.getByText('Chat quota'));
@@ -194,7 +279,9 @@ it('confirms the selected reset card and reuses its request after rename without
     fireEvent.click(screen.getByText('Rename'));
     fireEvent.change(screen.getByLabelText('Provider ID'), { target: { value: 'renamed' } });
     fireEvent.click(screen.getByText('Save'));
-    fireEvent.click(await screen.findByText('Retry same reset'));
+    const retry = await screen.findByText('Retry same reset');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Rename' }));
+    fireEvent.click(retry);
     expect(screen.getByTestId('dsh-modal-card').textContent).toContain(expiry);
     fireEvent.click(screen.getByText('Confirm reset'));
     expect(await screen.findByText('Available reset credits: 1')).toBeTruthy();

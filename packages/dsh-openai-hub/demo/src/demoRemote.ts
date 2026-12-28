@@ -1,8 +1,9 @@
 import { accountErrors } from '../../src/shared/accountIdentity.ts';
 import { duplicateModelIds, modelName } from '../../src/shared/accounts.ts';
+import { DuplicateAccountLoginError } from '../../src/shared/constants/oauth-errors.ts';
 import type { AccountSnapshot, LoginRequest, OpenAICodexSnapshot, OpenAIHubRemote, ResetRequest } from '../../src/shared/remote.ts';
 
-export const scenes = ['accounts', 'expired', 'retry', 'catalog', 'uncertain', 'conflict', 'empty'] as const;
+export const scenes = ['accounts', 'expired', 'retry', 'catalog', 'uncertain', 'conflict', 'writeFailure', 'duplicate', 'empty'] as const;
 export type DemoScene = (typeof scenes)[number];
 export const callback = 'https://example.invalid/callback';
 const deviceUri = 'https://example.invalid/device';
@@ -68,15 +69,21 @@ export function demoRemote(twoLimits = true, scene: DemoScene = 'accounts') {
     let pending: LoginRequest | undefined;
     let retry = false;
     let rejected = false;
+    let duplicate = false;
+    const checkWrite = () => {
+        if (scene !== 'writeFailure' || rejected) return;
+        rejected = true;
+        throw new Error('Synthetic write failure');
+    };
     let uncertain: ResetRequest | undefined;
     const snapshot = async (): Promise<OpenAICodexSnapshot> => {
         const browser = pending?.authMethod === 'browser-oauth';
         return {
             accounts,
-            status: retry ? 'error' : pending ? 'waiting' : 'done',
+            status: retry || duplicate ? 'error' : pending ? 'waiting' : 'done',
             deviceCode: pending && !browser ? 'DEMO-0000' : '',
             verificationUri: pending ? (browser ? callback : deviceUri) : '',
-            error: '',
+            error: duplicate ? DuplicateAccountLoginError : '',
             retryAvailable: retry,
             callbackUrlRequested: browser && !retry
         };
@@ -84,6 +91,11 @@ export function demoRemote(twoLimits = true, scene: DemoScene = 'accounts') {
     const finishLogin = () => {
         if (!pending) return snapshot();
         const { accountLabel, displayName, authMethod, reauthenticate } = pending;
+        if (scene === 'duplicate' && !reauthenticate) {
+            pending = undefined;
+            duplicate = true;
+            return snapshot();
+        }
         const connected = accounts.find(item => item.accountLabel === accountLabel);
         const result: AccountSnapshot = {
             ...(reauthenticate && connected ? connected : account(accountLabel, displayName)),
@@ -103,6 +115,7 @@ export function demoRemote(twoLimits = true, scene: DemoScene = 'accounts') {
     const remote: OpenAIHubRemote = {
         snapshot,
         async startLogin(input) {
+            duplicate = false;
             const errors = !input.reauthenticate && accountErrors(input, accounts);
             if (errors) return { ...(await snapshot()), loginErrors: errors, status: 'error' };
             if (scene === 'conflict' && !input.reauthenticate && !rejected) {
@@ -124,6 +137,7 @@ export function demoRemote(twoLimits = true, scene: DemoScene = 'accounts') {
             return retry ? snapshot() : finishLogin();
         },
         async updateAccount({ accountLabel, newLabel, autoRefreshLimits, displayName }) {
+            checkWrite();
             if (scene === 'conflict' && displayName !== undefined && !rejected) {
                 rejected = true;
                 return { ...(await snapshot()), accountErrors: { displayName: 'duplicateName' } };
@@ -135,7 +149,8 @@ export function demoRemote(twoLimits = true, scene: DemoScene = 'accounts') {
                 ...(displayName === undefined ? {} : { displayName: displayName || undefined })
             });
         },
-        deleteAccount({ accountLabel }) {
+        async deleteAccount({ accountLabel }) {
+            checkWrite();
             if (uncertain?.accountLabel === accountLabel) uncertain = undefined;
             accounts = accounts.filter(item => item.accountLabel !== accountLabel);
             return snapshot();
@@ -154,6 +169,7 @@ export function demoRemote(twoLimits = true, scene: DemoScene = 'accounts') {
             });
         },
         async saveModels({ accountLabel, models }) {
+            checkWrite();
             const duplicates = duplicateModelIds(models);
             if (scene === 'conflict' && !rejected && models[0]) {
                 rejected = true;
@@ -164,6 +180,7 @@ export function demoRemote(twoLimits = true, scene: DemoScene = 'accounts') {
             return update(accountLabel, { models: models.map(model => ({ ...model, name: modelName(model) })) });
         },
         async consumeReset(request) {
+            checkWrite();
             const { accountLabel, creditId, idempotencyKey } = request;
             const current = accounts.find(item => item.accountLabel === accountLabel);
             if (!current?.resetCards.some(card => card.id === creditId) || !request.confirmed) throw new Error('Unknown card');

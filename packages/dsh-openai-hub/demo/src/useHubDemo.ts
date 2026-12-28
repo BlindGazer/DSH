@@ -11,7 +11,10 @@ import { demoText } from './shared/constants/localizations/demo.ts';
 
 function createDemo(twoLimits: boolean, scene: DemoScene) {
     const { remote, approveDevice } = demoRemote(twoLimits, scene);
-    return { controller: new OpenAICodexController(remote, new PendingResets(false)), approveDevice, scene, twoLimits };
+    const controller = new OpenAICodexController(remote, new PendingResets(false), url =>
+        url === callback ? { url } : { issue: 'invalid_url' }
+    );
+    return { controller, approveDevice, scene, twoLimits };
 }
 
 export function useHubDemo() {
@@ -41,6 +44,7 @@ export function useHubDemo() {
     const browser = snapshot?.callbackUrlRequested;
     const text = (key: OpenAICodexText, params?: Readonly<Record<string, string | number>>) => {
         if (key === 'manualCallbackHint') return labels.browser.replace('{url}', callback);
+        if (key === 'callbackFailed') return labels.invalidUrl.replace('{url}', callback);
         if (key === 'callbackPlaceholder') return callback;
         if (key === 'openVerification') return browser ? callback : labels.verify;
         if (key === 'scanVerification') return browser ? labels.scanBrowser : labels.scan;

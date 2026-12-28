@@ -127,6 +127,10 @@
     cursor: help;
 }
 
+.fieldHelp > span {
+    display: inline-flex;
+}
+
 .fieldCaption .fieldHelp:hover,
 .fieldCaption .fieldHelp:focus-visible {
     color: var(--dsh-ui-accent);
@@ -425,11 +429,8 @@ div.modalCard {
     white-space: nowrap;
 }
 
-.modelGrip:focus-visible,
-.panel button:focus-visible,
-.panel a:focus-visible,
-.modalBody input:focus-visible {
-    outline: 2px solid var(--dsh-ui-accent);
+.modalCard :is(button, a, input):focus-visible {
+    outline: 2px solid var(--dsh-ui-info);
     outline-offset: 2px;
 }
 

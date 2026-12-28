@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
+import { NotificationHost } from '@kalex/dsh-core';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CodexModelsFooterEntry } from '../src/client/features/settings/CodexModelsFooterEntry.tsx';
 import { CodexQuotaDock } from '../src/client/features/settings/CodexQuotaDock.tsx';
 import { usageRefreshInterval } from '../src/client/features/settings/hooks/useCodexAccountPolling.ts';
@@ -9,6 +10,9 @@ import { OpenAICodexController } from '../src/client/features/settings/openAICod
 import { disposeQuotaPolling, retainQuotaPolling } from '../src/client/features/settings/quotaPolling.ts';
 import { translateOpenAICodex } from '../src/shared/constants/localizations/OpenAICodexLocalization.ts';
 import { AccountSnapshotSchema, type OpenAIHubRemote, SnapshotSchema } from '../src/shared/remote.ts';
+import { isolateHubDocument } from './isolateHubDocument.ts';
+
+beforeEach(isolateHubDocument);
 
 const text = (key: Parameters<typeof translateOpenAICodex>[1]) => translateOpenAICodex('en', key);
 function account(label: string, usedPercent = 90) {
@@ -84,7 +88,6 @@ afterEach(() => {
     cleanup();
     vi.useRealTimers();
     vi.restoreAllMocks();
-    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
 });
 describe('selected OpenAI Hub account', () => {
     it('does not poll enabled accounts without a dialog or a matching chat, even with no windows', async () => {
@@ -147,6 +150,7 @@ describe('selected OpenAI Hub account', () => {
             const h = harness([work]);
             if (failure === 'transport') h.remote.updateAccount.mockRejectedValueOnce(new Error('Save failed'));
             else h.remote.updateAccount.mockResolvedValueOnce({ ...h.snapshot, accountErrors: { accountLabel: 'duplicateLabel' } });
+            render(<NotificationHost locale="en" />);
             render(<CodexModelsFooterEntry controller={h.controller} locale="en" text={text} />);
             const row = await screen.findByTestId('openai-hub-models-footer-work');
             const toggle = row.querySelector('button[data-checked]');
@@ -154,7 +158,8 @@ describe('selected OpenAI Hub account', () => {
             await act(async () => {
                 fireEvent.click(toggle);
             });
-            expect(within(row).getByText(text('actionFailed'))).toBeTruthy();
+            expect(within(row).queryByText(text('actionFailed'))).toBeNull();
+            expect(screen.getByRole('complementary').textContent).toContain(text('actionFailed'));
             expect(toggle.getAttribute('data-checked')).toBe('false');
             const enabled = { ...h.snapshot, accounts: [{ ...work, autoRefreshLimits: true }] };
             h.remote.snapshot.mockResolvedValueOnce(enabled);

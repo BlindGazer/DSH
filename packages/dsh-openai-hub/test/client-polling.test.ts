@@ -3,12 +3,15 @@
 import { NotificationHost } from '@kalex/dsh-core';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { createElement } from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { OpenAICodexRemote } from '../src/client/features/settings/openAICodexRuntime.ts';
 import { OpenAICodexController } from '../src/client/features/settings/openAICodexRuntime.ts';
 import { retainQuotaPolling } from '../src/client/features/settings/quotaPolling.ts';
 import { translateOpenAICodex } from '../src/shared/constants/localizations/OpenAICodexLocalization.ts';
 import { type AccountSnapshot, CatalogRequestSchema, type OpenAICodexSnapshot } from '../src/shared/remote.ts';
+import { isolateHubDocument } from './isolateHubDocument.ts';
+
+beforeEach(isolateHubDocument);
 
 const snapshot: OpenAICodexSnapshot = { accounts: [], status: 'done', deviceCode: '', verificationUri: '', error: '' };
 function makeController() {
@@ -33,7 +36,6 @@ afterEach(() => {
     cleanup();
     vi.useRealTimers();
     vi.restoreAllMocks();
-    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
 });
 describe('OpenAI Hub quota polling scheduler', () => {
     it('deduplicates multiple UI owners and refreshes at the fastest requested interval', async () => {

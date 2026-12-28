@@ -3,15 +3,24 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { buildCoreThemeStyles, getDshTheme, NotificationHost } from '@kalex/dsh-core';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { CodexModelsFooterEntry } from '../src/client/features/settings/CodexModelsFooterEntry.tsx';
-import { CodexSettingsPanel } from '../src/client/features/settings/CodexSettingsPanel.tsx';
+import { type CodexSettingsPanelProps, CodexSettingsPanel as LoginForm } from '../src/client/features/settings/CodexSettingsPanel.tsx';
 import footerStyles from '../src/client/features/settings/codexFooterStyles.module.scss';
 import styles from '../src/client/features/settings/codexStyles.module.scss';
+import { useCodexModelsFooterEntry } from '../src/client/features/settings/hooks/useCodexModelsFooterEntry.ts';
 import type { OpenAICodexRemote } from '../src/client/features/settings/openAICodexRuntime.ts';
 import { OpenAICodexController } from '../src/client/features/settings/openAICodexRuntime.ts';
 import { translateOpenAICodex } from '../src/shared/constants/localizations/OpenAICodexLocalization.ts';
 import type { AccountSnapshot, OpenAICodexSnapshot } from '../src/shared/remote.ts';
+import { isolateHubDocument } from './isolateHubDocument.ts';
+
+beforeEach(isolateHubDocument);
+
+function CodexSettingsPanel(props: Omit<CodexSettingsPanelProps, 'state'>) {
+    const { state } = useCodexModelsFooterEntry(props.controller);
+    return <LoginForm {...props} state={state} />;
+}
 
 const account = (accountLabel: string): AccountSnapshot => ({
     accountLabel,
@@ -71,6 +80,34 @@ afterEach(() => {
     document.documentElement.removeAttribute('data-theme');
 });
 describe('OpenAI Hub account settings', () => {
+    it('shares one subscription across the named account controls, login and model editor', async () => {
+        const api = makeRemote(snapshot);
+        const controller = new OpenAICodexController(api);
+        const subscribe = vi.spyOn(controller, 'subscribe');
+        onTestFinished(() => {
+            subscribe.mockRestore();
+        });
+        render(<CodexModelsFooterEntry controller={controller} locale="en" text={text} />);
+        const gear = await screen.findByRole('button', { name: 'OpenAI Hub settings: beta' });
+        expect(screen.getByRole('switch', { name: 'Automatically refresh usage limits: beta', checked: false })).toBeTruthy();
+        fireEvent.click(gear);
+        const dialog = screen.getByRole('dialog', { name: 'OpenAI Hub: beta' });
+        const refresh = within(dialog).getByRole('button', { name: 'Refresh models' });
+        act(() => refresh.focus());
+        await act(async () => {
+            fireEvent.click(refresh);
+        });
+        expect(document.activeElement).toBe(refresh);
+        fireEvent.click(within(dialog).getByText('Edit models'));
+        expect(screen.getByRole('dialog', { name: 'Available models - beta' })).toBeTruthy();
+        fireEvent.keyDown(document, { key: 'Escape' });
+        fireEvent.keyDown(document, { key: 'Escape' });
+        fireEvent.click(screen.getByText('Add account (2)'));
+        expect(screen.getByRole('dialog', { name: 'Add account' })).toBeTruthy();
+        expect(subscribe).toHaveBeenCalledOnce();
+        expect(api.snapshot).toHaveBeenCalledOnce();
+    });
+
     it('retains usage diagnostics without showing a notification during polling or when opening settings later', async () => {
         const reason = 'Usage response has missing or incomplete credit data';
         const work = { ...account('work'), autoRefreshLimits: true, usageCredits: '12.50' };
@@ -199,7 +236,7 @@ describe('OpenAI Hub account settings', () => {
         expect(api.submitCallbackUrl).not.toHaveBeenCalled();
     });
 
-    it('restores the callback form when submission is rejected', async () => {
+    it('blocks invalid callbacks but keeps a valid URL retryable after a transport failure', async () => {
         const waiting: OpenAICodexSnapshot = {
             ...snapshot,
             accounts: [],
@@ -210,15 +247,41 @@ describe('OpenAI Hub account settings', () => {
         const api = makeRemote(waiting);
         vi.mocked(api.submitCallbackUrl).mockRejectedValueOnce(new Error('Synthetic rejection'));
         const controller = new OpenAICodexController(api);
+        render(<NotificationHost locale="en" />);
         render(<CodexSettingsPanel controller={controller} text={text} />);
         fireEvent.click(await screen.findByRole('button', { name: text('addAccount') }));
         const callback = 'http://localhost:1455/auth/callback?code=test-code&state=test-state';
-        fireEvent.change(await screen.findByLabelText(text('manualCallbackLabel')), { target: { value: callback } });
+        const field = await screen.findByLabelText(text('manualCallbackLabel'));
+        for (const [value, message] of [
+            ['invalid', 'callbackFailed'],
+            ['https://example.invalid/callback', 'callbackEndpoint'],
+            ['localhost:1455/auth/callback?state=value', 'callbackMissingCode'],
+            ['localhost:1455/auth/callback?code=value', 'callbackMissingState'],
+            [`${callback}&code=two`, 'callbackDuplicateCode'],
+            [`${callback}&state=two`, 'callbackDuplicateState']
+        ] as const) {
+            fireEvent.change(field, { target: { value } });
+            expect(field).toHaveProperty('value', value);
+            expect(screen.getByText(text(message))).toBeTruthy();
+            const submit = screen.getByRole('button', { name: text('submitCallback') });
+            expect(submit).toHaveProperty('disabled', true);
+            fireEvent.click(submit);
+        }
+        expect(api.submitCallbackUrl).not.toHaveBeenCalled();
+        expect(screen.queryByRole('complementary')).toBeNull();
+        fireEvent.change(field, { target: { value: callback } });
         fireEvent.click(screen.getByRole('button', { name: text('submitCallback') }));
-        expect(await screen.findByText(text('callbackFailed'))).toBeTruthy();
+        const notice = await screen.findByRole('complementary');
+        expect(notice.textContent).toContain(text('callbackRetry'));
+        expect(notice.textContent).not.toMatch(/test-code|test-state|Synthetic rejection/);
         expect(screen.queryByText(text('signingIn'))).toBeNull();
         expect(screen.getByDisplayValue(callback)).toBeTruthy();
         expect(screen.getByRole('button', { name: text('submitCallback') }).hasAttribute('disabled')).toBe(false);
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { name: text('submitCallback') }));
+        });
+        expect(api.submitCallbackUrl).toHaveBeenCalledTimes(2);
+        expect(api.submitCallbackUrl).toHaveBeenLastCalledWith({ url: callback });
     });
 
     it.each(['device-code', 'browser-oauth'] as const)('submits the selected %s authorization card', async authMethod => {
@@ -287,15 +350,45 @@ describe('OpenAI Hub account settings', () => {
     it('keeps the login form available after a failed request following an earlier success', async () => {
         const api = makeRemote(snapshot);
         vi.mocked(api.startLogin).mockRejectedValueOnce(new Error('network'));
+        render(<NotificationHost locale="en" />);
         render(<CodexSettingsPanel controller={new OpenAICodexController(api)} text={text} />);
         fireEvent.click(await screen.findByRole('button', { name: text('addAccountWithCount', { count: 2 }) }));
         const name = screen.getByLabelText(text('accountName'));
         fireEvent.change(name, { target: { value: 'Home' } });
         fireEvent.click(screen.getByRole('button', { name: text('login') }));
-        await screen.findAllByText(text('loginFailed'));
+        expect(await screen.findByText(text('loginFailed'))).toBeTruthy();
+        expect(screen.getByRole('complementary').textContent).toContain(text('loginRetry'));
+        expect(screen.queryByText('network')).toBeNull();
         expect(screen.queryByText(text('connected'))).toBeNull();
         expect(screen.getByLabelText(text('accountName'))).toHaveProperty('value', 'Home');
         expect(screen.getByRole('button', { name: text('login') })).toHaveProperty('disabled', false);
+    });
+    it('keeps both quota switches locked independently until their own responses arrive', async () => {
+        const api = makeRemote(snapshot);
+        const first = Promise.withResolvers<OpenAICodexSnapshot>();
+        const second = Promise.withResolvers<OpenAICodexSnapshot>();
+        vi.mocked(api.updateAccount).mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+        render(<NotificationHost locale="en" />);
+        render(<CodexModelsFooterEntry controller={new OpenAICodexController(api)} locale="en" text={text} />);
+        const alpha = await screen.findByRole('switch', { name: /alpha$/ });
+        const beta = screen.getByRole('switch', { name: /beta$/ });
+        fireEvent.click(alpha);
+        fireEvent.click(beta);
+        expect(alpha).toHaveProperty('disabled', true);
+        expect(beta).toHaveProperty('disabled', true);
+        expect(screen.getByRole('button', { name: 'OpenAI Hub settings: alpha' })).toHaveProperty('disabled', true);
+        fireEvent.click(alpha);
+        expect(api.updateAccount).toHaveBeenCalledTimes(2);
+        await act(async () => second.reject(new Error('network')));
+        expect(alpha).toHaveProperty('disabled', true);
+        expect(beta).toHaveProperty('disabled', false);
+        await act(async () => first.reject(new Error('network')));
+        expect(alpha).toHaveProperty('disabled', false);
+        const notice = screen.getByRole('complementary');
+        expect(notice.textContent).toContain(`beta: ${text('autoRefreshLimits')}`);
+        expect(screen.getAllByText(text('actionFailed'))).toHaveLength(1);
+        fireEvent.click(within(notice).getByRole('button', { name: 'Dismiss notification' }));
+        expect(screen.getByRole('complementary').textContent).toContain(`alpha: ${text('autoRefreshLimits')}`);
     });
     it('loads the full model catalog after first authorization', async () => {
         const fallback = { ...snapshot, status: 'done' as const, accounts: [{ ...account('alpha'), catalogStatus: 'fallback' as const }] };

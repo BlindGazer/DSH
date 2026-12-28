@@ -24,17 +24,14 @@ export function CodexModelsFooterEntry({ controller, locale, text }: CodexModels
                 <CodexModelsAccountEntry
                     key={account.accountLabel}
                     account={account}
+                    accounts={panel.accounts}
                     controller={controller}
                     locale={locale}
                     text={text}
                     open={panel.openAccountLabel === account.accountLabel && !panel.reauthenticateAccount}
-                    autoRefreshBusy={panel.autoRefreshPendingLabel === account.accountLabel}
-                    autoRefreshError={panel.autoRefreshErrorLabel === account.accountLabel}
                     accountActionPending={panel.accountActionPendingLabel === account.accountLabel}
-                    accountActionError={panel.accountActionErrorLabel === account.accountLabel}
                     deleteConfirmOpen={panel.deleteConfirmLabel === account.accountLabel}
                     reauthenticationPending={panel.reauthenticateAccount?.accountLabel === account.accountLabel}
-                    onAutoRefreshChange={enabled => void panel.setAutoRefreshLimits(account.accountLabel, enabled)}
                     onSignIn={() => panel.reauthenticate(account)}
                     onDelete={() => panel.requestDeleteAccount(account.accountLabel)}
                     onCancelDelete={panel.cancelDeleteAccount}
@@ -46,6 +43,7 @@ export function CodexModelsFooterEntry({ controller, locale, text }: CodexModels
             ))}
             <CodexSettingsPanel
                 controller={controller}
+                state={panel.state}
                 text={text}
                 {...(panel.reauthenticateAccount ? { reauthenticateAccount: panel.reauthenticateAccount } : {})}
                 onReauthenticationClose={panel.clearReauthenticate}

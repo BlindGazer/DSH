@@ -26,7 +26,7 @@ export function measurePanel() {
             ? limits.top >= group.bottom && Math.abs(limits.left - metrics.left) < 1
             : limits.top < group.bottom &&
               (narrow ? Math.abs(limits.right - metrics.right) < 1 : Math.abs(limits.left - group.right - gap) < 1);
-        const size = Math.round(bar.width) === (width <= 360 ? 72 : 98) && bar.height === 4;
+        const size = bar.width === (narrow ? 72 : 98) && bar.height === 4;
         const circles = Array.from(rings, ring => ring.getBoundingClientRect());
         const ok =
             aligned &&

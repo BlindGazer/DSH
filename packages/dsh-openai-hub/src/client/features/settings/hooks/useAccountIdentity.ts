@@ -42,6 +42,7 @@ export function useAccountIdentity(accounts: readonly AccountSnapshot[], account
         invalid: Boolean((checkName && nameError) || (checkLabel && labelError)),
         validate: () => {
             setDraft({ ...draft, checkName: true, checkLabel: true });
+            if (nameError || labelError) document.getElementById(nameError ? nameId : labelId)?.focus();
             return !nameError && !labelError;
         },
         labelChanged: account !== undefined && account.accountLabel !== label,

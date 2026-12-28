@@ -4,10 +4,7 @@ import type { OpenAICodexController } from '../openAICodexRuntime.ts';
 import { useCodexState } from '../openAICodexRuntime.ts';
 export function useCodexModelsFooterEntry(controller: OpenAICodexController) {
     const [openAccountLabel, setOpenAccountLabel] = useState('');
-    const [autoRefreshPendingLabel, setAutoRefreshPendingLabel] = useState('');
-    const [autoRefreshErrorLabel, setAutoRefreshErrorLabel] = useState('');
     const [accountActionPendingLabel, setAccountActionPendingLabel] = useState('');
-    const [accountActionErrorLabel, setAccountActionErrorLabel] = useState('');
     const [deleteConfirmLabel, setDeleteConfirmLabel] = useState('');
     const [reauthenticateAccount, setReauthenticateAccount] = useState<Pick<AccountSnapshot, 'accountLabel' | 'authMethod'> | undefined>();
     const clearReauthenticate = useCallback(() => setReauthenticateAccount(undefined), []);
@@ -19,6 +16,32 @@ export function useCodexModelsFooterEntry(controller: OpenAICodexController) {
         state.snapshot?.accounts.some(account => account.catalogStatus === 'fallback') === true;
     const accounts: readonly AccountSnapshot[] = state.snapshot?.accounts ?? [];
     const footerRef = useRef<HTMLDivElement>(null);
+    // При закрытии окна Core возвращает фокус до возобновления обработки событий React.
+    useLayoutEffect(() => {
+        const root = footerRef.current;
+        const view = root?.ownerDocument.defaultView;
+        if (!root || !view) return;
+        let frame = 0;
+        const reveal = ({ target }: FocusEvent) => {
+            if (!(target instanceof view.HTMLButtonElement) || target.closest('[role="dialog"], aside[data-queued]')) return;
+            view.cancelAnimationFrame(frame);
+            frame = view.requestAnimationFrame(() => {
+                const doc = target.ownerDocument;
+                if (doc.activeElement !== target) return;
+                const notice = doc.querySelector('aside[data-queued]:not([data-inline])')?.getBoundingClientRect();
+                if (!notice) return;
+                const box = target.getBoundingClientRect();
+                if (box.bottom <= notice.top || box.right <= notice.left || box.left >= notice.right) return;
+                root.dataset.covered = 'true';
+                target.scrollIntoView({ block: 'center', inline: 'nearest' });
+            });
+        };
+        root.addEventListener('focusin', reveal);
+        return () => {
+            view.cancelAnimationFrame(frame);
+            root.removeEventListener('focusin', reveal);
+        };
+    }, []);
     const previous = useRef({ label: '', signingIn: false });
     // После входа кнопка может исчезнуть вместе с предупреждением или появиться в заново открытом окне.
     useLayoutEffect(() => {
@@ -27,6 +50,8 @@ export function useCodexModelsFooterEntry(controller: OpenAICodexController) {
         const root = footerRef.current;
         if (signingIn && !reauthenticateAccount && openAccountLabel) {
             root?.querySelector<HTMLButtonElement>('[data-panel-sign-in] button')?.focus();
+        } else if (lastLabel && openAccountLabel && lastLabel !== openAccountLabel) {
+            root?.querySelector<HTMLButtonElement>('[data-action="rename"] button')?.focus();
         } else if (lastLabel && !label) {
             const account = [...(root?.querySelectorAll<HTMLElement>('[data-account]') ?? [])].find(
                 item => item.dataset.account === lastLabel
@@ -40,7 +65,7 @@ export function useCodexModelsFooterEntry(controller: OpenAICodexController) {
         previous.current = { label, signingIn: Boolean(reauthenticateAccount) };
     }, [openAccountLabel, deleteConfirmLabel, reauthenticateAccount]);
     useEffect(() => {
-        if (document.visibilityState === 'visible') void controller.load(true);
+        if (document.visibilityState === 'visible' || controller.getSnapshot().status === 'loading') void controller.load(true);
     }, [controller]);
     useEffect(() => {
         if (!initializing) return undefined;
@@ -62,56 +87,36 @@ export function useCodexModelsFooterEntry(controller: OpenAICodexController) {
     };
     const reauthenticate = (account: AccountSnapshot) =>
         setReauthenticateAccount({ accountLabel: account.accountLabel, authMethod: account.authMethod });
-    const requestDeleteAccount = (accountLabel: string) => {
-        setAccountActionErrorLabel('');
-        setDeleteConfirmLabel(accountLabel);
-    };
     const cancelDeleteAccount = () => {
         if (!accountActionPendingLabel) setDeleteConfirmLabel('');
     };
     const confirmDeleteAccount = async (accountLabel: string) => {
         if (deleteConfirmLabel !== accountLabel) return;
         setAccountActionPendingLabel(accountLabel);
-        setAccountActionErrorLabel('');
         try {
             await controller.deleteAccount(accountLabel);
             if (reauthenticateAccount?.accountLabel === accountLabel) setReauthenticateAccount(undefined);
             setDeleteConfirmLabel('');
         } catch {
-            setAccountActionErrorLabel(accountLabel);
+            // Контроллер уже сообщил об отказе. Оставляем окно открытым для повтора.
         } finally {
             setAccountActionPendingLabel('');
         }
     };
-    const setAutoRefreshLimits = async (accountLabel: string, enabled: boolean) => {
-        setAutoRefreshPendingLabel(accountLabel);
-        setAutoRefreshErrorLabel('');
-        try {
-            const result = await controller.updateAccount(accountLabel, accountLabel, enabled);
-            if (result.accountErrors) setAutoRefreshErrorLabel(accountLabel);
-        } catch {
-            setAutoRefreshErrorLabel(accountLabel);
-        } finally {
-            setAutoRefreshPendingLabel('');
-        }
-    };
     return {
+        state,
         footerRef,
         accounts,
         openAccountLabel,
         setOpenAccountLabel,
         onAccountRenamed,
-        autoRefreshPendingLabel,
-        autoRefreshErrorLabel,
         accountActionPendingLabel,
-        accountActionErrorLabel,
         deleteConfirmLabel,
         reauthenticateAccount,
         reauthenticate,
-        requestDeleteAccount,
+        requestDeleteAccount: setDeleteConfirmLabel,
         cancelDeleteAccount,
         confirmDeleteAccount,
-        clearReauthenticate,
-        setAutoRefreshLimits
+        clearReauthenticate
     };
 }

@@ -8,15 +8,17 @@ import { AccountIdentityFields } from './AccountIdentityFields.tsx';
 import { CodexLoginProgress } from './CodexLoginProgress.tsx';
 import styles from './codexStyles.module.scss';
 import { useCodexSettingsPanel } from './hooks/useCodexSettingsPanel.ts';
-import type { OpenAICodexController } from './openAICodexRuntime.ts';
+import type { CodexClientState, OpenAICodexController } from './openAICodexRuntime.ts';
 export interface CodexSettingsPanelProps {
     readonly controller: OpenAICodexController;
+    readonly state: CodexClientState;
     readonly text: DshTranslate<OpenAICodexText>;
     readonly reauthenticateAccount?: Pick<AccountSnapshot, 'accountLabel' | 'authMethod'>;
     readonly onReauthenticationClose?: () => void;
 }
-export function CodexSettingsPanel({ controller, text, reauthenticateAccount, onReauthenticationClose }: CodexSettingsPanelProps) {
-    const panel = useCodexSettingsPanel(controller, text, reauthenticateAccount, onReauthenticationClose);
+export function CodexSettingsPanel({ controller, state, text, reauthenticateAccount, onReauthenticationClose }: CodexSettingsPanelProps) {
+    const panel = useCodexSettingsPanel(controller, state, text, reauthenticateAccount, onReauthenticationClose);
+    const title = panel.isReauthentication ? `${text('signIn')}: ${panel.accountName}` : text('addAccountDialog');
     const uri = panel.snapshot?.verificationUri;
     const verification =
         panel.snapshot?.status === 'waiting' && uri ? (
@@ -36,7 +38,7 @@ export function CodexSettingsPanel({ controller, text, reauthenticateAccount, on
         ) : undefined;
     return (
         <section className={styles.panel} data-testid={TestId.OpenAIHub.Settings}>
-            {panel.state.status === 'error' && !panel.snapshot ? (
+            {state.status === 'error' && !panel.snapshot ? (
                 <div className={styles.card}>
                     <p>{text('usageError')}</p>
                 </div>
@@ -49,7 +51,7 @@ export function CodexSettingsPanel({ controller, text, reauthenticateAccount, on
                     {verification}
                 </div>
             ) : undefined}
-            {panel.snapshot?.status === 'error' && !panel.snapshot.loginErrors && !panel.loginOpen ? (
+            {panel.snapshotLoginError && !panel.loginOpen ? (
                 <div className={styles.card}>
                     <p>{panel.snapshotLoginError}</p>
                 </div>
@@ -65,7 +67,8 @@ export function CodexSettingsPanel({ controller, text, reauthenticateAccount, on
                 open={panel.loginOpen}
                 initialFocus="dialog"
                 onClose={panel.closeLogin}
-                title={panel.isReauthentication ? `${text('signIn')}: ${panel.accountName}` : text('addAccountDialog')}
+                title={title}
+                aria-label={title}
                 closeLabel={text('close')}
                 cardClassName={`${styles.modalCard} ${styles.loginCard}`}
                 headerClassName={styles.modalHeader}
@@ -100,9 +103,9 @@ export function CodexSettingsPanel({ controller, text, reauthenticateAccount, on
                                 </div>
                             ) : undefined}
                         </>
-                    ) : panel.snapshot?.status === 'error' && panel.retryAvailable ? null : panel.loginStarted &&
-                      panel.snapshot?.status === 'done' &&
-                      !panel.busy ? (
+                    ) : panel.snapshot?.status === 'error' && panel.retryAvailable ? (
+                        <p>{text('retryWithoutCallback')}</p>
+                    ) : panel.loginStarted && panel.snapshot?.status === 'done' && !panel.busy ? (
                         <p>{text('connected')}</p>
                     ) : panel.isReauthentication ? (
                         <div className={styles.card}>
@@ -140,30 +143,21 @@ export function CodexSettingsPanel({ controller, text, reauthenticateAccount, on
                     ) : undefined}
                 </div>
                 <div className={styles.modalFooter}>
-                    <div className={styles.actionsRight}>
+                    <div className={styles.actionsRight} data-login-actions>
                         <Button onClick={panel.closeLogin}>
                             {text(panel.loginStarted && panel.snapshot?.status === 'done' && !panel.busy ? 'close' : 'cancel')}
                         </Button>
                         {panel.signingIn ? undefined : panel.retryAvailable ? (
-                            <Button
-                                data-testid={TestId.OpenAIHub.Login}
-                                variant="primary"
-                                disabled={panel.busy}
-                                onClick={() => void panel.retryLogin()}>
+                            <Button variant="primary" disabled={panel.busy} onClick={() => void panel.retryLogin()}>
                                 {panel.busy ? text('working') : text('retry')}
                             </Button>
                         ) : panel.snapshot?.status === 'waiting' && panel.snapshot.callbackUrlRequested ? (
-                            <Button
-                                data-testid={TestId.OpenAIHub.Login}
-                                variant="primary"
-                                disabled={panel.busy || !panel.callbackUrl.trim()}
-                                onClick={() => void panel.submitCallbackUrl()}>
+                            <Button variant="primary" disabled={!panel.canSubmitCallback} onClick={() => void panel.submitCallbackUrl()}>
                                 {panel.busy ? text('callbackSubmitting') : text('submitCallback')}
                             </Button>
                         ) : panel.snapshot?.status === 'waiting' ||
                           (panel.loginStarted && panel.snapshot?.status === 'done' && !panel.busy) ? undefined : (
                             <Button
-                                data-testid={TestId.OpenAIHub.Login}
                                 variant="primary"
                                 disabled={panel.busy || (!panel.isReauthentication && panel.identity.invalid)}
                                 onClick={() => void panel.startLogin()}>

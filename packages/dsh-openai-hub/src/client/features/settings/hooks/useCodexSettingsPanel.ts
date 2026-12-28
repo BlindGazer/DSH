@@ -1,24 +1,35 @@
-import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { accountName } from '../../../../shared/accountIdentity.ts';
 import type { AuthMethod } from '../../../../shared/accounts.ts';
 import type { OpenAICodexText } from '../../../../shared/constants/localizations/OpenAICodexLocalization.ts';
 import { DuplicateAccountLoginError } from '../../../../shared/constants/oauth-errors.ts';
 import type { AccountSnapshot, OpenAICodexSnapshot } from '../../../../shared/remote.ts';
 import { notifyHub } from '../notifyHub.ts';
-import type { OpenAICodexController } from '../openAICodexRuntime.ts';
+import type { CodexClientState, OpenAICodexController } from '../openAICodexRuntime.ts';
 import { useAccountIdentity } from './useAccountIdentity.ts';
+import { useHubActionFocus } from './useHubActionFocus.ts';
+
+const callbackMessages = {
+    invalid_url: 'callbackFailed',
+    invalid_endpoint: 'callbackEndpoint',
+    missing_code: 'callbackMissingCode',
+    missing_state: 'callbackMissingState',
+    duplicate_code: 'callbackDuplicateCode',
+    duplicate_state: 'callbackDuplicateState'
+} as const;
+
 export function useCodexSettingsPanel(
     controller: OpenAICodexController,
+    state: CodexClientState,
     text: (key: OpenAICodexText) => string,
     reauthenticateAccount?: Pick<AccountSnapshot, 'accountLabel' | 'authMethod'>,
     onReauthenticationClose?: () => void
 ) {
-    const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
     const snapshot = state.snapshot;
     const identity = useAccountIdentity(snapshot?.accounts ?? []);
     const [addLoginOpen, setAddLoginOpen] = useState(false),
         [authMethod, setAuthMethod] = useState<AuthMethod>('device-code'),
-        [error, setError] = useState<{ detail: string; key: OpenAICodexText } | null>(),
+        [error, setError] = useState<string | null>(),
         [busy, setBusy] = useState(false),
         [callbackInFlight, setCallbackInFlight] = useState(false),
         [loginStarted, setLoginStarted] = useState(false),
@@ -32,6 +43,7 @@ export function useCodexSettingsPanel(
     const retryAvailable = snapshot?.retryAvailable && !snapshot.loginErrors;
     const labelId = useId();
     const attempt = useRef(0);
+    const rememberAction = useHubActionFocus(busy);
     const copyVerificationLink = async () => {
         const verificationUri = snapshot?.verificationUri;
         if (!verificationUri) return;
@@ -42,9 +54,6 @@ export function useCodexSettingsPanel(
             setCopyFeedback('verificationLinkCopyFailed');
         }
     };
-    useEffect(() => {
-        if (state.status === 'loading') void controller.load();
-    }, [controller, state.status]);
     const { reset, reject } = identity;
     const finishLogin = useCallback(() => {
         attempt.current++;
@@ -69,8 +78,9 @@ export function useCodexSettingsPanel(
                 finishLogin();
             } else if (result.status === 'error') {
                 setLoginPending(false);
-                notifyHub('error', 'loginFailed', result.error === DuplicateAccountLoginError ? 'accountAlreadyConnected' : 'loginRetry');
-                setError({ detail: result.error, key: 'loginFailed' });
+                // О совпадении аккаунтов контроллер сообщает один раз, даже если окно уже закрыто.
+                if (result.error !== DuplicateAccountLoginError) notifyHub('error', 'loginFailed', 'loginRetry');
+                setError(result.error && result.error !== DuplicateAccountLoginError ? result.error : null);
             } else if (result.status === 'waiting' || result.status === 'starting') {
                 setLoginStarted(true);
                 setLoginPending(true);
@@ -106,13 +116,14 @@ export function useCodexSettingsPanel(
             void controller.cancelLogin().catch(() => undefined);
         finishLogin();
     };
+    const url = callbackUrl.trim();
+    const callback = url ? controller.parseCallback(url) : undefined;
+    const callbackError = callback && 'issue' in callback ? text(callbackMessages[callback.issue]) : undefined;
+    const canSubmitCallback = !busy && Boolean(url) && !callbackError;
     const submitCallbackUrl = async () => {
+        if (!canSubmitCallback) return;
         const current = attempt.current;
-        const url = callbackUrl.trim();
-        if (!url) {
-            setError({ detail: '', key: 'callbackFailed' });
-            return;
-        }
+        rememberAction();
         setBusy(true);
         setCallbackInFlight(true);
         setError(undefined);
@@ -122,7 +133,7 @@ export function useCodexSettingsPanel(
             setCallbackUrl('');
             handleLoginResult(result);
         } catch {
-            if (current === attempt.current) setError({ detail: '', key: 'callbackFailed' });
+            if (current === attempt.current) notifyHub('error', 'loginFailed', 'callbackRetry');
         } finally {
             if (current === attempt.current) {
                 setCallbackInFlight(false);
@@ -131,14 +142,19 @@ export function useCodexSettingsPanel(
         }
     };
     const retryLogin = async () => {
+        if (busy || !retryAvailable) return;
         const current = attempt.current;
+        rememberAction();
         setBusy(true);
         setError(undefined);
         try {
             const result = await controller.retryLogin();
             if (current === attempt.current) handleLoginResult(result);
         } catch {
-            if (current === attempt.current) setError({ detail: '', key: 'loginFailed' });
+            if (current === attempt.current) {
+                notifyHub('error', 'loginFailed', 'loginRetry');
+                setError(null);
+            }
         } finally {
             if (current === attempt.current) setBusy(false);
         }
@@ -147,6 +163,7 @@ export function useCodexSettingsPanel(
         const displayName = isReauthentication ? undefined : identity.displayName.trim() || undefined;
         if (busy || (!isReauthentication && !identity.validate())) return;
         const current = ++attempt.current;
+        rememberAction();
         setBusy(true);
         setError(undefined);
         setLoginStarted(true);
@@ -158,17 +175,15 @@ export function useCodexSettingsPanel(
             notifyHub('error', 'loginFailed', 'loginRetry');
             setLoginPending(false);
             setLoginStarted(false);
-            setError({ detail: '', key: 'loginFailed' });
+            setError(null);
         } finally {
             if (current === attempt.current) setBusy(false);
         }
     };
-    const loginErrorDetail = error?.key === 'loginFailed' ? error.detail : snapshot?.error;
-    const localizedLoginError =
-        loginErrorDetail === DuplicateAccountLoginError ? text('accountAlreadyConnected') : loginErrorDetail || text('loginFailed');
+    const diagnostic = snapshot?.error !== DuplicateAccountLoginError ? snapshot?.error : undefined;
+    const loginError = error === undefined && retryAvailable ? diagnostic : error;
     return {
-        state,
-        snapshotLoginError: localizedLoginError,
+        snapshotLoginError: snapshot?.status === 'error' && !snapshot.loginErrors ? diagnostic : undefined,
         snapshot,
         loginOpen,
         accountName: reauthenticateAccount
@@ -177,15 +192,14 @@ export function useCodexSettingsPanel(
         authMethod: activeAuthMethod,
         identity,
         retryAvailable,
-        callbackError: error?.key === 'callbackFailed' ? text(error.key) : undefined,
-        loginError:
-            error?.key === 'loginFailed' || (error === undefined && snapshot?.status === 'error' && retryAvailable)
-                ? localizedLoginError
-                : undefined,
+        callbackError,
+        canSubmitCallback,
+        loginError,
         dismissError: () => setError(null),
         copyError: async () => {
+            if (!loginError) return;
             try {
-                await navigator.clipboard.writeText(localizedLoginError);
+                await navigator.clipboard.writeText(loginError);
                 setCopyFeedback('copied');
             } catch {
                 setCopyFeedback('copyErrorFailed');

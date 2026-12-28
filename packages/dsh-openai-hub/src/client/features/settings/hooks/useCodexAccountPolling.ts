@@ -1,26 +1,40 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { accountName } from '../../../../shared/accountIdentity.ts';
 import type { AccountSnapshot } from '../../../../shared/remote.ts';
+import { notifyHub } from '../notifyHub.ts';
 import type { OpenAICodexController } from '../openAICodexRuntime.ts';
 import { requestMissingQuota, retainQuotaPolling } from '../quotaPolling.ts';
+import { useHubActionFocus } from './useHubActionFocus.ts';
 
-export function useQuotaToggle(
-    account: AccountSnapshot,
-    controller: OpenAICodexController,
-    failed: boolean,
-    onChange: (enabled: boolean) => void
-) {
+export function useQuotaToggle(account: AccountSnapshot, controller: OpenAICodexController) {
+    // Отклик соседней записи не снимает блокировку этого переключателя.
+    const [busy, setBusy] = useState(false);
+    const rememberAction = useHubActionFocus(busy);
     const requested = useRef(false);
     const enabled = account.autoRefreshLimits && account.loggedIn;
     useEffect(() => {
-        if (failed) requested.current = false;
         if (!enabled || !requested.current) return;
         requested.current = false;
         return requestMissingQuota(controller, account.accountLabel);
-    }, [enabled, failed, controller, account.accountLabel]);
-    return (checked: boolean) => {
+    }, [enabled, controller, account.accountLabel]);
+    const change = async (checked: boolean) => {
+        if (busy) return;
+        rememberAction();
+        setBusy(true);
         requested.current = checked && document.visibilityState === 'visible';
-        onChange(checked);
+        try {
+            const result = await controller.updateAccount(account.accountLabel, account.accountLabel, checked);
+            if (result.accountErrors) {
+                requested.current = false;
+                notifyHub('error', 'autoRefreshLimits', 'actionFailed', accountName(account));
+            }
+        } catch {
+            requested.current = false;
+        } finally {
+            setBusy(false);
+        }
     };
+    return { busy, change };
 }
 
 export function usageRefreshInterval(account: AccountSnapshot, selectedModel?: string): number {

@@ -10,6 +10,9 @@ import type { ReactElement } from 'react';
 import { createElement, useSyncExternalStore } from 'react';
 import { accountName } from '../../../shared/accountIdentity.ts';
 import type { AuthMethod, ModelChoice } from '../../../shared/accounts.ts';
+import { parseCallbackUrl } from '../../../shared/callbackUrl.ts';
+import type { OpenAICodexText } from '../../../shared/constants/localizations/OpenAICodexLocalization.ts';
+import { DuplicateAccountLoginError } from '../../../shared/constants/oauth-errors.ts';
 import type {
     AccountSnapshot,
     OpenAICodexSnapshot,
@@ -97,7 +100,8 @@ export class OpenAICodexController {
     private readonly catalogFlights = new Map<string, CatalogFlight>();
     constructor(
         private readonly remote: OpenAIHubRemote,
-        readonly pendingResets = new PendingResets()
+        readonly pendingResets = new PendingResets(),
+        readonly parseCallback = parseCallbackUrl
     ) {}
     subscribe = (listener: () => void): (() => void) => {
         this.listeners.add(listener);
@@ -170,7 +174,7 @@ export class OpenAICodexController {
         else void this.load(true);
     }
     private async act(
-        details: { event: string; operation?: string; accountLabel?: string; authMethod?: AuthMethod },
+        details: { event: string; operation?: string; accountLabel?: string; authMethod?: AuthMethod; failureTitle?: OpenAICodexText },
         action: () => Promise<OpenAICodexSnapshot>,
         beforePublish?: (snapshot: OpenAICodexSnapshot) => void
     ): Promise<OpenAICodexSnapshot> {
@@ -194,6 +198,16 @@ export class OpenAICodexController {
                 durationMs: Date.now() - startedAt,
                 errorCode: details.event === 'login' ? 'oauth_failed' : 'request_failed'
             });
+            // Только сбой записи. Ошибки полей приходят в снимке, а загрузки имеют свои правила.
+            if (details.failureTitle) {
+                const saved = this.state.snapshot?.accounts.find(item => item.accountLabel === details.accountLabel);
+                notifyHub(
+                    'error',
+                    details.failureTitle,
+                    details.event === 'reset' ? 'resetError' : 'actionFailed',
+                    saved && accountName(saved)
+                );
+            }
             this.reconcile();
             throw new Error('OpenAI Hub request failed');
         }
@@ -221,6 +235,8 @@ export class OpenAICodexController {
         const accountLabel = this.pendingLogin;
         if (!accountLabel || snapshot.status === 'starting' || snapshot.status === 'waiting' || snapshot.retryAvailable) return snapshot;
         this.pendingLogin = undefined;
+        if (snapshot.status === 'error' && snapshot.error === DuplicateAccountLoginError && !snapshot.loginErrors)
+            notifyHub('error', 'loginFailed', 'accountAlreadyConnected');
         if (snapshot.status !== 'done' || snapshot.loginErrors) return snapshot;
         const account = snapshot.accounts.find(candidate => candidate.accountLabel === accountLabel);
         if (!account?.loggedIn) return snapshot;
@@ -257,7 +273,12 @@ export class OpenAICodexController {
     ): Promise<OpenAICodexSnapshot> {
         const previous = this.state.snapshot?.accounts.find(account => account.accountLabel === accountLabel);
         return this.act(
-            { event: 'account_update', operation: 'updateAccount', accountLabel },
+            {
+                event: 'account_update',
+                operation: 'updateAccount',
+                accountLabel,
+                failureTitle: displayName === undefined ? 'autoRefreshLimits' : 'renameTitle'
+            },
             async () => {
                 const snapshot = await this.remote.updateAccount({
                     accountLabel,
@@ -289,8 +310,9 @@ export class OpenAICodexController {
         );
     }
     async deleteAccount(accountLabel: string): Promise<OpenAICodexSnapshot> {
-        const snapshot = await this.act({ event: 'account_delete', operation: 'deleteAccount', accountLabel }, () =>
-            this.remote.deleteAccount({ accountLabel })
+        const snapshot = await this.act(
+            { event: 'account_delete', operation: 'deleteAccount', accountLabel, failureTitle: 'deleteAccount' },
+            () => this.remote.deleteAccount({ accountLabel })
         );
         if (!snapshot.accounts.some(item => item.accountLabel === accountLabel)) {
             this.pendingResets.clear(accountLabel, !snapshot.accounts.length);
@@ -368,12 +390,12 @@ export class OpenAICodexController {
         );
     }
     saveModels(accountLabel: string, models: readonly ModelChoice[]): Promise<OpenAICodexSnapshot> {
-        return this.act({ event: 'models_save', operation: 'saveModels', accountLabel }, () =>
+        return this.act({ event: 'models_save', operation: 'saveModels', accountLabel, failureTitle: 'models' }, () =>
             this.remote.saveModels({ accountLabel, models: models.map(model => ({ ...model })) })
         );
     }
     consumeReset(input: Parameters<OpenAIHubRemote['consumeReset']>[0]): Promise<OpenAICodexSnapshot> {
-        return this.act({ event: 'reset', operation: 'consumeReset', accountLabel: input.accountLabel }, () =>
+        return this.act({ event: 'reset', operation: 'consumeReset', accountLabel: input.accountLabel, failureTitle: 'resetResult' }, () =>
             this.remote.consumeReset(input)
         );
     }

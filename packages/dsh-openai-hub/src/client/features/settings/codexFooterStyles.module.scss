@@ -17,6 +17,18 @@
     margin-top: 4px;
 }
 
+.footer button:focus-visible,
+.modalCard button:focus-visible,
+.quotaDockTrigger:focus-visible {
+    outline: 2px solid var(--dsh-ui-info);
+    outline-offset: 2px;
+}
+
+/* Оставляем ход прокрутки, если сообщение закрыло последнюю кнопку в разделе. */
+body:has(aside[data-queued]:not([data-inline])) .footer[data-covered] {
+    padding-bottom: min(42dvh, 280px);
+}
+
 .container {
     box-sizing: border-box;
     width: 100%;
@@ -106,6 +118,10 @@
 .modelsUsageActions .settings:hover {
     color: var(--dsh-ui-text);
     background: var(--dsh-ui-hover);
+}
+
+.icon {
+    display: inline-flex;
 }
 
 @container (540px <= width <= 605px) {
@@ -237,14 +253,16 @@ button.deletePendingAccountButton {
     gap: 0;
 }
 
+@container (width < 540px) {
+    .modelsEnabledSegments {
+        width: 72px;
+    }
+}
+
 @container (max-width: 360px) {
     .quotaCharts,
     .modelsUsageIndicators {
         gap: 8px;
-    }
-
-    .modelsEnabledSegments {
-        width: 72px;
     }
 }
 

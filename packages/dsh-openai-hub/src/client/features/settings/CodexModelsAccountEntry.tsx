@@ -19,17 +19,14 @@ import { useQuotaToggle } from './hooks/useCodexAccountPolling.ts';
 import type { OpenAICodexController } from './openAICodexRuntime.ts';
 export interface CodexModelsAccountEntryProps {
     readonly account: AccountSnapshot;
+    readonly accounts: readonly AccountSnapshot[];
     readonly controller: OpenAICodexController;
     readonly locale: DshActiveLocale;
     readonly text: DshTranslate<OpenAICodexText>;
     readonly open: boolean;
-    readonly autoRefreshBusy: boolean;
-    readonly autoRefreshError: boolean;
     readonly accountActionPending: boolean;
-    readonly accountActionError: boolean;
     readonly deleteConfirmOpen: boolean;
     readonly reauthenticationPending: boolean;
-    readonly onAutoRefreshChange: (enabled: boolean) => void;
     readonly onSignIn: () => void;
     readonly onDelete: () => void;
     readonly onCancelDelete: () => void;
@@ -40,17 +37,14 @@ export interface CodexModelsAccountEntryProps {
 }
 export function CodexModelsAccountEntry({
     account,
+    accounts,
     controller,
     locale,
     text,
     open,
-    autoRefreshBusy,
-    autoRefreshError,
     accountActionPending,
-    accountActionError,
     deleteConfirmOpen,
     reauthenticationPending,
-    onAutoRefreshChange,
     onSignIn,
     onDelete,
     onCancelDelete,
@@ -59,8 +53,9 @@ export function CodexModelsAccountEntry({
     onOpen,
     onClose
 }: CodexModelsAccountEntryProps) {
-    const toggleQuota = useQuotaToggle(account, controller, autoRefreshError, onAutoRefreshChange);
+    const quota = useQuotaToggle(account, controller);
     const name = accountName(account);
+    const settings = `${text('settingsAction')}: ${name}`;
     const enabled = account.models.filter(model => model.enabled).length;
     const number = new Intl.NumberFormat(locale);
     const percent = new Intl.NumberFormat(locale, { style: 'percent' });
@@ -104,7 +99,7 @@ export function CodexModelsAccountEntry({
                                     <Tooltip key={limit.id} content={label} side="top">
                                         <span className={styles.quotaIndicator}>
                                             {remainingPercent !== undefined && (
-                                                <CircularProgress value={remainingPercent} size="standard" />
+                                                <CircularProgress value={remainingPercent} size="standard" color="var(--dsh-ui-info)" />
                                             )}
                                             <span>{value}</span>
                                         </span>
@@ -116,19 +111,25 @@ export function CodexModelsAccountEntry({
                     <span className={styles.modelsUsageActions}>
                         {!needsAttention ? (
                             <Tooltip content={text('autoRefreshTooltip')} triggerElement="span" side="top">
-                                <SwitchControl checked={account.autoRefreshLimits} disabled={autoRefreshBusy} onChange={toggleQuota} />
+                                <SwitchControl
+                                    aria-label={`${text('autoRefreshLimits')}: ${name}`}
+                                    checked={account.autoRefreshLimits}
+                                    disabled={quota.busy}
+                                    onChange={checked => void quota.change(checked)}
+                                />
                             </Tooltip>
                         ) : undefined}
                         <span data-settings>
-                            <Button className={styles.settings ?? ''} tooltip={`${text('settingsAction')}: ${name}`} onClick={onOpen}>
-                                <SettingsIcon />
+                            <Button className={styles.settings ?? ''} tooltip={settings} disabled={quota.busy} onClick={onOpen}>
+                                <span className={styles.icon} role="img" aria-label={settings}>
+                                    <SettingsIcon />
+                                </span>
                             </Button>
                         </span>
                     </span>
                     {needsAttention ? (
                         <div className={styles.accountError}>
                             <p>{text('signInRequired')}</p>
-                            {accountActionError ? <p>{text('actionFailed')}</p> : undefined}
                             <div className={styles.accountErrorActions} data-row-sign-in>
                                 <Button variant="primary" disabled={accountActionPending || reauthenticationPending} onClick={onSignIn}>
                                     {text('signIn')}
@@ -146,11 +147,11 @@ export function CodexModelsAccountEntry({
                         </div>
                     ) : undefined}
                 </div>
-                {autoRefreshError ? <span>{text('actionFailed')}</span> : undefined}
                 {account.catalogStatus === 'fallback' ? <span>{text('catalogLoading')}</span> : undefined}
             </section>
             <Modal
                 open={deleteConfirmOpen}
+                aria-label={text('deleteAccount')}
                 initialFocus="dialog"
                 closeDisabled={accountActionPending}
                 onClose={onCancelDelete}
@@ -160,7 +161,6 @@ export function CodexModelsAccountEntry({
                 <div className={styles.confirmationBody}>
                     <p>{text('confirmAccount', { name, id: account.accountLabel })}</p>
                     <p>{text('deleteAccountConfirm')}</p>
-                    {accountActionError ? <p>{text('actionFailed')}</p> : undefined}
                 </div>
                 <div className={styles.confirmationActions}>
                     <Button disabled={accountActionPending} onClick={onCancelDelete}>
@@ -174,6 +174,7 @@ export function CodexModelsAccountEntry({
             {open ? (
                 <CodexAccountCard
                     account={account}
+                    accounts={accounts}
                     controller={controller}
                     locale={locale}
                     text={text}

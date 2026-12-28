@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { defaultDshHome, resolveDshHome } from '@deepseek-ai/dsh-home-paths';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, expect, it, vi } from 'vitest';
 import { testTempDir } from '../../test-temp.ts';
 import { UsageCache } from '../src/host/usage-cache.ts';
 import type { AccountSnapshot } from '../src/shared/remote.ts';
@@ -40,6 +40,12 @@ const snapshot: AccountSnapshot = {
 afterEach(() => {
     vi.unstubAllEnvs();
     homedir.mockReset();
+});
+
+afterAll(() => {
+    vi.doUnmock('node:os');
+    vi.doUnmock('@deepseek-ai/dsh-home-paths');
+    vi.resetModules();
 });
 
 it('resolves the default .dsh home without touching the filesystem', () => {

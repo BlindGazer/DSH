@@ -14,6 +14,7 @@ import {
     modelName,
     reconcileModels
 } from '../shared/accounts.ts';
+import { parseCallbackUrl } from '../shared/callbackUrl.ts';
 import { DuplicateAccountLoginError } from '../shared/constants/oauth-errors.ts';
 import { credentialRefForAccount, PackageId } from '../shared/constants/runtime.ts';
 import type { OpenAIHubLogEvent } from '../shared/logging.ts';
@@ -741,29 +742,8 @@ export class AccountsRuntime {
         };
         const parsed = SubmitCallbackUrlRequestSchema.safeParse(input);
         if (!parsed.success) return reject('invalid_url');
-        const pastedUrl = parsed.data.url.trim();
-        const rawUrl = pastedUrl.startsWith('localhost:1455/auth/callback?') ? `http://${pastedUrl}` : pastedUrl;
-        let url: URL;
-        try {
-            url = new URL(rawUrl);
-        } catch {
-            return reject('invalid_url');
-        }
-        if (
-            url.protocol !== 'http:' ||
-            url.hostname !== 'localhost' ||
-            url.port !== '1455' ||
-            url.pathname !== '/auth/callback' ||
-            url.username ||
-            url.password ||
-            url.hash
-        )
-            return reject('invalid_endpoint');
-        // OpenAI может добавлять scope и другие метаданные; уникальными обязаны быть только code и state.
-        if (url.searchParams.getAll('code').length > 1) return reject('duplicate_code');
-        if (url.searchParams.getAll('state').length > 1) return reject('duplicate_state');
-        if (!url.searchParams.get('code')?.trim()) return reject('missing_code');
-        if (!url.searchParams.get('state')?.trim()) return reject('missing_state');
+        const callback = parseCallbackUrl(parsed.data.url);
+        if ('issue' in callback) return reject(callback.issue);
         if (!this.login.callbackUrlRequested || !this.submitManualCode || this.disposed) return reject('inactive_prompt');
         const attempt = loginAttempts.get(this.ctx);
         if (attempt)
@@ -773,7 +753,7 @@ export class AccountsRuntime {
                 accountLabel: attempt.accountLabel,
                 authMethod: attempt.authMethod
             });
-        this.submitManualCode(rawUrl);
+        this.submitManualCode(callback.url);
         return this.snapshot();
     }
     async updateAccount(input: UpdateAccountRequest): Promise<OpenAICodexSnapshot> {

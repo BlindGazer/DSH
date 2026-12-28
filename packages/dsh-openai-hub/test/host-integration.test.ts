@@ -18,7 +18,7 @@ import type { AssistantMessage, AuthInteraction, Provider } from '@earendil-work
 import { createAssistantMessageEventStream } from '@earendil-works/pi-ai';
 import { estimateTextAndImageContentTokens } from '@earendil-works/pi-ai/utils/estimate';
 import type { DshLogRecord } from '@kalex/dsh-logger-core';
-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { currentNetworkProvider } from '../../dsh-proxy-provider/src/host/services/providerNetwork.ts';
 import { testTempDir } from '../../test-temp.ts';
 import { BrowserLoginError } from '../src/host/browser-login-error.ts';
@@ -33,6 +33,8 @@ import { credentialRefForAccount, PackageId, ProviderRoute, ServiceKey } from '.
 import type { OpenAIHubLogEvent } from '../src/shared/logging.ts';
 import type { OpenAIHubRemote } from '../src/shared/remote.ts';
 
+// В общем воркере соседние проверки используют настоящий каталог и транспорт pi-ai.
+vi.hoisted(() => vi.resetModules());
 const mocks = vi.hoisted(() => ({
     oauthLogin: vi.fn(),
     hostLog: vi.fn<(event: OpenAIHubLogEvent) => void>(),
@@ -330,6 +332,18 @@ beforeEach(() => {
 afterEach(() => {
     vi.unstubAllEnvs();
     rmSync(testHome, { recursive: true, force: true });
+});
+
+afterAll(() => {
+    vi.doUnmock('@earendil-works/pi-ai/providers/openai-codex.models');
+    vi.doUnmock('@earendil-works/pi-ai/providers/openai-codex');
+    vi.doUnmock('../src/host/browser-login.ts');
+    vi.doUnmock('../src/host/usage.ts');
+    vi.doUnmock('../src/host/reset-credits.ts');
+    vi.doUnmock('../src/host/catalog.ts');
+    vi.doUnmock('../src/host/logging.ts');
+    vi.doUnmock('../src/host/remote-service.ts');
+    vi.resetModules();
 });
 
 describe('OpenAI Hub host integration', () => {

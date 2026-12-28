@@ -29,6 +29,7 @@ const modalClasses = {
 
 export interface CodexAccountCardProps {
     readonly account: AccountSnapshot;
+    readonly accounts: readonly AccountSnapshot[];
     readonly controller: OpenAICodexController;
     readonly locale: DshActiveLocale;
     readonly text: DshTranslate<OpenAICodexText>;
@@ -37,8 +38,18 @@ export interface CodexAccountCardProps {
     readonly onSignIn: () => void;
     readonly onRenamed: (previousLabel: string, newLabel: string) => void;
 }
-export function CodexAccountCard({ account, controller, locale, text, title, onClose, onSignIn, onRenamed }: CodexAccountCardProps) {
-    const panel = useCodexAccountCard(account, controller, text, onRenamed, onClose);
+export function CodexAccountCard({
+    account,
+    accounts,
+    controller,
+    locale,
+    text,
+    title,
+    onClose,
+    onSignIn,
+    onRenamed
+}: CodexAccountCardProps) {
+    const panel = useCodexAccountCard(account, accounts, controller, text, onRenamed, onClose);
     const name = accountName(account);
     const expiry = (expiresAt?: number) =>
         expiresAt ? text('expires', { date: new Date(expiresAt).toLocaleString(locale) }) : text('expiresUnknown');
@@ -50,6 +61,7 @@ export function CodexAccountCard({ account, controller, locale, text, title, onC
             <Modal
                 key="confirm"
                 open
+                aria-label={text(deleting ? 'deleteAccount' : 'resetConfirmTitle')}
                 closeDisabled={panel.busy}
                 onClose={cancel}
                 title={text(deleting ? 'deleteAccount' : 'resetConfirmTitle')}
@@ -74,7 +86,6 @@ export function CodexAccountCard({ account, controller, locale, text, title, onC
                         {deleting ? text('confirmAccount', { name, id: account.accountLabel }) : `${name}: ${expiry(selected?.expiresAt)}`}
                     </p>
                     <p>{text(deleting ? 'deleteAccountConfirm' : 'resetConfirm')}</p>
-                    {panel.error ? <p>{panel.error}</p> : undefined}
                 </div>
             </Modal>
         );
@@ -84,6 +95,7 @@ export function CodexAccountCard({ account, controller, locale, text, title, onC
             <Modal
                 key="rename"
                 open
+                aria-label={text('renameTitle')}
                 closeDisabled={panel.busy}
                 onClose={panel.cancelRename}
                 title={text('renameTitle')}
@@ -93,7 +105,6 @@ export function CodexAccountCard({ account, controller, locale, text, title, onC
                     <AccountIdentityFields identity={panel.identity} text={text} disabled={panel.busy} />
                 </div>
                 <footer className={styles.modalFooter} data-testid={TestId.OpenAIHub.ModalFooter}>
-                    {panel.error ? <p>{panel.error}</p> : null}
                     <div className={styles.actionsRight}>
                         <Button disabled={panel.busy} onClick={panel.cancelRename}>
                             {text('cancel')}
@@ -211,7 +222,7 @@ export function CodexAccountCard({ account, controller, locale, text, title, onC
                 </section>
             </div>
             <footer className={styles.modalFooter} data-testid={TestId.OpenAIHub.ModalFooter}>
-                {panel.error ? <p>{panel.error}</p> : undefined}
+                {panel.usageFailed ? <p>{text('usageError')}</p> : undefined}
                 <div className={styles.modalActionGroups}>
                     <div className={styles.actionsLeft} data-action="delete">
                         <Button variant="danger" disabled={panel.busy} onClick={() => panel.setDeleteModalOpen(true)}>
@@ -226,11 +237,13 @@ export function CodexAccountCard({ account, controller, locale, text, title, onC
                         </span>
                     </div>
                     <div className={styles.actionsRight}>
-                        <Tooltip content={text('refreshCatalog')} triggerElement="span" side="top">
-                            <IconButton variant="neutral" disabled={panel.busy} onClick={() => void panel.refreshCatalog()}>
-                                <RefreshIcon />
-                            </IconButton>
-                        </Tooltip>
+                        <IconButton
+                            tooltip={text('refreshCatalog')}
+                            variant="neutral"
+                            disabled={panel.busy}
+                            onClick={() => void panel.refreshCatalog()}>
+                            <RefreshIcon />
+                        </IconButton>
                         <span data-action="models">
                             <Button variant="primary" disabled={panel.busy} onClick={panel.openModels}>
                                 {text('editModels')}
@@ -246,6 +259,7 @@ export function CodexAccountCard({ account, controller, locale, text, title, onC
             <Modal
                 key="models"
                 open
+                aria-label={`${text('models')} - ${name}`}
                 closeDisabled={panel.busy}
                 onClose={panel.closeModels}
                 title={`${text('models')} - ${accountName(account)}`}
@@ -255,7 +269,6 @@ export function CodexAccountCard({ account, controller, locale, text, title, onC
                 footerClassName={styles.editorFooter}
                 footer={
                     <div className={styles.actionsRight} data-testid={TestId.OpenAIHub.ModalFooter}>
-                        {panel.error ? <p>{panel.error}</p> : undefined}
                         <Button disabled={panel.busy} onClick={panel.closeModels}>
                             {text('cancel')}
                         </Button>
@@ -352,6 +365,7 @@ export function CodexAccountCard({ account, controller, locale, text, title, onC
     return (
         <Modal
             open
+            aria-label={title}
             closeDisabled={panel.busy}
             onClose={onClose}
             title={
