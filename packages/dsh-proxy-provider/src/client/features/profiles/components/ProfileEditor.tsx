@@ -40,18 +40,19 @@ export function ProfileEditor({ t, active, editingDraft, actions }: ProfileEdito
     const authId = useId();
     const testUrlId = useId();
     const numberFormat = new Intl.NumberFormat(active);
+    const urlError = formError === 'url' ? t('testInvalidUrl') : undefined;
     return (
         <div className={proxyClasses('form')} data-testid={ProxyTestId.Editor}>
             <div className={proxyClasses('sectionHead')}>
                 <h3 className={proxyClasses('sectionTitle')}>{t(isNewDraft ? 'New profile' : 'Edit profile')}</h3>
                 {dirty && <span className={proxyClasses('badge')}>{t('Unsaved')}</span>}
             </div>
-            {formError && <div className={proxyClasses('alert', 'alertError')}>{t(formError)}</div>}
             <div className={proxyClasses('grid')}>
                 <label htmlFor={nameId} className={proxyClasses('field')}>
                     {t('Profile name')}
                     <TextField
                         id={nameId}
+                        error={formError === 'name' ? t('Profile Name is required.') : undefined}
                         disabled={busy}
                         value={editingDraft.name}
                         placeholder={t('e.g. Corporate Proxy')}
@@ -78,6 +79,7 @@ export function ProfileEditor({ t, active, editingDraft, actions }: ProfileEdito
                     {t('Proxy host')}
                     <TextField
                         id={hostId}
+                        error={formError === 'host' ? t('Valid proxy Host (IP or domain without scheme) is required.') : undefined}
                         disabled={busy}
                         placeholder={t('proxy.corp.local or 127.0.0.1')}
                         value={editingDraft.host}
@@ -88,6 +90,7 @@ export function ProfileEditor({ t, active, editingDraft, actions }: ProfileEdito
                     {t('Port (1–65535)')}
                     <TextField
                         id={portId}
+                        error={formError === 'port' ? t('Port must be an integer between 1 and 65535.') : undefined}
                         disabled={busy}
                         type="number"
                         min={1}
@@ -133,6 +136,11 @@ export function ProfileEditor({ t, active, editingDraft, actions }: ProfileEdito
                     {t('testUrl')}
                     <TextField
                         id={testUrlId}
+                        error={
+                            urlError && testResult?.tcpOk
+                                ? t('testHttpFailure', { error: urlError, tcp: numberFormat.format(testResult.tcpLatencyMs ?? 0) })
+                                : urlError
+                        }
                         disabled={busy}
                         type="url"
                         placeholder={DEFAULT_TEST_URL}
@@ -147,7 +155,7 @@ export function ProfileEditor({ t, active, editingDraft, actions }: ProfileEdito
                     </Button>
                     <span className={proxyClasses('hostSub')}>{t('Shared by all profiles. Testing does not change routes.')}</span>
                 </div>
-                {testResult && (
+                {testResult && !formError && (
                     <div className={proxyClasses('alert', testResult.ok ? 'alertOk' : 'alertError')}>
                         {testResult.ok
                             ? t('testSuccess', {

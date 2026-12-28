@@ -175,7 +175,7 @@ const ru: Readonly<Record<string, string>> = {
     deleteAssigned: 'Профиль "{profile}" назначен для: {providers}. После удаления провайдеры будут подключаться напрямую.',
     profileAuth: 'Аутентификация ({username})',
     Encrypted: 'зашифровано',
-    'Ignore SSL Errors': 'Игнорировать ошибки SSL',
+    'TLS verification disabled': 'Проверка TLS отключена',
     savedUsername: 'Имя пользователя (сохранено: {username})',
     Yes: 'Да',
     editProfile: 'Изменить профиль: {name}',

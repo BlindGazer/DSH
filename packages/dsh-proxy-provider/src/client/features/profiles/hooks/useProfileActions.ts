@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { DEFAULT_TEST_URL } from '../../../../shared/constants/endpoints.ts';
-import type { ProfileDraft, SanitizedProxyProfile, TestConnectionResult } from '../../../../shared/models/ProxyModels.ts';
+import type { ProfileDraft, ProxyProfile, SanitizedProxyProfile, TestConnectionResult } from '../../../../shared/models/ProxyModels.ts';
 import { createEmptyDraft, draftFromProfile, profileFromDraft } from '../../../../shared/utils/hostUtils.ts';
 import { notifyProxy } from '../../../app/proxyNotifications.ts';
 import { type ProxyClientSnapshot, proxyStore, safeError } from '../../../app/proxyStore.ts';
@@ -11,12 +11,10 @@ export interface DeleteConfirmState {
     readonly affectedProviders: readonly string[];
 }
 
-function validate(draft: ProfileDraft): string | null {
-    const candidate = profileFromDraft(draft);
-    if (!candidate.name) return 'Profile Name is required.';
-    if (!candidate.host) return 'Valid proxy Host (IP or domain without scheme) is required.';
-    if (!Number.isInteger(candidate.port) || candidate.port < 1 || candidate.port > 65535)
-        return 'Port must be an integer between 1 and 65535.';
+function profileError({ name, host, port }: ProxyProfile) {
+    if (!name) return 'name';
+    if (!host) return 'host';
+    if (!Number.isInteger(port) || port < 1 || port > 65535) return 'port';
     return null;
 }
 
@@ -26,7 +24,7 @@ export function useProfileActions(snap: ProxyClientSnapshot, surface: 'page' | '
     const [deleteConfirmProfile, setDeleteConfirmProfile] = useState<DeleteConfirmState | null>(null);
     const profiles = snap.config.profiles;
     const bindings = snap.config.providerBindings;
-    const busy = state.saving || state.testing || Boolean(snap.writing);
+    const busy = Boolean(state.saving || state.testing || snap.writing);
     const dirty = hasChanges(state);
 
     function edit(profileId?: string) {
@@ -51,15 +49,18 @@ export function useProfileActions(snap: ProxyClientSnapshot, surface: 'page' | '
         const { draft, testUrl, isNew, saving, testing } = profileSession.current;
         if (!draft || draft !== state.draft || saving || testing || proxyStore.snapshot.error === 'proxyOwnerRequired') return false;
         const config = proxyStore.snapshot.config;
-        const error =
-            validate(draft) ?? (!isNew && !config.profiles.some(p => p.id === draft.id) ? 'This profile no longer exists.' : null);
+        const candidate = profileFromDraft(draft);
+        const error = profileError(candidate);
         if (error) {
-            profileSession.update({ error });
+            profileSession.update({ error, result: null });
+            return false;
+        }
+        if (!isNew && !config.profiles.some(p => p.id === draft.id)) {
+            notifyProxy('This profile no longer exists.', 'warning');
             return false;
         }
         const owner = proxyStore.lifetime;
-        const candidate = profileFromDraft(draft);
-        profileSession.update({ saving: true, error: null });
+        profileSession.update({ saving: 'profile', error: null });
         try {
             // После потери ответа на создание тот же id уже может быть в перечитанном снимке.
             const nextProfiles =
@@ -72,11 +73,10 @@ export function useProfileActions(snap: ProxyClientSnapshot, surface: 'page' | '
             notifyProxy('Profile saved.');
             return true;
         } catch (err) {
-            if (owner === proxyStore.lifetime)
-                profileSession.update({
-                    saving: false,
-                    error: safeError(err instanceof Error ? err.message : undefined, 'Failed to save profile')
-                });
+            if (owner === proxyStore.lifetime) {
+                profileSession.update({ saving: false });
+                notifyProxy(safeError(err instanceof Error ? err.message : undefined, 'Failed to save profile'), 'error');
+            }
             return false;
         }
     }
@@ -87,7 +87,7 @@ export function useProfileActions(snap: ProxyClientSnapshot, surface: 'page' | '
         const config = proxyStore.snapshot.config;
         const providerBindings = { ...config.providerBindings };
         for (const [key, value] of Object.entries(providerBindings)) if (value === profileId) providerBindings[key] = null;
-        profileSession.update({ saving: true });
+        profileSession.update({ saving: { deleting: profileId } });
         try {
             await proxyStore.saveConfig({ ...config, profiles: config.profiles.filter(p => p.id !== profileId), providerBindings });
             if (owner !== proxyStore.lifetime) return;
@@ -117,26 +117,29 @@ export function useProfileActions(snap: ProxyClientSnapshot, surface: 'page' | '
         const { draft, testUrl, saving, testing } = profileSession.current;
         if (!draft || draft !== state.draft || saving || testing) return;
         const candidate = profileFromDraft(draft);
-        if (!candidate.host || !Number.isInteger(candidate.port) || candidate.port < 1 || candidate.port > 65535) {
-            profileSession.update({ result: { ok: false, tcpOk: false, httpOk: false, failureReason: 'testInvalidProxyAddress' } });
+        const error = profileError(candidate);
+        if (error) {
+            profileSession.update({ error, result: null });
             return;
         }
         const owner = proxyStore.lifetime;
-        profileSession.update({ testing: true, result: null });
+        profileSession.update({ testing: true, result: null, error: null });
         const result: TestConnectionResult = await proxyStore
             .testConnection(candidate, testUrl)
             .catch(() => ({ ok: false, tcpOk: false, httpOk: false, failureReason: 'testRequestFailed' as const }));
         if (owner !== proxyStore.lifetime) return;
-        profileSession.update({ testing: false, result });
+        const field =
+            result.failureReason === 'testInvalidUrl' ? 'url' : result.failureReason === 'testInvalidProxyAddress' ? 'host' : null;
+        profileSession.update({ testing: false, result, error: field });
         if (result.ok) notifyProxy('Connection established.');
-        else if (result.failureReason !== 'testInvalidUrl')
-            notifyProxy('Connection test failed. See the diagnostics in the editor.', 'error');
+        else if (!field) notifyProxy('Connection test failed. See the diagnostics in the editor.', 'error');
     }
 
     return {
         profiles,
         dirty,
         busy,
+        refreshing: !state.saving && snap.writing && !snap.writing.binding && snap.writing.phase === 'refreshing',
         edit,
         save,
         deleteConfirmProfile,
@@ -152,11 +155,13 @@ export function useProfileActions(snap: ProxyClientSnapshot, surface: 'page' | '
             profileSession.update({ draft, result: null, error: null, surface });
         },
         testUrl: state.testUrl,
-        setTestUrl: (testUrl: string) => profileSession.update({ testUrl, result: null, surface }),
+        setTestUrl: (testUrl: string) => profileSession.update({ testUrl, result: null, error: null, surface }),
         testing: state.testing,
         testResult: state.result,
         formError: state.error,
-        saving: state.saving,
+        saving: state.saving === 'profile',
+        transferring: state.saving === 'transfer',
+        deleting: typeof state.saving === 'object' ? state.saving.deleting : undefined,
         handleRunTest,
         cancelEditProfile: profileSession.clear
     };

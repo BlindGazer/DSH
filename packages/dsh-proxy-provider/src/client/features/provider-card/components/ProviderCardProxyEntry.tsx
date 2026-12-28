@@ -2,7 +2,7 @@ import type { DshLocalizedSlotProps } from '@kalex/dsh-core';
 import { IconButton, SettingsIcon, Spinner, ThemedSelect, Tooltip, useEffectiveTheme } from '@kalex/dsh-core';
 
 import { ProxyTestId } from '../../../../shared/constants/testId.ts';
-import { hasCurrentSettings, proxyStore, useProxyStore } from '../../../app/proxyStore.ts';
+import { bindingProvider, hasCurrentSettings, proxyStore, useProxyStore } from '../../../app/proxyStore.ts';
 import { proxyClasses } from '../../../app/proxyStyles.ts';
 import { openModelSettings } from '../../settings-modal/hooks/useSettingsActions.ts';
 
@@ -72,12 +72,13 @@ export function ProviderCardProxyEntry({ provider, t }: ProviderCardProxyEntryPr
                     value={activeProfile ? activeProfile.id : ''}
                     options={dropdownOptions}
                     onChange={nextVal => {
-                        proxyStore.bindProvider(providerId, nextVal || null).catch(() => {});
+                        proxyStore.bindProvider(providerId, nextVal || null, 'card').catch(() => {});
                     }}
                     showCheckmark={true}
                 />
                 {conflict ? (
                     <Tooltip
+                        className={proxyClasses('cardConflict')}
                         content={t('cardConflictDetails', { host: conflict.host, profile: conflict.appliedProfileName })}
                         triggerElement="span">
                         <span className={proxyClasses('badge', 'badgeWarn')}>
@@ -86,6 +87,7 @@ export function ProviderCardProxyEntry({ provider, t }: ProviderCardProxyEntryPr
                     </Tooltip>
                 ) : undefined}
             </div>
+            {bindingProvider(snap, 'card') === providerId && <Spinner size="small" />}
             <div className={proxyClasses('cardRight')}>
                 <IconButton tooltip={t('Proxy settings')} onClick={openModelSettings}>
                     <SettingsIcon />

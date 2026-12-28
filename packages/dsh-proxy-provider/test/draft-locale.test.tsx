@@ -2,13 +2,15 @@
 import type { DshTranslate } from '@kalex/dsh-core';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { expect, it, vi } from 'vitest';
+import { beforeEach, expect, it, vi } from 'vitest';
 import { proxyStore } from '../src/client/app/proxyStore.ts';
 import { ModelsFooterProxyEntry } from '../src/client/features/settings-modal/components/ModelsFooterProxyEntry.tsx';
 import { proxyDictionaries } from '../src/shared/constants/localizations/ProxyLocalization.ts';
+import { isolateProxyEditor } from './isolateProxyEditor.ts';
+
+beforeEach(isolateProxyEditor);
 
 it('does not display fragments of malformed import files', async () => {
-    const previous = proxyStore.snapshot;
     const host = document.createElement('div');
     const root = createRoot(host);
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -30,7 +32,6 @@ it('does not display fragments of malformed import files', async () => {
         expect(host.textContent).not.toContain('Add Profile');
     } finally {
         await act(() => root.unmount());
-        proxyStore.publish(previous);
         refresh.mockRestore();
         vi.unstubAllGlobals();
     }
@@ -128,7 +129,6 @@ it('retranslates an open editor and its visible connection failure without reset
         expect(refresh).toHaveBeenCalledTimes(calls);
     } finally {
         await act(() => root.unmount());
-        proxyStore.publish(previous);
         host.remove();
         refresh.mockRestore();
         probe.mockRestore();

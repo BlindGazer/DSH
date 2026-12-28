@@ -1,5 +1,5 @@
 import { Button, type DshLocalizedSlotProps, Modal, Spinner } from '@kalex/dsh-core';
-import { type ProxyClientSnapshot, proxyStore } from '../../../app/proxyStore.ts';
+import type { ProxyClientSnapshot } from '../../../app/proxyStore.ts';
 import { proxyClasses } from '../../../app/proxyStyles.ts';
 import { ImportExportSection } from '../../import-export/components/ImportExportSection.tsx';
 import type { FileTransfer } from '../../import-export/hooks/useImportExportHandlers.ts';
@@ -25,7 +25,10 @@ export function ProxySettings({ t, active, snap, onClose, files }: ProxySettings
             {cancelTransition && <span>{t('Profile saved. Retry loading settings to continue or cancel the next action.')}</span>}
             <div className={proxyClasses('tools')}>
                 {cancelTransition && <Button onClick={cancelTransition}>{t('Cancel')}</Button>}
-                <Button onClick={() => void proxyStore.refresh()}>{t('Retry')}</Button>
+                <Button disabled={settings.retrying} onClick={() => void settings.retry()}>
+                    {settings.retrying && <Spinner size="small" />}
+                    {t('Retry')}
+                </Button>
             </div>
         </div>
     ) : snap.loading || (cancelTransition && actions.busy) ? (

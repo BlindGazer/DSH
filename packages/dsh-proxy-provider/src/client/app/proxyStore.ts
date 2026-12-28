@@ -10,12 +10,21 @@ import type {
 import { profileSession } from '../features/profiles/profileSession.ts';
 import { notifyProxy } from './proxyNotifications.ts';
 
+interface PendingBinding {
+    readonly providerId: string;
+    readonly source: 'form' | 'card';
+}
+
 export interface ProxyClientSnapshot extends ProxyStateSnapshot {
     readonly loading: boolean;
-    readonly writing: false | 'pending' | 'refreshing';
+    readonly writing: false | { readonly phase: 'pending' | 'refreshing'; readonly binding: PendingBinding | undefined };
     readonly modalOpen: false | 'models';
     readonly error: string | null;
     readonly routableProviders: ReadonlySet<string> | null | undefined;
+}
+
+export function bindingProvider({ writing }: ProxyClientSnapshot, source: PendingBinding['source']) {
+    return writing && writing.binding?.source === source ? writing.binding.providerId : undefined;
 }
 
 export function hasCurrentSettings(snap: ProxyClientSnapshot): boolean {
@@ -209,7 +218,8 @@ export const proxyStore = {
         const data = await apiFetch<StateReply>('/state', undefined, id);
         if (generation !== refreshGeneration || id <= accessDecision) return;
         // Только последнее чтение снимает блокировку после пересечения записи с обновлением каталога.
-        const writing = proxyStore.snapshot.writing === 'pending' ? 'pending' : false;
+        const current = proxyStore.snapshot.writing;
+        const writing = current && current.phase === 'pending' ? current : false;
         if (hasState(data)) return publishState(data, id, writing);
         if (proxyStore.snapshot.error !== 'proxyOwnerRequired') {
             proxyStore.publish({ loading: false, writing, error: 'Failed to load proxy settings' });
@@ -220,13 +230,17 @@ export const proxyStore = {
         return writeConfig('/config', nextConfig, 'Failed to save proxy configuration');
     },
 
-    async bindProvider(providerId: string, profileId: string | null): Promise<void> {
+    async bindProvider(providerId: string, profileId: string | null, source: PendingBinding['source'] = 'form'): Promise<void> {
         const owner = lifetime;
         try {
-            await writeConfig('/bind', { providerId, profileId: profileId || null }, 'Failed to bind provider proxy');
+            await writeConfig('/bind', { providerId, profileId: profileId || null }, 'Failed to bind provider proxy', {
+                providerId,
+                source
+            });
             if (owner === lifetime) notifyProxy('Route updated.');
         } catch (error) {
-            if (owner === lifetime) notifyProxy('Failed to bind provider proxy', 'error');
+            if (owner === lifetime)
+                notifyProxy(safeError(error instanceof Error ? error.message : undefined, 'Failed to bind provider proxy'), 'error');
             throw error;
         }
     },
@@ -290,23 +304,23 @@ export function safeError(message: string | undefined, fallback: string): string
     return typeof message === 'string' && Object.hasOwn(proxyDictionaries.ru, message) ? message : fallback;
 }
 
-async function writeConfig(path: string, body: object, fallbackError: string): Promise<void> {
+async function writeConfig(path: string, body: object, fallbackError: string, binding?: PendingBinding): Promise<void> {
     // Один замок для карточек и обеих форм. Отложенный полный /config нельзя ставить в очередь:
     // его providerBindings уже устареют к окончанию предыдущего /bind.
     if (proxyStore.snapshot.writing || !hasCurrentSettings(proxyStore.snapshot)) throw new Error(fallbackError);
     const owner = lifetime;
     const generation = refreshGeneration;
     const id = ++requestId;
-    proxyStore.publish({ writing: 'pending' });
+    proxyStore.publish({ writing: { phase: 'pending', binding } });
     const data = await apiFetch<StateReply>(path, body, id);
     if (!hasState(data)) {
         const error = safeError(data?.ok === false ? data.error : undefined, fallbackError);
         if (owner === lifetime) {
             if (data !== undefined && data?.ok !== false) {
                 // Потерянный ответ не означает откат. Не повторяем запись и не позволяем следующей затереть её.
-                await reconcileWrite();
+                await reconcileWrite(binding);
             } else {
-                proxyStore.publish({ writing: false, ...(path === '/bind' && generation === refreshGeneration && { error }) });
+                proxyStore.publish({ writing: false });
             }
         }
         throw new Error(error);
@@ -315,15 +329,15 @@ async function writeConfig(path: string, body: object, fallbackError: string): P
     if (generation !== refreshGeneration) {
         // Host подтвердил запись: черновик уже можно очистить. Следующие изменения блокирует
         // writing до актуального чтения, которое может завершиться раньше этой сверки.
-        void reconcileWrite();
+        void reconcileWrite(binding);
         return;
     }
     refreshGeneration++;
     publishState(data, id);
 }
 
-function reconcileWrite(): Promise<void> {
-    proxyStore.publish({ writing: 'refreshing' });
+function reconcileWrite(binding: PendingBinding | undefined): Promise<void> {
+    proxyStore.publish({ writing: { phase: 'refreshing', binding } });
     return proxyStore.refresh();
 }
 

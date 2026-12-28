@@ -1,4 +1,4 @@
-import { Button, type DshLocalizedSlotProps, Modal } from '@kalex/dsh-core';
+import { Button, type DshLocalizedSlotProps, Modal, Spinner } from '@kalex/dsh-core';
 import { ProxyTestId } from '../../../../shared/constants/testId.ts';
 import { proxyClasses } from '../../../app/proxyStyles.ts';
 import type { SettingsActions } from '../hooks/useSettingsActions.ts';
@@ -38,6 +38,7 @@ export function ProxyConfirmations({ t, settings, unavailable }: ProxyConfirmati
                         disabled={busy || (unavailable && (Boolean(deletion) || pending === 'import' || typeof pending === 'object'))}
                         variant="danger"
                         onClick={() => (deletion ? void actions.performDeleteProfile(deletion.profile.id) : void decide('discard'))}>
+                        {deletion && busy && <Spinner size="small" />}
                         {t(deletion ? 'Delete' : 'Discard')}
                     </Button>
                     {!deletion && (

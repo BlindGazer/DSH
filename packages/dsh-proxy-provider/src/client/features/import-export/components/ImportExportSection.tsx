@@ -1,4 +1,4 @@
-import { Button, Checkbox, type DshLocalizedSlotProps, Modal, TextField } from '@kalex/dsh-core';
+import { Button, Checkbox, type DshLocalizedSlotProps, Modal, Spinner, TextField } from '@kalex/dsh-core';
 import { useId } from 'react';
 import { proxyClasses } from '../../../app/proxyStyles.ts';
 import type { ImportExportHandlersState } from '../hooks/useImportExportHandlers.ts';
@@ -23,6 +23,7 @@ export function ImportExportSection({ t, io, busy }: ImportExportSectionProps) {
             footerClassName={proxyClasses('promptActions')}
             footer={
                 <>
+                    {busy && <Spinner size="small" />}
                     <Button disabled={busy} onClick={io.reset}>
                         {t('Cancel')}
                     </Button>
@@ -62,6 +63,7 @@ export function ImportExportSection({ t, io, busy }: ImportExportSectionProps) {
                         {t(importing ? 'File password' : 'Encryption password')}
                         <TextField
                             id={passwordId}
+                            error={error ? t(error) : undefined}
                             value={password}
                             onChange={io.setPassword}
                             type="password"
@@ -70,7 +72,6 @@ export function ImportExportSection({ t, io, busy }: ImportExportSectionProps) {
                         />
                     </label>
                 )}
-                {error && <div className={proxyClasses('alert', 'alertError')}>{t(error)}</div>}
             </div>
         </Modal>
     );

@@ -7,6 +7,7 @@ import { DemoShell } from '../../dsh-core/demo/shared/DemoShell.tsx';
 import { createDemoBackend, demoFiles, demoState, initialConfig } from '../demo/src/demoBackend.ts';
 import { ProxyDemo } from '../demo/src/ProxyDemo.tsx';
 import { available } from '../demo/src/providers.ts';
+import * as notifications from '../src/client/app/proxyNotifications.ts';
 import { proxyStore } from '../src/client/app/proxyStore.ts';
 import { profileSession } from '../src/client/features/profiles/profileSession.ts';
 import { ProviderCardProxyEntry } from '../src/client/features/provider-card/components/ProviderCardProxyEntry.tsx';
@@ -14,8 +15,8 @@ import { ModelsFooterProxyEntry } from '../src/client/features/settings-modal/co
 import { ProxySettingsPage } from '../src/client/features/settings-modal/components/ProxySettingsPage.tsx';
 import { proxyDictionaries } from '../src/shared/constants/localizations/ProxyLocalization.ts';
 import { ProxyTestId } from '../src/shared/constants/testId.ts';
+import { isolateProxyEditor } from './isolateProxyEditor.ts';
 
-const initial = proxyStore.snapshot;
 const dict: Readonly<Record<string, string>> = proxyDictionaries.en;
 const t: DshTranslate = (key, params) => (dict[key] ?? key).replace(/\{(\w+)\}/g, (part, k: string) => String(params?.[k] ?? part));
 let root: Root;
@@ -47,6 +48,10 @@ const prompt = () => {
 };
 const editor = () => get(byId(ProxyTestId.Editor));
 const routes = () => get(byId(ProxyTestId.Routes));
+function expectProgress(scope: HTMLElement) {
+    expect(host.querySelectorAll(byId(TestId.Common.Loading))).toHaveLength(1);
+    expect(scope.querySelector(byId(TestId.Common.Loading))).not.toBeNull();
+}
 const input = (selector = 'input') => get(selector, editor()) as HTMLInputElement;
 const enter = async (field: HTMLElement, value: string) =>
     act(async () => {
@@ -70,6 +75,7 @@ const models = (
     </>
 );
 
+beforeEach(isolateProxyEditor);
 beforeEach(() => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     host = document.createElement('div');
@@ -79,14 +85,13 @@ beforeEach(() => {
     backend.show();
     request.mockReset().mockImplementation(backend.request);
     vi.spyOn(proxyStore, 'request').mockImplementation(request);
+    vi.spyOn(notifications, 'notifyProxy');
     sample.mockClear();
     download.mockClear();
 });
 afterEach(async () => {
     await act(() => root.unmount());
     host.remove();
-    proxyStore.cancelRefresh();
-    proxyStore.publish(initial);
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
 });
@@ -114,6 +119,13 @@ it('runs the real demo with synthetic state, one localized notification, width, 
     await click('Models');
     await click('Stay', prompt());
     expect(input().value).toBe('Example edit');
+    backend.failNextSave();
+    await click('Save');
+    expect(get('aside').textContent).toContain('Failed to save proxy configuration');
+    expect(editor().textContent).not.toContain('Failed to save proxy configuration');
+    expect(input().value).toBe('Example edit');
+    await click('Dismiss notification', get('aside'));
+    expect(host.querySelector('aside')).toBeNull();
     await click('Save');
     expect(host.querySelectorAll('aside[data-queued]')).toHaveLength(1);
     expect(get('aside').textContent).toContain('Profile saved.');
@@ -180,7 +192,7 @@ async function startOverlappingSave(destination: 'switch' | 'import', revealPass
     await act(() => proxyStore.refresh());
     await act(async () => save.resolve(updatedState()));
     expect(calls('state')).toHaveLength(readsBeforeSave + 2);
-    expect(proxyStore.snapshot.writing).toBe('refreshing');
+    expect(proxyStore.snapshot.writing).toMatchObject({ phase: 'refreshing' });
     return read;
 }
 
@@ -228,14 +240,14 @@ it('keeps an unconfirmed draft pending through reconciliation and never resumes 
     const read = Promise.withResolvers<Response>();
     request.mockRejectedValueOnce(new Error('offline')).mockReturnValueOnce(read.promise);
     await click('Save', prompt());
-    expect(proxyStore.snapshot.writing).toBe('refreshing');
-    expect(profileSession.current.saving).toBe(true);
+    expect(proxyStore.snapshot.writing).toMatchObject({ phase: 'refreshing' });
+    expect(profileSession.current.saving).toBe('profile');
     expect(input().value).toBe('Unconfirmed');
     await expect(proxyStore.saveConfig(initialConfig)).rejects.toThrow();
     await act(async () => read.resolve(updatedState()));
     expect(profileSession.current.saving).toBe(false);
     expect(input().value).toBe('Unconfirmed');
-    expect(editor().textContent).toContain('Failed to save proxy configuration');
+    expect(notifications.notifyProxy).toHaveBeenCalledExactlyOnceWith('Failed to save proxy configuration', 'error');
     expect(sample).not.toHaveBeenCalled();
     expect(calls('config')).toHaveLength(1);
 });
@@ -260,7 +272,7 @@ it.each(['failed', 'superseded'])('opens the next profile with the saved shared 
         });
         await act(async () => read.resolve(Response.json({ ok: true, ...demoState() })));
         expect(profileSession.current.draft).toBeNull();
-        expect(proxyStore.snapshot.writing).toBe('refreshing');
+        expect(proxyStore.snapshot.writing).toMatchObject({ phase: 'refreshing' });
         await act(async () => newest.resolve(updatedState()));
     }
     expect(calls('config')).toHaveLength(1);
@@ -350,8 +362,14 @@ it('does not offer or allow a write before a valid initial state and recovers on
     await expect(proxyStore.importConfig(initialConfig)).rejects.toThrow();
     await expect(proxyStore.bindProvider('openai-hub', null)).rejects.toThrow();
     expect(request).toHaveBeenCalledTimes(1);
+    const retry = Promise.withResolvers<Response>();
+    request.mockReturnValueOnce(retry.promise);
+    await click('Retry');
+    expect(button('Retry').disabled).toBe(true);
+    expect(button('Retry').querySelector(byId(TestId.Common.Loading))).not.toBeNull();
     await click('Retry');
     expect(calls('state')).toHaveLength(2);
+    await act(async () => retry.resolve(Response.json({ ok: true, ...demoState() })));
     expect(host.textContent).toContain('Studio EU');
     expect(button('Add profile').disabled).toBe(false);
 });
@@ -367,6 +385,8 @@ it.each(['form', 'card'])('guards all writes while a slow %s binding is in fligh
     );
     await click('Edit');
     await enter(input(), 'Changed');
+    await toggle('In use only');
+    expect(routes().querySelectorAll(byId(TestId.Common.SelectTrigger))).toHaveLength(45);
     const wait = Promise.withResolvers<Response>();
     request.mockReturnValueOnce(wait.promise);
     const card = get(byId(ProxyTestId.providerCard('deepseek-account')));
@@ -378,6 +398,7 @@ it.each(['form', 'card'])('guards all writes while a slow %s binding is in fligh
     expect(button('Import').disabled).toBe(true);
     expect(select(routes()).disabled).toBe(true);
     expect(select(card).disabled).toBe(true);
+    expectProgress(entry === 'form' ? routes() : card);
     await click('Save');
     await expect(proxyStore.saveConfig(initialConfig)).rejects.toThrow();
     await expect(proxyStore.importConfig(initialConfig)).rejects.toThrow();
@@ -385,6 +406,7 @@ it.each(['form', 'card'])('guards all writes while a slow %s binding is in fligh
     expect(request).toHaveBeenCalledTimes(1);
     const bindings = { ...initialConfig.providerBindings, [entry === 'form' ? 'openai-hub' : 'deepseek-account']: 'build' };
     await act(async () => wait.resolve(Response.json({ ok: true, ...demoState({ ...initialConfig, providerBindings: bindings }) })));
+    expect(host.querySelector(byId(TestId.Common.Loading))).toBeNull();
     expect(select(card).disabled).toBe(false);
     await click('Save');
     expect(JSON.parse(String(calls('config')[0]?.[1].body)).providerBindings).toEqual(bindings);
@@ -406,6 +428,11 @@ it.each(['network', 'JSON', 'incomplete', '500', '502'])(
         await act(() => document.querySelectorAll<HTMLButtonElement>(byId(TestId.Common.SelectOption)).item(2).click());
         expect(calls('state')).toHaveLength(1);
         expect(button('Save').disabled).toBe(true);
+        expectProgress(routes());
+        await enter(get('input[type=search]'), 'qwen');
+        expectProgress(get('h3', get('input[type=search]').closest('section') ?? host));
+        await enter(get('input[type=search]'), '');
+        expectProgress(routes());
         await expect(proxyStore.saveConfig(initialConfig)).rejects.toThrow();
         await act(async () => reload.reject(new Error('offline')));
         request.mockResolvedValueOnce(Response.json({ ok: true }));
@@ -423,6 +450,57 @@ it.each(['network', 'JSON', 'incomplete', '500', '502'])(
     }
 );
 
+it('keeps progress on the initiating card through recovery until the newest read wins', async () => {
+    await act(() =>
+        root.render(
+            <>
+                {page}
+                {models}
+            </>
+        )
+    );
+    const card = get(byId(ProxyTestId.providerCard('deepseek-account')));
+    const recovery = Promise.withResolvers<Response>();
+    const current = Promise.withResolvers<Response>();
+    request.mockRejectedValueOnce(new Error('offline')).mockReturnValueOnce(recovery.promise).mockReturnValueOnce(current.promise);
+    await act(() => get(byId(TestId.Common.SelectTrigger), card).click());
+    await act(() => document.querySelectorAll<HTMLButtonElement>(byId(TestId.Common.SelectOption)).item(2).click());
+    expectProgress(card);
+    await act(() => {
+        void proxyStore.refresh();
+    });
+    await act(async () => recovery.resolve(Response.json({ ok: true, ...demoState() })));
+    expectProgress(card);
+    expect(button('Add profile').disabled).toBe(true);
+    await act(async () => current.resolve(Response.json({ ok: true, ...demoState() })));
+    expect(host.querySelector(byId(TestId.Common.Loading))).toBeNull();
+    expect(button('Add profile').disabled).toBe(false);
+    expect(calls('bind')).toHaveLength(1);
+    expect(calls('state')).toHaveLength(2);
+});
+
+it('indicates reconciliation after a confirmed save closes the editor', async () => {
+    await act(() => root.render(page));
+    await click('Edit');
+    await enter(input(), 'Updated');
+    const write = Promise.withResolvers<Response>();
+    const reload = Promise.withResolvers<Response>();
+    request
+        .mockReturnValueOnce(write.promise)
+        .mockResolvedValueOnce(Response.json({ ok: true, ...demoState() }))
+        .mockReturnValueOnce(reload.promise);
+    await click('Save');
+    await act(() => proxyStore.refresh());
+    await act(async () => write.resolve(updatedState()));
+    expect(host.querySelector(byId(ProxyTestId.Editor))).toBeNull();
+    expectProgress(get(byId(ProxyTestId.Form)));
+    expect(button('Add profile').disabled).toBe(true);
+    await act(async () => reload.resolve(updatedState()));
+    expect(button('Add profile').disabled).toBe(false);
+    expect(host.querySelector(byId(TestId.Common.Loading))).toBeNull();
+    expect(calls('config')).toHaveLength(1);
+});
+
 it.each(['json', 'empty'])('does not repeat an acknowledged HTTP 400 or trigger a recovery read (%s)', async body => {
     await act(() => root.render(page));
     request.mockResolvedValueOnce(body === 'empty' ? new Response(null, { status: 400 }) : Response.json({ ok: false }, { status: 400 }));
@@ -430,6 +508,8 @@ it.each(['json', 'empty'])('does not repeat an acknowledged HTTP 400 or trigger 
     await act(() => document.querySelectorAll<HTMLButtonElement>(byId(TestId.Common.SelectOption)).item(2).click());
     expect(calls('bind')).toHaveLength(1);
     expect(calls('state')).toHaveLength(0);
+    expect(notifications.notifyProxy).toHaveBeenCalledExactlyOnceWith('Failed to bind provider proxy', 'error');
+    expect(host.textContent).not.toContain('Failed to bind provider proxy');
     expect(button('Add profile').disabled).toBe(false);
 });
 
@@ -465,8 +545,10 @@ it('blocks stale writes after a successful bind and overlapping failed reload un
     await act(() => get(byId(TestId.Common.SelectTrigger), routes()).click());
     await act(() => document.querySelectorAll<HTMLButtonElement>(byId(TestId.Common.SelectOption)).item(2).click());
     await act(() => proxyStore.refresh());
+    expectProgress(routes());
     await act(async () => write.resolve(Response.json({ ok: true, ...demoState(changed) })));
     expect(calls('state')).toHaveLength(2);
+    expectProgress(routes());
     expect(button('Save').disabled).toBe(true);
     await act(async () => reload.reject(new Error('offline')));
     expect(host.textContent).toContain('Failed to load proxy settings');
@@ -507,11 +589,50 @@ it.each([true, false])(
             expect(host.textContent).toContain('Saving draft');
         } else {
             expect(input().value).toBe('Saving draft');
-            expect(editor().textContent).toContain('Failed to save proxy configuration');
+            expect(notifications.notifyProxy).toHaveBeenCalledExactlyOnceWith('Failed to save proxy configuration', 'error');
             expect(button('Save').disabled).toBe(false);
         }
     }
 );
+
+it('checks the name before testing a valid address and never flags the host for a blank name', async () => {
+    await act(() => root.render(page));
+    await click('Edit');
+    await enter(input(), '   ');
+    await click('Test connection');
+    expect(input().closest('label')?.textContent).toContain('Profile Name is required.');
+    expect(document.activeElement === input()).toBe(true);
+    expect(request).not.toHaveBeenCalled();
+    expect(notifications.notifyProxy).not.toHaveBeenCalled();
+});
+
+it('focuses the invalid profile field without sending a global notification', async () => {
+    await act(() => root.render(page));
+    await click('Edit');
+    for (const [selector, valid, message] of [
+        ['input', 'Example', 'Profile Name is required.'],
+        ['input[placeholder="proxy.corp.local or 127.0.0.1"]', 'proxy.example', 'Valid proxy Host'],
+        ['input[type=number]', '8443', 'Port must be an integer']
+    ] as const) {
+        const field = input(selector);
+        await enter(field, '');
+        await click('Save');
+        expect(document.activeElement === field).toBe(true);
+        expect(field.closest('label')?.textContent).toContain(message);
+        await enter(field, valid);
+        expect(editor().textContent).not.toContain(message);
+    }
+    expect(request).not.toHaveBeenCalled();
+    request.mockResolvedValueOnce(
+        Response.json({ ok: false, tcpOk: true, httpOk: false, tcpLatencyMs: 18, failureReason: 'testInvalidUrl' })
+    );
+    await click('Test connection');
+    const url = input('input[type=url]');
+    expect(document.activeElement === url).toBe(true);
+    expect(url.closest('label')?.textContent).toContain('Enter a valid HTTP or HTTPS test URL.');
+    expect(url.closest('label')?.textContent).toContain('TCP connected in 18 ms');
+    expect(notifications.notifyProxy).not.toHaveBeenCalled();
+});
 
 it('retains the draft on server errors but never renders a raw response or diagnostic fragment', async () => {
     await act(() => root.render(page));
@@ -520,7 +641,7 @@ it('retains the draft on server errors but never renders a raw response or diagn
     request.mockResolvedValueOnce(Response.json({ ok: false, error: 'private-fragment' }, { status: 400 }));
     await click('Save');
     expect(input().value).toBe('Changed');
-    expect(editor().textContent).toContain('Failed to save proxy configuration');
+    expect(notifications.notifyProxy).toHaveBeenCalledExactlyOnceWith('Failed to save proxy configuration', 'error');
     request.mockResolvedValueOnce(Response.json({ ok: false, tcpOk: false, httpOk: false, failureReason: 'private-fragment' }));
     await click('Test connection');
     expect(editor().textContent).toContain('Could not run the connection test.');
@@ -528,6 +649,46 @@ it('retains the draft on server errors but never renders a raw response or diagn
 });
 
 describe('Proxy settings (operations shared with the window)', () => {
+    it('shows a single pending import from reading the plain example through writing it', async () => {
+        await act(() => root.render(page));
+        const read = Promise.withResolvers<string>();
+        const write = Promise.withResolvers<Response>();
+        sample.mockReturnValueOnce(read.promise);
+        request.mockReturnValueOnce(write.promise);
+        await click('Import');
+        expectProgress(button('Import'));
+        expect(button('Import').disabled).toBe(true);
+        await click('Import');
+        expect(sample).toHaveBeenCalledOnce();
+        expect(request).not.toHaveBeenCalled();
+        await act(async () => read.resolve(JSON.stringify(initialConfig)));
+        expectProgress(button('Import'));
+        await click('Import');
+        expect(calls('import')).toHaveLength(1);
+        await act(async () => write.resolve(Response.json({ ok: true, ...demoState() })));
+        expect(host.querySelector(byId(TestId.Common.Loading))).toBeNull();
+        expect(button('Import').disabled).toBe(false);
+    });
+
+    it.each(['build', 'studio'])('shows progress only at the active delete button for %s', async id => {
+        await act(() => root.render(page));
+        const write = Promise.withResolvers<Response>();
+        request.mockReturnValueOnce(write.promise);
+        const row = get(`[data-profile=${id}]`);
+        await click('Delete', row);
+        const target = id === 'studio' ? get(byId(TestId.Common.ModalCard)) : row;
+        if (target !== row) await click('Delete', target);
+        expectProgress(button('Delete', target));
+        expect(button('Delete', target).disabled).toBe(true);
+        await click('Delete', target);
+        expect(calls('config')).toHaveLength(1);
+        const config = JSON.parse(String(calls('config')[0]?.[1].body));
+        await act(async () => write.resolve(Response.json({ ok: true, ...demoState(config) })));
+        expect(host.querySelector(byId(TestId.Common.Loading))).toBeNull();
+        expect(host.contains(row)).toBe(false);
+        expect(button('Add profile').disabled).toBe(false);
+    });
+
     it.each(['page', 'models'])('edits masked credentials, tests, saves the global URL and cancels on %s', async entry => {
         await act(() => root.render(entry === 'page' ? page : models));
         if (entry !== 'page') await click('Proxy settings');
@@ -547,6 +708,7 @@ describe('Proxy settings (operations shared with the window)', () => {
         expect(editor().querySelector('input[type=password]')).toBeNull();
         await toggle('Authentication');
         await toggle('Verify TLS certificates');
+        expect(get('[data-profile=build]').textContent).not.toContain('TLS verification disabled');
         await enter(input('input[type=url]'), 'https://target.example/test');
         await click('Test connection');
         expect(editor().textContent).toContain('TCP: 18 ms. HTTP response: 200 (86 ms)');
@@ -556,6 +718,7 @@ describe('Proxy settings (operations shared with the window)', () => {
         expect(JSON.parse(String(calls('config')[0]?.[1].body))).toMatchObject({
             profiles: [{ id: 'studio' }, { id: 'build', ignoreSslErrors: true, auth: { enabled: true, username: '', password: '' } }]
         });
+        expect(get('[data-profile=build]').textContent).toContain('TLS verification disabled');
         await click('Edit');
         expect(input('input[type=url]').value).toBe('https://target.example/test');
         await enter(input(), 'Draft only');
@@ -567,22 +730,61 @@ describe('Proxy settings (operations shared with the window)', () => {
         await enter(get('input[placeholder="proxy.corp.local or 127.0.0.1"]'), 'proxy.example');
         await click('Save');
         expect(proxyStore.snapshot.config.profiles).toHaveLength(3);
+        await act(() => button('Delete', get('[data-profile=studio]')).focus());
         await click('Delete', get('[data-profile=studio]'));
         expect(host.textContent).toContain('OpenAI Hub');
         await click('Delete', Array.from(host.querySelectorAll(byId(TestId.Common.ModalCard))).at(-1));
         expect(proxyStore.snapshot.config.providerBindings['openai-hub']).toBeNull();
         expect(proxyStore.snapshot.config.profiles).toHaveLength(2);
+        expect(document.activeElement === button('Add profile')).toBe(true);
         await act(async () => get(byId(TestId.Common.SelectTrigger), routes()).click());
         await act(async () => document.querySelectorAll<HTMLButtonElement>(byId(TestId.Common.SelectOption)).item(1).click());
         expect(calls('bind')).toHaveLength(1);
         expect(proxyStore.snapshot.config.providerBindings['openai-hub']).toBe('build');
+        await act(() => button('Export').focus());
         await click('Export');
         await click('Download Export');
+        expect(document.activeElement === button('Export')).toBe(true);
         expect(calls('export')[0]?.[1].body).toBe(JSON.stringify({ includeCredentials: false }));
         sample.mockResolvedValueOnce(JSON.stringify(initialConfig));
         await click('Import');
         expect(calls('import')).toHaveLength(1);
         expect(proxyStore.snapshot.config).toEqual(initialConfig);
+    });
+    it.each([
+        ['Export', 'Download Export'],
+        ['Import', 'Import Without Credentials']
+    ] as const)('shows progress and blocks a second %s while waiting', async (entry, action) => {
+        await act(() => root.render(page));
+        await click(entry);
+        const pending = Promise.withResolvers<Response>();
+        request.mockReturnValueOnce(pending.promise);
+        await click(action);
+        expect(button(action).disabled).toBe(true);
+        expect(get(byId(TestId.Common.ModalCard)).querySelector(byId(TestId.Common.Loading))).not.toBeNull();
+        await click(action);
+        expect(request).toHaveBeenCalledOnce();
+        await act(async () => pending.resolve(new Response(null, { status: 400 })));
+        expect(button(action).disabled).toBe(false);
+        expect(host.querySelector(byId(TestId.Common.Loading))).toBeNull();
+    });
+    it('separates password validation from general transfer failures and keeps the dialog open', async () => {
+        await act(() => root.render(page));
+        await click('Import');
+        const password = get('input[type=password]');
+        await enter(password, 'synthetic');
+        const error = 'Invalid password for encrypted credentials';
+        request.mockResolvedValueOnce(Response.json({ ok: false, error }, { status: 400 }));
+        await click('Decrypt & Import');
+        expect(password.closest('label')?.textContent).toContain(error);
+        expect(notifications.notifyProxy).not.toHaveBeenCalled();
+        await enter(password, 'corrected');
+        request.mockResolvedValueOnce(Response.json({ ok: false, error: 'private-fragment' }, { status: 400 }));
+        await click('Decrypt & Import');
+        expect(notifications.notifyProxy).toHaveBeenCalledExactlyOnceWith('Failed to import proxy configuration', 'error');
+        expect(host.textContent).not.toContain('private-fragment');
+        expect(get('input[type=password]') === password).toBe(true);
+        expect(password.closest('label')?.textContent).not.toContain(error);
     });
     it('exports with a password, asks before encrypted import and omits the password when skipping credentials', async () => {
         await act(() => root.render(page));
@@ -590,6 +792,8 @@ describe('Proxy settings (operations shared with the window)', () => {
         await act(() => get('input[type=checkbox]').click());
         await click('Download Export');
         expect(calls('export')).toHaveLength(0);
+        expect(get('input[type=password]').closest('label')?.textContent).toContain('Please enter a password');
+        expect(notifications.notifyProxy).not.toHaveBeenCalled();
         await enter(get('input[type=password]'), 'synthetic');
         await click('Download Export');
         expect(JSON.parse(String(calls('export')[0]?.[1].body))).toEqual({ includeCredentials: true, password: 'synthetic' });
@@ -612,6 +816,7 @@ describe.each(['switch', 'import'])('draft guard before %s', destination => {
         await act(() => root.render(page));
         await click('Edit');
         await enter(input(), 'Changed');
+        if (destination === 'import') await act(() => button('Import').focus());
         await click(destination === 'switch' ? 'Edit' : 'Import');
         expect(sample).not.toHaveBeenCalled();
         expect(prompt().textContent).toContain('Changed');
@@ -622,11 +827,14 @@ describe.each(['switch', 'import'])('draft guard before %s', destination => {
         if (choice === 'Stay' || choice === 'failed save') {
             expect(input().value).toBe('Changed');
             expect(sample).not.toHaveBeenCalled();
-            if (choice === 'failed save') expect(editor().textContent).toContain('Failed to save proxy configuration');
+            if (choice === 'failed save')
+                expect(notifications.notifyProxy).toHaveBeenCalledExactlyOnceWith('Failed to save proxy configuration', 'error');
         } else if (destination === 'switch') expect(input().value).toBe('Build network');
         else {
             expect(sample).toHaveBeenCalledOnce();
             expect(host.textContent).toContain('Import settings');
+            await click('Cancel');
+            expect(document.activeElement === button('Import')).toBe(true);
         }
     });
 });
@@ -656,7 +864,7 @@ it('protects one draft across page unmount and entry through the models gear, in
     expect(calls('config')).toHaveLength(1);
 });
 
-it('can stay on the original active page without opening a duplicate editor', async () => {
+it.each(['Save', 'Discard'])('keeps one editor and restores the Models opener after %s', async choice => {
     await act(() =>
         root.render(
             <>
@@ -671,10 +879,14 @@ it('can stay on the original active page without opening a duplicate editor', as
     await click('Stay', prompt());
     expect(proxyStore.snapshot.modalOpen).toBe(false);
     expect(input().value).toBe('Draft');
+    const opener = button('Proxy settings', get(byId(ProxyTestId.FooterBar)));
+    opener.focus();
     await click('Proxy settings');
-    await click('Discard', prompt());
+    await click(choice, prompt());
     expect(proxyStore.snapshot.modalOpen).toBe('models');
     expect(host.querySelectorAll(byId(ProxyTestId.Form))).toHaveLength(1);
+    await act(() => get(byId(TestId.Common.ModalClose)).click());
+    expect(document.activeElement === opener).toBe(true);
 });
 
 it('clears credentials synchronously on revocation and ignores an old file read after restoration', async () => {
@@ -695,6 +907,24 @@ it('clears credentials synchronously on revocation and ignores an old file read 
     await act(() => backend.show());
     await act(async () => file.resolve(JSON.stringify(initialConfig)));
     expect(calls('import')).toHaveLength(0);
+});
+
+it('keeps Account routing priority even though the demo lists the API first', async () => {
+    backend.reset('conflict');
+    await proxyStore.bindProvider('deepseek-official', 'studio');
+    const { providers, routes: activeRoutes, conflicts } = proxyStore.snapshot;
+    expect(providers.slice(1, 3).map(p => p.id)).toEqual(['deepseek-official', 'deepseek-account']);
+    expect(activeRoutes['api.deepseek.com']).toBe('build');
+    expect(conflicts).toMatchObject([
+        {
+            appliedProfileName: 'Build network',
+            providers: [
+                { providerId: 'deepseek-account', profileId: 'build' },
+                { providerId: 'deepseek-official', profileId: 'studio' },
+                { providerId: 'deepseek', profileId: null }
+            ]
+        }
+    ]);
 });
 
 it('searches all 45 by id, host or display name, retaining the filter and all conflict participants independently of bindings', async () => {
@@ -737,7 +967,7 @@ it('searches all 45 by id, host or display name, retaining the filter and all co
     expect(routes().hasAttribute('tabindex')).toBe(false);
     expect(host.textContent).toContain('1 of 45');
     expect(routes().textContent).toContain('qwen-token-plan-individual-cn');
-    expect(host.textContent).toContain('DeepSeek API: Direct, DeepSeek Account: Build network, deepseek: Direct');
+    expect(host.textContent).toContain('DeepSeek Account: Build network, DeepSeek API: Direct, deepseek: Direct');
     expect(host.textContent).toContain('Active proxy "Build network"');
     expect(get(byId(ProxyTestId.FooterBar)).textContent).toContain('1 host conflict');
     expect(get(byId(ProxyTestId.providerCard('deepseek-account'))).textContent).toContain('active proxy: Build network');

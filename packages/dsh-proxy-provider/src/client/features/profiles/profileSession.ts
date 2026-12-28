@@ -9,10 +9,10 @@ interface EditorState {
     readonly initialUrl: string;
     readonly testUrl: string;
     readonly isNew: boolean;
-    readonly saving: boolean;
+    readonly saving: false | 'profile' | 'transfer' | { readonly deleting: string };
     readonly testing: boolean;
     readonly result: TestConnectionResult | null;
-    readonly error: string | null;
+    readonly error: 'name' | 'host' | 'port' | 'url' | null;
     readonly surface: 'models' | 'page';
 }
 

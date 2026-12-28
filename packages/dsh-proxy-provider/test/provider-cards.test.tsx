@@ -2,7 +2,7 @@
 import { type DshSlotRegistrationOptions, type DshThemeProps, type DshTranslate, TestId } from '@kalex/dsh-core';
 import { act, type FunctionComponent } from 'react';
 import { createRoot } from 'react-dom/client';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { apply, ModelsFooterProxyEntry, ProviderCardProxyEntry } from '../src/client/app/index.tsx';
 import type { ModelDirectories } from '../src/client/app/modelCatalog.ts';
 import { proxyStore } from '../src/client/app/proxyStore.ts';
@@ -10,6 +10,7 @@ import { profileSession } from '../src/client/features/profiles/profileSession.t
 import type { ProviderCardProxyEntryProps } from '../src/client/features/provider-card/components/ProviderCardProxyEntry.tsx';
 import { proxyDictionaries } from '../src/shared/constants/localizations/ProxyLocalization.ts';
 import { ProxyTestId } from '../src/shared/constants/testId.ts';
+import { isolateProxyEditor } from './isolateProxyEditor.ts';
 
 const initial = proxyStore.snapshot;
 const getSnapshot = () => ({ active: 'en', revision: 0 }) as const;
@@ -82,8 +83,8 @@ function mountPlugin(
     };
 }
 
+beforeEach(isolateProxyEditor);
 afterEach(() => {
-    proxyStore.publish(initial);
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
 });
@@ -481,7 +482,8 @@ it('drops a pending file read and sensitive state on connection reset even if th
         Object.defineProperty(input, 'files', { value: [{ text }] });
         await act(async () => input.dispatchEvent(new Event('change', { bubbles: true })));
         expect(text).toHaveBeenCalledOnce();
-        expect(profileSession.current.saving).toBe(true);
+        expect(profileSession.current.saving).toBe('transfer');
+        expect(host.querySelectorAll(`button [data-testid="${TestId.Common.Loading}"]`)).toHaveLength(1);
         const owner = proxyStore.lifetime;
         request.mockReturnValueOnce(next.promise);
         await act(() => plugin.emit('connection/reset'));

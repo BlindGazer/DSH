@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState } from 'react';
+import { type FocusEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { hasCurrentSettings, type ProxyClientSnapshot, proxyStore } from '../../../app/proxyStore.ts';
 import { type FileTransfer, useImportExportHandlers } from '../../import-export/hooks/useImportExportHandlers.ts';
 import { useProfileActions } from '../../profiles/hooks/useProfileActions.ts';
@@ -37,6 +37,17 @@ export function useSettingsActions(snap: ProxyClientSnapshot, onClose?: () => vo
         profileSession.dirty && !profileSession.current.saving && profileSession.current.surface !== surface ? surface : null
     );
     const [saved, setSaved] = useState<SavedTransition | null>(null);
+    const [retrying, setRetrying] = useState(false);
+
+    async function retry() {
+        if (retrying) return;
+        setRetrying(true);
+        try {
+            await proxyStore.refresh();
+        } finally {
+            setRetrying(false);
+        }
+    }
 
     function proceed(destination: Destination, afterSave = false) {
         if (typeof destination !== 'string') actions.edit(destination.profileId);
@@ -107,6 +118,8 @@ export function useSettingsActions(snap: ProxyClientSnapshot, onClose?: () => vo
         actions,
         io,
         pending,
+        retry,
+        retrying,
         request,
         decide,
         cancelTransition,
@@ -115,3 +128,22 @@ export function useSettingsActions(snap: ProxyClientSnapshot, onClose?: () => vo
 }
 
 export type SettingsActions = ReturnType<typeof useSettingsActions>;
+
+// После записи Modal может закрыться до разблокировки кнопки, а удалённой строки уже нет.
+export function useActionFocus(blocked: boolean) {
+    const opener = useRef<HTMLButtonElement | null>(null);
+    const ref = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+        const form = ref.current;
+        const button = opener.current;
+        if (blocked || !form || !button) return;
+        const active = form.ownerDocument.activeElement;
+        if (active !== form.ownerDocument.body && !active?.contains(form)) return;
+        if (form.contains(button)) button.focus();
+        else form.querySelector<HTMLButtonElement>('section button:enabled')?.focus();
+    }, [blocked]);
+    function onFocusCapture(event: FocusEvent<HTMLDivElement>) {
+        opener.current = event.target instanceof HTMLButtonElement ? event.target : null;
+    }
+    return { ref, onFocusCapture };
+}

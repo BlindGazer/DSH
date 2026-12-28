@@ -53,12 +53,15 @@ export function useImportExportHandlers(files: FileTransfer = localFiles) {
         if (profileSession.current.saving || proxyStore.snapshot.error === 'proxyOwnerRequired') return;
         const owner = proxyStore.lifetime;
         const current = () => owner === proxyStore.lifetime;
-        profileSession.update({ saving: true });
+        profileSession.update({ saving: 'transfer' });
         setError(null);
         try {
             await action(current);
         } catch (err) {
-            if (current()) setError(safeError(err instanceof Error ? err.message : undefined, fallback));
+            if (!current()) return;
+            const message = safeError(err instanceof Error ? err.message : undefined, fallback);
+            if (message === 'Invalid password for encrypted credentials' && payload) setError(message);
+            else notifyProxy(message, 'error');
         } finally {
             if (current()) profileSession.update({ saving: false });
         }

@@ -1,8 +1,8 @@
 import { proxyStore } from '../../src/client/app/proxyStore.ts';
 import type { FileTransfer } from '../../src/client/features/import-export/hooks/useImportExportHandlers.ts';
 import type { KalexProviderProxyConfig, ProxyStateSnapshot, SanitizedProxyConfig } from '../../src/shared/models/ProxyModels.ts';
-import { compileRoutingTable } from '../../src/shared/utils/providerRouting.ts';
-import { available, providers } from './providers.ts';
+import { compileRoutingTable, createRouteOrder } from '../../src/shared/utils/providerRouting.ts';
+import { available, providers as catalog } from './providers.ts';
 
 export const initialConfig: SanitizedProxyConfig = {
     defaultTestUrl: 'https://check.example',
@@ -29,8 +29,10 @@ export const initialConfig: SanitizedProxyConfig = {
     ]
 };
 
+const { providers, ordered } = createRouteOrder().prepare(catalog, initialConfig.providerBindings);
+
 export function demoState(config: SanitizedProxyConfig = initialConfig): ProxyStateSnapshot {
-    const { routes, conflicts } = compileRoutingTable(providers, config, false);
+    const { routes, conflicts } = compileRoutingTable(ordered, config, false);
     return { providers, config, routes, conflicts };
 }
 
@@ -38,6 +40,15 @@ export function demoState(config: SanitizedProxyConfig = initialConfig): ProxySt
 export const demoFiles: FileTransfer = {
     sample: async () => JSON.stringify({ ...initialConfig, encryptedCredentials: true }),
     download: () => {}
+};
+
+const delay = () => new Promise<void>(resolve => setTimeout(resolve, 1500));
+export const plainDemoFiles: FileTransfer = {
+    ...demoFiles,
+    async sample() {
+        await delay();
+        return JSON.stringify(initialConfig);
+    }
 };
 
 function sanitize(input: KalexProviderProxyConfig, saved: SanitizedProxyConfig): SanitizedProxyConfig {
@@ -52,9 +63,11 @@ function sanitize(input: KalexProviderProxyConfig, saved: SanitizedProxyConfig):
     };
 }
 
+export const scenarios = ['normal', 'conflict', 'empty', 'loading', 'denied', 'slow', 'bindError'] as const;
+
 export function createDemoBackend() {
     let config = initialConfig;
-    let denied = false;
+    let scenario: (typeof scenarios)[number] = 'normal';
     let failSave = false;
     let failTest = false;
     function show() {
@@ -62,8 +75,8 @@ export function createDemoBackend() {
     }
     return {
         show,
-        reset(mode: 'normal' | 'conflict' | 'empty' | 'loading' | 'denied') {
-            denied = mode === 'denied';
+        reset(mode: (typeof scenarios)[number]) {
+            scenario = mode;
             failSave = false;
             failTest = false;
             proxyStore.cancelRefresh();
@@ -73,7 +86,7 @@ export function createDemoBackend() {
                     : mode === 'conflict'
                       ? { ...initialConfig, providerBindings: { 'openai-hub': 'studio', 'deepseek-account': 'build' } }
                       : initialConfig;
-            if (denied) proxyStore.publish({ error: 'proxyOwnerRequired' });
+            if (mode === 'denied') proxyStore.publish({ error: 'proxyOwnerRequired' });
             else {
                 show();
                 if (mode === 'loading') proxyStore.publish({ loading: true });
@@ -86,7 +99,12 @@ export function createDemoBackend() {
             failTest = true;
         },
         async request(url: string, init: RequestInit): Promise<Response> {
-            if (denied) return new Response(null, { status: 403 });
+            if (scenario === 'slow' || scenario === 'bindError') {
+                const owner = proxyStore.lifetime;
+                await delay();
+                if (owner !== proxyStore.lifetime) return new Response(null, { status: 409 });
+            }
+            if (scenario === 'denied') return new Response(null, { status: 403 });
             const body = JSON.parse(String(init.body ?? '{}'));
             switch (url.split('/').at(-1)) {
                 case 'config':
@@ -97,6 +115,7 @@ export function createDemoBackend() {
                     config = sanitize(body, config);
                     break;
                 case 'bind':
+                    if (scenario === 'bindError') return new Response(null, { status: 502 });
                     config = { ...config, providerBindings: { ...config.providerBindings, [body.providerId]: body.profileId } };
                     break;
                 case 'test': {

@@ -1,8 +1,6 @@
-import { BUILTIN_PROVIDER_ENDPOINTS } from '../../shared/constants/endpoints.ts';
+import { BUILTIN_PROVIDER_ENDPOINTS, DEFAULT_PROVIDER_IDS } from '../../shared/constants/endpoints.ts';
 import type { DiscoveredProvider } from '../../shared/models/ProxyModels.ts';
 import { resolveProviderHosts } from '../../shared/utils/hostUtils.ts';
-
-export const DEFAULT_PROVIDER_IDS = ['deepseek-account', 'deepseek-official', 'google'] as const;
 
 export interface ProviderInfoCandidate {
     readonly name?: string;

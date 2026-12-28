@@ -8,7 +8,8 @@ export function useEditorFocus(id: string | undefined, error: string | null, blo
         const root = section.current;
         if (!root || blocked) return;
         if (id && (id !== last.current || error)) {
-            root.querySelector<HTMLInputElement>(`[data-testid="${ProxyTestId.Editor}"] input`)?.focus();
+            const editor = root.querySelector(`[data-testid="${ProxyTestId.Editor}"]`);
+            editor?.querySelector<HTMLInputElement>(error ? 'input[data-invalid]' : 'input')?.focus();
         } else if (!id && last.current) {
             const trigger = Array.from(root.querySelectorAll<HTMLElement>('[data-profile]')).find(
                 row => row.dataset.profile === last.current

@@ -1,4 +1,4 @@
-import { Button, type DshLocalizedSlotProps, IconButton, TrashIcon } from '@kalex/dsh-core';
+import { Button, type DshLocalizedSlotProps, IconButton, Spinner, TrashIcon } from '@kalex/dsh-core';
 import { proxyClasses } from '../../../app/proxyStyles.ts';
 import { useEditorFocus } from '../hooks/useEditorFocus.ts';
 import type { ProfileActionsState } from '../hooks/useProfileActions.ts';
@@ -45,7 +45,7 @@ export function ProfilesSection({ t, active, actions, onEdit, blocked }: Profile
                                     <code>{`${profile.protocol.toUpperCase()} / ${profile.host}:${profile.port}`}</code>
                                     {profile.auth.enabled &&
                                         ` / ${t('profileAuth', { username: profile.auth.usernameMask || t('Encrypted') })}`}
-                                    {profile.ignoreSslErrors && ` / ${t('Ignore SSL Errors')}`}
+                                    {profile.ignoreSslErrors && ` / ${t('TLS verification disabled')}`}
                                 </div>
                             </div>
                             <div className={proxyClasses('tools')}>
@@ -57,7 +57,11 @@ export function ProfilesSection({ t, active, actions, onEdit, blocked }: Profile
                                     disabled={busy}
                                     variant="danger"
                                     onClick={() => actions.requestDeleteProfile(profile)}>
-                                    <TrashIcon />
+                                    {actions.deleting === profile.id && !actions.deleteConfirmProfile ? (
+                                        <Spinner size="small" />
+                                    ) : (
+                                        <TrashIcon />
+                                    )}
                                 </IconButton>
                             </div>
                         </div>

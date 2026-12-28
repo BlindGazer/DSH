@@ -28,6 +28,7 @@ export interface RoutingSectionProps extends DshLocalizedSlotProps {
     readonly usedOnly: boolean;
     readonly setUsedOnly: (next: boolean) => void;
     readonly disabled: boolean;
+    readonly bindingId?: string | undefined;
 }
 
 export function RoutingSection({
@@ -42,6 +43,7 @@ export function RoutingSection({
     routableProviders,
     usedOnly,
     setUsedOnly,
+    bindingId,
     disabled
 }: RoutingSectionProps) {
     const options = [
@@ -60,6 +62,7 @@ export function RoutingSection({
             <div className={proxyClasses('providerHead')}>
                 <h3 className={proxyClasses('sectionTitle')}>
                     {t('Routes')}
+                    {!loading && bindingId && !rows.some(row => row.provider.id === bindingId) && <Spinner size="small" />}
                     {!loading && (
                         <span className={proxyClasses('count')}>
                             {t('routingCount', { shown: format.format(rows.length), total: format.format(providers.length) })}
@@ -139,6 +142,7 @@ export function RoutingSection({
                                 <div className={proxyClasses('details')}>
                                     <div className={proxyClasses('tools')}>
                                         <strong>{provider.name}</strong>
+                                        {bindingId === provider.id && <Spinner size="small" />}
                                         {provider.custom && <span className={proxyClasses('badge')}>{t('Custom')}</span>}
                                         {boundId && <StatusDot title={t('Proxy profile assigned')} />}
                                     </div>

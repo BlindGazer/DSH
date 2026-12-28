@@ -1,6 +1,22 @@
-import { BUILTIN_PROVIDER_ENDPOINTS } from '../constants/endpoints.ts';
+import { BUILTIN_PROVIDER_ENDPOINTS, DEFAULT_PROVIDER_IDS } from '../constants/endpoints.ts';
 import type { DiscoveredProvider, HostConflict, KalexProviderProxyConfig, ProxyProfile } from '../models/ProxyModels.ts';
 import { resolveProviderHosts } from './hostUtils.ts';
+
+// У каждого контроллера своя история обнаружения. Порядок карточек не меняем.
+export function createRouteOrder() {
+    const priority = new Map<string, number>(DEFAULT_PROVIDER_IDS.map((id, index) => [id, index]));
+    function prepare(rows: readonly DiscoveredProvider[], bindings: KalexProviderProxyConfig['providerBindings']) {
+        for (const { id } of rows) {
+            if (!priority.has(id)) priority.set(id, priority.size);
+        }
+        // Показываем старую привязку, не меняя сохраняемый снимок при правке других профилей.
+        const legacy = bindings.deepseek && !priority.has('deepseek') && !Object.hasOwn(bindings, 'deepseek-official');
+        const providers = legacy ? rows.map(row => (row.id === 'deepseek-official' ? { ...row, bindingId: 'deepseek' } : row)) : rows;
+        const ordered = providers.toSorted((a, b) => (priority.get(a.id) ?? 0) - (priority.get(b.id) ?? 0));
+        return { providers, ordered };
+    }
+    return { prepare, has: (id: string) => priority.has(id) };
+}
 
 interface HostRoutingEntry {
     readonly providerId: string;

@@ -120,6 +120,16 @@
 .cardLeft {
     flex: 1;
 }
+.cardConflict,
+.cardConflict > span {
+    min-width: 0;
+    max-width: 100%;
+}
+.cardConflict .badge {
+    display: block;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
 .cardRight {
     flex: none;
 }

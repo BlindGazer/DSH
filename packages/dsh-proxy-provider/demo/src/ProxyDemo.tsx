@@ -7,7 +7,7 @@ import { ProxySettingsPage } from '../../src/client/features/settings-modal/comp
 import { openModelSettings } from '../../src/client/features/settings-modal/hooks/useSettingsActions.ts';
 import { proxyDictionaries } from '../../src/shared/constants/localizations/ProxyLocalization.ts';
 import { demoLabels } from './constants/localizations/demo.ts';
-import { type createDemoBackend, demoFiles } from './demoBackend.ts';
+import { type createDemoBackend, demoFiles, plainDemoFiles, scenarios } from './demoBackend.ts';
 import styles from './ProxyDemo.module.scss';
 import { available } from './providers.ts';
 import { useDemoScenario } from './useDemoScenario.ts';
@@ -22,6 +22,7 @@ export function ProxyDemo({ locale, theme, backend }: ProxyDemoProps) {
     const snap = useProxyStore();
     const { scenario, select, models, showPage } = useDemoScenario(backend, snap.modalOpen);
     const labels = demoLabels[locale];
+    const files = scenario === 'slow' ? plainDemoFiles : demoFiles;
     const dictionary: Readonly<Record<string, string>> = proxyDictionaries[locale];
     const t: DshTranslate = (key, params) =>
         (dictionary[key] ?? key).replace(/\{(\w+)\}/g, (part, k: string) => String(params?.[k] ?? part));
@@ -31,7 +32,7 @@ export function ProxyDemo({ locale, theme, backend }: ProxyDemoProps) {
                 <Button onClick={models ? showPage : openModelSettings}>{models ? labels.page : labels.models}</Button>
                 <ThemedSelect
                     value={scenario}
-                    options={(['normal', 'conflict', 'empty', 'loading', 'denied'] as const).map(value => ({
+                    options={scenarios.map(value => ({
                         value,
                         label: labels[value]
                     }))}
@@ -84,11 +85,11 @@ export function ProxyDemo({ locale, theme, backend }: ProxyDemoProps) {
                                 <ProviderCardProxyEntry t={t} provider={{ provider: provider.id }} configured keyConfigured />
                             </div>
                         ))}
-                    <ModelsFooterProxyEntry t={t} active={locale} files={demoFiles} />
+                    <ModelsFooterProxyEntry t={t} active={locale} files={files} />
                 </div>
             ) : (
                 <PluginPage title="Proxy Provider" locale={locale}>
-                    <ProxySettingsPage view="page" t={t} active={locale} files={demoFiles} />
+                    <ProxySettingsPage view="page" t={t} active={locale} files={files} />
                 </PluginPage>
             )}
         </div>
