@@ -1,6 +1,6 @@
 import { Button, type DshLocaleCode, type DshThemeMode, type DshTranslate, publishNotification, ThemedSelect } from '@kalex/dsh-core';
 import { PluginPage } from '../../../dsh-core/demo/shared/PluginPage.tsx';
-import { proxyStore, useProxyStore } from '../../src/client/app/proxyStore.ts';
+import { useProxyStore } from '../../src/client/app/proxyStore.ts';
 import { ProviderCardProxyEntry } from '../../src/client/features/provider-card/components/ProviderCardProxyEntry.tsx';
 import { ModelsFooterProxyEntry } from '../../src/client/features/settings-modal/components/ModelsFooterProxyEntry.tsx';
 import { ProxySettingsPage } from '../../src/client/features/settings-modal/components/ProxySettingsPage.tsx';
@@ -44,13 +44,13 @@ export function ProxyDemo({ locale, theme, backend }: ProxyDemoProps) {
                 <details className={styles.controls}>
                     <summary>{labels.state}</summary>
                     <div className={styles.tools}>
-                        <Button size="small" onClick={() => proxyStore.publish({ routableProviders: new Set() })}>
+                        <Button size="small" onClick={() => backend.refreshCatalog('empty')}>
                             {labels.none}
                         </Button>
-                        <Button size="small" onClick={() => proxyStore.publish({ routableProviders: null })}>
+                        <Button size="small" onClick={() => backend.refreshCatalog('error')}>
                             {labels.error}
                         </Button>
-                        <Button size="small" onClick={() => proxyStore.publish({ routableProviders: available })}>
+                        <Button size="small" onClick={() => backend.refreshCatalog('ready')}>
                             {labels.restore}
                         </Button>
                         {(['failSave', 'failTest'] as const).map(key => (

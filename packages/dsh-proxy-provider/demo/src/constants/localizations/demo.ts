@@ -16,7 +16,7 @@ export const demoLabels = {
         restore: 'Обновить каталог',
         failSave: 'Ошибка записи',
         failTest: 'Ошибка проверки',
-        armedSave: 'Следующее сохранение завершится ошибкой.',
+        armedSave: 'При следующем сохранении сервер вернёт HTTP 503. Проверьте, что после сверки черновик останется в редакторе.',
         armedTest: 'Следующая проверка вернёт HTTP 407.',
         state: 'Состояние примера'
     },
@@ -37,7 +37,7 @@ export const demoLabels = {
         restore: 'Refresh catalog',
         failSave: 'Save failure',
         failTest: 'Connection failure',
-        armedSave: 'The next save will fail.',
+        armedSave: 'The next save will return HTTP 503. Check that the draft stays in the editor after settings reload.',
         armedTest: 'The next test will return HTTP 407.',
         state: 'Example state'
     }

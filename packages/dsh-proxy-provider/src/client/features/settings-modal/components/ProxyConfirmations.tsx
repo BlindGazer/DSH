@@ -19,6 +19,7 @@ export function ProxyConfirmations({ t, settings, unavailable }: ProxyConfirmati
     const { actions, pending, decide } = settings;
     const { busy, deleteConfirmProfile: deletion } = actions;
     if (!pending && !deletion) return null;
+    const title = t(deletion ? 'Delete profile' : 'Unsaved changes');
     const stay = () => (deletion ? actions.setDeleteConfirmProfile(null) : void decide('stay'));
     return (
         <Modal
@@ -26,7 +27,8 @@ export function ProxyConfirmations({ t, settings, unavailable }: ProxyConfirmati
             onClose={stay}
             closeDisabled={busy}
             closeLabel={t('Close')}
-            title={t(deletion ? 'Delete profile' : 'Unsaved changes')}
+            aria-label={title}
+            title={<h2 className={proxyClasses('title')}>{title}</h2>}
             cardClassName={proxyClasses('confirm')}
             footerClassName={proxyClasses('promptActions')}
             footer={

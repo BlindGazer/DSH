@@ -8,6 +8,7 @@ import type {
     TestConnectionResult
 } from '../../shared/models/ProxyModels.ts';
 import { profileSession } from '../features/profiles/profileSession.ts';
+import { reportRequestFailure } from './proxyLogger.ts';
 import { notifyProxy } from './proxyNotifications.ts';
 
 interface PendingBinding {
@@ -222,18 +223,19 @@ export const proxyStore = {
         const writing = current && current.phase === 'pending' ? current : false;
         if (hasState(data)) return publishState(data, id, writing);
         if (proxyStore.snapshot.error !== 'proxyOwnerRequired') {
+            reportRequestFailure('state', data ? 'invalid_response' : 'request_failed');
             proxyStore.publish({ loading: false, writing, error: 'Failed to load proxy settings' });
         }
     },
 
     async saveConfig(nextConfig: object): Promise<void> {
-        return writeConfig('/config', nextConfig, 'Failed to save proxy configuration');
+        return writeConfig('config', nextConfig, 'Failed to save proxy configuration');
     },
 
     async bindProvider(providerId: string, profileId: string | null, source: PendingBinding['source'] = 'form'): Promise<void> {
         const owner = lifetime;
         try {
-            await writeConfig('/bind', { providerId, profileId: profileId || null }, 'Failed to bind provider proxy', {
+            await writeConfig('bind', { providerId, profileId: profileId || null }, 'Failed to bind provider proxy', {
                 providerId,
                 source
             });
@@ -246,6 +248,7 @@ export const proxyStore = {
     },
 
     async testConnection(profile: ProxyProfile, testUrl?: string): Promise<TestConnectionResult> {
+        const owner = lifetime;
         const result = await apiFetch<TestConnectionResult>('/test', { profile, testUrl });
         if (
             !result ||
@@ -260,6 +263,8 @@ export const proxyStore = {
                 value => value !== undefined && !Number.isFinite(value)
             )
         ) {
+            if (owner === lifetime && hasCurrentSettings(proxyStore.snapshot))
+                reportRequestFailure('test', result ? 'invalid_response' : 'request_failed');
             return {
                 ok: false,
                 tcpOk: false,
@@ -273,8 +278,11 @@ export const proxyStore = {
     async exportConfig(
         options: { readonly includeCredentials?: boolean; readonly password?: string } = {}
     ): Promise<ExportedProxyConfigPayload> {
+        const owner = lifetime;
         const data = await apiFetch<{ ok?: boolean; error?: string; exportData?: ExportedProxyConfigPayload }>('/export', options);
         if (!data?.ok || !data.exportData) {
+            if (owner === lifetime && hasCurrentSettings(proxyStore.snapshot))
+                reportRequestFailure('export', data?.ok ? 'invalid_response' : 'request_failed');
             throw new Error(safeError(data?.error, 'Failed to export proxy configuration'));
         }
         return data.exportData;
@@ -288,7 +296,7 @@ export const proxyStore = {
         } = {}
     ): Promise<void> {
         return writeConfig(
-            '/import',
+            'import',
             {
                 payload,
                 password: options?.password || '',
@@ -304,7 +312,12 @@ export function safeError(message: string | undefined, fallback: string): string
     return typeof message === 'string' && Object.hasOwn(proxyDictionaries.ru, message) ? message : fallback;
 }
 
-async function writeConfig(path: string, body: object, fallbackError: string, binding?: PendingBinding): Promise<void> {
+async function writeConfig(
+    operation: 'config' | 'bind' | 'import',
+    body: object,
+    fallbackError: string,
+    binding?: PendingBinding
+): Promise<void> {
     // Один замок для карточек и обеих форм. Отложенный полный /config нельзя ставить в очередь:
     // его providerBindings уже устареют к окончанию предыдущего /bind.
     if (proxyStore.snapshot.writing || !hasCurrentSettings(proxyStore.snapshot)) throw new Error(fallbackError);
@@ -312,11 +325,13 @@ async function writeConfig(path: string, body: object, fallbackError: string, bi
     const generation = refreshGeneration;
     const id = ++requestId;
     proxyStore.publish({ writing: { phase: 'pending', binding } });
-    const data = await apiFetch<StateReply>(path, body, id);
+    const data = await apiFetch<StateReply>(`/${operation}`, body, id);
     if (!hasState(data)) {
         const error = safeError(data?.ok === false ? data.error : undefined, fallbackError);
         if (owner === lifetime) {
-            if (data !== undefined && data?.ok !== false) {
+            const unconfirmed = data !== undefined && data?.ok !== false;
+            reportRequestFailure(operation, unconfirmed ? 'write_unconfirmed' : 'write_rejected');
+            if (unconfirmed) {
                 // Потерянный ответ не означает откат. Не повторяем запись и не позволяем следующей затереть её.
                 await reconcileWrite(binding);
             } else {

@@ -90,6 +90,7 @@ afterEach(() => {
 });
 
 it('uses the shared model catalog once per update, rejects stale responses and cleans up the listener', async () => {
+    const report = vi.spyOn(console, 'error').mockImplementation(() => {});
     const delayed = Promise.withResolvers<Awaited<ReturnType<ModelDirectories['readCatalog']>>>();
     const readCatalog = vi
         .fn<ModelDirectories['readCatalog']>()
@@ -109,10 +110,17 @@ it('uses the shared model catalog once per update, rejects stale responses and c
         delayed.resolve({ status: 'ready', value: { routableProviders: [official.id] } });
         await delayed.promise;
         expect(proxyStore.snapshot.routableProviders).toEqual(new Set());
+        expect(report).not.toHaveBeenCalled();
         plugin.emit('llm/models-updated');
         await vi.waitFor(() => expect(proxyStore.snapshot.routableProviders).toBeNull());
-        plugin.emit('llm/models-updated');
-        await vi.waitFor(() => expect(readCatalog).toHaveBeenCalledTimes(5));
+        await act(async () => plugin.emit('llm/models-updated'));
+        expect(readCatalog).toHaveBeenCalledTimes(5);
+        expect(report.mock.calls).toEqual(
+            ['catalog_error', 'request_failed'].map(errorCode => [
+                'Proxy Provider: model catalog unavailable',
+                { event: 'model_catalog', operation: 'readCatalog', errorCode }
+            ])
+        );
         expect(proxyStore.snapshot.error).toBeNull();
         expect(proxyStore.snapshot.config.providerBindings).toEqual(config.providerBindings);
         expect(JSON.stringify(proxyStore.snapshot)).not.toContain('private catalog detail');
@@ -120,6 +128,71 @@ it('uses the shared model catalog once per update, rejects stale responses and c
         plugin.dispose();
     }
     expect(plugin.events.size).toBe(0);
+});
+
+it('skips catalog reads while denied and reads once when the state confirms access again', async () => {
+    const readCatalog = vi
+        .fn<ModelDirectories['readCatalog']>()
+        .mockResolvedValue({ status: 'ready', value: { routableProviders: [pi.id] } });
+    let status = 200;
+    const request = vi.fn(async () => Response.json(fullState, { status }));
+    vi.stubGlobal('fetch', request);
+    const plugin = mountPlugin({ readCatalog });
+    try {
+        await vi.waitFor(() => expect(proxyStore.snapshot.loading).toBe(false));
+        expect(readCatalog).toHaveBeenCalledOnce();
+        // Здесь ответ 403 приходит до отложенного чтения каталога того же события.
+        for (const [next, count] of [
+            [403, 1],
+            [403, 1],
+            [200, 2],
+            [200, 3]
+        ] as const) {
+            status = next;
+            await act(async () => plugin.emit('llm/models-updated'));
+            expect(proxyStore.snapshot.error).toBe(next === 403 ? 'proxyOwnerRequired' : null);
+            expect(proxyStore.snapshot.routableProviders).toEqual(next === 403 ? undefined : new Set([pi.id]));
+            expect(readCatalog).toHaveBeenCalledTimes(count);
+        }
+        expect(request).toHaveBeenCalledTimes(5);
+    } finally {
+        plugin.dispose();
+    }
+    expect(plugin.events.size).toBe(0);
+});
+
+it('only reports current catalog failures, not pending, stale or disposed reads', async () => {
+    const report = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const stale = Promise.withResolvers<Awaited<ReturnType<ModelDirectories['readCatalog']>>>();
+    const late = Promise.withResolvers<Awaited<ReturnType<ModelDirectories['readCatalog']>>>();
+    const readCatalog = vi
+        .fn<ModelDirectories['readCatalog']>()
+        .mockReturnValueOnce(stale.promise)
+        .mockResolvedValueOnce({ status: 'loading', value: null })
+        .mockResolvedValueOnce({ status: 'idle', value: null })
+        .mockResolvedValueOnce({ status: 'ready', value: { routableProviders: [' '] } })
+        .mockReturnValueOnce(late.promise);
+    vi.stubGlobal('fetch', async () => Response.json(fullState));
+    const plugin = mountPlugin({ readCatalog });
+    try {
+        await vi.waitFor(() => expect(readCatalog).toHaveBeenCalledOnce());
+        await act(async () => plugin.emit('llm/models-updated'));
+        stale.reject(new Error('stale'));
+        await act(async () => plugin.emit('llm/models-updated'));
+        expect(report).not.toHaveBeenCalled();
+        await act(async () => plugin.emit('llm/models-updated'));
+        expect(report).toHaveBeenCalledExactlyOnceWith('Proxy Provider: model catalog unavailable', {
+            event: 'model_catalog',
+            operation: 'readCatalog',
+            errorCode: 'invalid_catalog'
+        });
+        await act(async () => plugin.emit('llm/models-updated'));
+    } finally {
+        plugin.dispose();
+    }
+    await act(async () => late.reject(new Error('disposed')));
+    expect(report).toHaveBeenCalledOnce();
+    expect(proxyStore.snapshot.routableProviders).toBeUndefined();
 });
 
 it('updates the open provider list and keeps exact route bindings through RC1 card and credential changes', async () => {
@@ -708,6 +781,42 @@ it.each([
     expect(request).toHaveBeenCalledTimes(2);
     await proxyStore.refresh();
     expect(proxyStore.snapshot).toMatchObject({ error: null, config: recovered.config, conflicts: [conflict] });
+});
+
+it('reports only current failures with fixed operation codes and never includes the request or reply', async () => {
+    startWithSettings();
+    const report = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const late = Promise.withResolvers<Response>();
+    const request = vi
+        .fn()
+        .mockResolvedValueOnce(Response.json({ ok: false, error: 'private reply' }, { status: 400 }))
+        .mockRejectedValueOnce(new Error('private export'))
+        .mockResolvedValueOnce(Response.json({ ok: true, failureReason: 'private test' }))
+        .mockReturnValueOnce(late.promise);
+    vi.stubGlobal('fetch', request);
+    await expect(proxyStore.importConfig(config, { password: 'private password' })).rejects.toThrow();
+    await expect(proxyStore.exportConfig({ password: 'secret' })).rejects.toThrow();
+    await proxyStore.testConnection({
+        id: 'test',
+        name: 'private name',
+        protocol: 'http',
+        host: 'private.test',
+        port: 8080,
+        ignoreSslErrors: false,
+        auth: { enabled: false }
+    });
+    const pending = proxyStore.saveConfig(config);
+    proxyStore.cancelRefresh();
+    late.reject(new Error('obsolete'));
+    await expect(pending).rejects.toThrow();
+    expect(request).toHaveBeenCalledTimes(4);
+    expect(report.mock.calls).toEqual(
+        [
+            ['import', 'write_rejected'],
+            ['export', 'request_failed'],
+            ['test', 'invalid_response']
+        ].map(([operation, errorCode]) => ['Proxy Provider: request failed', { event: 'proxy_request_failed', operation, errorCode }])
+    );
 });
 
 it('keeps the last valid state on a damaged reload', async () => {

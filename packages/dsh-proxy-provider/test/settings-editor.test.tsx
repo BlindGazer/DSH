@@ -116,7 +116,20 @@ it('runs the real demo with synthetic state, one localized notification, width, 
     expect(get('main').dataset.width).toBe('360');
     expect(get('main').dataset.theme).toBe('light');
     expect(input().value).toBe('Example edit');
+    const report = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await click('No available models');
+    expect(host.textContent).toContain('0 of 45');
+    await click('Catalog failure');
+    expect(host.textContent).toContain('Model catalog unavailable');
+    expect(host.textContent).toContain('45 of 45');
+    await click('Refresh catalog');
+    expect(host.textContent).toContain('3 of 45');
+    expect(host.textContent).not.toContain('Model catalog unavailable');
+    expect(input().value).toBe('Example edit');
+    expect(report).toHaveBeenCalledOnce();
+    report.mockClear();
     await click('Models');
+    expect(get('h2', prompt()).textContent).toBe('Unsaved changes');
     await click('Stay', prompt());
     expect(input().value).toBe('Example edit');
     backend.failNextSave();
@@ -128,6 +141,11 @@ it('runs the real demo with synthetic state, one localized notification, width, 
     expect(host.querySelector('aside')).toBeNull();
     await click('Save');
     expect(host.querySelectorAll('aside[data-queued]')).toHaveLength(1);
+    expect(report).toHaveBeenCalledExactlyOnceWith('Proxy Provider: request failed', {
+        event: 'proxy_request_failed',
+        operation: 'config',
+        errorCode: 'write_unconfirmed'
+    });
     expect(get('aside').textContent).toContain('Profile saved.');
     expect(get('aside').textContent).not.toContain('Example edit');
     await click('RU');
@@ -232,25 +250,36 @@ it.each(['switch', 'import'] as const)(
     }
 );
 
-it('keeps an unconfirmed draft pending through reconciliation and never resumes its intended import', async () => {
-    await act(() => root.render(page));
-    await click('Edit');
-    await enter(input(), 'Unconfirmed');
-    await click('Import');
-    const read = Promise.withResolvers<Response>();
-    request.mockRejectedValueOnce(new Error('offline')).mockReturnValueOnce(read.promise);
-    await click('Save', prompt());
-    expect(proxyStore.snapshot.writing).toMatchObject({ phase: 'refreshing' });
-    expect(profileSession.current.saving).toBe('profile');
-    expect(input().value).toBe('Unconfirmed');
-    await expect(proxyStore.saveConfig(initialConfig)).rejects.toThrow();
-    await act(async () => read.resolve(updatedState()));
-    expect(profileSession.current.saving).toBe(false);
-    expect(input().value).toBe('Unconfirmed');
-    expect(notifications.notifyProxy).toHaveBeenCalledExactlyOnceWith('Failed to save proxy configuration', 'error');
-    expect(sample).not.toHaveBeenCalled();
-    expect(calls('config')).toHaveLength(1);
-});
+it.each(['network', 'incomplete'])(
+    'keeps an unconfirmed draft pending through reconciliation and never resumes its intended import (%s)',
+    async reason => {
+        const report = vi.spyOn(console, 'error').mockImplementation(() => {});
+        await act(() => root.render(page));
+        await click('Edit');
+        await enter(input(), 'Unconfirmed');
+        await click('Import');
+        const read = Promise.withResolvers<Response>();
+        if (reason === 'network') request.mockRejectedValueOnce(new Error('private transport detail'));
+        else request.mockResolvedValueOnce(Response.json({ ok: true, error: 'private response detail' }));
+        request.mockReturnValueOnce(read.promise);
+        await click('Save', prompt());
+        expect(proxyStore.snapshot.writing).toMatchObject({ phase: 'refreshing' });
+        expect(profileSession.current.saving).toBe('profile');
+        expect(input().value).toBe('Unconfirmed');
+        await expect(proxyStore.saveConfig(initialConfig)).rejects.toThrow();
+        await act(async () => read.resolve(updatedState()));
+        expect(profileSession.current.saving).toBe(false);
+        expect(input().value).toBe('Unconfirmed');
+        expect(notifications.notifyProxy).toHaveBeenCalledExactlyOnceWith('Failed to save proxy configuration', 'error');
+        expect(report).toHaveBeenCalledExactlyOnceWith('Proxy Provider: request failed', {
+            event: 'proxy_request_failed',
+            operation: 'config',
+            errorCode: 'write_unconfirmed'
+        });
+        expect(sample).not.toHaveBeenCalled();
+        expect(calls('config')).toHaveLength(1);
+    }
+);
 
 it.each(['failed', 'superseded'])('opens the next profile with the saved shared URL only after a current read (%s)', async reason => {
     await act(() => root.render(page));
@@ -415,6 +444,7 @@ it.each(['form', 'card'])('guards all writes while a slow %s binding is in fligh
 it.each(['network', 'JSON', 'incomplete', '500', '502'])(
     'reconciles an uncertain bind (%s) and guards the draft across failed reads',
     async reason => {
+        const report = vi.spyOn(console, 'error').mockImplementation(() => {});
         await act(() => root.render(page));
         await click('Edit');
         await enter(input(), 'Still editing');
@@ -446,6 +476,11 @@ it.each(['network', 'JSON', 'incomplete', '500', '502'])(
         expect(input().value).toBe('Still editing');
         await click('Save');
         expect(calls('bind')).toHaveLength(1);
+        expect(report.mock.calls.map(([, context]) => context)).toEqual([
+            { event: 'proxy_request_failed', operation: 'bind', errorCode: 'write_unconfirmed' },
+            { event: 'proxy_request_failed', operation: 'state', errorCode: 'request_failed' },
+            { event: 'proxy_request_failed', operation: 'state', errorCode: 'invalid_response' }
+        ]);
         expect(JSON.parse(String(calls('config')[0]?.[1].body)).providerBindings).toEqual(changed.providerBindings);
     }
 );
@@ -677,7 +712,10 @@ describe('Proxy settings (operations shared with the window)', () => {
         const row = get(`[data-profile=${id}]`);
         await click('Delete', row);
         const target = id === 'studio' ? get(byId(TestId.Common.ModalCard)) : row;
-        if (target !== row) await click('Delete', target);
+        if (target !== row) {
+            expect(get('h2', target).textContent).toBe('Delete profile');
+            await click('Delete', target);
+        }
         expectProgress(button('Delete', target));
         expect(button('Delete', target).disabled).toBe(true);
         await click('Delete', target);
@@ -789,6 +827,7 @@ describe('Proxy settings (operations shared with the window)', () => {
     it('exports with a password, asks before encrypted import and omits the password when skipping credentials', async () => {
         await act(() => root.render(page));
         await click('Export');
+        expect(get('[role="dialog"] h2').textContent).toBe('Export settings');
         await act(() => get('input[type=checkbox]').click());
         await click('Download Export');
         expect(calls('export')).toHaveLength(0);
@@ -800,6 +839,7 @@ describe('Proxy settings (operations shared with the window)', () => {
         expect(download).toHaveBeenCalledOnce();
         for (const skipCredentials of [true, false]) {
             await click('Import');
+            expect(get('[role="dialog"] h2').textContent).toBe('Import settings');
             await enter(get('input[type=password]'), 'synthetic');
             await click(skipCredentials ? 'Import Without Credentials' : 'Decrypt & Import');
             expect(JSON.parse(String(calls('import').at(-1)?.[1].body))).toMatchObject({

@@ -47,6 +47,7 @@ export function ProxySettings({ t, active, snap, onClose, files }: ProxySettings
                     open
                     onClose={denied ? onClose : () => settings.request('close')}
                     closeDisabled={actions.busy}
+                    aria-label={t('Proxy settings')}
                     title={<h2 className={proxyClasses('title')}>{t('Proxy settings')}</h2>}
                     closeLabel={t('Close')}
                     initialFocus="dialog"

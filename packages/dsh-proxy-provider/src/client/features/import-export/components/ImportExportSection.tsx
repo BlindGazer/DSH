@@ -12,13 +12,15 @@ export function ImportExportSection({ t, io, busy }: ImportExportSectionProps) {
     const { importing, exportOpen, password, withCredentials, error } = io;
     const credentialsId = useId();
     const passwordId = useId();
+    const title = t(importing ? 'Import settings' : 'Export settings');
     return (
         <Modal
             open={importing || exportOpen}
             onClose={io.reset}
             closeLabel={t('Close')}
             closeDisabled={busy}
-            title={t(importing ? 'Import settings' : 'Export settings')}
+            aria-label={title}
+            title={<h2 className={proxyClasses('title')}>{title}</h2>}
             cardClassName={proxyClasses('confirm')}
             footerClassName={proxyClasses('promptActions')}
             footer={

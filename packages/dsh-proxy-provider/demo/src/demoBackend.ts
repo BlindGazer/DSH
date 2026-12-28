@@ -1,3 +1,4 @@
+import { observeCatalog } from '../../src/client/app/modelCatalog.ts';
 import { proxyStore } from '../../src/client/app/proxyStore.ts';
 import type { FileTransfer } from '../../src/client/features/import-export/hooks/useImportExportHandlers.ts';
 import type { KalexProviderProxyConfig, ProxyStateSnapshot, SanitizedProxyConfig } from '../../src/shared/models/ProxyModels.ts';
@@ -68,6 +69,13 @@ export const scenarios = ['normal', 'conflict', 'empty', 'loading', 'denied', 's
 export function createDemoBackend() {
     let config = initialConfig;
     let scenario: (typeof scenarios)[number] = 'normal';
+    let catalogState: 'empty' | 'error' | 'ready' = 'ready';
+    const models = observeCatalog({
+        async readCatalog() {
+            if (catalogState === 'error') throw new Error('Synthetic catalog failure');
+            return { status: 'ready', value: { routableProviders: catalogState === 'empty' ? [] : [...available] } };
+        }
+    });
     let failSave = false;
     let failTest = false;
     function show() {
@@ -75,7 +83,12 @@ export function createDemoBackend() {
     }
     return {
         show,
+        refreshCatalog(state: typeof catalogState) {
+            catalogState = state;
+            models.refresh();
+        },
         reset(mode: (typeof scenarios)[number]) {
+            models.dispose();
             scenario = mode;
             failSave = false;
             failTest = false;
