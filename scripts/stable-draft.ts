@@ -82,9 +82,7 @@ export async function publishDraft(
     if (expectedId !== undefined && previous?.id !== expectedId) throw new Error(`Изменился идентификатор выпуска ${version}`);
 
     async function reread(id: number, draft: boolean, expected: ReadonlyMap<string, Buffer>, response: Asset[]) {
-        let current = await api.release(version);
-        // Новый черновик может быть доступен по ID раньше, чем появится в списке.
-        if (!current && draft && !previous) current = await api.request<Release>(`releases/${id}`);
+        const current = draft ? await api.request<Release>(`releases/${id}`) : await api.release(version);
         if (!current) throw new Error(`Исчез выпуск ${version}`);
         checkStableRelease(current, version, notes, draft, id);
         checkOwner(current);
@@ -147,18 +145,17 @@ export async function publishDraft(
         id = created.id;
     }
 
-    // После каждой загрузки сверяем состав того же черновика.
+    const uploaded: Asset[] = [];
+    if (staged.size < files.size) await guard('upload');
     for (const [name, bytes] of files) {
         if (staged.has(name)) continue;
-        await guard('upload');
         const asset = await api.request<Asset>(`releases/${id}/assets?name=${encodeURIComponent(name)}`, 'POST', bytes);
         if (asset.name !== name || asset.state !== 'uploaded') throw new Error(`Не подтверждена загрузка ${name}`);
-        staged.set(name, bytes);
-        await reread(id, true, staged, [asset]);
+        uploaded.push(asset);
     }
     await guard('publish');
     // Проверка и создание тега могли занять время. Не открываем изменённый за это время черновик.
-    await reread(id, true, files, []);
+    await reread(id, true, files, uploaded);
     const published = await api.request<Release>(`releases/${id}`, 'PATCH', { draft: false, prerelease: false, make_latest: 'true' });
     checkStableRelease(published, version, notes, false, id);
     return reread(id, false, files, published.assets);

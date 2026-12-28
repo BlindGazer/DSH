@@ -208,6 +208,7 @@ function model(cwd: string, strategy = 'merge', sourceNumber = '1.1.3') {
             return Response.json(release);
         }
         for (const release of releases) {
+            if (path === `releases/${release.id}` && method === 'GET') return Response.json(release);
             if (path === `releases/${release.id}/assets`) {
                 if (method === 'GET') return Response.json(release.assets);
                 const content = Buffer.from(await new Response(init?.body).arrayBuffer());
