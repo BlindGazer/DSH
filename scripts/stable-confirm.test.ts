@@ -44,7 +44,7 @@ function fixture() {
             digest: `sha256:${createHash('sha256').update(bytes).digest('hex')}`
         }))
     };
-    const state = { main: plan.tools, fault: '', lists: 0, links: [] as string[] };
+    const state = { main: plan.tools, fault: '', lists: 0, links: [] as string[], apiReads: 0 };
     const api = new GitHub(plan.repository, 'fixture', async (url, init) => {
         expect(init?.method ?? 'GET').toBe('GET');
         const { hostname, pathname } = new URL(String(url));
@@ -60,6 +60,11 @@ function fixture() {
             return new Response(null, { status: 404 });
         }
         const path = pathname.slice(`/repos/${plan.repository}/`.length);
+        if (path === 'releases/assets/2') {
+            state.apiReads++;
+            if (state.fault === 'api') return new Response(null, { status: 503 });
+            return new Response(state.fault === 'different' ? 'logger-Core' : 'logger-core');
+        }
         if (path === 'git/ref/heads/main') return Response.json({ ref: 'refs/heads/main', object: { type: 'commit', sha: state.main } });
         if (path === 'releases/31/assets') {
             state.lists++;
@@ -86,8 +91,29 @@ describe('Подтверждение выпуска до очистки', () => 
         const { confirm, state, validation } = fixture();
         await confirm();
         expect(state.lists).toBe(1);
+        expect(state.apiReads).toBe(0);
         expect(state.links).toEqual([...files.keys()]);
         expect(validation).toHaveBeenCalledWith(files, '1.1.3', plan.after, process.cwd());
+    });
+    test.each(['null', 'missing'])('сверяет через API только файл без digest: %s', async mode => {
+        const { release, state, confirm } = fixture();
+        const asset = release.assets[1];
+        if (!asset) throw new Error('Нет архива в примере');
+        if (mode === 'null') asset.digest = null;
+        else Reflect.deleteProperty(asset, 'digest');
+        await expect(confirm()).resolves.toBe(files.size);
+        expect(state.apiReads).toBe(1);
+        expect(state.links).toEqual([...files.keys()]);
+    });
+    test.each(['different', 'api'])('не подтверждает архив без digest при ошибке сверки: %s', async fault => {
+        const { release, state, confirm, validation } = fixture();
+        const asset = release.assets[1];
+        if (!asset) throw new Error('Нет архива в примере');
+        asset.digest = null;
+        state.fault = fault;
+        await expect(confirm()).rejects.toThrow(fault === 'api' ? /503/ : /отличается от копии/);
+        expect(state.apiReads).toBe(1);
+        expect(validation).not.toHaveBeenCalled();
     });
     test.each(['late', 'missing', 'invalid', 'unpublished'])('при повторе требует загрузку в черновик: %s', async fault => {
         const { release, confirm } = fixture();
@@ -114,5 +140,6 @@ describe('Подтверждение выпуска до очистки', () => 
         if (fault === 'digest') asset.digest = 'sha256:wrong';
         if (fault === 'duplicate') release.assets.push({ ...asset, id: 8 });
         await expect(confirm()).rejects.toThrow();
+        expect(state.apiReads).toBe(0);
     });
 });
