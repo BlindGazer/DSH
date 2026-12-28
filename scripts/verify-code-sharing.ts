@@ -169,7 +169,24 @@ for (const target of targets) {
 for (const { name } of targets.filter(target => target.side === 'client')) {
     const filename = name === 'dsh-core' || name === 'dsh-agents-router' ? 'vite.demo.config.ts' : 'vite.config.demo.ts';
     const configFile = resolve(root, 'configs/packages', name, filename);
-    const output = buildOutput(await build({ configFile, logLevel: 'warn', build: { write: false } }));
+    const output = buildOutput(
+        await build({
+            configFile,
+            logLevel: 'warn',
+            build: { write: false },
+            plugins: [
+                {
+                    name: 'offline-demo-styles',
+                    enforce: 'pre',
+                    transform(code, id) {
+                        if (!id.endsWith('/packages/dsh-core/demo/src/dsh-github-styles.css?inline')) return;
+                        // Стили оболочки скачиваются только при запуске демо. В CI проверяем локальный CSS без этого кэша.
+                        return code.replaceAll(/^@import url\("\.\.\/\.\.\/node_modules\/dsh-github-styles\/[\w-]+\.css"\);$/gm, '');
+                    }
+                }
+            ]
+        })
+    );
     const modules = output.flatMap(file => (file.type === 'chunk' ? Object.keys(file.modules) : [])).map(id => id.replaceAll('\\', '/'));
     checkNotificationModules(`${name}/demo`, modules);
     if (name !== 'dsh-core')
