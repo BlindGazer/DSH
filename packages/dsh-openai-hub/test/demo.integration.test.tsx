@@ -42,6 +42,29 @@ it('starts at the compact boundary and switches the Home limit without changing 
     await waitFor(() => expect(frame?.querySelectorAll(`.${footerStyles.quotaIndicator} > svg`)).toHaveLength(2));
 });
 
+it('shows the hourly Work quota and keeps Home at one or two actual windows without a weekly placeholder', async () => {
+    render(<HubDemo />);
+    fireEvent.click(screen.getByText('EN'));
+    fireEvent.click(screen.getByText('Hourly and daily limits'));
+    const work = await screen.findByTestId(`${TestId.OpenAIHub.ModelsFooter}-openai-work`);
+    expect(within(work).getByText('10%')).toBeTruthy();
+    const homeId = `${TestId.OpenAIHub.ModelsFooter}-openai-home`;
+    const home = screen.getByTestId(homeId);
+    expect(within(home).getByText('82%')).toBeTruthy();
+    expect(within(home).getByText('68%')).toBeTruthy();
+    openSettings(home);
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByText('5-hour limit')).toBeTruthy();
+    expect(dialog.getByText('Daily limit')).toBeTruthy();
+    expect(dialog.queryByText('Weekly limit')).toBeNull();
+    fireEvent.click(screen.getByTestId('dsh-modal-close'));
+    fireEvent.click(screen.getByText('Home: show one limit'));
+    const single = await screen.findByTestId(homeId);
+    expect(single.querySelectorAll(`.${footerStyles.quotaIndicator}`)).toHaveLength(1);
+    expect(within(single).getByText('82%')).toBeTruthy();
+    expect(screen.queryByText('No data')).toBeNull();
+});
+
 it.each(['ru', 'en'] as const)('shows field help only on hover or keyboard focus in both dialogs (%s)', async locale => {
     render(<HubDemo />);
     const home = await screen.findByTestId(`${TestId.OpenAIHub.ModelsFooter}-openai-home`);
@@ -161,9 +184,10 @@ it('retries a synthetic browser sign-in without an extra callback, including aft
     expect(retry.textContent).toBe('Повторить');
     expect(screen.getByRole('dialog').textContent).toContain('Вставлять адрес перенаправления заново не нужно.');
     // При выходе из окна Core переносит сообщение из диалога в новый узел страницы.
+    vi.stubGlobal('innerHeight', 640);
     const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
         if (this === add) return new DOMRect(30, 580, 360, 44);
-        if (this.matches('aside[data-queued]')) return new DOMRect(0, 490, 388, 135);
+        if (this.matches('aside[data-queued]')) return new DOMRect(0, this.hasAttribute('data-top') ? 13 : 490, 388, 135);
         return new DOMRect();
     });
     const reveal = vi.fn();
@@ -179,7 +203,9 @@ it('retries a synthetic browser sign-in without an extra callback, including aft
     expect(screen.getByText('browser')).toBeTruthy();
     expect(document.activeElement).toBe(add);
     vi.advanceTimersToNextFrame();
-    expect(reveal).toHaveBeenCalledOnce();
+    expect(screen.getByRole('complementary').hasAttribute('data-top')).toBe(true);
+    expect(add.closest('[data-covered]')).toBeNull();
+    expect(reveal).not.toHaveBeenCalled();
     expect(network).not.toHaveBeenCalled();
 });
 

@@ -6,10 +6,7 @@ import { formatQuotaReset } from './formatQuotaReset.ts';
 import { useCodexQuotaDock } from './hooks/useCodexQuotaDock.ts';
 import type { ModelDirectories } from './modelSelectionSource.ts';
 import type { OpenAICodexController } from './openAICodexRuntime.ts';
-
-function remainingPercent(usedPercent: number): number {
-    return Math.max(0, Math.min(100, Math.round(100 - usedPercent)));
-}
+import { quotaWindows } from './quotaWindows.ts';
 
 export interface CodexQuotaDockProps {
     readonly controller: OpenAICodexController;
@@ -22,13 +19,10 @@ export function CodexQuotaDock({ controller, directories, sessionId, locale, tex
     const theme = useEffectiveTheme();
     const { account, visible } = useCodexQuotaDock(controller, directories, sessionId);
     if (!visible || !account) return undefined;
-    const primaryLimit = account.usageLimits.find(limit => limit.windowSeconds === 18_000) ?? account.usageLimits[0];
+    const limits = quotaWindows(account.usageLimits, locale, text);
+    const primaryLimit = limits.find(limit => limit.windowSeconds === 18_000) ?? limits[0];
     if (!primaryLimit) return undefined;
-    const limitLabel = (windowSeconds: number, name: string) =>
-        windowSeconds === 18_000 ? text('fiveHourLimit') : windowSeconds === 604_800 ? text('weeklyLimit') : name;
-    const percent = new Intl.NumberFormat(locale, { style: 'percent' });
-    const primaryRemaining = remainingPercent(primaryLimit.usedPercent);
-    const primaryLabel = `${limitLabel(primaryLimit.windowSeconds, primaryLimit.name)}: ${percent.format(primaryRemaining / 100)}`;
+    const primaryLabel = `${primaryLimit.label}: ${primaryLimit.value}`;
     return (
         <span className={`dsh-core-root ${styles.modelsUsageIndicators}`} data-theme={theme} data-testid={TestId.OpenAIHub.QuotaDock}>
             {/* В закреплённой панели ввода DSH ограничивает позиционирование fixed-элементов. */}
@@ -37,25 +31,22 @@ export function CodexQuotaDock({ controller, directories, sessionId, locale, tex
                     {...(styles.quotaDockTrigger ? { triggerClassName: styles.quotaDockTrigger } : {})}
                     content={
                         <div className={styles.quotaTooltip}>
-                            {account.usageLimits.map(limit => {
-                                const remaining = remainingPercent(limit.usedPercent);
-                                return (
-                                    <div key={`${limit.name}-${limit.windowSeconds}`} className={styles.quotaTooltipItem}>
-                                        <div className={styles.quotaTooltipLabel}>
-                                            <span>{limitLabel(limit.windowSeconds, limit.name)}</span>
-                                            <span>{percent.format(remaining / 100)}</span>
-                                        </div>
-                                        {limit.resetAt > 0 ? (
-                                            <div className={styles.quotaTooltipReset}>{formatQuotaReset(limit.resetAt, text, locale)}</div>
-                                        ) : undefined}
-                                        <LinearProgress value={remaining} size="small" color="accent" />
+                            {limits.map(limit => (
+                                <div key={limit.key} className={styles.quotaTooltipItem}>
+                                    <div className={styles.quotaTooltipLabel}>
+                                        <span>{limit.label}</span>
+                                        <span>{limit.value}</span>
                                     </div>
-                                );
-                            })}
+                                    {limit.resetAt > 0 ? (
+                                        <div className={styles.quotaTooltipReset}>{formatQuotaReset(limit.resetAt, text, locale)}</div>
+                                    ) : undefined}
+                                    <LinearProgress value={limit.remaining} size="small" color="accent" />
+                                </div>
+                            ))}
                         </div>
                     }>
-                    <CircularProgress value={primaryRemaining} size="small" />
-                    <span>{percent.format(primaryRemaining / 100)}</span>
+                    <CircularProgress value={primaryLimit.remaining} size="small" />
+                    <span>{primaryLimit.value}</span>
                 </Popover>
             </Tooltip>
         </span>

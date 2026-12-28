@@ -3,7 +3,18 @@ import { duplicateModelIds, modelName } from '../../src/shared/accounts.ts';
 import { DuplicateAccountLoginError } from '../../src/shared/constants/oauth-errors.ts';
 import type { AccountSnapshot, LoginRequest, OpenAICodexSnapshot, OpenAIHubRemote, ResetRequest } from '../../src/shared/remote.ts';
 
-export const scenes = ['accounts', 'expired', 'retry', 'catalog', 'uncertain', 'conflict', 'writeFailure', 'duplicate', 'empty'] as const;
+export const scenes = [
+    'accounts',
+    'periods',
+    'expired',
+    'retry',
+    'catalog',
+    'uncertain',
+    'conflict',
+    'writeFailure',
+    'duplicate',
+    'empty'
+] as const;
 export type DemoScene = (typeof scenes)[number];
 export const callback = 'https://example.invalid/callback';
 const deviceUri = 'https://example.invalid/device';
@@ -26,8 +37,8 @@ const ids = [
 
 function account(accountLabel: string, displayName?: string, weeklyOnly = false, usedPercent = 32): AccountSnapshot {
     const now = Date.now();
-    const weekly = { name: 'weekly', windowSeconds: 604800, usedPercent, resetAt: now + 78 * 3600000 };
-    const hours = { name: '5h', windowSeconds: 18000, usedPercent: 18, resetAt: now + 135 * 60000 };
+    const weekly = { name: 'Codex', windowSeconds: 604800, usedPercent, resetAt: now + 78 * 3600000 };
+    const hours = { name: 'Codex', windowSeconds: 18000, usedPercent: 18, resetAt: now + 135 * 60000 };
     return {
         accountLabel,
         displayName,
@@ -60,12 +71,23 @@ function account(accountLabel: string, displayName?: string, weeklyOnly = false,
     };
 }
 
+function sampleAccounts(twoLimits: boolean, scene: DemoScene): AccountSnapshot[] {
+    if (scene === 'empty') return [];
+    const home = account('openai-home', 'Home', !twoLimits && scene !== 'periods');
+    const work = account('openai-work', 'Work', true, 0);
+    if (scene !== 'periods') return [home, { ...work, loggedIn: scene !== 'expired' }];
+    const hourly = { name: 'Codex', windowSeconds: 3600, usedPercent: 90, resetAt: Date.now() + 30 * 60000 };
+    const daily = { name: 'Codex', windowSeconds: 86400, usedPercent: 32, resetAt: Date.now() + 12 * 3600000 };
+    const hours = home.usageLimits.slice(0, 1);
+    return [
+        { ...home, usageLimits: twoLimits ? [...hours, daily] : hours },
+        { ...work, usageLimits: [hourly] }
+    ];
+}
+
 // Вместо сетевой границы используем состояние одной страницы. Контроллер и формы остаются настоящими.
 export function demoRemote(twoLimits = true, scene: DemoScene = 'accounts') {
-    let accounts =
-        scene === 'empty'
-            ? []
-            : [account('openai-home', 'Home', !twoLimits), { ...account('openai-work', 'Work', true, 0), loggedIn: scene !== 'expired' }];
+    let accounts = sampleAccounts(twoLimits, scene);
     let pending: LoginRequest | undefined;
     let retry = false;
     let rejected = false;

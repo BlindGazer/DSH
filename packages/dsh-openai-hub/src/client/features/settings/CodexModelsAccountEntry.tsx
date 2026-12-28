@@ -17,6 +17,7 @@ import { CodexAccountCard } from './CodexAccountCard.tsx';
 import styles from './codexFooterStyles.module.scss';
 import { useQuotaToggle } from './hooks/useCodexAccountPolling.ts';
 import type { OpenAICodexController } from './openAICodexRuntime.ts';
+import { quotaWindows } from './quotaWindows.ts';
 export interface CodexModelsAccountEntryProps {
     readonly account: AccountSnapshot;
     readonly accounts: readonly AccountSnapshot[];
@@ -58,15 +59,9 @@ export function CodexModelsAccountEntry({
     const settings = `${text('settingsAction')}: ${name}`;
     const enabled = account.models.filter(model => model.enabled).length;
     const number = new Intl.NumberFormat(locale);
-    const percent = new Intl.NumberFormat(locale, { style: 'percent' });
     const summary = text('modelsEnabledSummary', { enabled: number.format(enabled), total: number.format(account.models.length) });
     const needsAttention = !account.loggedIn;
-    const fiveHour = account.usageLimits.find(limit => limit.windowSeconds === 18_000);
-    const weekly = account.usageLimits.find(limit => limit.windowSeconds === 604_800);
-    const chartLimits = [
-        ...(fiveHour ? [{ id: 'five-hour', name: text('fiveHourLimit'), usedPercent: fiveHour.usedPercent }] : []),
-        { id: 'weekly', name: text('weeklyLimit'), usedPercent: weekly?.usedPercent }
-    ];
+    const limits = quotaWindows(account.usageLimits, locale, text);
     return (
         <>
             <section
@@ -88,24 +83,15 @@ export function CodexModelsAccountEntry({
                             </span>
                         </div>
                         <div className={styles.modelsUsageIndicators}>
-                            {chartLimits.map(limit => {
-                                const remainingPercent =
-                                    limit.usedPercent === undefined
-                                        ? undefined
-                                        : Math.max(0, Math.min(100, Math.round(100 - limit.usedPercent)));
-                                const value = remainingPercent === undefined ? text('quotaNoData') : percent.format(remainingPercent / 100);
-                                const label = `${limit.name}: ${value}`;
-                                return (
-                                    <Tooltip key={limit.id} content={label} side="top">
-                                        <span className={styles.quotaIndicator}>
-                                            {remainingPercent !== undefined && (
-                                                <CircularProgress value={remainingPercent} size="standard" color="var(--dsh-ui-info)" />
-                                            )}
-                                            <span>{value}</span>
-                                        </span>
-                                    </Tooltip>
-                                );
-                            })}
+                            {limits.length === 0 && <span className={styles.quotaIndicator}>{text('quotaNoData')}</span>}
+                            {limits.map(({ key, label, remaining, value }) => (
+                                <Tooltip key={key} content={`${label}: ${value}`} side="top">
+                                    <span className={styles.quotaIndicator}>
+                                        <CircularProgress value={remaining} size="standard" color="var(--dsh-ui-info)" />
+                                        <span>{value}</span>
+                                    </span>
+                                </Tooltip>
+                            ))}
                         </div>
                     </div>
                     <span className={styles.modelsUsageActions}>

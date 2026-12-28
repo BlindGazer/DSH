@@ -712,23 +712,32 @@ describe('OpenAI Hub account settings', () => {
         expect(api.refreshUsage).not.toHaveBeenCalled();
     });
     it.each([
-        ['en', 'Weekly limit', 'No data'],
-        ['ru', 'Недельный лимит', 'Нет данных']
-    ] as const)('shows missing weekly data as plain text in %s when only the five-hour limit is known', async (locale, label, noData) => {
+        ['en', 18_000, '5-hour limit'],
+        ['ru', 18_000, 'Лимит на 5 часов'],
+        ['en', 3600, 'Hourly limit'],
+        ['ru', 3600, 'Часовой лимит'],
+        ['en', 86_400, 'Daily limit'],
+        ['en', 7200, 'Extra']
+    ] as const)('shows only the supplied window in the list and settings (%s, %i s)', async (locale, windowSeconds, label) => {
         const partial: AccountSnapshot = {
             ...account('partial'),
-            usageLimits: [{ name: 'Codex', usedPercent: 8, windowSeconds: 18_000, resetAt: 0 }]
+            usageLimits: [{ name: windowSeconds === 7200 ? 'Extra' : 'Codex', usedPercent: 90, windowSeconds, resetAt: 0 }]
         };
         const controller = new OpenAICodexController(makeRemote({ ...snapshot, accounts: [partial] }));
-        render(<CodexModelsFooterEntry controller={controller} locale={locale} text={translateOpenAICodex.bind(undefined, locale)} />);
-        fireEvent.click(settingsButton(await screen.findByTestId('openai-hub-models-footer-partial')));
-
+        const t = translateOpenAICodex.bind(undefined, locale);
+        render(<CodexModelsFooterEntry controller={controller} locale={locale} text={t} />);
+        const row = await screen.findByTestId('openai-hub-models-footer-partial');
+        const value = new Intl.NumberFormat(locale, { style: 'percent' }).format(0.1).replace(/\s/g, ' ');
+        expect(row.querySelectorAll(`.${footerStyles.quotaIndicator} > svg`)).toHaveLength(1);
+        expect(within(row).getByText(value)).toBeTruthy();
+        expect(within(row).queryByText(t('quotaNoData'))).toBeNull();
+        fireEvent.click(settingsButton(row));
         const dialog = await screen.findByTestId('dsh-modal-card');
+        expect(dialog.querySelectorAll(`.${styles.quotaItem}`)).toHaveLength(1);
         expect(within(dialog).getByText(label)).toBeTruthy();
-        expect(within(dialog).getByText(new Intl.NumberFormat(locale, { style: 'percent' }).format(0.92).replace(/\s/g, ' '))).toBeTruthy();
-        expect(within(dialog).queryByText('0%')).toBeNull();
-        expect(within(dialog).getByText(noData)).toBeTruthy();
-        expect(within(dialog).queryByRole('button', { name: noData })).toBeNull();
+        expect(within(dialog).getByText(value)).toBeTruthy();
+        expect(within(dialog).queryByText(t('weeklyLimit'))).toBeNull();
+        expect(within(dialog).queryByText(t('quotaNoData'))).toBeNull();
     });
     it.each(['idle', 'error'] as const)('shows missing weekly data without fabricating a quota in %s state', async usageStatus => {
         const empty: AccountSnapshot = { ...account('empty'), usageStatus };

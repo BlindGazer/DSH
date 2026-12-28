@@ -204,7 +204,10 @@ describe('selected OpenAI Hub account', () => {
         await act(async () => {
             render(<CodexModelsFooterEntry controller={h.controller} locale="en" text={text} />);
         });
-        const gear = within(screen.getByTestId('openai-hub-models-footer-work')).getByTestId('dsh-button');
+        const row = within(screen.getByTestId('openai-hub-models-footer-work'));
+        expect(row.getByText('10%')).toBeTruthy();
+        expect(row.queryByText('No data')).toBeNull();
+        const gear = row.getByTestId('dsh-button');
         fireEvent.click(gear);
         expect(screen.getByTestId('openai-hub-account-work')).toBeTruthy();
         await act(async () => {
@@ -754,12 +757,12 @@ describe('selected OpenAI Hub account', () => {
 
         expect(status.querySelector('[title], title')).toBeNull();
         fireEvent.pointerOver(trigger);
-        const tooltip = screen.getByText('Codex: 10%');
+        const tooltip = screen.getByText('Hourly limit: 10%');
         expect(tooltip.parentElement).toBe(document.body);
         expect(tooltip.dataset.theme).toBe(status.dataset.theme);
         expect(screen.queryByRole('dialog')).toBeNull();
         fireEvent.pointerOut(trigger);
-        expect(screen.queryByText('Codex: 10%')).toBeNull();
+        expect(screen.queryByText('Hourly limit: 10%')).toBeNull();
     });
     it('opens available quota percentages, linear charts, and reset times on click', async () => {
         const selected = {

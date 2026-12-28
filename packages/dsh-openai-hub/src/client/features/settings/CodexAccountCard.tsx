@@ -19,6 +19,7 @@ import styles from './codexStyles.module.scss';
 import { formatQuotaReset } from './formatQuotaReset.ts';
 import { useCodexAccountCard } from './hooks/useCodexAccountCard.ts';
 import type { OpenAICodexController } from './openAICodexRuntime.ts';
+import { quotaWindows } from './quotaWindows.ts';
 
 const modalClasses = {
     initialFocus: 'dialog' as const,
@@ -118,8 +119,7 @@ export function CodexAccountCard({
         );
     }
     const number = new Intl.NumberFormat(locale);
-    const percent = new Intl.NumberFormat(locale, { style: 'percent' });
-    const weeklyLimit = account.usageLimits.find(limit => limit.windowSeconds === 604_800);
+    const limits = quotaWindows(account.usageLimits, locale, text);
     const settings = (
         <section
             ref={panel.settingsRef}
@@ -146,32 +146,23 @@ export function CodexAccountCard({
                         </IconButton>
                     </div>
                     <div className={styles.quotaList}>
-                        {account.usageLimits.map(limit => {
-                            const remainingPercent = Math.max(0, Math.min(100, Math.round(100 - limit.usedPercent)));
-                            const label =
-                                limit === weeklyLimit
-                                    ? text('weeklyLimit')
-                                    : limit.windowSeconds === 18_000
-                                      ? text('fiveHourLimit')
-                                      : limit.name;
-                            return (
-                                <div className={styles.quotaItem} key={`${limit.name}-${limit.windowSeconds}`}>
-                                    <div className={styles.quotaLabel}>
-                                        <span>{label}</span>
-                                        <span className={styles.linearUsageValue}>{percent.format(remainingPercent / 100)}</span>
-                                    </div>
-                                    <LinearProgress value={remainingPercent} size="standard" color="accent" />
-                                    {limit.resetAt > 0 ? (
-                                        <p className={styles.quotaReset}>
-                                            <Tooltip content={new Date(limit.resetAt).toLocaleString(locale)}>
-                                                {formatQuotaReset(limit.resetAt, text, locale)}
-                                            </Tooltip>
-                                        </p>
-                                    ) : undefined}
+                        {limits.map(limit => (
+                            <div className={styles.quotaItem} key={limit.key}>
+                                <div className={styles.quotaLabel}>
+                                    <span>{limit.label}</span>
+                                    <span className={styles.linearUsageValue}>{limit.value}</span>
                                 </div>
-                            );
-                        })}
-                        {!weeklyLimit ? (
+                                <LinearProgress value={limit.remaining} size="standard" color="accent" />
+                                {limit.resetAt > 0 ? (
+                                    <p className={styles.quotaReset}>
+                                        <Tooltip content={new Date(limit.resetAt).toLocaleString(locale)}>
+                                            {formatQuotaReset(limit.resetAt, text, locale)}
+                                        </Tooltip>
+                                    </p>
+                                ) : undefined}
+                            </div>
+                        ))}
+                        {limits.length === 0 ? (
                             <div className={styles.quotaItem}>
                                 <div className={styles.quotaLabel}>
                                     <span>{text('weeklyLimit')}</span>

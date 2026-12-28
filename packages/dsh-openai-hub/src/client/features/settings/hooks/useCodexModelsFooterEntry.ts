@@ -16,32 +16,6 @@ export function useCodexModelsFooterEntry(controller: OpenAICodexController) {
         state.snapshot?.accounts.some(account => account.catalogStatus === 'fallback') === true;
     const accounts: readonly AccountSnapshot[] = state.snapshot?.accounts ?? [];
     const footerRef = useRef<HTMLDivElement>(null);
-    // При закрытии окна Core возвращает фокус до возобновления обработки событий React.
-    useLayoutEffect(() => {
-        const root = footerRef.current;
-        const view = root?.ownerDocument.defaultView;
-        if (!root || !view) return;
-        let frame = 0;
-        const reveal = ({ target }: FocusEvent) => {
-            if (!(target instanceof view.HTMLButtonElement) || target.closest('[role="dialog"], aside[data-queued]')) return;
-            view.cancelAnimationFrame(frame);
-            frame = view.requestAnimationFrame(() => {
-                const doc = target.ownerDocument;
-                if (doc.activeElement !== target) return;
-                const notice = doc.querySelector('aside[data-queued]:not([data-inline])')?.getBoundingClientRect();
-                if (!notice) return;
-                const box = target.getBoundingClientRect();
-                if (box.bottom <= notice.top || box.right <= notice.left || box.left >= notice.right) return;
-                root.dataset.covered = 'true';
-                target.scrollIntoView({ block: 'center', inline: 'nearest' });
-            });
-        };
-        root.addEventListener('focusin', reveal);
-        return () => {
-            view.cancelAnimationFrame(frame);
-            root.removeEventListener('focusin', reveal);
-        };
-    }, []);
     const previous = useRef({ label: '', signingIn: false });
     // После входа кнопка может исчезнуть вместе с предупреждением или появиться в заново открытом окне.
     useLayoutEffect(() => {

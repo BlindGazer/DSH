@@ -24,11 +24,6 @@
     outline-offset: 2px;
 }
 
-/* Оставляем ход прокрутки, если сообщение закрыло последнюю кнопку в разделе. */
-body:has(aside[data-queued]:not([data-inline])) .footer[data-covered] {
-    padding-bottom: min(42dvh, 280px);
-}
-
 .container {
     box-sizing: border-box;
     width: 100%;
@@ -133,10 +128,13 @@ body:has(aside[data-queued]:not([data-inline])) .footer[data-covered] {
     .quotaCharts,
     .modelsUsageIndicators {
         gap: 16px;
+    }
+
+    .quotaCharts {
         flex-wrap: nowrap;
     }
 
-    .modelsUsageIndicators {
+    .modelsUsageIndicators:not(:has(> :nth-child(3))) {
         flex: none;
     }
 
