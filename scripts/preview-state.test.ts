@@ -5,7 +5,7 @@ import { putPreview, removePreview } from './preview-state.ts';
 const head = '1'.repeat(40);
 const next = '2'.repeat(40);
 const tag = 'dsh-0.4.0';
-const version = '1.1.3-dsh-0.4.0';
+const version = `1.1.3-${tag}`;
 const files = new Map([
     ['dsh-core.tgz', Buffer.from('тест')],
     ['dsh-logger.tgz', Buffer.from('лог')]
@@ -24,7 +24,7 @@ describe('Неизменный адрес предварительного вы�
         const { state, publish } = model();
         using log = vi.spyOn(console, 'log').mockImplementation(() => {});
         await publish();
-        expect(log).toHaveBeenCalledWith(expect.stringContaining('`1.1.3-dsh-0.4.0` опубликован в GitHub Releases'));
+        expect(log).toHaveBeenCalledWith(expect.stringContaining(`\`${version}\` опубликован в GitHub Releases`));
         expect(log).toHaveBeenCalledWith(expect.stringContaining('загружено в этом запуске: 2, проверено по публичным ссылкам: 2'));
         const first = structuredClone(state.releases[0]);
         expect(first).toMatchObject({
@@ -55,7 +55,7 @@ describe('Неизменный адрес предварительного вы�
             `DELETE releases/assets/${first?.assets[1]?.id}`,
             `POST releases/${first?.id}/assets`,
             'POST git/tags',
-            'PATCH git/refs/tags/dsh-0.4.0',
+            `PATCH git/refs/tags/${tag}`,
             `PATCH releases/${first?.id}`
         ]);
         expect([...state.files.values()]).toEqual([...updated.values()]);
@@ -125,7 +125,7 @@ describe('Неизменный адрес предварительного вы�
             if (path === `releases/${state.releases[0]?.id}`) return new Response(null, { status: 404 });
             return undefined;
         });
-        await expect(publish()).rejects.toThrow(/Не виден черновик \d+ для dsh-0.4.0/);
+        await expect(publish()).rejects.toThrow(new RegExp(`Не виден черновик \\d+ для ${tag.replaceAll('.', '\\.')}`));
         expect(state.requests.filter(request => request === `GET releases/${state.releases[0]?.id}`)).toHaveLength(3);
         expect(state.writes).toEqual(['POST git/tags', 'POST git/refs', 'POST releases']);
     });
@@ -322,7 +322,7 @@ describe('Проверка всех ссылок выпуска', () => {
                 return undefined;
             }, 'BlindGazer/DSH');
             const old = state.seed('pr-10', 10, next);
-            const path = '/BlindGazer/DSH/releases/download/dsh-0.4.0/dsh-openai-hub.tgz';
+            const path = `/BlindGazer/DSH/releases/download/${tag}/dsh-openai-hub.tgz`;
             if (reason === 'ссылка недоступна') state.fail = `GET ${path}`;
             if (reason === 'устарела ссылка') state.staleLink = path;
             using log = vi.spyOn(console, 'log').mockImplementation(() => {});
