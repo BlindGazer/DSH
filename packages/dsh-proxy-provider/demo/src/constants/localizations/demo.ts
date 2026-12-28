@@ -20,7 +20,7 @@ export const demoLabels = {
         armedTest: 'Следующая проверка вернёт HTTP 407.',
         state: 'Состояние примера',
         keyboard:
-            'Измените имя профиля и откройте другой профиль клавишей Enter. Проверьте фокус на кнопке "Остаться". При удалении назначенного профиля фокус должен быть на кнопке "Отмена".'
+            'Измените имя профиля и откройте другой профиль клавишей Enter. Фокус должен быть на кнопке "Остаться", при удалении назначенного профиля - на кнопке "Отмена". Откройте "Модели" и сохраните правки. Не закрывая уведомление, пройдите по Tab до маршрутов. В обеих темах рамка должна быть видна целиком.'
     },
     en: {
         note: 'Use fictional data only. Import loads an example and export does not download a file.',
@@ -43,6 +43,6 @@ export const demoLabels = {
         armedTest: 'The next test will return HTTP 407.',
         state: 'Example state',
         keyboard:
-            'Change a profile name, then press Enter to edit another profile. Focus should start on Stay. When deleting an assigned profile, focus should start on Cancel.'
+            'Change a profile name, then press Enter to edit another profile. Focus should start on Stay, or on Cancel when deleting an assigned profile. Open Models and save your edits. Leave the notification open and tab to the routes. Check that the entire focus ring stays visible in both themes.'
     }
 };
