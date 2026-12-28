@@ -166,17 +166,18 @@ for (const flow of [preview, stable])
         const { analysis, build, tests, packages, pack, publish } = flow.jobs;
         test('короткие имена, доверенные инструменты, права и очередь записи', () => {
             expect(flow.permissions).toEqual({});
-            expect(Object.values(jobs).map(job => job.name)).toEqual([
-                ...(isStable ? [] : ['Проверка изменений', 'Обновление описания']),
-                'Расчёт версии',
-                'Статические проверки',
-                'Сборка',
-                'Тесты',
-                'Проверка пакетов',
-                'Упаковка',
-                'Публикация',
-                'Очистка'
-            ]);
+            expect(Object.fromEntries(Object.entries(jobs).map(([id, job]) => [id, job.name]))).toStrictEqual({
+                ...(isStable
+                    ? { plan: 'Расчёт версии' }
+                    : { metadata: 'Проверка изменений', description: 'Обновление описания', version: 'Расчёт версии' }),
+                analysis: 'Статические проверки',
+                build: 'Сборка',
+                tests: 'Тесты',
+                packages: 'Проверка пакетов',
+                pack: 'Упаковка',
+                publish: 'Публикация',
+                cleanup: 'Очистка'
+            });
             for (const [id, job] of Object.entries(jobs)) {
                 expect(job.uses).toBeUndefined();
                 expect(job['continue-on-error']).toBeUndefined();

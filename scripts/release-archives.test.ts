@@ -7,7 +7,7 @@ import { describe, expect, test } from 'vitest';
 import { checkedArchives, checkedSourceArchives } from './release-archives.ts';
 import { createTemporary } from './temporary.ts';
 
-const preview = '1.1.3-dsh-0.4.0';
+const preview = '1.0.0-test-feature.1';
 const core = 'dsh-core';
 const logger = 'dsh-logger-core';
 const asset = `${core}.tgz`;
@@ -47,7 +47,7 @@ function plugin(name: string, dsh: string, target?: string) {
     const patch = './cordis.patch.yml';
     const manifest = {
         name: `@kalex/${name}`,
-        version: '1.1.2',
+        version: '0.9.0',
         main,
         engines: { dsh },
         dsh: { bundle: { patch }, client: { platform: 'web' } },
@@ -103,7 +103,7 @@ describe('Требование DSH из проверенного коммита'
 });
 
 describe('Проверка полученных архивов выпуска', () => {
-    test.each([preview, '1.1.3'])('возвращает исходные байты %s без извлечения, импорта и повторного чтения', async version => {
+    test.each([preview, '1.0.0'])('возвращает исходные байты %s без извлечения, импорта и повторного чтения', async version => {
         using run = createTemporary('tests');
         const archives = new Map<string, Buffer>();
         for (const name of [logger, core]) {
@@ -143,7 +143,7 @@ describe('Проверка полученных архивов выпуска', 
 
     test('отклоняет подмену имени, стабильную версию и другую ветку при том же имени файла', async () => {
         await expect(inspect(gzipSync(tar(...library(logger))))).rejects.toThrow(/name/);
-        for (const version of ['1.1.3', '1.1.3-dsh-unused-code']) {
+        for (const version of ['1.0.0', '1.0.0-other-feature']) {
             await expect(inspect(gzipSync(tar(...library(core, version))))).rejects.toThrow(/верси/);
         }
     });

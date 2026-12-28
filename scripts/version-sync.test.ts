@@ -7,7 +7,7 @@ import { testTempDir } from '../packages/test-temp.ts';
 const plugin = 'packages/example-plugin/package.json';
 const library = 'packages/example-library/package.json';
 const nested = 'packages/example-plugin/nested/package.json';
-const preview = '2.0.9-dsh-0.4.0';
+const preview = '2.0.9-test-feature.1';
 const manifest = (version: string) => `{\n\t"version": "${version}",\n\t"metadata": { "version": "2.0.9" }\n}\n`;
 
 let root: string;

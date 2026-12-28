@@ -9,7 +9,7 @@ import { checkedSourceArchives } from './release-archives.ts';
 import { createTemporary } from './temporary.ts';
 
 const name = 'dsh-core';
-const version = '1.1.3';
+const version = '1.0.0';
 const source = `packages/${name}`;
 const main = './lib/index.js';
 const types = './lib/index.d.ts';
@@ -50,7 +50,7 @@ function fixture(cwd: string) {
     return { build, output, git, write, commit, manifest, sha: commit() };
 }
 
-test.each([version, `${version}-dsh-0.4.0`])('упаковывает %s из Git и одной сборки, не меняя исходники', async target => {
+test.each([version, `${version}-test-feature.1`])('упаковывает %s из Git и одной сборки, не меняя исходники', async target => {
     using run = createTemporary('tests');
     const { build, output, write, sha } = fixture(run.path);
     write(`${source}/package.json`, 'не доверять рабочему дереву');
@@ -85,7 +85,7 @@ test.each([version, `${version}-dsh-0.4.0`])('упаковывает %s из Git
 test('отклоняет подмену версии и рассогласование манифестов до записи архивов', async () => {
     using run = createTemporary('tests');
     const { sha, build, output, write, git, commit } = fixture(run.path);
-    for (const target of ['1.1.4', '1.1.4-dsh', '01.1.3', '1.1.3-']) {
+    for (const target of ['1.0.1', '1.0.1-test', `0${version}`, `${version}-`]) {
         await expect(packRelease(sha, target, build, output, run.path)).rejects.toThrow(/Версия/);
     }
     write('package.json', JSON.stringify({ version: '2.0.0' }));
