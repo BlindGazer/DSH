@@ -27,6 +27,19 @@ describe('logger settings client', () => {
             updated
         );
     });
+    it('rejects incomplete file lists but accepts a preserved file or deletion of the directory itself', async () => {
+        const request = { path: 'C:/new' };
+        const value = { ...request, controlled: 1, unknown: 0, deleted: ['pkg.jsonl'], preserved: [] };
+        const previewPath = vi
+            .fn<LoggerWireRemote['previewPath']>()
+            .mockResolvedValueOnce({ ok: true, value: { ...value, unknown: 1 } })
+            .mockResolvedValueOnce({ ok: true, value: { ...value, deleted: [], preserved: ['pkg.jsonl'] } })
+            .mockResolvedValueOnce({ ok: true, value: { ...value, deleted: ['pkg.jsonl', 'C:/old'] } });
+        const remote = createLoggerRemote({ ...wire, previewPath });
+        await expect(remote.previewPath(request)).rejects.toThrow('Incomplete logger directory preview');
+        expect((await remote.previewPath(request)).preserved).toEqual(['pkg.jsonl']);
+        expect((await remote.previewPath(request)).deleted).toEqual(['pkg.jsonl', 'C:/old']);
+    });
     function client() {
         let mounted = false;
         const dispose = vi.fn(() => {

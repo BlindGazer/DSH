@@ -3,7 +3,7 @@ import { createDemoRemote, type Scenario } from './remote.ts';
 
 export function useLoggerDemo() {
     const [demo] = useState(createDemoRemote);
-    const [scenario, setScenario] = useState<Scenario>('normal');
+    const [scenario, setScenario] = useState<Scenario>(demo.initial);
     return {
         remote: demo.remote,
         scenario,

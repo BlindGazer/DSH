@@ -1,16 +1,20 @@
 import { LoggerConfigSchema, type LoggerSettingsRemote, type LoggerSettingsSnapshot } from '../../src/shared/remote.ts';
 
-export const scenarios = ['normal', 'readError', 'saveError', 'conflict', 'slow', 'cleanup'] as const;
+export const scenarios = ['normal', 'readError', 'saveError', 'conflict', 'previewUnavailable', 'slow', 'cleanup'] as const;
 export type Scenario = (typeof scenarios)[number];
 
 const defaultPath = 'D:\\Projects\\integration-environment\\shared-workspace\\.dsh\\dsh-logger';
 
 export function createDemoRemote() {
-    let scenario: Scenario = 'normal';
+    const params = new URLSearchParams(window.location.search);
+    const initial: Scenario = params.has('readError') ? 'readError' : 'normal';
+    let scenario: Scenario = initial;
+    const packageNames = ['@kalex/dsh-agents-router', '@kalex/dsh-openai-hub', '@kalex/dsh-proxy-provider', '@kalex/dsh-workspace-manager'];
+    if (params.has('longName')) packageNames.push(`@example/${'connected-'.repeat(10)}plugin`);
     let saved: LoggerSettingsSnapshot = {
         config: LoggerConfigSchema.parse({ enabled: true, plugins: { '@kalex/dsh-workspace-manager': { enabled: true, level: 'debug' } } }),
         resolvedPath: defaultPath,
-        packageNames: ['@kalex/dsh-agents-router', '@kalex/dsh-openai-hub', '@kalex/dsh-proxy-provider', '@kalex/dsh-workspace-manager']
+        packageNames
     };
     const response = async (): Promise<Scenario> => {
         const mode = scenario;
@@ -23,9 +27,9 @@ export function createDemoRemote() {
             return saved;
         },
         async previewPath({ path }) {
-            await response();
+            if ((await response()) === 'previewUnavailable') throw new Error('Demo preview failed (unavailable)');
             const target = path.trim() || defaultPath;
-            if (!/^(?:[a-z]:[\\/]|\/|\\\\)/i.test(target) || /[\\/]restricted[\\/]/i.test(target)) {
+            if (!/^(?:[a-z]:[\\/]|\/|\\\\)/i.test(target) || /[\\/]restricted(?:[\\/]|$)/i.test(target)) {
                 throw new Error('Logger path is unavailable');
             }
             const deleted = target === saved.resolvedPath ? [] : ['@kalex-dsh-agents-router.jsonl', '@kalex-dsh-openai-hub.jsonl'];
@@ -45,6 +49,7 @@ export function createDemoRemote() {
         }
     };
     return {
+        initial,
         remote,
         setScenario(value: Scenario) {
             scenario = value;

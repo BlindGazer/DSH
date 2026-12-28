@@ -22,7 +22,9 @@ export function createLoggerRemote(wire: LoggerWireRemote): LoggerSettingsRemote
         previewPath: async request => {
             const result = await wire.previewPath(request);
             if (!result.ok) throw result.error;
-            return LoggerPathPreviewSchema.parse(result.value);
+            const preview = LoggerPathPreviewSchema.safeParse(result.value);
+            if (!preview.success) throw new Error('Incomplete logger directory preview');
+            return preview.data;
         }
     };
 }

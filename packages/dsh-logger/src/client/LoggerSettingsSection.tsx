@@ -41,6 +41,7 @@ export function LoggerSettingsSection({ remote, text }: LoggerSettingsSectionPro
                         previewDraft={state.previewDraft}
                         pathPreviewStatus={state.previewStatus}
                         pathError={text('previewError')}
+                        onInvalidatePreview={state.invalidatePreview}
                         onPreviewPath={path => {
                             void state.previewPath(path);
                         }}

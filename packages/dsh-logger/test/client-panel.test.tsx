@@ -251,7 +251,9 @@ describe('approved LoggerManagementPanel integration', () => {
             expect(control.labels).toHaveLength(1);
             expect(control.labels[0]?.textContent).toBe(title);
             expect(control.labels[0]?.control).toBe(control);
-            expect(control.matches('[role], [aria-label], [aria-checked]')).toBe(false);
+            expect(control.getAttribute('role')).toBe('switch');
+            expect(control.getAttribute('aria-label')).toBe(title);
+            expect(control.getAttribute('aria-checked')).toBe(control.dataset.checked);
         }
         const globalLabel = scopeRoot('Global').querySelector('h2 label');
         const pluginName = scopeRoot(name).querySelector('header h3 label code');
@@ -334,6 +336,26 @@ describe('approved LoggerManagementPanel integration', () => {
         click(button('pkg: Remove keys 1'));
         expect(panel.config().plugins?.pkg?.sanitizer?.keys).toEqual([]);
         expect(panel.config().sanitizer?.keys).toEqual(['email']);
+    });
+    it('does not create overrides or a dirty draft when returning to inherited settings', async () => {
+        const panel = await renderPanel(
+            { enabled: true, plugins: { saved: { enabled: true, level: 'debug', maxFileBytes: 1048576 } } },
+            { packageNames: ['pkg', 'saved'], onSave: vi.fn() }
+        );
+        click(button('pkg: Configure'));
+        click(button('pkg: Enabled'));
+        expect(button('Save').disabled).toBe(false);
+        click(button('pkg: Enabled'));
+        expect(button('Save').disabled).toBe(true);
+        change('pkg: File limit, MiB', '5');
+        click(button('Reset to global settings'));
+        expect(panel.config().plugins?.pkg).toBeUndefined();
+        expect(button('Save').disabled).toBe(true);
+        click(button('saved: Configure'));
+        select('saved: Log level', 'Info');
+        select('saved: Log level', 'Debug');
+        expect(button('Save').disabled).toBe(true);
+        expect(document.querySelector('footer small')).toBeNull();
     });
     it('supports explicit inherit and resets overrides without changing enabled', async () => {
         const panel = await renderPanel(

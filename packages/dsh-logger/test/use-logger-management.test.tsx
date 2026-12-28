@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol';
 import { NotificationHost } from '@kalex/dsh-core';
+import type { DshLogger } from '@kalex/dsh-logger-core';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DshLoggerProvider } from '../src/client/context.tsx';
 import { useLoggerManagement } from '../src/client/useLoggerManagement.ts';
 import { loggerDictionaries } from '../src/shared/constants/localizations/logger.ts';
 import {
@@ -55,7 +57,7 @@ function Harness({ remote, onState }: HarnessProps): React.JSX.Element {
     return <output>{state.status}</output>;
 }
 let root: Root | undefined;
-function renderHook(remote: LoggerSettingsRemote): () => ReturnType<typeof useLoggerManagement> {
+function renderHook(remote: LoggerSettingsRemote, record = vi.fn<DshLogger['record']>()): () => ReturnType<typeof useLoggerManagement> {
     let current: ReturnType<typeof useLoggerManagement> | undefined;
     const host = document.createElement('div');
     document.body.append(host);
@@ -64,12 +66,14 @@ function renderHook(remote: LoggerSettingsRemote): () => ReturnType<typeof useLo
         root?.render(
             <>
                 <NotificationHost locale="ru" theme="dark" />
-                <Harness
-                    remote={remote}
-                    onState={state => {
-                        current = state;
-                    }}
-                />
+                <DshLoggerProvider packageName="@kalex/dsh-logger" service={{ getLogger: () => ({ record }) }}>
+                    <Harness
+                        remote={remote}
+                        onState={state => {
+                            current = state;
+                        }}
+                    />
+                </DshLoggerProvider>
             </>
         );
     });
@@ -117,12 +121,18 @@ describe('useLoggerManagement', () => {
         const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
         const remote = remoteStub();
         remote.read.mockRejectedValueOnce(new Error('synthetic-sensitive-read-detail'));
-        const state = renderHook(remote);
+        const record = vi.fn<DshLogger['record']>();
+        const state = renderHook(remote, record);
         await act(async () => undefined);
         expect(state().status).toBe('error');
         expect(document.querySelector('aside[data-severity="error"] p')?.textContent).toBe(loggerDictionaries.ru.errorRead);
         expect(document.body.textContent).not.toContain('synthetic-sensitive-read-detail');
-        expect(consoleError).toHaveBeenCalledExactlyOnceWith('dsh-logger: client request failed (internal)');
+        expect(consoleError).toHaveBeenCalledExactlyOnceWith('dsh-logger: read failed (internal)');
+        expect(record).toHaveBeenCalledExactlyOnceWith({
+            level: 'error',
+            event: 'logger_settings',
+            data: { event: 'logger_settings', operation: 'read', errorCode: 'internal' }
+        });
         expect(JSON.stringify(consoleError.mock.calls)).not.toContain('synthetic-sensitive-read-detail');
         await act(async () => {
             state().reload();
@@ -164,7 +174,8 @@ describe('useLoggerManagement', () => {
         const remote = remoteStub();
         const old = deferred<LoggerPathPreview>();
         remote.previewPath.mockReturnValueOnce(old.promise);
-        const state = renderHook(remote);
+        const record = vi.fn<DshLogger['record']>();
+        const state = renderHook(remote, record);
         await act(async () => undefined);
         let oldRequest: Promise<void> = Promise.resolve();
         act(() => {
@@ -179,14 +190,42 @@ describe('useLoggerManagement', () => {
         });
         expect(state().previewStatus).toBe('ready');
         expect(consoleError).not.toHaveBeenCalled();
+        expect(record).not.toHaveBeenCalled();
         remote.previewPath.mockRejectedValueOnce(new Error('synthetic-sensitive-preview-detail'));
         await act(async () => {
             await state().previewPath('C:/invalid');
         });
+        expect(state().previewStatus).toBe('idle');
+        expect(document.querySelector('aside[data-severity="error"] p')?.textContent).toBe(loggerDictionaries.ru.errorPreview);
+        expect(state().preview).toBeUndefined();
+        expect(consoleError).toHaveBeenCalledExactlyOnceWith('dsh-logger: previewPath failed (internal)');
+        expect(record).toHaveBeenCalledExactlyOnceWith({
+            level: 'error',
+            event: 'logger_settings',
+            data: { event: 'logger_settings', operation: 'previewPath', errorCode: 'internal' }
+        });
+    });
+
+    it('discards an unavailable preview after an edit and handles a rejected path locally', async () => {
+        const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        const remote = remoteStub();
+        const pending = deferred<LoggerPathPreview>();
+        remote.previewPath
+            .mockReturnValueOnce(pending.promise)
+            .mockRejectedValueOnce(new Error('dsh-logger: previewPath failed (invalid)'));
+        const state = renderHook(remote);
+        await act(async () => undefined);
+        await act(async () => {
+            const request = state().previewPath('C:/new');
+            state().invalidatePreview();
+            pending.reject(new Error('demo failure (unavailable)'));
+            await request;
+        });
+        expect(consoleError).not.toHaveBeenCalled();
+        await act(async () => state().previewPath('relative'));
         expect(state().previewStatus).toBe('error');
         expect(document.querySelector('aside')).toBeNull();
-        expect(state().preview).toBeUndefined();
-        expect(consoleError).toHaveBeenCalledExactlyOnceWith('dsh-logger: path preview failed (internal)');
+        expect(consoleError).toHaveBeenCalledExactlyOnceWith('dsh-logger: previewPath failed (invalid)');
     });
 
     it('invalidates in-flight path previews when reloading', async () => {
@@ -297,7 +336,8 @@ describe('useLoggerManagement', () => {
     it('saves ordinary settings without preview and localizes stale configuration failures', async () => {
         const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
         const remote = remoteStub();
-        const state = renderHook(remote);
+        const record = vi.fn<DshLogger['record']>();
+        const state = renderHook(remote, record);
         await act(async () => undefined);
         const next = { ...snapshot().config, enabled: true };
         remote.save.mockResolvedValueOnce({ ...snapshot(), config: next });
@@ -318,7 +358,12 @@ describe('useLoggerManagement', () => {
         expect(document.querySelector('aside[data-severity="error"] p')?.textContent).toBe(loggerDictionaries.ru.errorConflict);
         expect(state().snapshot?.config).toStrictEqual(next);
         expect(state().busy).toBe(false);
-        expect(consoleError).toHaveBeenCalledExactlyOnceWith('dsh-logger: client request failed (conflict)');
+        expect(consoleError).toHaveBeenCalledExactlyOnceWith('dsh-logger: save failed (conflict)');
+        expect(record).toHaveBeenCalledExactlyOnceWith({
+            level: 'error',
+            event: 'logger_settings',
+            data: { event: 'logger_settings', operation: 'save', errorCode: 'conflict' }
+        });
     });
     it('commits the new path but reports cleanup separately without disclosing the host response', async () => {
         const remote = remoteStub();

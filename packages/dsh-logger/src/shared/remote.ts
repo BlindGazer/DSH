@@ -38,13 +38,19 @@ export const LoggerSaveRequestSchema = z
 export const LoggerPathRequestSchema = z.object({ path: z.string() }).strict();
 export const LoggerPathPreviewSchema = z
     .object({
-        path: z.string(),
-        controlled: z.number().int(),
-        unknown: z.number().int(),
-        deleted: z.array(z.string()).default([]),
-        preserved: z.array(z.string()).default([])
+        path: z.string().min(1),
+        controlled: z.number().int().nonnegative(),
+        unknown: z.number().int().nonnegative(),
+        deleted: z.array(z.string().min(1)),
+        preserved: z.array(z.string().min(1))
     })
-    .strict();
+    .strict()
+    .refine(({ controlled, unknown: other, deleted, preserved }) => {
+        // В список удаления может дополнительно входить сам опустевший каталог.
+        const total = controlled + other;
+        const listed = deleted.length + preserved.length;
+        return preserved.length >= other && (listed === total || (other === 0 && deleted.length === total + 1 && !preserved.length));
+    });
 export type LoggerSettingsSnapshot = z.infer<typeof LoggerSettingsSnapshotSchema>;
 export type LoggerSaveRequest = z.infer<typeof LoggerSaveRequestSchema>;
 export type LoggerPathRequest = z.infer<typeof LoggerPathRequestSchema>;

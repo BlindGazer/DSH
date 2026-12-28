@@ -1,9 +1,12 @@
 import { type NotificationInput, publishNotification } from '@kalex/dsh-core';
+import { createClientLogger, type DshLogger } from '@kalex/dsh-logger-core';
 import { useEffect, useRef, useState } from 'react';
 import { type LoggerTextKey, loggerDictionaries } from '../shared/constants/localizations/logger.ts';
-import { loggerFailureKind } from '../shared/failure.ts';
+import { type LoggerFailureKind, loggerFailureKind } from '../shared/failure.ts';
 import type { LoggerConfig } from '../shared/index.ts';
 import { LoggerConfigSchema, type LoggerPathPreview, type LoggerSettingsRemote, type LoggerSettingsSnapshot } from '../shared/remote.ts';
+import { useDshLogger } from './context.tsx';
+import { useLoggerFocus } from './useLoggerFocus.ts';
 
 function notify(severity: NotificationInput['severity'], message: LoggerTextKey): void {
     const title = severity === 'success' ? 'successTitle' : severity === 'warning' ? 'warningTitle' : 'errorTitle';
@@ -15,9 +18,18 @@ function notify(severity: NotificationInput['severity'], message: LoggerTextKey)
     });
 }
 
-function failureText(error: Error | undefined, fallback: LoggerTextKey): LoggerTextKey {
+function reportFailure(logger: DshLogger, operation: keyof LoggerSettingsRemote, error: Error | undefined): LoggerFailureKind {
     const kind = loggerFailureKind(error);
-    console.error(`dsh-logger: client request failed (${kind})`);
+    // Ни в один канал не передаём ответ сервера, содержимое настроек или пути пользователя.
+    createClientLogger({ sink: (level, message) => console[level](message) }, logger).error(`dsh-logger: ${operation} failed (${kind})`, {
+        event: 'logger_settings',
+        operation,
+        errorCode: kind
+    });
+    return kind;
+}
+
+function failureText(kind: LoggerFailureKind, fallback: LoggerTextKey): LoggerTextKey {
     if (kind === 'conflict') return 'errorConflict';
     if (kind === 'invalid') return 'errorInvalid';
     if (kind === 'unavailable') return 'errorUnavailable';
@@ -25,6 +37,7 @@ function failureText(error: Error | undefined, fallback: LoggerTextKey): LoggerT
 }
 
 export function useLoggerManagement(remote: LoggerSettingsRemote) {
+    const logger = useDshLogger();
     const [snapshot, setSnapshot] = useState<LoggerSettingsSnapshot>();
     const [config, setConfig] = useState<LoggerConfig>();
     const [busy, setBusy] = useState(false);
@@ -37,27 +50,22 @@ export function useLoggerManagement(remote: LoggerSettingsRemote) {
     const previewSequence = useRef(0);
     const mounted = useRef(true);
     const saving = useRef(false);
-    const sectionRef = useRef<HTMLElement>(null);
-    const restoreFocus = useRef(false);
-    useEffect(() => {
-        if (busy || status === 'loading' || !restoreFocus.current) return;
-        restoreFocus.current = false;
-        // После блокировки или замены формы фокус может остаться на body. Не перехватываем его у другого элемента.
-        const section = sectionRef.current;
-        if (section && document.activeElement === document.body) {
-            (section.querySelector<HTMLButtonElement>('footer button') ?? section.querySelector('button'))?.focus();
-        }
-    }, [busy, status]);
-    const reload = (): void => {
-        if (saving.current || status === 'loading') return;
-        restoreFocus.current = true;
+    const { sectionRef, restoreFocusRef } = useLoggerFocus(busy || status === 'loading');
+    const invalidatePreview = (): void => {
         previewSequence.current += 1;
         setPreview(undefined);
         setPreviewStatus('idle');
+    };
+    const reload = (): void => {
+        if (saving.current || status === 'loading') return;
+        restoreFocusRef.current = 'reload';
+        invalidatePreview();
         setStatus('loading');
         setReloadVersion(value => value + 1);
     };
     const updateConfig = (value: LoggerConfig): void => {
+        // Изменение порога или правил отменяет просмотр, но не исправляет отклонённый путь.
+        if (previewStatus !== 'error') invalidatePreview();
         setConfig(value);
         setStatus('ready');
     };
@@ -82,13 +90,14 @@ export function useLoggerManagement(remote: LoggerSettingsRemote) {
             })
             .catch(error => {
                 if (!active) return;
-                notify('error', failureText(error instanceof Error ? error : undefined, 'errorRead'));
+                const kind = reportFailure(logger, 'read', error instanceof Error ? error : undefined);
+                notify('error', failureText(kind, 'errorRead'));
                 setStatus('error');
             });
         return () => {
             active = false;
         };
-    }, [remote, reloadVersion]);
+    }, [remote, reloadVersion, logger]);
     const previewPath = async (path: string): Promise<void> => {
         const sequence = ++previewSequence.current;
         setPreviewDraft(path);
@@ -101,8 +110,13 @@ export function useLoggerManagement(remote: LoggerSettingsRemote) {
             setPreviewStatus('ready');
         } catch (error) {
             if (!mounted.current || sequence !== previewSequence.current) return;
-            console.error(`dsh-logger: path preview failed (${loggerFailureKind(error instanceof Error ? error : undefined)})`);
-            setPreviewStatus('error');
+            const kind = reportFailure(logger, 'previewPath', error instanceof Error ? error : undefined);
+            if (kind === 'invalid') {
+                setPreviewStatus('error');
+            } else {
+                setPreviewStatus('idle');
+                notify('error', failureText(kind, 'errorPreview'));
+            }
         }
     };
     const save = async (next: LoggerConfig): Promise<void> => {
@@ -110,7 +124,7 @@ export function useLoggerManagement(remote: LoggerSettingsRemote) {
         const pathChanged = next.path !== snapshot.config.path;
         if (pathChanged && (previewStatus !== 'ready' || previewDraft !== (next.path ?? '') || !preview)) return;
         saving.current = true;
-        restoreFocus.current = true;
+        restoreFocusRef.current = 'save';
         setBusy(true);
         try {
             const value = await remote.save({
@@ -120,6 +134,7 @@ export function useLoggerManagement(remote: LoggerSettingsRemote) {
                 ...(pathChanged && preview ? { cleanupPaths: preview.deleted } : {})
             });
             if (mounted.current) {
+                invalidatePreview();
                 setSnapshot(value);
                 setConfig(value.config);
                 setStatus('saved');
@@ -128,13 +143,13 @@ export function useLoggerManagement(remote: LoggerSettingsRemote) {
             if (value.cleanupWarning) notify('warning', 'cleanupFailed');
             else notify('success', 'saved');
         } catch (error) {
-            const failure = error instanceof Error ? error : undefined;
-            if (mounted.current && pathChanged && loggerFailureKind(failure) === 'invalid') {
-                console.error('dsh-logger: path rejected during save');
+            const kind = reportFailure(logger, 'save', error instanceof Error ? error : undefined);
+            if (mounted.current && pathChanged && kind === 'invalid') {
+                setPreview(undefined);
                 setPreviewStatus('error');
                 return;
             }
-            notify('error', failureText(failure, 'errorSave'));
+            notify('error', failureText(kind, 'errorSave'));
             if (mounted.current) setStatus('error');
         } finally {
             saving.current = false;
@@ -154,6 +169,7 @@ export function useLoggerManagement(remote: LoggerSettingsRemote) {
         preview,
         previewDraft,
         previewStatus,
+        invalidatePreview,
         previewPath
     };
 }

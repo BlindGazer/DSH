@@ -46,7 +46,8 @@ export function LoggerSanitizerRules(props: LoggerSanitizerRulesProps): React.JS
                                     <div className={styles.rule} key={rowId}>
                                         <label htmlFor={id}>{label}</label>
                                         <TextField
-                                            className={styles.input}
+                                            className={`${styles.input} ${styles.machineValue}`}
+                                            spellCheck={false}
                                             autoComplete="off"
                                             id={id}
                                             value={value}

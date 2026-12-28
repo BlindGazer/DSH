@@ -405,6 +405,12 @@ it('supplies feature CSS matching the compiled panel classes through the DSH loa
     };
     expect(declarations(panel)).toContain('display:grid');
     expect(declarations(panel)).not.toMatch(/(?:^|;)padding:/);
+    expect(css).toMatch(/padding-(?:block-end|bottom):\s*var\(--logger-notice-space\)/);
+    expect(css).toMatch(/scroll-margin-(?:block-end|bottom):\s*var\(--logger-notice-space\)/);
+    const directory = required(panel.querySelector('input[type="text"]'));
+    const search = required(panel.querySelector('input[id^="search-"]'));
+    const mono = required([...directory.classList].find(name => !search.classList.contains(name)));
+    expect(css).toMatch(new RegExp(`\\.${mono}\\s*\\{[^}]*font-family:\\s*Consolas,\\s*monospace`, 'i'));
     expect(declarations(panel, ' h2')).toContain('font-size:16px');
     const footer = required(panel.querySelector('footer'));
     const reload = required(footer.querySelector('button[aria-label="Перезагрузить"]'));
@@ -430,7 +436,12 @@ it('supplies feature CSS matching the compiled panel classes through the DSH loa
     expect(header.querySelector('h3[title="pkg"] label code')?.textContent).toBe('pkg');
     expect(required(header.querySelector('label')).control).toBe(header.querySelector('button[data-checked]'));
     expect(required(panel.querySelector<HTMLLabelElement>('h2 label')).control).toBe(panel.querySelector('button[data-checked]'));
-    expect(panel.querySelector('button[data-checked]:is([role], [aria-label], [aria-checked])')).toBeNull();
+    expect(header.querySelector('button[role="switch"][aria-label="pkg"][aria-checked]')).toBe(
+        header.querySelector('button[data-checked]')
+    );
+    expect(panel.querySelector('button[role="switch"][aria-label="Общие настройки"][aria-checked]')).toBe(
+        panel.querySelector('button[data-checked]')
+    );
     const controls = required(header.querySelector('div'));
     expect(declarations(controls, ' button')).toContain('border:0');
     expect(controls.querySelectorAll('button')).toHaveLength(2);

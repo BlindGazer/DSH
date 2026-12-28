@@ -4,6 +4,22 @@
     min-width: 0;
     color: var(--dsh-ui-text);
     overflow-wrap: anywhere;
+
+    button:focus-visible,
+    summary:focus-visible {
+        outline: 2px solid var(--dsh-ui-info);
+        outline-offset: 2px;
+    }
+}
+
+/* При переходе по форме оставляем под полем место для общей очереди вне диалогов. */
+body:has(aside[data-queued]:not([data-inline])) .section {
+    --logger-notice-space: min(40dvh, 280px);
+    padding-block-end: var(--logger-notice-space);
+
+    :is(input, button, summary) {
+        scroll-margin-block-end: var(--logger-notice-space);
+    }
 }
 
 .fieldset {
@@ -47,11 +63,6 @@
         margin: 0;
         font-size: 12px;
         font-weight: 400;
-    }
-    button:focus-visible,
-    summary:focus-visible {
-        outline: 2px solid var(--dsh-ui-focus-ring);
-        outline-offset: 2px;
     }
 }
 
@@ -108,6 +119,11 @@
 .input {
     min-width: 0;
     max-width: 100%;
+    font-weight: 400;
+}
+
+.panel .input.machineValue {
+    font-family: Consolas, monospace;
     font-weight: 400;
 }
 

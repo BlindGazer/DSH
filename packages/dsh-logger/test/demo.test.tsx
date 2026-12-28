@@ -59,6 +59,65 @@ afterEach(() => {
 });
 
 describe('Logger demo (real page with in-memory data)', () => {
+    it('returns focus to Reload when a fast save disables the active submit button', async () => {
+        act(() => element('form [role="switch"]').click());
+        const save = button('Сохранить');
+        save.focus();
+        await act(async () => save.click());
+        expect(save.disabled).toBe(true);
+        expect(document.activeElement).toBe(button('Перезагрузить'));
+    });
+
+    it('reveals the already focused Save button as soon as a conflict appears', async () => {
+        vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] });
+        vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        const scenario = element('#logger-scenario');
+        for (let step = 0; step < 4; step++) press(scenario, 'ArrowDown');
+        press(scenario, 'Enter');
+        input('form input[type="number"]', '25');
+        const submit = button('Сохранить');
+        const scrollIntoView = vi.fn();
+        submit.scrollIntoView = scrollIntoView;
+        act(() => submit.focus());
+        await act(async () => submit.click());
+        expect(element('aside p').textContent).toBe(loggerDictionaries.ru.errorConflict);
+        expect(document.activeElement).toBe(submit);
+        act(() => {
+            vi.advanceTimersToNextFrame();
+        });
+        expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({ block: 'nearest', inline: 'nearest' });
+    });
+
+    it('keeps the rejected directory highlighted until that field changes, without stealing focus', async () => {
+        vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        input(directorySelector, 'relative');
+        await act(async () => button('Сохранить').click());
+        const limit = element('form input[type="number"]');
+        act(() => limit.focus());
+        input('form input[type="number"]', '25');
+        expect(document.activeElement).toBe(limit);
+        act(() => element('form [role="switch"]').click());
+        expect(element(directorySelector).dataset.invalid).toBe('true');
+        expect(element('form').textContent).toContain(loggerDictionaries.ru.previewError);
+        expect(document.querySelector('aside')).toBeNull();
+        input(directorySelector, 'C:/next');
+        expect(element(directorySelector).dataset.invalid).toBeUndefined();
+    });
+
+    it('restores the enabled Save opener when Escape cancels only the directory change', async () => {
+        await act(async () => button('Перезагрузить').click());
+        input('form input[type="number"]', '25');
+        input(directorySelector, 'D:/new');
+        const submit = button('Сохранить');
+        act(() => submit.focus());
+        await act(async () => submit.click());
+        press(element(modalSelector), 'Escape');
+        expect(document.activeElement).toBe(submit);
+        expect(submit.disabled).toBe(false);
+        expect(document.querySelector<HTMLInputElement>(directorySelector)?.value).toBe('');
+        expect(document.querySelector<HTMLInputElement>('form input[type="number"]')?.value).toBe('25');
+    });
+
     it('keeps one draft and four independent masking lists through language, theme and width changes', async () => {
         const form = element('form');
         expect(form.compareDocumentPosition(element('main footer:last-child h3')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -100,6 +159,8 @@ describe('Logger demo (real page with in-memory data)', () => {
         await act(async () => submit.click());
         const modal = element(modalSelector);
         expect(document.activeElement).toBe(modal);
+        expect(modal.getAttribute('role')).toBe('dialog');
+        expect(modal.getAttribute('aria-label')).toBe(loggerDictionaries.ru.pathTitle);
         expect(modal.textContent).toContain('Файлов под управлением Logger: 2');
         expect(modal.textContent).toContain('Других файлов: 1');
         expect(modal.textContent).toContain('@kalex-dsh-agents-router.jsonl');
@@ -151,9 +212,12 @@ describe('Logger demo (real page with in-memory data)', () => {
         input(directorySelector, 'C:/pending');
         const save = button('Сохранить');
         act(() => save.click());
+        expect(save.disabled).toBe(true);
+        expect(document.activeElement).toBe(element(directorySelector));
         expect(element('form').textContent).toContain(loggerDictionaries.ru.previewLoading);
         act(() => button('Перезагрузить').click());
         const reloadDialog = element(modalSelector);
+        expect(reloadDialog.getAttribute('aria-label')).toBe(loggerDictionaries.ru.reloadTitle);
         expect(reloadDialog.textContent).toContain(loggerDictionaries.ru.reloadWarning);
         if (timing === 'before')
             await act(async () => {

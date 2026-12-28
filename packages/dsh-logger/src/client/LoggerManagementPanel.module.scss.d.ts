@@ -14,6 +14,7 @@ declare const styles: {
     readonly dialogEdge: string;
     readonly reloadDialog: string;
     readonly input: string;
+    readonly machineValue: string;
     readonly rules: string;
     readonly collection: string;
     readonly rule: string;
