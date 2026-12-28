@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { checkWorkflowAccess, type GitHub } from './github-release.ts';
+import { checkWorkflowAccess, type GitHub, type Release } from './github-release.ts';
 import { selectChanges } from './pr-changes.ts';
 import { type Activity, directOwner, historyPath } from './release-history.ts';
 import { sourceVersion } from './release-manifests.ts';
@@ -33,6 +33,7 @@ export interface StablePlan extends MergeEvent {
     published: boolean;
     notes: string;
     id?: number;
+    release?: Release;
 }
 
 interface Closed {
@@ -199,10 +200,10 @@ async function confirmBoundary(api: GitHub, tools: string, cwd: string, catalog:
     const owner = await historyOwner(api, row, cwd);
     if (!owner || sourceVersion(sha, cwd) !== version) throw new Error(`Не подтверждено слияние выпуска ${version}`);
     currentNotes(row.before, sha, { cwd, previous: previous.sha });
-    const notes = releaseNotes(previous.sha, sha, { cwd });
+    const release = catalog.releases.find(item => item.id === id);
+    if (!release) throw new Error(`Нет выпуска ${version}`);
     const { confirmStable } = await import('./stable-confirm.ts');
-    const plan = { tools, after: sha, version, notes, latest: catalog.current.version, published: true };
-    await confirmStable(api, plan, id, undefined, cwd);
+    await confirmStable(api, { tools, after: sha, version }, release, cwd);
 }
 
 export async function confirmedStable(api: GitHub, tools: string, cwd: string) {
@@ -270,7 +271,7 @@ export async function planStable(
     if ((release && release.tag_name !== version) || catalog.releases.some(item => item.tag_name === version && item !== release))
         throw new Error(`Занята или не подтверждена версия ${version}`);
     const plan = { ...event, tools, latest, previous, notes, version, ...(release && { id: release.id }) };
-    if (release && !release.draft) return { ...plan, published: true };
+    if (release && !release.draft) return { ...plan, published: true, release };
     if (previous.version !== latest) throw new Error('Слияние предшествует новому выпуску, запись запрещена');
     checkWorkflowAccess(tools, after, cwd);
     // Только перед записью у токена гарантированно есть доступ ко всем черновикам.
