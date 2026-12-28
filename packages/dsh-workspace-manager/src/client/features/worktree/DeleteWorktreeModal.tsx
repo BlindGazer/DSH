@@ -2,6 +2,7 @@ import { Button, Checkbox, Modal, Spinner, ThemedSelect } from '@kalex/dsh-core'
 import { useId } from 'react';
 import type { Translate } from '../../../shared/constants/localizations/WorkspaceManagerLocalization.ts';
 import type { WorktreeInspection } from '../../../shared/models/Worktree.ts';
+import { useWorkspaceDialogFocus } from '../hooks/useWorkspaceDialogFocus.ts';
 import type { WorkspaceEditTarget } from '../manage-workspaces/models/WorkspaceEditTarget.ts';
 import { useDeleteWorktree, type WorktreeDeleted } from './hooks/useDeleteWorktree.ts';
 import styles from './WorktreeModal.module.scss';
@@ -17,6 +18,7 @@ export interface DeleteWorktreeModalProps {
 
 export function DeleteWorktreeModal({ target, repository, t, onClose, onDeleted }: DeleteWorktreeModalProps) {
     const dialog = useDeleteWorktree(target.workspaceId, repository, onDeleted);
+    const form = useWorkspaceDialogFocus(dialog.busy);
     const id = useId();
     const close = () => {
         if (!dialog.busy) onClose();
@@ -26,6 +28,7 @@ export function DeleteWorktreeModal({ target, repository, t, onClose, onDeleted 
         <Modal
             open
             closeDisabled={dialog.busy}
+            aria-label={t('worktreeDelete')}
             title={t('worktreeDelete')}
             closeLabel={t('close')}
             onClose={close}
@@ -41,7 +44,7 @@ export function DeleteWorktreeModal({ target, repository, t, onClose, onDeleted 
                     </Button>
                 </div>
             }>
-            <div className={styles.form}>
+            <div ref={form} className={styles.form}>
                 <WorktreeSummary title={target.displayTitle} path={target.path} branch={repository.currentBranch} t={t} />
                 <div className={styles.field}>
                     <label htmlFor={`${id}-checkout`}>{t('worktreeCheckout')}</label>

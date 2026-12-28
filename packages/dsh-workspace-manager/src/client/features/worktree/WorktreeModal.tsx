@@ -2,6 +2,7 @@ import { Button, Modal, RadioCardGroup, Spinner, TextField, ThemedSelect, useEff
 import { useId } from 'react';
 import type { Translate } from '../../../shared/constants/localizations/WorkspaceManagerLocalization.ts';
 import type { WorktreeInspection, WorktreeSelection } from '../../../shared/models/Worktree.ts';
+import { useWorkspaceDialogFocus } from '../hooks/useWorkspaceDialogFocus.ts';
 import type { WorkspaceEditTarget } from '../manage-workspaces/models/WorkspaceEditTarget.ts';
 import dialogStyles from '../WorkspaceDialog.module.scss';
 import { useWorktreeDialog } from './hooks/useWorktreeDialog.ts';
@@ -27,6 +28,8 @@ export function WorktreeModal({ target, t, ...actions }: WorktreeModalProps) {
     const basePathId = `${id}-base`;
     const folderNameId = `${id}-folder`;
     const locked = dialog.action !== undefined || dialog.loading;
+    const error = dialog.loadError ?? dialog.actionError;
+    const form = useWorkspaceDialogFocus(locked, Boolean(error));
     const prepared = dialog.preparedPath !== undefined;
     const branchOptions =
         dialog.mode === 'new'
@@ -49,6 +52,7 @@ export function WorktreeModal({ target, t, ...actions }: WorktreeModalProps) {
                 open={dialog.action !== 'pick'}
                 initialFocus="dialog"
                 closeDisabled={dialog.action !== undefined}
+                aria-label={t('worktreeTitle')}
                 title={t('worktreeTitle')}
                 closeLabel={t('close')}
                 onClose={dialog.close}
@@ -73,7 +77,7 @@ export function WorktreeModal({ target, t, ...actions }: WorktreeModalProps) {
                         )}
                     </div>
                 }>
-                <div className={styles.form}>
+                <div ref={form} className={styles.form}>
                     <WorktreeSummary
                         title={target.displayTitle}
                         path={target.path}
@@ -201,7 +205,7 @@ export function WorktreeModal({ target, t, ...actions }: WorktreeModalProps) {
                                     <div className={styles.destination}>
                                         <div className={styles.field}>
                                             <label htmlFor={basePathId}>{t('worktreeBasePath')}</label>
-                                            <div className={styles.picker}>
+                                            <div ref={dialog.picker} className={styles.picker}>
                                                 <TextField
                                                     id={basePathId}
                                                     required
@@ -247,8 +251,11 @@ export function WorktreeModal({ target, t, ...actions }: WorktreeModalProps) {
                             )}
                         </>
                     ) : null}
-                    {dialog.actionError ? <p className={styles.error}>{t(dialog.actionError)}</p> : null}
-                    {dialog.loadError ? <p className={styles.error}>{t(dialog.loadError)}</p> : null}
+                    {error ? (
+                        <p role="alert" tabIndex={-1} className={styles.error}>
+                            {t(error)}
+                        </p>
+                    ) : null}
                 </div>
             </Modal>
         </div>

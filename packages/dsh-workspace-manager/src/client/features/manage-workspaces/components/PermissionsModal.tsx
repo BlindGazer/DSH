@@ -2,6 +2,7 @@ import { Button, cx, Modal, RadioCardGroup, Spinner, SwitchControl, useEffective
 import { useId } from 'react';
 import type { Translate } from '../../../../shared/constants/localizations/WorkspaceManagerLocalization.ts';
 import { TestId } from '../../../../shared/constants/testId.ts';
+import { useWorkspaceDialogFocus } from '../../hooks/useWorkspaceDialogFocus.ts';
 import dialogStyles from '../../WorkspaceDialog.module.scss';
 import { WorkspaceFolderIcon } from '../../WorkspaceFolderIcon.tsx';
 import { useWorkspacePermissions } from '../hooks/useWorkspacePermissions.ts';
@@ -19,6 +20,7 @@ export function PermissionsModal({ request, onClose, t }: PermissionsModalProps)
     const groupId = useId();
     const permissions = useWorkspacePermissions(request, onClose);
     const { result, conflicting, saving, rejected, retry, close } = permissions;
+    const form = useWorkspaceDialogFocus(saving || result === undefined, rejected || result === 'failed');
     if (!permissions.allowed) return null;
     return (
         <div className={cx('dsh-core-root', styles.root)} data-theme={theme}>
@@ -51,7 +53,7 @@ export function PermissionsModal({ request, onClose, t }: PermissionsModalProps)
                         )}
                     </>
                 }>
-                <div className={styles.permissions} data-testid={TestId.WorkspaceManager.Permissions}>
+                <div ref={form} className={styles.permissions} data-testid={TestId.WorkspaceManager.Permissions}>
                     <strong className={dialogStyles.name}>
                         <WorkspaceFolderIcon />
                         {request.displayTitle}
@@ -59,7 +61,9 @@ export function PermissionsModal({ request, onClose, t }: PermissionsModalProps)
                     {result === undefined ? (
                         <Spinner />
                     ) : result === 'failed' ? (
-                        <div className={styles.error}>{t('permissionsLoadFailed')}</div>
+                        <div role="alert" tabIndex={-1} className={styles.error}>
+                            {t('permissionsLoadFailed')}
+                        </div>
                     ) : (
                         <>
                             {!result.enforceReadOnly ? <div className={styles.warning}>{t('permissionsDisabled')}</div> : null}
@@ -107,7 +111,11 @@ export function PermissionsModal({ request, onClose, t }: PermissionsModalProps)
                                 ))}
                             </div>
                             {result.folders.length === 1 && !conflicting ? <div>{t('permissionsSingle')}</div> : null}
-                            {rejected ? <div className={styles.error}>{t('permissionsSaveFailed')}</div> : null}
+                            {rejected ? (
+                                <div role="alert" tabIndex={-1} className={styles.error}>
+                                    {t('permissionsSaveFailed')}
+                                </div>
+                            ) : null}
                         </>
                     )}
                 </div>

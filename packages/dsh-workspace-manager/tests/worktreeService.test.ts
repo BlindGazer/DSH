@@ -39,6 +39,23 @@ function commit(repo: string, content: string): string {
 
 const writable = () => {};
 
+test('keeps a locked checkout openable but excludes it from single and mixed deletion lists', async () => {
+    const { repo, basePath } = fixture();
+    commit(repo, 'base');
+    const path = join(basePath, 'protected');
+    git(repo, 'worktree', 'add', '--detach', path, 'main');
+    expect((await inspectWorktreeRepository(repo)).deletableCheckouts).toStrictEqual([{ path, branch: null }]);
+    git(repo, 'worktree', 'lock', '--reason', 'fixture', path);
+    await expect(deleteWorktree(repo, { worktreePath: path, expectedBranch: null }, writable)).rejects.toMatchObject({ code: 'worktreeLocked' });
+    expect(await prepareWorktree(repo, { mode: 'open', path }, writable)).toBe(path);
+    expect((await inspectWorktreeRepository(repo)).deletableCheckouts).toStrictEqual([]);
+    const sibling = join(basePath, 'available');
+    git(repo, 'worktree', 'add', '--detach', sibling, 'main');
+    const mixed = await inspectWorktreeRepository(repo);
+    expect(mixed.checkouts).toContainEqual({ path, branch: null });
+    expect(mixed.deletableCheckouts).toStrictEqual([{ path: sibling, branch: null }]);
+});
+
 test('creates a worktree from a remote-tracking ref instead of a same-named local branch', async () => {
     const { repo, basePath } = fixture();
     const remoteTip = commit(repo, 'remote');

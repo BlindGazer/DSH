@@ -13,6 +13,11 @@
     }
 }
 
+// На отдельной странице демо под панелью нет других разделов для прокрутки.
+main:has(aside[data-queued]) .demo {
+    padding-bottom: min(40vh, 240px);
+}
+
 .scenario {
     display: flex;
     gap: 12px;

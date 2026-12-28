@@ -28,6 +28,7 @@ function parseRepository(value: Json | undefined): WorktreeInspection {
         const { currentBranch, defaultBasePath, branches, occupiedBranches, checkouts, isLinkedWorktree } = value;
         if (
             isText(value.targetToken) &&
+            typeof isLinkedWorktree === 'boolean' &&
             isBranch(currentBranch) &&
             isText(defaultBasePath) &&
             Array.isArray(branches) &&
@@ -36,18 +37,27 @@ function parseRepository(value: Json | undefined): WorktreeInspection {
             occupiedBranches.every(isText) &&
             Array.isArray(checkouts)
         ) {
+            const registered = checkouts.map(parseCheckout);
+            const deletable = Array.isArray(value.deletableCheckouts) ? value.deletableCheckouts.map(parseCheckout) : [];
+            const branchesByPath = new Map(registered.map(item => [item.path, item.branch]));
+            if (
+                branchesByPath.size !== registered.length ||
+                new Set(deletable.map(item => item.path)).size !== deletable.length ||
+                deletable.some(item => branchesByPath.get(item.path) !== item.branch)
+            )
+                throw new Error('Invalid worktree repository');
             return {
                 targetToken: value.targetToken,
                 currentBranch,
-                isLinkedWorktree: isLinkedWorktree === true,
+                isLinkedWorktree,
                 defaultBasePath,
                 branches,
                 ...(Array.isArray(value.remoteBranches) && value.remoteBranches.every(isText)
                     ? { remoteBranches: value.remoteBranches }
                     : {}),
                 occupiedBranches,
-                checkouts: checkouts.map(parseCheckout),
-                ...(Array.isArray(value.deletableCheckouts) ? { deletableCheckouts: value.deletableCheckouts.map(parseCheckout) } : {})
+                checkouts: registered,
+                ...(Array.isArray(value.deletableCheckouts) ? { deletableCheckouts: deletable } : {})
             };
         }
     }

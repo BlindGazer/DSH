@@ -2,6 +2,7 @@ import { type DshLocaleCode, IconButton, TrashIcon } from '@kalex/dsh-core';
 import { PermissionsMenuIcon } from '../../src/client/features/manage-workspaces/components/PermissionsMenuIcon.tsx';
 import { VscodeMenuIcon } from '../../src/client/features/vscode/VscodeMenuIcon.tsx';
 import { WorkspaceFolderIcon } from '../../src/client/features/WorkspaceFolderIcon.tsx';
+import { revealFocusedButton } from '../../src/client/utils/revealFocusedButton.ts';
 import { demoLabels, type NativeCommand } from './constants/localizations/demo.ts';
 import type { useWorkspaceDemo } from './hooks/useWorkspaceDemo.ts';
 import styles from './WorkspaceDemo.module.scss';
@@ -14,6 +15,7 @@ interface WorkspaceMenuProps {
 export function WorkspaceMenu({ demo, locale }: WorkspaceMenuProps) {
     const labels = demoLabels[locale];
     const native = (id: NativeCommand) => ({ id, label: labels[id], run: () => demo.runNative(id) });
+    // DSH 0.4: разделитель и удаление пространства (300) идут перед удалением worktree (1000).
     const items = [
         native('edit'),
         ...demo.actions.filter(action => action.id !== 'delete-worktree'),
@@ -85,6 +87,7 @@ export function WorkspaceMenu({ demo, locale }: WorkspaceMenuProps) {
                             type="button"
                             key={item.id}
                             onKeyDown={demo.navigate}
+                            onFocus={event => revealFocusedButton(event.currentTarget)}
                             data-command={item.id}
                             onClick={() => {
                                 demo.toggle(false);

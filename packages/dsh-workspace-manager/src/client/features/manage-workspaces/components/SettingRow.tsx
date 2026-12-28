@@ -18,7 +18,13 @@ export function SettingRow({ id, label, note, checked, disabled, onChange }: Set
                 <span id={labelId}>{label}</span>
                 <p>{note}</p>
             </div>
-            <SwitchControl className={styles.switchControl ?? ''} checked={checked} onChange={onChange} disabled={disabled} />
+            <SwitchControl
+                aria-label={label}
+                className={styles.switchControl ?? ''}
+                checked={checked}
+                onChange={onChange}
+                disabled={disabled}
+            />
         </div>
     );
 }

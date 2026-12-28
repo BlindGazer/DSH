@@ -38,7 +38,7 @@ export function createDemoApi() {
         rejectOnce = true;
         conflicts = value === 'conflict' ? ['D:\\Git\\old', 'D:\\Archive\\plugins'] : [];
         readOnly = true;
-        trees = value === 'empty' ? [] : [...original];
+        trees = value === 'empty' ? [] : value === 'locked' ? [main] : [...original];
         branches = ['main', 'feature/free'];
     }
 
@@ -60,11 +60,15 @@ export function createDemoApi() {
             remoteBranches: empty ? [] : ['origin/main', 'origin/release', 'upstream/preview'],
             occupiedBranches: empty ? [] : [branch, ...trees.flatMap(item => item.branch ?? [])],
             checkouts: trees,
-            deletableCheckouts: linked ? [] : trees
+            deletableCheckouts: linked ? [] : trees.filter(tree => scenario !== 'locked' || tree.path !== main.path)
         };
     }
 
     function permissions(change: { confirmRoot?: string; folders?: PermissionFolder[] }) {
+        if (!change.folders && !change.confirmRoot && scenario === 'permissionsFailure' && rejectOnce) {
+            rejectOnce = false;
+            return failure('unavailable');
+        }
         if (change.confirmRoot && conflicts.includes(change.confirmRoot)) conflicts = [];
         if (change.folders && scenario === 'rejected' && rejectOnce) {
             rejectOnce = false;

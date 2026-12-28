@@ -31,7 +31,7 @@ export function useGlobalConfig() {
             await saveGlobalConfig(config);
             workspaceNotice('success', 'globalTitle', 'saved');
         } catch {
-            workspaceNotice('error', 'globalTitle', 'featuresSaveFailed');
+            workspaceNotice('error', 'globalTitle', 'globalSaveFailed');
         } finally {
             setBusy(false);
         }

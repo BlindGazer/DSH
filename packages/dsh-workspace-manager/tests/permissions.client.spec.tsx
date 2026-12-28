@@ -168,8 +168,10 @@ describe('legacy folder ownership', () => {
         expect(toggle(src.path)).toHaveProperty('disabled', true);
         fireEvent.click(choice);
         expect(fetch).toHaveBeenCalledOnce();
+        button(en.permissionsConfirm).focus();
         fireEvent.click(button(en.permissionsConfirm));
         await screen.findByRole('button', { name: en.save });
+        expect(document.activeElement).toBe(screen.getByRole('dialog', { name: en.permissions }));
         expect(bodies()[1]).toBe(JSON.stringify({ workspaceId: 'selected', revision: 'v1', confirmRoot: main.path }));
         expect(onClose).not.toHaveBeenCalled();
         expect(screen.queryByRole('radio')).toBeNull();

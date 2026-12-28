@@ -1,6 +1,7 @@
 import { Button, cx, Spinner, useEffectiveTheme } from '@kalex/dsh-core';
 import type { Translate } from '../../../../shared/constants/localizations/WorkspaceManagerLocalization.ts';
 import { TestId } from '../../../../shared/constants/testId.ts';
+import { useWorkspaceSettingsFocus } from '../../hooks/useWorkspaceSettingsFocus.ts';
 import { useGlobalConfig } from '../hooks/useGlobalConfig.ts';
 import styles from '../WorkspaceManager.module.scss';
 import { SettingRow } from './SettingRow.tsx';
@@ -12,14 +13,19 @@ export interface SettingsSectionProps {
 export function AddirSettingsSection({ t }: SettingsSectionProps) {
     const theme = useEffectiveTheme();
     const { config, busy, failed, retry, update, save } = useGlobalConfig();
+    const focus = useWorkspaceSettingsFocus(busy || (!config && !failed));
     return (
-        <section className={cx('dsh-core-root', styles.settings)} data-theme={theme} data-testid={TestId.WorkspaceManager.Settings}>
+        <section
+            {...focus}
+            className={cx('dsh-core-root', styles.settings)}
+            data-theme={theme}
+            data-testid={TestId.WorkspaceManager.Settings}>
             <h2>{t('globalTitle')}</h2>
             <p>{t('globalNote')}</p>
             {config === undefined ? (
                 failed ? (
                     <div className={styles.error}>
-                        <p>{t('featuresLoadFailed')}</p>
+                        <p>{t('globalLoadFailed')}</p>
                         <Button onClick={retry}>{t('retry')}</Button>
                     </div>
                 ) : (

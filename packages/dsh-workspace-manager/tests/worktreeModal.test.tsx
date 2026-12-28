@@ -12,6 +12,7 @@ import { inspectWorktrees, prepareWorktree } from '../src/client/worktreeApi.ts'
 
 afterEach(() => {
     cleanup();
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
 });
 
@@ -41,6 +42,23 @@ function renderDialog(overrides: Partial<WorktreeModalProps> = {}) {
     } satisfies WorktreeModalProps;
     return { ...render(<WorktreeModal {...props} />), ...props };
 }
+
+it.each([undefined, null, 'false'])('rejects an ambiguous repository type before offering deletion: %j', async isLinkedWorktree => {
+    const data = repository();
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ ok: true, repository: { ...data, isLinkedWorktree, deletableCheckouts: data.checkouts } })));
+    await expect(inspectWorktrees('project')).rejects.toThrow('Invalid worktree repository');
+});
+
+const registered = { path: '/registered', branch: 'main' };
+it.each([
+    { reason: 'unregistered', deletableCheckouts: [{ ...registered, path: '/other' }] },
+    { reason: 'branch changed', deletableCheckouts: [{ ...registered, branch: null }] },
+    { reason: 'duplicate', deletableCheckouts: [registered, registered] }
+])('rejects an inconsistent deletion target: $reason', async ({ deletableCheckouts }) => {
+    const data = repository({ checkouts: [registered], deletableCheckouts });
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ ok: true, repository: data })));
+    await expect(inspectWorktrees('project')).rejects.toThrow('Invalid worktree repository');
+});
 
 it('shows an inspection error for an incomplete success response', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => Response.json({ ok: true })));
@@ -275,6 +293,27 @@ it('refreshes after a stale source error and preserves the editable draft', asyn
     expect(screen.getByText('/custom/feature-new')).toBeTruthy();
     expect(screen.queryByText('raw Git detail')).toBeNull();
     expect(button(ru.worktreeCreate)).toHaveProperty('disabled', true);
+});
+
+it('focuses a rejected branch message and clears it when editing or changing mode without losing the draft', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const prepare = vi.fn<WorktreeModalProps['prepare']>().mockRejectedValue(Object.assign(new Error('private detail'), { code: 'invalidBranch' }));
+    renderDialog({ prepare });
+    await screen.findByText(ru.worktreeMode);
+    fillNewBranch();
+    for (const mode of ['edit', 'open']) {
+        fireEvent.click(button(ru.worktreeCreate));
+        const error = await screen.findByText(ru.worktreeInvalidBranch);
+        expect(document.activeElement).toBe(error);
+        if (mode === 'edit') type(ru.worktreeBranchName, 'feature/edited');
+        else fireEvent.click(screen.getByRole('radio', { name: new RegExp(`^${ru.worktreeOpen}`) }));
+        expect(screen.queryByText(ru.worktreeInvalidBranch)).toBeNull();
+    }
+    fireEvent.click(screen.getByRole('radio', { name: new RegExp(`^${ru.worktreeNew}`) }));
+    expect(screen.getByDisplayValue('feature/edited')).toBeTruthy();
+    expect(screen.getByDisplayValue('feature-new')).toBeTruthy();
+    expect(log).toHaveBeenCalledWith('worktree-prepare-failed', { key: 'worktreeInvalidBranch' });
+    expect(JSON.stringify(log.mock.calls)).not.toContain('private detail');
 });
 
 it('blocks repeated actions during preparation and retries only opening after a session failure', async () => {

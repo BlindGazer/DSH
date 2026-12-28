@@ -14,9 +14,11 @@ const en = {
     examples: {
         normal: 'Primary repository',
         linked: 'Linked worktree',
+        locked: 'Locked worktree',
         long: 'Long paths and branch',
         single: 'Primary folder only',
         conflict: 'Previous folder conflict',
+        permissionsFailure: 'Permissions: first load failed',
         rejected: 'Permissions: first save rejected',
         loading: 'Slow loading',
         empty: 'No branches or worktrees',
@@ -44,9 +46,11 @@ const ru: typeof en = {
     examples: {
         normal: 'Основной репозиторий',
         linked: 'Дополнительное дерево',
+        locked: 'Заблокированное дерево',
         long: 'Длинные пути и ветка',
         single: 'Только основная папка',
         conflict: 'Конфликт прежних папок',
+        permissionsFailure: 'Права: ошибка при первой загрузке',
         rejected: 'Права: отказ при первой записи',
         loading: 'Медленная загрузка',
         empty: 'Нет веток и деревьев',
