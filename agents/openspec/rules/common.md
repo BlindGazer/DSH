@@ -8,7 +8,7 @@ Active changes are located in openspec/changes/, the current specifications are 
 
 Plan CI workflows and release pipeline scripts in a dedicated change and a separate non-publishing PR. Merge it before starting dependent product work. Follow the [release rules](/agents/agents.md#release-automation).
 
-For package changes, verify the root and all package versions agree. Do not add a mandatory version bump to `tasks.md`. Only change the number at the owner's request. An unchanged number defers stable publication without blocking checks or previews.
+Follow the [versioning rule](/agents/rules/versioning.md) independently of OpenSpec tasks. For package changes, verify version consistency with `pnpm version:sync --check`. Never schedule a bump at task completion, final review or archive.
 
 To create, explore, update, apply, sync, and archive a change, use the corresponding `openspec-*` skills in `/agents/openspec/skills/*/SKILL.md`.
 

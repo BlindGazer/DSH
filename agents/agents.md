@@ -34,9 +34,9 @@ The agent's base role is defined by the active profile and system instructions; 
 
 ## Release automation
 
+- Follow the [versioning rule](/agents/rules/versioning.md) when creating a branch, integrating `main` or updating package versions.
 - Change release automation in a separate OpenSpec change from current `main`, without plugin changes or a release. The separate branch and PR require the permissions above. After the human owner merges the automation without a release, dependent branches can be updated from `main`. Only internal `feature/*` and `bugfix/*` can publish, so use `release:skip` from opening for automation on those branches. Other branches such as `pipeline/*` need no label.
-- Use trusted `main` tools. Run proposed code only in isolation without credentials or write access. Never grant extra permissions to publish a change to workflow definitions. CI must not create or modify commits. See the [project lifecycle](/docs/Lifecycle_EN.md).
-- The owner selects the root version manually. Never infer a bump from labels, a merge or task completion. Use `pnpm version:sync --sync-only` to propagate the selected version and `pnpm version:sync --check` to verify it. An unchanged stable number warns but allows preview updates. Use a version-only change to release accumulated notes.
+- Use trusted `main` tools. Run proposed code only in isolation without credentials or write access. Never grant extra permissions to publish a change to workflow definitions. CI verifies and publishes packages without bumping the source version or creating or modifying commits. See the [project lifecycle](/docs/Lifecycle_EN.md).
 - In GitHub Actions, skip tests and builds only when the entire PR changes scripts or documentation alone or together. Keep full checks for project changes even with `release:skip`. This does not waive local verification of changed automation.
 
 ## Documentation and backlog
