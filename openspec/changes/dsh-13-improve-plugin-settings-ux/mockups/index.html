@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
-<title>DSH-13 / R3.1 / Настройки плагинов</title>
+<title>DSH-13 / R4 / Настройки плагинов</title>
 <!-- Автономный макет. Стили собраны из SCSS и палитр dsh-core. -->
 <style>
 .dsh-core-root{--dsh-ui-bg-page:transparent;--dsh-ui-bg-modal:#1b1b1e;--dsh-ui-surface:#1c1c1f;--dsh-ui-elevated:#242428;--dsh-ui-hover:#2c2c31;--dsh-ui-active:#35353b;--dsh-ui-border:rgba(255, 255, 255, 0.09);--dsh-ui-border-strong:rgba(255, 255, 255, 0.16);--dsh-ui-focus-ring:rgba(59, 130, 246, 0.45);--dsh-ui-text:#f2f2f5;--dsh-ui-muted:#a1a1aa;--dsh-ui-tertiary:#71717a;--dsh-ui-accent:#3b82f6;--dsh-ui-accent-hover:#2563eb;--dsh-ui-on-accent:#ffffff;--dsh-ui-primary-bg:#f2f2f5;--dsh-ui-primary-fg:#151517;--dsh-ui-switch-off:rgba(255, 255, 255, 0.24);--dsh-ui-switch-on:#f2f2f5;--dsh-ui-switch-thumb-off:#a1a1aa;--dsh-ui-switch-thumb-on:#151517;--dsh-ui-info:#60a5fa;--dsh-ui-info-soft:rgba(37, 99, 235, 0.16);--dsh-ui-success:#34d399;--dsh-ui-success-soft:rgba(16, 185, 129, 0.16);--dsh-ui-warning:#fbbf24;--dsh-ui-warning-soft:rgba(217, 119, 6, 0.16);--dsh-ui-danger:#ef4444;--dsh-ui-danger-soft:rgba(239, 68, 68, 0.12);--dsh-ui-backdrop:rgba(0, 0, 0, 0.6);--dsh-ui-shadow-elevated:0 10px 28px rgba(0, 0, 0, 0.28)}
@@ -1651,9 +1651,11 @@ dialog[open]:has(> .dsh-notification:popover-open) {
   max-height: calc(100dvh - var(--notice-space, 0px) - 32px);
 }
 
-dialog .dsh-notification {
-  max-height: 36dvh;
-  overflow: auto;
+html:has(.dsh-notification:popover-open) {
+  scroll-padding-bottom: var(--notice-space);
+}
+body:has(> .dsh-notification:popover-open) {
+  padding-bottom: var(--notice-space);
 }
 
 dialog .head, dialog .foot {
@@ -2324,20 +2326,27 @@ dialog.hub-settings {
 }
 .dsh-notification {
   position: fixed;
-  inset: auto min(20px, 3vw) min(20px, 3vw) auto;
+  inset: auto 16px 16px auto;
   margin: 0;
-  max-height: calc(100dvh - 36px);
-  width: min(408px, 94vw);
-  padding: 12px 14px 10px;
+  width: min(408px, 100% - 32px);
+  padding: 7px 7px 13px 14px;
+  overflow: visible;
   color: var(--dsh-ui-text);
   background: color-mix(in srgb, var(--tone) 10%, var(--dsh-ui-surface));
   border: 1px solid color-mix(in srgb, var(--tone) 32%, var(--dsh-ui-border));
   box-shadow: var(--dsh-ui-shadow-elevated);
   border-radius: 14px;
   user-select: text;
-  font: 14px/1.45 var(--dsw-font-family);
+  font: 13px/19px var(--dsw-font-family);
+}
+.notice-head {
+  gap: 0;
+  user-select: none;
 }
 .dsh-notification .notice-label {
+  flex: 1;
+  min-width: 0;
+  gap: 6px;
   font-size: 12px;
   font-weight: 600;
   color: color-mix(in srgb, var(--tone) 63%, var(--dsh-ui-text));
@@ -2347,38 +2356,55 @@ dialog.hub-settings {
   height: 18px;
 }
 .dsh-notification .notice-text {
-  margin: 5px 0 9px;
-  text-wrap: balance;
-}
-.dsh-notification p {
-  margin-top: 4px;
-  font-size: 13px;
+  margin: 3px 7px 0 0;
+  max-height: max(38px, 36dvh - 60px);
+  overflow: auto;
+  overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
 .dsh-notification button {
+  position: relative;
+  flex: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 5px 8px;
-  gap: 6px;
+  padding: 0 8px;
   border-radius: 7px;
-  font-size: 13px;
-  min-height: 30px;
-}
-.dsh-notification button:hover {
-  background: var(--dsh-ui-hover);
-}
-.dsh-notification .icon {
-  margin: -5px -6px -5px 0;
-  border: 0;
-}
-.dsh-notification [data-act=copyNotice] {
-  margin-left: -7px;
+  height: 32px;
+  font-size: 12px;
   font-weight: 500;
 }
-.dsh-notification .copy-status {
-  font-size: 12px;
+.dsh-notification button[hidden] { display: none; }
+.dsh-notification button:is(:hover,:focus-visible) {
+  background: var(--dsh-ui-border);
 }
+.dsh-notification button[data-tip] {
+  width: 32px;
+}
+.dsh-notification button[data-tip]::after {
+  content: attr(data-tip);
+  display: none;
+  position: absolute;
+  z-index: 1;
+  right: -8px;
+  bottom: calc(100% + 12px);
+  width: max-content;
+  max-width: calc(100vw - 88px);
+  padding: 7px 16px;
+  font: 12px/18px var(--dsw-font-family);
+  border-radius: 8px;
+  background: var(--dsh-ui-text);
+  color: var(--dsh-ui-bg-modal);
+  box-shadow: var(--dsh-ui-shadow-elevated);
+  pointer-events: none;
+}
+.dsh-notification[data-pointer] button[data-tip]:hover::after,
+.dsh-notification:not([data-pointer]) button[data-tip]:focus-visible::after,
+.dsh-notification:not([data-pointer]) .notice-head:not(:has(button:focus-visible)) button[data-feedback]::after {
+  display: block;
+}
+.rail .notice-options { padding: 4px 10px; font-size: 12px; color: var(--dsh-ui-muted); }
+.notice-options label { cursor: pointer; }
 
 .hub-settings .inside {
   gap: 22px;
@@ -2451,7 +2477,7 @@ const ctrl = (html) => `<div class="ctrl">${html}</div>`;
 const block = (title, body, action = "") => `<section class="block"><div class="split"><h3>${title}</h3>${action}</div>${body}</section>`;
 const box = (content) => `<div class="box">${content}</div>`;
 Object.assign(paths, {
-  copy: 'M9 9h12v12H9zM15 6V3H3v12h3', bell: 'M4 17h16l-2-4V9a6 6 0 0 0-12 0v4zM10 20q2 3 4 0',
+  copy: 'M10 8h8q2 0 2 2v9q0 2-2 2h-8q-2 0-2-2v-9q0-2 2-2M4 16V5a2 2 0 0 1 2-2h10', bell: 'M4 17h16l-2-4V9a6 6 0 0 0-12 0v4zM10 20q2 3 4 0',
   danger: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 7v6m0 4v.1', warning: 'M12 3 2 21h20zM12 10v4m0 3v.1',
   dots: 'M5 12h.2m6.8 0h.2m6.8 0h.2', edit: 'M4 16 17 3l4 4L8 20l-5 1zM14 6l4 4',
   lock: 'M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 14v3', fork: 'M6 3v13m2 3a2 2 0 1 1-4 0 2 2 0 1 1 4 0M6 16c0-7 12-1 12-9m2-2a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
@@ -2463,9 +2489,27 @@ const translateNotice = value => Array.isArray(value) ? t(...value) : value;
 const overlay = document.createElement('aside');
 overlay.className = 'dsh-notification';
 overlay.popover = 'manual';
+overlay.innerHTML = `<div class="flex notice-head"><span class="flex notice-label"></span>
+  <button data-act="nextNotice"></button><button data-act="copyNotice"></button>
+  <button data-act="dismissNotice">${icon('close')}</button></div><p class="notice-text"></p>`;
+const noticeBody = $('.notice-text', overlay);
+const copyButton = $('[data-act=copyNotice]', overlay);
+const nextButton = $('[data-act=nextNotice]', overlay);
+// Неподвижная мышь над соседней кнопкой не должна подменять подсказку Tab.
+overlay.addEventListener('pointermove', e => overlay.toggleAttribute('data-pointer', !!e.target.closest('[data-tip]')));
+overlay.addEventListener('pointerleave', () => overlay.removeAttribute('data-pointer'));
+document.addEventListener('keydown', () => overlay.removeAttribute('data-pointer'));
+function revealField() {
+  const el = document.activeElement;
+  if (!alerts.length || el === document.body || modal.open || confirmBox.open || overlay.contains(el)) return;
+  const rect = el.getBoundingClientRect(), card = overlay.getBoundingClientRect();
+  if (rect.right > card.left && rect.bottom > card.top - 8) el.scrollIntoView({block:'nearest'});
+}
+document.addEventListener('focusin', () => requestAnimationFrame(revealField));
 new ResizeObserver(() => {
   const height = overlay.getBoundingClientRect().height;
-  document.body.style.setProperty('--notice-space', `${Math.ceil(height) + 20}px`);
+  document.documentElement.style.setProperty('--notice-space', `${Math.ceil(height) + 28}px`);
+  revealField();
 }).observe(overlay);
 // В открытом диалоге браузер блокирует все кнопки вне него.
 function hostNotice() {
@@ -2473,6 +2517,7 @@ function hostNotice() {
   const host = confirmBox.open ? confirmBox : modal.open ? modal : document.body;
   if (overlay.parentElement !== host) host.append(overlay);
   if (!overlay.matches(':popover-open')) overlay.showPopover();
+  updateClock();
 }
 for (const d of [modal, confirmBox]) new MutationObserver(hostNotice).observe(d, {childList:true, attributes:true, attributeFilter:['open']});
 // Сохраняем переход по кругу между действиями диалога и уведомления.
@@ -2486,65 +2531,127 @@ document.addEventListener('keydown', e => {
     (e.shiftKey ? last : first).focus();
   }
 });
+let ticking, timer, started, denyClipboard = false;
+function stopClock() {
+  if (!ticking) return;
+  clearTimeout(timer);
+  ticking.remaining -= performance.now() - started;
+  ticking = undefined;
+}
+function updateClock() {
+  stopClock();
+  const item = alerts[0], selection = getSelection();
+  if (!item || item.manual || item.copying || document.hidden || !overlay.matches(':popover-open') ||
+      overlay.matches(':hover,:focus-within') || (!selection.isCollapsed && selection.containsNode(noticeBody,true))) return;
+  ticking = item;
+  started = performance.now();
+  timer = setTimeout(() => {
+    stopClock();
+    alerts.shift();
+    showNotice();
+  }, Math.max(0,item.remaining));
+}
+for (const event of ['pointerenter','pointerleave','focusin','focusout']) overlay.addEventListener(event, updateClock);
+document.addEventListener('visibilitychange', updateClock);
+document.addEventListener('selectionchange', updateClock);
+function labelAction(button, label) {
+  button.setAttribute('aria-label',label);
+  button.dataset.tip = label;
+}
+function copyState() {
+  const item = alerts[0];
+  copyButton.innerHTML = icon(item.result === 'copied' ? 'check' : 'copy');
+  copyButton.toggleAttribute('data-feedback', !!item.result);
+  labelAction(copyButton, item.result === 'failed' ? t('Текст выделен. Нажмите Ctrl+C','Selected. Press Ctrl+C') :
+    item.result === 'copied' ? t('Скопировано','Copied') : t('Скопировать','Copy'));
+}
 function showNotice() {
+  stopClock();
   const current = alerts[0];
   if (!current) { overlay.remove(); return; }
   const {kind, source} = current;
   overlay.dataset.kind = kind;
   const severity = {info:t('Информация','Info'), danger:t('Ошибка','Error'), warning:t('Предупреждение','Warning'), success:t('Готово','Success')}[kind];
-  const title = translateNotice(current.title) || severity;
-  const message = translateNotice(current.message);
-  const label = source + ' / ' + severity;
-  overlay.setAttribute('aria-label', label);
-  overlay.innerHTML = `<div class="split"><span class="flex notice-label">${icon(kind === 'success' ? 'check' : kind)}${label}</span>${ib('close', t('Закрыть уведомление','Dismiss notification'), 'dismissNotice')}</div>
-    <div class="notice-text" role="${kind === 'danger' ? 'alert' : 'status'}"><strong>${esc(title)}</strong><p>${esc(message)}</p></div>
-    <div class="split"><button data-act="copyNotice">${icon('copy')}${t('Скопировать','Copy')}</button><span role="status" class="copy-status"></span>${alerts.length > 1 ? `<button data-act="nextNotice">${t('Ещё: ','More: ')}${alerts.length - 1}${icon('right')}</button>` : ''}</div>`;
+  overlay.setAttribute('aria-label', source + ' / ' + severity);
+  $('.notice-label',overlay).innerHTML = icon(kind === 'success' ? 'check' : kind) + esc(source);
+  nextButton.hidden = alerts.length === 1;
+  nextButton.textContent = t('Ещё: ','More: ') + (alerts.length - 1);
+  labelAction($('[data-act=dismissNotice]',overlay), t('Закрыть','Close'));
+  // При смене текста старое выделение и результат копирования больше не действуют.
+  current.result = '';
+  copyState();
+  noticeBody.setAttribute('role',kind === 'danger' ? 'alert' : 'status');
+  noticeBody.textContent = translateNotice(current.message);
+  noticeBody.scrollTop = 0;
   hostNotice();
 }
-function toast(message, kind = 'info', title = '', source = names[plugin]) {
-  const key = JSON.stringify([source, message, title, kind]);
-  if (alerts.some(item => item.key === key)) return;
-  alerts.push({source, message, title, kind, key});
-  showNotice();
+function toast(message, kind = 'info', source = names[plugin]) {
+  const manual = source === names[4] && kind === 'danger';
+  alerts.push({source, message, kind, manual, remaining: ['info','success'].includes(kind) ? 5000 : 10000});
+  if (alerts.length === 1) showNotice();
+  else {
+    nextButton.hidden = false;
+    nextButton.textContent = t('Ещё: ','More: ') + (alerts.length - 1);
+  }
 }
 const saved = () => toast(noticeText('Настройки сохранены.', 'Settings saved.'), 'success');
-function sampleNotice() {
+function sampleNotice(index = plugin) {
   const t = noticeText;
   const name = hubAccounts[0]?.name || 'Home';
   const examples = [
-    [t('Проверьте маршруты для DeepSeek API и DeepSeek Account.', 'Check the routes for DeepSeek API and DeepSeek Account.'), 'warning', t('Общий адрес api.deepseek.com','Shared host api.deepseek.com')],
-    [t('Не удалось загрузить настройки. Повторите попытку.', 'Could not load settings. Try again.'), 'danger', t('Нет ответа от сервера','No response from the server')],
-    [t('Папка Plugins открыта в VS Code.', 'Plugins opened in VS Code.'), 'success', t('Рабочее пространство открыто','Workspace opened')],
-    [t('Сервис не вернул корректный список моделей.', 'The service did not return a valid model list.'), 'danger', t(`${name}: Не удалось обновить модели. Доступен прежний список.`, `${name}: Could not refresh models. The previous list is still available.`)],
-    [t('Проверьте путь и права доступа к каталогу.', 'Check the directory path and permissions.'), 'danger', t('Не удалось сохранить настройки логирования','Could not save logger settings')]
+    [t('Импортировано профилей: 2. Данные для входа не перенесены. Перед проверкой соединения укажите их в настройках каждого профиля.', 'Imported 2 profiles without credentials. Enter the credentials in each profile before testing the connection.'), 'warning'],
+    [t('Не удалось загрузить настройки. Сервер не ответил. Повторите попытку.', 'Could not load settings. The server did not respond. Try again.'), 'danger'],
+    [t('Не удалось открыть проект в VS Code. Проверьте, установлен ли редактор.', 'Could not open the project in VS Code. Check that the editor is installed.'), 'danger'],
+    [t(`Список моделей для аккаунта ${name} обновлён.`, `Model list for ${name} updated.`), 'success'],
+    [t('Не удалось сохранить настройки журналирования. Нет доступа к каталогу D:\\Projects\\Plugins\\diagnostics\\session-2026-12-29\\logs. Проверьте права записи.', 'Could not save logging settings. Access denied to D:\\Projects\\Plugins\\diagnostics\\session-2026-12-29\\logs. Check write permissions.'), 'danger']
   ];
-  toast(...examples[plugin]);
+  toast(...examples[index], names[index]);
 }
 async function copyNotice() {
   const current = alerts[0];
-  const status = $('.copy-status', overlay);
+  if (current.copying) return;
+  current.copying = true;
+  updateClock();
+  const text = noticeBody.textContent;
   try {
-    await navigator.clipboard.writeText([...$('.notice-text', overlay).children].map(el => el.textContent).join('\n'));
-    status.textContent = t('Скопировано','Copied');
+    if (denyClipboard) throw new Error('Preview');
+    await navigator.clipboard.writeText(text);
+    if (current !== alerts[0] || text !== noticeBody.textContent) return;
+    current.result = 'copied';
   } catch {
+    current.manual = true;
     if (alerts[0] !== current) return;
-    const range = document.createRange();
-    range.selectNodeContents($('.notice-text', overlay));
-    const selection = window.getSelection();
-    selection.removeAllRanges();
-    selection.addRange(range);
-    status.textContent = t('Текст выделен. Нажмите Ctrl+C.', 'Text selected. Press Ctrl+C.');
+    getSelection().selectAllChildren(noticeBody);
+    current.result = 'failed';
+  } finally {
+    current.copying = false;
+    if (current === alerts[0]) {
+      copyState();
+      clearTimeout(current.feedback);
+      current.feedback = setTimeout(() => {
+        current.result = '';
+        if (current === alerts[0]) copyState();
+      }, 2000);
+    }
+    updateClock();
   }
 }
 function noticeAction(a) {
   if (a === 'sampleNotice') sampleNotice();
+  else if (a === 'sampleQueue') {
+    sampleNotice(3);
+    sampleNotice(2);
+    sampleNotice(0);
+    toast(noticeText('Home: квоту сбрасывать не нужно.', 'Home: no quota reset needed.'),'info',names[3]);
+  }
   else if (a === 'copyNotice') copyNotice();
   else if (a === 'dismissNotice' || a === 'nextNotice') {
+    stopClock();
     const first = alerts.shift();
     if (a === 'nextNotice') alerts.push(first);
     showNotice();
     if (alerts.length) $(`[data-act="${a}"]`,overlay).focus({preventScroll:true});
-    else (confirmBox.open ? confirmBox : modal.open ? modal : $('[data-act="sampleNotice"]')).focus({preventScroll:true});
+    else (confirmBox.open ? confirmBox : modal.open ? modal : $('[data-act="sampleNotice"]')).focus();
   } else return false;
   return true;
 }
@@ -2594,15 +2701,20 @@ const guides = () => [
   t("В примере используются OpenAI Hub, DeepSeek API и DeepSeek Account. Отключите фильтр, чтобы увидеть весь каталог, или введите qwen. Зелёная точка означает назначенный прокси. Чтобы проверить защиту черновика, измените порт и выберите другой профиль или импорт.", "This example uses OpenAI Hub, DeepSeek API and DeepSeek Account. Turn off the filter to see the catalog or search for qwen. A green dot means a proxy is assigned. Change a port, then edit another profile or import to test draft protection."),
   t("На странице шестерёнка переводит к уже открытой форме. В действиях отдельного компонента и в маршрутизаторе та же форма открывается в окне.", "The gear scrolls to the existing form on the bundle page. Component actions and the router open the same settings in a dialog."),
   t("VS Code включается сразу. Общие правила каталогов сохраняются кнопкой. Права папок доступны только из меню пространства. Эталоны от 27.12.2026 сохранены отдельно от интерактивных примеров.", "VS Code changes apply immediately. Save global directory rules explicitly. Folder permissions belong to the workspace menu. The original December 27 designs are separate from interactive examples."),
-  t("Управление аккаунтом открывается из раздела моделей. В чате остаётся компактный индикатор квоты. Оба представления используют одни данные.", "Account controls open from Models. The chat retains a compact quota indicator. Both views share the same data."),
+  t("В окне аккаунта Alt+L переключает язык макета. В чате остаётся компактный индикатор квоты.", "In account settings, Alt+L switches the preview language. Chat retains a compact quota indicator."),
   t("Настройки Logger доступны только на странице плагина. Плагин наследует общие значения, пока для него не задано исключение. Отмена возвращает сохранённые значения.", "Logger settings are only available on the plugin page. Each plugin inherits global values until overridden. Cancel restores saved values.")
 ];
 function controls() {
   const active = document.activeElement.closest('.rail button')?.dataset.act;
   const group = (opts, index2, id) => `<div class="group">${opts.map((v, i) => `<button data-act="${id}${i}" class="${i === index2 ? "on" : ""}">${v}</button>`).join("")}</div>`;
-  $(".bar").innerHTML = `<div class="logo flex"><span class="mark">DSH-13</span><strong>${t("Настройки плагинов", "Plugin settings")}</strong><span class="sub">${t("Макеты", "Mockups")} / R3.1</span></div><div class="tools">${group([t("Обычная", "Regular"), "360 px"], +thin, "width")}${group([icon("moon") + t("Тёмная", "Dark"), icon("sun") + t("Светлая", "Light")], +light, "theme")}${group(["RU", "EN"], +en, "lang")}<button class="plain ${compare ? "on" : ""}" data-act="compare">${icon("compare")}${t("Рядом с DSH", "Compare DSH")}</button></div>`;
+  $(".bar").innerHTML = `<div class="logo flex"><span class="mark">DSH-13</span><strong>${t("Настройки плагинов", "Plugin settings")}</strong><span class="sub">${t("Макеты", "Mockups")} / R4</span></div><div class="tools">${group([t("Обычная", "Regular"), "360 px"], +thin, "width")}${group([icon("moon") + t("Тёмная", "Dark"), icon("sun") + t("Светлая", "Light")], +light, "theme")}${group(["RU", "EN"], +en, "lang")}<button class="plain ${compare ? "on" : ""}" data-act="compare">${icon("compare")}${t("Рядом с DSH", "Compare DSH")}</button></div>`;
   const list = (items, index2, key) => items.map((v, i) => `<button class="${key} ${i === index2 ? "on" : ""}" data-act="${key}${i}">${key === "plugin" ? `<img src="${icons[i]}" alt="">` : ""}${v}</button>`).join("");
-  $(".rail").innerHTML = `<div class="kicker">${t("Плагины", "Plugins")}</div>${list(names, plugin, "plugin")}<hr><button data-act="sampleNotice">${icon('bell')}${t('Показать уведомление','Show notification')}</button><hr><div class="kicker">${t("Сценарии", "Scenarios")}</div>${list(views()[plugin], scene, "scene")}`;
+  $(".rail").innerHTML = `<div class="kicker">${t("Плагины", "Plugins")}</div>${list(names, plugin, "plugin")}<hr>
+    <div class="kicker">${t('Уведомления R4','R4 notifications')}</div>
+    <button data-act="sampleNotice">${icon('bell')}${t('Пример плагина','Plugin sample')}</button>
+    <button data-act="sampleQueue">${icon('plus')}${t('Очередь: 4 типа','Queue: 4 types')}</button>
+    <div class="notice-options"><label class="flex"><input type="checkbox" data-key="denyClipboard" ${denyClipboard ? 'checked' : ''}>${t('Отказ буфера','Clipboard failure')}</label></div>
+    <hr><div class="kicker">${t("Сценарии", "Scenarios")}</div>${list(views()[plugin], scene, "scene")}`;
   if (active) $(`.rail [data-act="${active}"]`)?.focus({ preventScroll: true });
 }
 function render() {
@@ -2648,7 +2760,7 @@ function jump(n, s) {
     if (s === 6) toast(noticeText("Не удалось сохранить профиль. Сервер не ответил. Правки остались в редакторе.", "Save failed. The server did not respond. Your draft is still here."), "danger");
   }
   if (n === 4) loggerJump(s);
-  if (n === 4 && s === 5) toast(noticeText('Новый каталог сохранён. Не удалось удалить старые файлы журнала.', 'New directory saved. Old log files could not be deleted.'),'warning',noticeText('Очистка не завершена','Cleanup incomplete'));
+  if (n === 4 && s === 5) toast(noticeText('Настройки сохранены, но удалить старые файлы не удалось.', 'Settings saved, but old files could not be deleted.'),'warning');
   if (n === 0 && s === 7) toast(noticeText('Права владельца отозваны. Черновик очищен, импорт остановлен.', 'Owner access revoked. Draft cleared and import stopped.'),'danger');
   render();
   window.scrollTo(0, 0);
@@ -2671,6 +2783,7 @@ function jump(n, s) {
 
 function change(el) {
   const key = el.dataset.key;
+  if (key === 'denyClipboard') { denyClipboard = el.checked; return; }
   if (hubChange(el) || loggerChange(el)) return;
   if (plugin === 1 && Object.hasOwn(routerDraft,key)) {
     routerDraft[key] = key === 'logging' ? el.dataset.checked === 'true' : el.selectedIndex;
@@ -3134,7 +3247,7 @@ function workspaceAction(a, el) {
     return dialog(el.textContent, field(treeLabel(), select([t('Выберите рабочее дерево','Select a worktree'),'feature/search'],0,'wsTree')) + check(t('Удалить папку worktree','Delete worktree folder'),'wsFolder',true) + check(t('Удалить локальную ветку','Delete local branch'),'wsBranch') + check(t('Слить ветку перед удалением','Merge before deletion'),'wsMerge') + `<div id="wsTarget" hidden>${field(t('Слить в локальную ветку','Merge into local branch'),select(['main','release']))}</div>`,cancel()+btn(t('Удалить','Delete'),'ws:done','danger',true));
   }
   if (a === 'ws:delete' || a === 'ws:archive') return dialog(el.textContent + '?', `<p>${esc(workspaceName)}. ${t('Подтверждение в макете не изменит рабочее пространство и сессии.', 'Confirmation in the preview does not affect real workspaces or sessions.')}</p>`,cancel() + btn(el.textContent,'ws:done','danger'),'confirm');
-  toast(noticeText('Демонстрация команды DSH. Приложения и сессии не запускаются.', 'DSH command preview. No apps or sessions are launched.'), 'info', noticeText('Команда пространства','Workspace command'));
+  toast(noticeText('Демонстрация команды DSH. Приложения и сессии не запускаются.', 'DSH command preview. No apps or sessions are launched.'), 'info');
 }
 function permissions() {
   dialog(perm(), `<div class="flex">${icon("folder")}<b>Plugins</b></div>` + box(row("<code>D:\\Git\\DSH\\plugins</code>", "", `<span class="sub">${t("Основная папка", "Primary folder")}</span>`, "folder") + row(`<code>${thin ? "E:\\Development\\shared-workspaces\\workspace-manager-reference" : "E:\\Dev\\DSH"}</code>`, "", `<span class="side">${t("Только чтение", "Read only")}${sw(readonly, "readonly")}</span>`, "folder")), cancel() + save("savePermissions", true));
@@ -3198,13 +3311,26 @@ function hubPage() {
     const model = c?.catalog.findLast(m => m.on);
     const chat = c ? `<div class="hub-chat"><section class="hub-pop box pad block" id="hub-popup" ${scene === 5 ? 'hidden' : ''}><div class="split"><strong>${hubQuota()}</strong>${ib('close',t('Закрыть','Close'),'hub:quota')}</div>${quotas(c)}</section></div>` : '';
     const dock = c ? `<div class="split"><span>${esc(c.name)} / ${esc(model.name)}</span><button data-act="hub:quota" aria-controls="hub-popup" aria-expanded="${scene === 4}" title="${hubQuota()}">${hubRing(shortLimit(c) ?? c.weekly, shortLimit(c) === null ? hubWeek() : t('За 5 часов','5 hours'))}</button></div>` : '';
-    return frame(crumb('DSH',t('Чат','Chat')),chat + `<div class="pad block box"><p class="sub">${t('Напишите сообщение','Write a message')}</p>${dock}</div>`);
+    return frame(crumb('DSH',t('Чат','Chat')),chat + `<div class="pad block box">${input('composer','',t('Напишите сообщение','Write a message'))}${dock}</div>`);
   }
   const outline = (label, action) => `<button class="add-outline" data-act="${action}">${icon('plus')}${label}</button>`;
   const provider = box(row(providers[1].name, providers[1].host, `<div class="flex ctrl">${select(routes(), bindings[1], "route1")}${gear("openProxy")}</div>`));
   return frame(crumb(settings(),models()), provider + outline(t('Добавить провайдера моделей','Add model provider'),'hub:provider') +
     `<div class="box split hub-proxy">${btn(proxyTitle(),'openProxy')}<span class="sub">${proxySummary()}</span></div><div class="hub-list hub-divider">${hubAccounts.map(hubCard).join('')}${outline(hubAdd() + (hubAccounts.length > 1 ? ` (${hubAccounts.length})` : ''),'hub:add')}</div>`);
 }
+// Язык макета можно сменить и при заблокированной фоновой панели.
+document.addEventListener('keydown', e => {
+  if (!e.altKey || e.code !== 'KeyL' || !modal.matches('.hub-settings[open]') || confirmBox.open) return;
+  e.preventDefault();
+  const {act,key} = document.activeElement.dataset;
+  const scroll = $('.inside',modal).scrollTop;
+  en = !en;
+  render();
+  accountDialog();
+  showNotice();
+  $('.inside',modal).scrollTop = scroll;
+  if (act || key) $(act ? `[data-act="${act}"]` : `[data-key="${key}"]`,modal)?.focus();
+});
 function accountDialog(c = hubCurrent) {
   if (!c) return hubLogin();
   hubCurrent = c;
@@ -3337,10 +3463,10 @@ function hubAction(a,el) {
   const [,op,index] = a.split(':');
   if (index !== undefined) hubCurrent = hubAccounts[+index];
   const c = hubCurrent;
-  const success = msg => toast(msg,'success','',names[3]);
-  const problem = msg => toast(msg,'danger','',names[3]);
+  const success = msg => toast(msg,'success',names[3]);
+  const problem = msg => toast(msg,'danger',names[3]);
   switch (op) {
-    case 'provider': toast(noticeText('В макете показан только вход в настройки провайдера DSH.','Only the DSH provider entry point is shown in this preview.'),'info','','DSH'); break;
+    case 'provider': toast(noticeText('В макете показан только вход в настройки провайдера DSH.','Only the DSH provider entry point is shown in this preview.'),'info','DSH'); break;
     case 'account': if (!backToAccount()) accountDialog(); break;
     case 'models': modelsDialog(); break;
     case 'rename': renameDialog(); break;
@@ -3369,12 +3495,12 @@ function hubAction(a,el) {
       }
       break;
     }
-    case 'link': toast(noticeText('Макет не открывает сайт авторизации.','The preview does not open an authentication website.'),'info','',names[3]); break;
+    case 'link': toast(noticeText('Макет не открывает сайт авторизации.','The preview does not open an authentication website.'),'info',names[3]); break;
     case 'copy': Promise.resolve().then(() => navigator.clipboard.writeText($('.hub-link',modal).textContent)).then(() => success(noticeText('Ссылка скопирована.','Link copied.')),() => problem(noticeText('Скопируйте ссылку вручную.','Copy the link manually.'))); break;
     case 'fail':
       dialog(t('Не удалось войти','Sign-in failed'),`<p>${esc(hubPending.name)}</p>`,cancel()+btn(t('Повторить','Retry'),'hub:retry','primary'));
       problem(noticeText('Время подтверждения истекло. Повторите вход.','Verification timed out. Please sign in again.')); break;
-    case 'retry': hubWaiting(); toast(noticeText('Запущена новая попытка входа.','Sign-in restarted.'),'info','',names[3]); break;
+    case 'retry': hubWaiting(); toast(noticeText('Запущена новая попытка входа.','Sign-in restarted.'),'info',names[3]); break;
     case 'finish': {
       const {existing,name,id,method} = hubPending;
       if (existing) Object.assign(existing,{renewed:true,method});
