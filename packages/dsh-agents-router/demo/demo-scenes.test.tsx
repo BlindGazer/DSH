@@ -20,7 +20,7 @@ beforeEach(() => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('Unexpected request')));
     // При isolate: false другой тест мог загрузить RouterView с настоящим API.
     vi.resetModules();
-    vi.doMock(transport, () => import('../demo/src/data/api.ts'));
+    vi.doMock(transport, () => import('./src/data/api.ts'));
     document.body.append(container);
     root = createRoot(container);
 });
@@ -42,9 +42,9 @@ afterEach(async () => {
 
 async function openDemo(query: string, dark = false) {
     history.replaceState(null, '', `/?${query}`);
-    const { applyTheme } = await import('../demo/src/options.ts');
+    const { applyTheme } = await import('./src/options.ts');
     applyTheme(dark);
-    const { DemoPage } = await import('../demo/src/DemoPage.tsx');
+    const { DemoPage } = await import('./src/DemoPage.tsx');
     await act(async () => root.render(<DemoPage />));
     await act(async () => vi.dynamicImportSettled());
     expect(fetch).not.toHaveBeenCalled();
@@ -137,7 +137,7 @@ test('reloading the same example restores the initial working set', async () => 
     expect(container.querySelector('main')?.textContent).toContain(labels.noPaths);
     await act(async () => root.unmount());
     vi.resetModules();
-    vi.doMock(transport, () => import('../demo/src/data/api.ts'));
+    vi.doMock(transport, () => import('./src/data/api.ts'));
     root = createRoot(container);
     await openDemo('example=filled');
     expect(container.querySelector('main')?.textContent).toContain('src/ui/Dialog.tsx');
@@ -338,8 +338,8 @@ test('bundle gear focuses the existing draft, including all four polling choices
 });
 
 async function renderEntries(locale: 'en' | 'ru', page: boolean, router = true) {
-    const { SettingsDemo } = await import('../demo/src/SettingsDemo.tsx');
-    const { RouterDemo } = await import('../demo/src/RouterDemo.tsx');
+    const { SettingsDemo } = await import('./src/SettingsDemo.tsx');
+    const { RouterDemo } = await import('./src/RouterDemo.tsx');
     const { NotificationHost } = await import('@kalex/dsh-core');
     await act(async () => {
         root.render(
@@ -575,8 +575,8 @@ test.each(['success', 'failure'])('an in-flight page save survives a handoff to 
 test('separate slot roots share a pending load when the page is hidden and the dialog opener unmounts', async () => {
     history.replaceState(null, '', '/?mode=config');
     const { globalSettingsApi } = await import('../src/client/features/global-settings/globalSettingsApi.ts');
-    const { SettingsDemo } = await import('../demo/src/SettingsDemo.tsx');
-    const { RouterDemo } = await import('../demo/src/RouterDemo.tsx');
+    const { SettingsDemo } = await import('./src/SettingsDemo.tsx');
+    const { RouterDemo } = await import('./src/RouterDemo.tsx');
     const page = document.createElement('div');
     document.body.append(page);
     const pageRoot = createRoot(page);
@@ -633,7 +633,7 @@ test.each(['page', 'dialog'])('disabling logging from the %s clears the active a
     const copy = [...container.querySelectorAll<HTMLButtonElement>('main button')].find(button => button.textContent === labels.copyLog);
     expect(copy?.disabled).toBe(true);
     expect(input.value).toBe('draft-instructions');
-    const { request } = await import('../demo/src/data/api.ts');
+    const { request } = await import('./src/data/api.ts');
     expect(await request('/audit?sessionId=demo')).toEqual({ text: '' });
 });
 

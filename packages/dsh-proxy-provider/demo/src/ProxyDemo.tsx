@@ -6,10 +6,10 @@ import { ModelsFooterProxyEntry } from '../../src/client/features/settings-modal
 import { ProxySettingsPage } from '../../src/client/features/settings-modal/components/ProxySettingsPage.tsx';
 import { openModelSettings } from '../../src/client/features/settings-modal/hooks/useSettingsActions.ts';
 import { proxyDictionaries } from '../../src/shared/constants/localizations/ProxyLocalization.ts';
+import { type createDemoBackend, failures, scenarios } from '../../test/fixtures/demoBackend.ts';
+import { available, providers } from '../../test/fixtures/providers.ts';
 import { demoLabels } from './constants/localizations/demo.ts';
-import { type createDemoBackend, failures, scenarios } from './demoBackend.ts';
 import styles from './ProxyDemo.module.scss';
-import { available, providers } from './providers.ts';
 import { useDemoScenario } from './useDemoScenario.ts';
 
 interface ProxyDemoProps {

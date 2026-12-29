@@ -30,8 +30,8 @@ test('Router demo integration: all four tabs and settings work without a DSH ses
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     // При isolate: false другой тест мог загрузить RouterView с настоящим API.
     vi.resetModules();
-    vi.doMock(transport, () => import('../demo/src/data/api.ts'));
-    const { RouterDemo } = await import('../demo/src/RouterDemo.tsx');
+    vi.doMock(transport, () => import('./src/data/api.ts'));
+    const { RouterDemo } = await import('./src/RouterDemo.tsx');
     const container = document.createElement('div');
     document.body.append(container);
     const root = createRoot(container);

@@ -1,8 +1,8 @@
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { demoState } from '../demo/src/demoBackend.ts';
 import { proxyStore } from '../src/client/app/proxyStore.ts';
 import { ProxySettingsPage } from '../src/client/features/settings-modal/components/ProxySettingsPage.tsx';
+import { demoState } from './fixtures/demoBackend.ts';
 
 describe('Proxy Plugin Manager settings page', () => {
     it('renders only the package page even without a DSH form', () => {

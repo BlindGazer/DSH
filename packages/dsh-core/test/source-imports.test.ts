@@ -17,8 +17,8 @@ function typescriptFiles(directory: string): string[] {
 const importReferences = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s*)['"]([^'"]+)['"]/g;
 
 describe('Core source import conventions', () => {
-    it('uses explicit relative TypeScript imports in sources, tests and demo', () => {
-        const files = ['src', 'test', 'demo/src'].flatMap(directory => typescriptFiles(join(packageRoot, directory)));
+    it('uses explicit relative TypeScript imports in sources and tests', () => {
+        const files = ['src', 'test'].flatMap(directory => typescriptFiles(join(packageRoot, directory)));
         let checked = 0;
         for (const file of files) {
             for (const match of readFileSync(file, 'utf8').matchAll(importReferences)) {

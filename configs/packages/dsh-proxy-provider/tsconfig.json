@@ -6,7 +6,6 @@
     },
     "include": [
         "../../../packages/dsh-proxy-provider/src/**/*",
-        "../../../packages/dsh-proxy-provider/demo/src/**/*",
         "../../../packages/dsh-core/src/scss.d.ts"
     ]
 }

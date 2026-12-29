@@ -6,7 +6,6 @@
     },
     "include": [
         "../../../packages/dsh-workspace-manager/src/**/*",
-        "../../../packages/dsh-workspace-manager/demo/src/**/*",
         "../../../packages/dsh-core/src/scss.d.ts"
     ]
 }

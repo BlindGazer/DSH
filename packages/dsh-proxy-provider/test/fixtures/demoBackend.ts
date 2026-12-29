@@ -37,7 +37,7 @@ export function demoState(config: SanitizedProxyConfig = initialConfig): ProxySt
     return { providers, config, routes, conflicts };
 }
 
-// Демо не читает и не записывает файлы, не открывает сетевые соединения и не хранит логины и пароли.
+// Тесты и демо не читают и не записывают файлы, не открывают сетевые соединения и не хранят логины и пароли.
 export const demoFiles: FileTransfer = {
     sample: async () => JSON.stringify({ ...initialConfig, encryptedCredentials: true }),
     download: () => {}

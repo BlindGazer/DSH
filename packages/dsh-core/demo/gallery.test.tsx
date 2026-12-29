@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
 import { TestId } from '../src/index.ts';
 
-const demoStyles = '../demo/src/dsh-github-styles.css?inline';
+const demoStyles = './src/dsh-github-styles.css?inline';
 
 afterEach(() => {
     vi.doUnmock(demoStyles);
@@ -13,9 +13,9 @@ afterEach(() => {
 });
 
 it('translates tabs, examples, controls and both open dialogs without resetting state', async () => {
-    // Штатные стили демо скачиваются только при его запуске, не для тестов библиотеки.
+    // Штатные стили демо скачиваются только при его запуске, не для тестов.
     vi.doMock(demoStyles, () => ({ default: '' }));
-    const { ComponentGallery } = await import('../demo/src/main.tsx');
+    const { ComponentGallery } = await import('./src/main.tsx');
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     const host = document.createElement('div');
     document.body.append(host);

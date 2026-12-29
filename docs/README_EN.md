@@ -108,7 +108,9 @@ Run these commands from the repository root:
 | `pnpm check` | Check types, file encoding, and lint rules. |
 | `pnpm fix` | Format code and apply automatic fixes. |
 | `pnpm verify` | Check the contents and layout of release artifacts. |
-| `pnpm verify:code-sharing` | Check shared modules and verify that demos use client components without bundling server code. |
+| `pnpm verify:code-sharing` | Check shared modules and dependencies in package builds. |
+
+Demos are for local verification. `pnpm check` and `pnpm test` include demos locally but skip them in CI. Package builds do not require demos.
 
 Packages use TypeScript source within the repository. Only the libraries `dsh-core` and `dsh-logger-core` publish `.d.ts` declarations for external projects. Install the other packages as DSH plugins rather than importing them as libraries.
 

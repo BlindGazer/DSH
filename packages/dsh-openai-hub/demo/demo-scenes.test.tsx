@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it } from 'vitest';
-import { HubDemo } from '../demo/src/HubDemo.tsx';
 import { translateOpenAICodex } from '../src/shared/constants/localizations/OpenAICodexLocalization.ts';
 import { TestId } from '../src/shared/constants/testId.ts';
-import { isolateHubDocument } from './isolateHubDocument.ts';
+import { isolateHubDocument } from '../test/isolateHubDocument.ts';
+import { HubDemo } from './src/HubDemo.tsx';
 
 beforeEach(isolateHubDocument);
 afterEach(cleanup);

@@ -2,7 +2,7 @@ import { resolve } from "node:path";
 import { defineConfig } from "vitest/config";
 import { transform } from "esbuild";
 import { getInternalSourceAliases } from "./configs/source-aliases.ts";
-import { testCache, testIsolation } from "./configs/vitest-temp.ts";
+import { localDemoTests, testCache, testIsolation } from "./configs/vitest-temp.ts";
 
 export default defineConfig({
   cacheDir: testCache,
@@ -27,7 +27,8 @@ export default defineConfig({
     isolate: false,
     css: { include: /\.module\.scss/, modules: { classNameStrategy: "scoped" } },
     include: [
-      "packages/**/{test,tests,examples}/**/*.{test,spec}.{ts,tsx}",
+      "packages/*/{test,tests}/**/*.{test,spec}.{ts,tsx}",
+      ...localDemoTests.map(pattern => `packages/*/${pattern}`),
       "scripts/**/*.{test,spec}.{ts,tsx}",
     ],
   },

@@ -2,11 +2,11 @@
 import { TestId } from '@kalex/dsh-core';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { demoLabels } from '../demo/src/constants/localizations/demo.ts';
-import { createDemoApi } from '../demo/src/demoApi.ts';
-import { WorkspaceDemo } from '../demo/src/WorkspaceDemo.tsx';
 import { en, ru } from '../src/shared/constants/localizations/WorkspaceManagerLocalization.ts';
-import { mountNotifications } from './utils/tests/mocks/notifications.tsx';
+import { mountNotifications } from '../tests/utils/tests/mocks/notifications.tsx';
+import { demoLabels } from './src/constants/localizations/demo.ts';
+import { createDemoApi } from './src/demoApi.ts';
+import { WorkspaceDemo } from './src/WorkspaceDemo.tsx';
 
 const labels = demoLabels.en;
 
@@ -23,7 +23,7 @@ beforeEach(() => {
 });
 
 async function setup() {
-    const { startDemo } = await import('../demo/src/runtime.ts');
+    const { startDemo } = await import('./src/runtime.ts');
     const network = vi.fn<typeof fetch>().mockRejectedValue(new Error('Unexpected network access'));
     vi.stubGlobal('fetch', network);
     const runtime = startDemo();
@@ -44,7 +44,9 @@ afterEach(() => {
 
 async function click(name: string) {
     const control = await screen.findByRole('button', { name });
-    await act(async () => { fireEvent.click(control); });
+    await act(async () => {
+        fireEvent.click(control);
+    });
 }
 
 it('validates synthetic POSIX, drive and UNC paths without creating trees for invalid input or using the network', async () => {
@@ -62,9 +64,19 @@ it('validates synthetic POSIX, drive and UNC paths without creating trees for in
     }
     const share = '\\\\demo.invalid\\share';
     for (const path of [
-        'relative', 'D:folder', '/tmp/../other', '/tmp/\0', 'D:\\work\\..', 'D:\\work\\CON',
-        '\\demo.invalid\\share', '\\\\demo.invalid', '\\\\demo.invalid\\', '\\\\?\\C:\\work', '\\\\.\\device',
-        `${share}\\..\\other`, `${share}\\bad:name`
+        'relative',
+        'D:folder',
+        '/tmp/../other',
+        '/tmp/\0',
+        'D:\\work\\..',
+        'D:\\work\\CON',
+        '\\demo.invalid\\share',
+        '\\\\demo.invalid',
+        '\\\\demo.invalid\\',
+        '\\\\?\\C:\\work',
+        '\\\\.\\device',
+        `${share}\\..\\other`,
+        `${share}\\bad:name`
     ]) {
         expect(await prepare(path, 'demo', 'demo')).toEqual({ ok: false, code: 'invalidBasePath' });
     }
@@ -78,7 +90,9 @@ it('validates synthetic POSIX, drive and UNC paths without creating trees for in
 describe('Workspace Manager demo using client registrations', () => {
     it('keeps one permissions editor across language and theme changes, restores focus and persists changes only in memory', async () => {
         const { runtime, page } = await setup();
-        expect(runtime.slots.filter(slot => slot.name === 'plugins.bundle.config')).toMatchObject([{ key: '@kalex/dsh-workspace-manager' }]);
+        expect(runtime.slots.filter(slot => slot.name === 'plugins.bundle.config')).toMatchObject([
+            { key: '@kalex/dsh-workspace-manager' }
+        ]);
         const menu = screen.getByRole('button', { expanded: true });
         const first = await screen.findByText(labels.edit);
         fireEvent.keyDown(first, { key: 'ArrowDown' });
@@ -141,7 +155,9 @@ describe('Workspace Manager demo using client registrations', () => {
         fireEvent.click(await screen.findByRole('switch', { checked: true }));
         await click(en.save);
         expect(screen.queryByRole('dialog')).toBeNull();
-        await act(async () => { fireEvent.click(screen.getByRole('button', { expanded: false })); });
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { expanded: false }));
+        });
         expect(screen.queryByText(en.permissions)).toBeNull();
         expect(await screen.findByText(en.worktreeDelete)).toBeTruthy();
     });
@@ -172,7 +188,9 @@ describe('Workspace Manager demo using client registrations', () => {
         await click(labels.page);
         const toggle = await screen.findByRole('switch', { name: en.vscodeFeature, checked: true });
         await waitFor(() => expect(toggle).toHaveProperty('disabled', false));
-        await act(async () => { fireEvent.click(toggle); });
+        await act(async () => {
+            fireEvent.click(toggle);
+        });
         await click(labels.settings);
         expect(await screen.findAllByRole('switch')).toHaveLength(3);
         for (const name of [en.tools, en.context, en.guard]) expect(screen.getByRole('switch', { name, checked: true })).toBeTruthy();
@@ -249,7 +267,9 @@ describe('Workspace Manager demo using client registrations', () => {
         };
         await remove('main (D:\\Git\\worktrees\\main)');
         expect(menu.getAttribute('aria-expanded')).toBe('false');
-        await act(async () => { fireEvent.click(menu); });
+        await act(async () => {
+            fireEvent.click(menu);
+        });
         await remove(`${en.worktreeDetached} (D:\\Git\\worktrees\\detached)`);
         const warning = en.worktreeWorkspaceDeleteFailed;
         expect(screen.getByText(warning, { exact: false }).textContent).toBe(`${warning}\nD:\\Git\\worktrees\\main`);
@@ -294,7 +314,9 @@ describe('Workspace Manager demo using client registrations', () => {
         fireEvent.click(screen.getByLabelText(en.worktreeDeleteBranch));
         await click(en.worktreeDelete);
         expect(await screen.findByText(en.worktreeBranchDeleteFailed, { exact: false })).toBeTruthy();
-        await act(async () => { fireEvent.click(screen.getByRole('button', { expanded: false })); });
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { expanded: false }));
+        });
         await click(en.worktreeTitle);
         fireEvent.click(await screen.findByRole('radio', { name: new RegExp(`^${en.worktreeExisting}`) }));
         await click(en.worktreeFreeBranch);

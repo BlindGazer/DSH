@@ -165,39 +165,6 @@ for (const target of targets) {
     }
 }
 
-// Демо подключают настоящие компоненты клиента, но не реализацию Host.
-for (const { name } of targets.filter(target => target.side === 'client')) {
-    const filename = name === 'dsh-core' || name === 'dsh-agents-router' ? 'vite.demo.config.ts' : 'vite.config.demo.ts';
-    const configFile = resolve(root, 'configs/packages', name, filename);
-    const output = buildOutput(
-        await build({
-            configFile,
-            logLevel: 'warn',
-            build: { write: false },
-            plugins: [
-                {
-                    name: 'offline-demo-styles',
-                    enforce: 'pre',
-                    transform(code, id) {
-                        if (!id.endsWith('/packages/dsh-core/demo/src/dsh-github-styles.css?inline')) return;
-                        // Стили оболочки скачиваются только при запуске демо. В CI проверяем локальный CSS без этого кэша.
-                        return code.replaceAll(/^@import url\("\.\.\/\.\.\/node_modules\/dsh-github-styles\/[\w-]+\.css"\);$/gm, '');
-                    }
-                }
-            ]
-        })
-    );
-    const modules = output.flatMap(file => (file.type === 'chunk' ? Object.keys(file.modules) : [])).map(id => id.replaceAll('\\', '/'));
-    checkNotificationModules(`${name}/demo`, modules);
-    if (name !== 'dsh-core')
-        assert.ok(
-            modules.some(id => id.includes(`/packages/${name}/src/client/`)),
-            `${name}: missing client in demo`
-        );
-    for (const id of modules) assert.ok(!/\/packages\/dsh-[^/]+\/src\/host\//.test(id), `${name}: Host code in demo ${id}`);
-    console.log(`[source-graph] ${name}/demo: ${modules.length} rendered modules; no Host code`);
-}
-
 // Build a real public helper with the production client configuration: unrelated core
 // helpers must disappear, and the resulting no-op must execute without DSH or React.
 const configPath = resolve(root, 'configs/packages/dsh-agents-router/vite.config.ts');

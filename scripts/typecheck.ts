@@ -34,7 +34,7 @@ function checkProject(label: string, config: string) {
     }
 }
 
-if (!target) checkProject('workspace', 'tsconfig.json');
+if (!target) checkProject('workspace', process.env.CI ? 'tsconfig.ci.json' : 'tsconfig.json');
 for (const packageName of target ? [target] : packages) {
     const directory = `configs/packages/${packageName}`;
     checkProject(`${packageName} source`, `${directory}/tsconfig.json`);

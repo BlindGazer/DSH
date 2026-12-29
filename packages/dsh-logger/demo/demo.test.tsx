@@ -4,9 +4,9 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DemoShell } from '../../dsh-core/demo/shared/DemoShell.tsx';
-import { LoggerDemo } from '../demo/src/LoggerDemo.tsx';
 import { loggerDictionaries } from '../src/shared/constants/localizations/logger.ts';
-import { dismissNotifications } from './dismissNotifications.ts';
+import { dismissNotifications } from '../test/dismissNotifications.ts';
+import { LoggerDemo } from './src/LoggerDemo.tsx';
 
 let root: Root;
 const modalSelector = `[data-testid="${TestId.Common.ModalCard}"]`;

@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest';
-import { callback } from '../demo/src/demoRemote.ts';
-import { HubDemo } from '../demo/src/HubDemo.tsx';
 import footerStyles from '../src/client/features/settings/codexFooterStyles.module.scss';
 import { translateOpenAICodex } from '../src/shared/constants/localizations/OpenAICodexLocalization.ts';
 import { TestId } from '../src/shared/constants/testId.ts';
-import { isolateHubDocument } from './isolateHubDocument.ts';
+import { isolateHubDocument } from '../test/isolateHubDocument.ts';
+import { callback } from './src/demoRemote.ts';
+import { HubDemo } from './src/HubDemo.tsx';
 
 beforeEach(isolateHubDocument);
 

@@ -1,8 +1,7 @@
 // @vitest-environment jsdom
 import { act, type ReactNode, StrictMode } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { NotificationDemo } from '../demo/src/NotificationDemo.tsx';
+import type { Root } from 'react-dom/client';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
     type DshLocaleCode,
     type DshThemeMode,
@@ -14,6 +13,7 @@ import {
     TestId,
     withDshTheme
 } from '../src/index.ts';
+import { backdrop, card, dismiss, more, mountNotifications, press, queued } from './notification-fixture.ts';
 
 const notice: NotificationInput = {
     source: 'Proxy Provider',
@@ -25,12 +25,7 @@ const second: NotificationInput = { source: 'Logger', severity: 'success', title
 const Slot = withDshTheme(NotificationHost);
 let container: HTMLDivElement;
 let root: Root;
-
-function element(selector: string): HTMLElement {
-    const target = container.querySelector<HTMLElement>(selector);
-    if (!target) throw new Error(`Missing ${selector}`);
-    return target;
-}
+let element: (selector: string) => HTMLElement;
 
 const getSnapshot = () => ({ active: 'ru' as const, revision: 1 });
 
@@ -48,45 +43,13 @@ function renderHosts(OtherHost: typeof NotificationHost, locale: string, colorSc
     );
 }
 
-function press(key: string, shiftKey = false) {
-    const event = new KeyboardEvent('keydown', { key, shiftKey, cancelable: true, bubbles: true });
-    act(() => {
-        document.activeElement?.dispatchEvent(event);
-    });
-    return event;
-}
-
-const card = `[data-testid="${TestId.Common.ModalCard}"]`;
 const closeModal = `[data-testid="${TestId.Common.ModalClose}"]`;
-const backdrop = `[data-testid="${TestId.Common.ModalBackdrop}"]`;
-const queued = 'aside[data-queued]';
-const dismiss = `${queued} [data-testid="${TestId.Common.IconButton}"]`;
 const copy = `${queued} [data-testid="${TestId.Common.Button}"]`;
-const more = `${queued} [data-testid="${TestId.Common.Button}"]:last-child`;
 
 beforeEach(() => {
-    // Очередь живёт дольше всех React-корней. Изолируем её даже при падении до закрытия карточек.
-    const key = Symbol.for('@kalex/dsh-core/notification-queue/v1');
-    const previous = Object.getOwnPropertyDescriptor(document, key);
-    Reflect.deleteProperty(document, key);
-    return () => {
-        if (previous) Object.defineProperty(document, key, previous);
-        else Reflect.deleteProperty(document, key);
-    };
-});
-
-beforeEach(() => {
-    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-    container = document.createElement('div');
-    document.body.append(container);
-    root = createRoot(container);
-});
-afterEach(() => {
-    act(() => root.unmount());
-    container.remove();
-    window.getSelection()?.removeAllRanges();
-    vi.unstubAllGlobals();
-    vi.restoreAllMocks();
+    const fixture = mountNotifications();
+    ({ container, root, element } = fixture);
+    return fixture.cleanup;
 });
 
 describe('NotificationHost (document queue)', () => {
@@ -496,76 +459,5 @@ describe('Modal (keyboard and queue)', () => {
         expect(document.activeElement).toBe(element('#parent'));
         press('Escape');
         expect(closeParent).toHaveBeenCalledOnce();
-    });
-});
-
-function button(label: string) {
-    const match = Array.from(container.querySelectorAll('button')).find(item => item.textContent === label);
-    if (!match) throw new Error(`Missing button: ${label}`);
-    return match;
-}
-
-describe('Core notification demo', () => {
-    it('translates pending and visible messages without resetting the selected radio or moving focus', () => {
-        const render = (locale: DshLocaleCode) =>
-            act(() => root.render(<NotificationDemo locale={locale} theme="light" onChangeLanguage={() => render('en')} />));
-        render('ru');
-        act(() => button('Предупреждение').click());
-        act(() => button('Открыть диалог').click());
-        const info = element('input[value="info"]');
-        act(() => info.click());
-        act(() => button('Показать').click());
-        const language = button('English');
-        language.focus();
-        act(() => language.click());
-        expect(document.activeElement).toBe(language);
-        expect(info.matches(':checked')).toBe(true);
-        expect(element(`${queued} strong`).textContent).toBe('Shared host api.deepseek.com');
-        expect(element(more).textContent).toBe('More: 1');
-        act(() => element(more).click());
-        expect(element(`${queued} p`).textContent).toContain('\n\nSelected models');
-        act(() => element(dismiss).click());
-        act(() => element(dismiss).click());
-    });
-
-    it('publishes all five plugin samples to the same queue', () => {
-        act(() => root.render(<NotificationDemo locale="ru" theme="dark" onChangeLanguage={vi.fn()} />));
-        act(() => button('Пять плагинов').click());
-        expect(element(more).textContent).toBe('Ещё: 4');
-        for (const source of ['Logger', 'Proxy Provider', 'Agents Router', 'Workspace Manager', 'OpenAI Hub']) {
-            expect(element(queued).textContent).toContain(source);
-            act(() => element(dismiss).click());
-        }
-        expect(container.querySelector(queued)).toBeNull();
-    });
-
-    it('cycles through all four real cards after a host handoff and publishes from the vertical group', () => {
-        const changeLanguage = vi.fn();
-        act(() =>
-            root.render(
-                <StrictMode>
-                    <NotificationDemo locale="ru" theme="dark" onChangeLanguage={changeLanguage} />
-                </StrictMode>
-            )
-        );
-        for (const label of ['Предупреждение', 'Ошибка', 'Готово', 'Информация']) act(() => button(label).click());
-        expect(element(`[data-client="A"] ${queued}`).dataset.severity).toBe('warning');
-        expect(element(more).textContent).toBe('Ещё: 3');
-        act(() => button('Сменить владельца (A)').click());
-        for (const severity of ['warning', 'error', 'success', 'info']) {
-            expect(element(`[data-client="B"] ${queued}`).dataset.severity).toBe(severity);
-            act(() => element(dismiss).click());
-        }
-        const opener = button('Открыть диалог');
-        opener.focus();
-        act(() => opener.click());
-        expect(document.activeElement).toBe(element(card));
-        act(() => element('fieldset[data-layout="vertical"] input[value="info"]').click());
-        act(() => element(`${card} > div:last-child > button:last-child`).click());
-        expect(element(`${backdrop} ${queued}`).dataset.severity).toBe('info');
-        press('Escape');
-        expect(document.activeElement).toBe(opener);
-        act(() => element(dismiss).click());
-        expect(container.querySelector(queued)).toBeNull();
     });
 });

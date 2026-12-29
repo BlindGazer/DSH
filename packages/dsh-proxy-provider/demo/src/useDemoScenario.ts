@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { type createDemoBackend, demoFiles, type Failure, samples } from './demoBackend.ts';
+import { type createDemoBackend, demoFiles, type Failure, samples } from '../../test/fixtures/demoBackend.ts';
 
 type Backend = ReturnType<typeof createDemoBackend>;
 type Scenario = Parameters<Backend['reset']>[0];
