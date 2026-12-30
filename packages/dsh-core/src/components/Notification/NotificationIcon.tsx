@@ -2,12 +2,12 @@ import InfoIcon from '../icons/InfoIcon.tsx';
 import type { NotificationProps } from './Notification.tsx';
 
 interface NotificationIconProps {
-    readonly kind: NotificationProps['severity'] | 'copy' | 'next';
+    readonly kind: NotificationProps['severity'] | 'copy';
 }
 
 export function NotificationIcon({ kind }: NotificationIconProps) {
     if (kind === 'info') return <InfoIcon width={18} height={18} />;
-    const size = kind === 'copy' || kind === 'next' ? 16 : 18;
+    const size = kind === 'copy' ? 16 : 18;
     return (
         <svg
             width={size}
@@ -32,7 +32,6 @@ export function NotificationIcon({ kind }: NotificationIconProps) {
                     <path d="M4 16V5a2 2 0 0 1 2-2h10" />
                 </>
             )}
-            {kind === 'next' && <path d="m9 6 6 6-6 6" />}
         </svg>
     );
 }

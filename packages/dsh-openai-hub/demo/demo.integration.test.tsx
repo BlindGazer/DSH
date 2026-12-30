@@ -258,7 +258,7 @@ it.each([
     expect(screen.queryByRole('complementary')).toBeNull();
     expect(action).toHaveProperty('disabled', false);
     fireEvent.click(action);
-    expect((await screen.findByRole('complementary')).textContent).toContain('Success');
+    expect((await screen.findByRole('complementary')).dataset.severity).toBe('success');
 });
 
 it('keeps draft errors local and the chat dock available on return without duplicating the account list', async () => {

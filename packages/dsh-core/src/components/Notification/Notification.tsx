@@ -20,6 +20,9 @@ export interface NotificationProps {
     readonly queue?: {
         readonly id: number;
         readonly heading: string;
+        readonly severityLabel?: string;
+        readonly closeTooltip?: string;
+        readonly writeText?: ((text: string) => Promise<void>) | undefined;
         readonly copied: string;
         readonly selected: string;
         readonly more: string;
@@ -27,48 +30,57 @@ export interface NotificationProps {
     };
 }
 
-/** Постоянное уведомление сохраняет доступ к диагностике до явного закрытия. */
+/** В очереди старых клиентов имя аккаунта или действие могут быть только в заголовке. */
 export function Notification({ inline, severity, title, message, onClose, copyLabel, closeLabel, queue }: NotificationProps) {
     const [anchor, setAnchor] = useState<HTMLSpanElement | null>(null);
-    const text = `${title}\n${message}`;
+    const context = title && title !== message ? title : '';
     // Заменяем только блок текста. Фокус на кнопке переключения очереди сохраняется.
-    const copyKey = `${queue?.id ?? ''}:${text}`;
-    const { copy, textRef, status } = useNotificationCopy(text, copyKey);
+    const copyKey = `${queue?.id ?? ''}:${title.length}:${title}${message}`;
+    const { copy, textRef, status } = useNotificationCopy(copyKey, queue?.id, queue?.writeText);
     const notice = (
         <aside
             ref={queue && !inline ? positionNotification : undefined}
             className={`${coreStyleScopeClass} ${styles['dsh-notification']}`}
+            aria-label={queue?.severityLabel ? `${queue.heading} / ${queue.severityLabel}` : queue?.heading}
             data-severity={severity}
             data-queued={queue ? true : undefined}
             data-inline={inline || undefined}>
-            {queue && (
-                <div className={styles['dsh-notification-heading']}>
-                    <NotificationIcon kind={severity} />
-                    <span>{queue.heading}</span>
-                    <IconButton variant="neutral" tooltip={closeLabel} onClick={onClose}>
-                        <CloseIcon />
-                    </IconButton>
-                </div>
+            {queue ? (
+                <>
+                    <div className={styles['dsh-notification-heading']}>
+                        <NotificationIcon kind={severity} />
+                        <span>{queue.heading}</span>
+                        {queue.more && <Button onClick={queue.onNext}>{queue.more}</Button>}
+                        <IconButton variant="neutral" tooltip={status ? queue[status] : copyLabel} keepTooltipOnClick onClick={copy}>
+                            <NotificationIcon kind={status === 'copied' ? 'success' : 'copy'} />
+                        </IconButton>
+                        <IconButton variant="neutral" label={closeLabel} tooltip={queue.closeTooltip ?? closeLabel} onClick={onClose}>
+                            <CloseIcon />
+                        </IconButton>
+                    </div>
+                    <p
+                        key={copyKey}
+                        ref={textRef}
+                        role={severity === 'error' ? 'alert' : 'status'}
+                        className={styles['dsh-notification-text']}>
+                        {context && <bdi>{context}</bdi>}
+                        {context && (/[.!?:]$/.test(context) ? ' ' : ': ')}
+                        <span>{message}</span>
+                    </p>
+                </>
+            ) : (
+                <>
+                    <div key={copyKey} ref={textRef} className={styles['dsh-notification-text']}>
+                        <strong>{title}</strong>
+                        {'\n'}
+                        <p>{message}</p>
+                    </div>
+                    <div className={styles['dsh-notification-actions']}>
+                        <Button onClick={copy}>{copyLabel}</Button>
+                        <Button onClick={onClose}>{closeLabel}</Button>
+                    </div>
+                </>
             )}
-            <div key={copyKey} ref={textRef} className={styles['dsh-notification-text']}>
-                <strong>{title}</strong>
-                {'\n'}
-                <p>{message}</p>
-            </div>
-            <div className={styles['dsh-notification-actions']}>
-                <Button onClick={copy}>
-                    {queue && <NotificationIcon kind="copy" />}
-                    {copyLabel}
-                </Button>
-                {queue && status && <span>{queue[status]}</span>}
-                {queue?.more && (
-                    <Button onClick={queue.onNext}>
-                        {queue.more}
-                        <NotificationIcon kind="next" />
-                    </Button>
-                )}
-                {!queue && <Button onClick={onClose}>{closeLabel}</Button>}
-            </div>
         </aside>
     );
     if (inline) return notice;

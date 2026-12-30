@@ -9,11 +9,9 @@ import { useDshLogger } from './context.tsx';
 import { useLoggerFocus } from './useLoggerFocus.ts';
 
 function notify(severity: NotificationInput['severity'], message: LoggerTextKey): void {
-    const title = severity === 'success' ? 'successTitle' : severity === 'warning' ? 'warningTitle' : 'errorTitle';
     publishNotification({
         source: 'Logger',
         severity,
-        title: locale => loggerDictionaries[locale][title],
         message: locale => loggerDictionaries[locale][message]
     });
 }

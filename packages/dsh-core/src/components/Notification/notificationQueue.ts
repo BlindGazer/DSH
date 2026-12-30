@@ -8,12 +8,14 @@ type NotificationText = string | Translations | ((locale: DshLocaleCode) => stri
 export interface NotificationInput {
     readonly source: NotificationText;
     readonly severity: NotificationProps['severity'];
-    readonly title: NotificationText;
+    /** Для совместимости с клиентами, передающими контекст отдельно от результата. */
+    readonly title?: NotificationText;
     readonly message: NotificationText;
 }
 
 interface Entry {
     readonly id: number;
+    readonly opener?: WeakRef<HTMLElement> | undefined;
     readonly source: Translations;
     readonly severity: NotificationProps['severity'];
     readonly title: Translations;
@@ -31,10 +33,16 @@ export interface QueueView {
     readonly dialogs: readonly Dialog[];
 }
 
+export interface CopySession {
+    pending?: boolean;
+    complete?: (copiedText: string | null) => void;
+}
+
 // У каждой клиентской сборки свой Core. В документе нет React-узлов или ссылок на переводчики плагинов.
 const queueKey = Symbol.for('@kalex/dsh-core/notification-queue/v1');
 interface Queue {
     readonly hosts: Map<symbol, () => void>;
+    copies?: WeakMap<Entry, CopySession>;
     nextId: number;
     view: QueueView;
 }
@@ -46,6 +54,17 @@ interface QueueDocument extends Document {
 function queueFor(doc: QueueDocument): Queue {
     doc[queueKey] ??= { hosts: new Map(), nextId: 1, view: { entries: [], dialogs: [] } };
     return doc[queueKey];
+}
+
+// Ожидание буфера относится к записи, даже если её теперь показывает другой клиент.
+export function notificationCopySession(doc: Document, id: number): CopySession | undefined {
+    const queue = queueFor(doc);
+    const current = queue.view.entries[0];
+    if (current?.id !== id) return undefined;
+    queue.copies ??= new WeakMap();
+    const session = queue.copies.get(current) ?? {};
+    queue.copies.set(current, session);
+    return session;
 }
 
 function update(queue: Queue, change: Partial<QueueView>): void {
@@ -74,7 +93,8 @@ export function publishNotification(input: NotificationInput): void {
     if (typeof document === 'undefined') return;
     const { severity } = input;
     const source = translations(input.source);
-    const title = translations(input.title);
+    // Старые владельцы очереди v1 читают обе локали даже у сообщений без заголовка.
+    const title = translations(input.title ?? '');
     const message = translations(input.message);
     if (!source || !title || !message) return;
     const queue = queueFor(document);
@@ -90,14 +110,26 @@ export function publishNotification(input: NotificationInput): void {
     )
         return;
     const id = queue.nextId++;
-    update(queue, { entries: [...entries, { id, source, severity, title, message }] });
+    const focus = document.activeElement;
+    const opener =
+        focus && focus !== document.body && focus instanceof HTMLElement && !focus.closest('aside[data-queued]')
+            ? new WeakRef(focus)
+            : undefined;
+    update(queue, { entries: [...entries, { id, source, severity, title, message, opener }] });
 }
 
 export function advanceNotification(current: Entry, keep: boolean): void {
     const queue = queueFor(document);
     const [first, ...rest] = queue.view.entries;
     if (first !== current) return;
-    if (!keep && !rest.length) queue.view.dialogs.at(-1)?.card.focus({ preventScroll: true });
+    if (!keep && !rest.length) {
+        const dialog = queue.view.dialogs.at(-1);
+        if (dialog) dialog.card.focus({ preventScroll: true });
+        else if (document.activeElement?.closest('aside[data-queued]')) {
+            const target = current.opener?.deref();
+            if (target?.isConnected && !target.matches(':disabled')) target.focus();
+        }
+    }
     update(queue, { entries: keep ? [...rest, current] : rest });
 }
 

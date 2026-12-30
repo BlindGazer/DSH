@@ -1,44 +1,54 @@
 import type { NotificationInput } from '../../src/index.ts';
 
-export const loggerSample = {
+const loggerSample = {
     source: 'Logger',
-    severity: 'success',
-    title: { ru: 'Параметры логирования', en: 'Logging configuration' },
-    message: { ru: 'Настройки логирования сохранены.', en: 'Logger settings saved.' }
+    severity: 'error',
+    message: {
+        ru: 'Не удалось сохранить настройки журналирования. Нет доступа к каталогу D:\\Projects\\Plugins\\diagnostics\\session-2026-12-29\\logs. Проверьте права записи.',
+        en: 'Could not save logging settings. Access denied to D:\\Projects\\Plugins\\diagnostics\\session-2026-12-29\\logs. Check write permissions.'
+    }
 } as const satisfies NotificationInput;
 
 export const samples = [
     {
         source: 'Proxy Provider',
         severity: 'warning',
-        title: { ru: 'Общий адрес api.deepseek.com', en: 'Shared host api.deepseek.com' },
         message: {
-            ru: 'Проверьте маршруты для DeepSeek API и DeepSeek Account.',
-            en: 'Check the routes for DeepSeek API and DeepSeek Account.'
+            ru: 'Импортировано профилей: 2. Данные для входа не перенесены. Перед проверкой соединения укажите их в настройках каждого профиля.',
+            en: 'Imported 2 profiles without credentials. Enter the credentials in each profile before testing the connection.'
         }
     },
     {
         source: 'Agents Router',
         severity: 'error',
-        title: { ru: 'Нет ответа от сервера', en: 'No response from the server' },
-        message: { ru: 'Не удалось загрузить настройки. Повторите попытку.', en: 'Could not load settings. Try again.' }
+        title: { ru: 'Не удалось загрузить настройки.', en: 'Could not load settings.' },
+        message: { ru: 'Сервер не ответил. Повторите попытку.', en: 'The server did not respond. Try again.' }
     },
     {
-        source: 'Workspace Manager',
+        source: 'OpenAI Hub',
         severity: 'success',
-        title: { ru: 'Рабочее пространство открыто', en: 'Workspace opened' },
-        message: { ru: 'Папка Plugins открыта в VS Code.', en: 'Plugins opened in VS Code.' }
+        message: { ru: 'Список моделей для аккаунта Home обновлён.', en: 'Model list for Home updated.' }
     },
     {
         source: 'OpenAI Hub',
         severity: 'info',
-        title: { ru: 'Обновление моделей', en: 'Refreshing models' },
-        message: {
-            ru: 'До завершения обновления доступен прежний список.\n\nВыбранные модели сохранят свои имена и порядок. Новые модели появятся в настройках аккаунта. Чтобы изменить выбор, откройте раздел "Модели" и выберите нужный аккаунт.',
-            en: 'The previous list is available until the refresh completes.\n\nSelected models will keep their names and order. New models will appear in the account settings. To change your selection, open Models and choose the account.'
-        }
+        title: 'Home',
+        message: { ru: 'квоту сбрасывать не нужно.', en: 'no quota reset needed.' }
     }
 ] as const satisfies readonly NotificationInput[];
+
+const workspaceSample = {
+    source: 'Workspace Manager',
+    severity: 'error',
+    message: {
+        ru: 'Не удалось открыть проект в VS Code. Проверьте, установлен ли редактор.',
+        en: 'Could not open the project in VS Code. Check that the editor is installed.'
+    }
+} as const satisfies NotificationInput;
+
+const [proxy, router, hub, info] = samples;
+export const fivePlugins = [loggerSample, proxy, router, hub, workspaceSample];
+export const fourTypes = [hub, workspaceSample, proxy, info];
 
 export const demoCopy = {
     ru: {
@@ -49,7 +59,12 @@ export const demoCopy = {
         dark: 'Темная тема',
         light: 'Светлая тема',
         heading: 'Общая очередь уведомлений',
+        types: 'Очередь: 4 типа',
         all: 'Пять плагинов',
+        deny: 'Отказ буфера',
+        delay: 'Задержать ответ буфера до снятия флажка',
+        writes: 'Обращений к буферу',
+        clipboard: 'Демо-буфер',
         description:
             'Добавьте несколько сообщений и смените владельца очереди. Нажимайте Tab: общая карточка не должна закрывать активную кнопку.',
         owner: 'Сменить владельца',
@@ -67,7 +82,12 @@ export const demoCopy = {
         dark: 'Dark theme',
         light: 'Light theme',
         heading: 'Shared notification queue',
+        types: 'Queue: 4 types',
         all: 'Five plugins',
+        deny: 'Clipboard failure',
+        delay: 'Hold clipboard response until unchecked',
+        writes: 'Clipboard requests',
+        clipboard: 'Demo clipboard',
         description:
             'Add several messages and switch the queue owner. Press Tab to check that the shared card keeps the focused button visible.',
         owner: 'Switch owner',

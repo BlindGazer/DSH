@@ -13,7 +13,7 @@ import {
     TestId,
     withDshTheme
 } from '../src/index.ts';
-import { backdrop, card, dismiss, more, mountNotifications, press, queued } from './notification-fixture.ts';
+import { backdrop, card, copy, dismiss, more, mountNotifications, press, queued } from './notification-fixture.ts';
 
 const notice: NotificationInput = {
     source: 'Proxy Provider',
@@ -44,7 +44,6 @@ function renderHosts(OtherHost: typeof NotificationHost, locale: string, colorSc
 }
 
 const closeModal = `[data-testid="${TestId.Common.ModalClose}"]`;
-const copy = `${queued} [data-testid="${TestId.Common.Button}"]`;
 
 beforeEach(() => {
     const fixture = mountNotifications();
@@ -53,6 +52,20 @@ beforeEach(() => {
 });
 
 describe('NotificationHost (document queue)', () => {
+    it.each(['success', 'info', 'warning', 'error'] as const)('renders one selectable %s message and two named icon actions', severity => {
+        act(() => root.render(<NotificationHost locale="en" theme="light" />));
+        const message = `Home: refresh models.\n${'LongId'.repeat(80)}`;
+        act(() => publishNotification({ source: 'OpenAI Hub', severity, message }));
+        const panel = element(queued);
+        expect(panel.getAttribute('aria-label')).toBe(`OpenAI Hub / ${severity[0]?.toUpperCase()}${severity.slice(1)}`);
+        expect(panel.textContent).toBe(`OpenAI Hub${message}`);
+        expect(panel.querySelector('strong')).toBeNull();
+        expect(panel.querySelectorAll('button')).toHaveLength(2);
+        expect(element(copy).getAttribute('aria-label')).toBe('Copy');
+        expect(element(dismiss).getAttribute('aria-label')).toBe('Dismiss notification');
+        expect(element(`${queued} p`).getAttribute('role')).toBe(severity === 'error' ? 'alert' : 'status');
+    });
+
     it('keeps the focused page control clear of the single floating notice without moving its own actions', () => {
         vi.stubGlobal('innerHeight', 640);
         renderHosts(NotificationHost, 'en', 'light', true, <input id="field" />);
@@ -133,13 +146,13 @@ describe('NotificationHost (document queue)', () => {
         other.publishNotification(second);
         renderHosts(other.NotificationHost, 'ru-RU', 'dark');
         expect(container.querySelectorAll(queued)).toHaveLength(1);
-        expect(element(`#first ${queued}`).textContent).toContain('Proxy Provider / Предупреждение');
-        expect(element(`${queued} strong`).textContent).toBe('Общий адрес');
+        expect(element(`#first ${queued}`).getAttribute('aria-label')).toBe('Proxy Provider / Предупреждение');
+        expect(element(`${queued} p`).textContent).toBe('Общий адрес: Проверьте маршруты.');
         expect(element(more).textContent).toBe('Ещё: 1');
         expect(element(queued).closest('[data-theme]')?.getAttribute('data-theme')).toBe('dark');
         renderHosts(other.NotificationHost, 'en', 'light');
         expect(element(queued).closest('[data-theme]')?.getAttribute('data-theme')).toBe('light');
-        expect(element(`#first ${queued} p`).textContent).toBe('Check the routes.');
+        expect(element(`#first ${queued} p`).textContent).toBe('Shared host: Check the routes.');
 
         const dialog = (
             <div className="dsh-core-root" data-theme="custom">
@@ -154,8 +167,7 @@ describe('NotificationHost (document queue)', () => {
             expect(document.querySelectorAll(queued)).toHaveLength(1);
             expect(element(queued).parentElement).toBe(dock);
             expect(element(queued).closest('[data-theme]')?.getAttribute('data-theme')).toBe('custom');
-            expect(element(`${queued} strong`).textContent).toBe('Shared host');
-            expect(element(`${queued} p`).textContent).toBe('Check the routes.');
+            expect(element(`${queued} p`).textContent).toBe('Shared host: Check the routes.');
             expect(element(more).textContent).toBe('More: 1');
         };
         checkDock();
@@ -163,24 +175,93 @@ describe('NotificationHost (document queue)', () => {
         checkDock();
         expect(document.activeElement).toBe(element(`${card} input`));
         press('Tab');
-        expect(document.activeElement).toBe(element(dismiss));
+        expect(document.activeElement).toBe(element(more));
         const writeText = vi.fn().mockResolvedValue(undefined);
         vi.stubGlobal('navigator', { clipboard: { writeText } });
         await act(async () => element(copy).click());
-        expect(writeText).toHaveBeenCalledExactlyOnceWith('Shared host\nCheck the routes.');
+        expect(writeText).toHaveBeenCalledExactlyOnceWith('Shared host: Check the routes.');
         act(() => element(more).click());
-        expect(dock.textContent).toContain('Logger / Success');
+        expect(dock.querySelector(queued)?.getAttribute('aria-label')).toBe('Logger / Success');
         renderHosts(other.NotificationHost, 'ru', 'dark', false);
         expect(container.querySelectorAll(queued)).toHaveLength(1);
-        expect(element(`#second ${queued}`).textContent).toContain('Logger / Готово');
+        expect(element(`#second ${queued}`).getAttribute('aria-label')).toBe('Logger / Готово');
         act(() => element(dismiss).click());
         act(() => root.render(null));
         renderHosts(other.NotificationHost, 'en', 'light');
-        expect(element(`${queued} strong`).textContent).toBe('Shared host');
+        expect(element(`${queued} p`).textContent).toBe('Shared host: Check the routes.');
         expect(element(queued).textContent).not.toContain('More:');
         expect(message).toHaveBeenCalledTimes(2);
         act(() => element(dismiss).click());
         expect(container.querySelector(queued)).toBeNull();
+    });
+
+    it.each(['language', 'client', 'rotation'] as const)('keeps one pending write per entry across a change of %s', async change => {
+        const pending = Promise.withResolvers<void>();
+        const writeText = vi.fn(() => pending.promise);
+        vi.stubGlobal('navigator', { clipboard: { writeText } });
+        vi.resetModules();
+        const other = await import('../src/index.ts');
+        renderHosts(other.NotificationHost, 'ru', 'light');
+        act(() => {
+            publishNotification(notice);
+            publishNotification(second);
+        });
+        act(() => element(copy).click());
+        if (change === 'rotation') {
+            act(() => element(more).click());
+            act(() => element(more).click());
+        }
+        renderHosts(other.NotificationHost, 'en', 'dark', change !== 'client');
+        act(() => element(copy).click());
+        await act(async () => pending.reject(new Error('denied')));
+        expect(writeText).toHaveBeenCalledExactlyOnceWith('Общий адрес: Проверьте маршруты.');
+        expect(window.getSelection()?.toString()).toBe('Shared host: Check the routes.');
+        expect(element(copy).getAttribute('aria-label')).toBe('Selected. Press Ctrl+C');
+    });
+
+    it('does not claim that a translation was copied when only the previous text was written', async () => {
+        const pending = Promise.withResolvers<void>();
+        const writeText = vi.fn(() => pending.promise);
+        vi.stubGlobal('navigator', { clipboard: { writeText } });
+        renderHosts(NotificationHost, 'ru', 'light');
+        act(() => publishNotification(notice));
+        act(() => element(copy).click());
+        renderHosts(NotificationHost, 'en', 'light');
+        await act(async () => pending.resolve());
+        expect(element(copy).getAttribute('aria-label')).toBe('Copy');
+        await act(async () => element(copy).click());
+        expect(writeText).toHaveBeenLastCalledWith('Shared host: Check the routes.');
+        expect(element(copy).getAttribute('aria-label')).toBe('Copied');
+    });
+
+    it('returns focus on final manual dismissal without stealing focus from another field', () => {
+        renderHosts(
+            NotificationHost,
+            'en',
+            'light',
+            true,
+            <>
+                <button type="button" id="open">
+                    Show
+                </button>
+                <input id="other" />
+            </>
+        );
+        const opener = element('#open');
+        opener.focus();
+        act(() => {
+            publishNotification(notice);
+            publishNotification(second);
+        });
+        act(() => element(dismiss).focus());
+        act(() => element(dismiss).click());
+        expect(document.activeElement).toBe(element(dismiss));
+        act(() => element(dismiss).click());
+        expect(document.activeElement).toBe(opener);
+        act(() => publishNotification(notice));
+        element('#other').focus();
+        act(() => element(dismiss).click());
+        expect(document.activeElement).toBe(element('#other'));
     });
 
     it('isolates feedback and late clipboard refusal for identical text from distinct entries', async () => {
@@ -193,22 +274,22 @@ describe('NotificationHost (document queue)', () => {
             publishNotification({ ...second, source: 'Router' });
         });
         await act(async () => element(copy).click());
-        expect(element(queued).textContent).toContain('Copied');
+        expect(element(copy).getAttribute('aria-label')).toBe('Copied');
         act(() => element(more).focus());
         act(() => element(more).click());
         expect(document.activeElement).toBe(element(more));
-        expect(element(queued).textContent).toContain('Router / Success');
-        expect(element(queued).textContent).not.toContain('Copied');
+        expect(element(queued).getAttribute('aria-label')).toBe('Router / Success');
+        expect(element(copy).getAttribute('aria-label')).toBe('Copy');
         act(() => element(copy).click());
         act(() => element(dismiss).click());
         await act(async () => pending.reject(new Error('denied')));
-        expect(element(queued).textContent).toContain('Logger / Success');
-        expect(element(queued).textContent).not.toContain('Text selected');
+        expect(element(queued).getAttribute('aria-label')).toBe('Logger / Success');
+        expect(element(copy).getAttribute('aria-label')).toBe('Copy');
         expect(window.getSelection()?.toString()).toBe('');
         act(() => element(dismiss).click());
     });
 
-    it('copies only the visible title and message and ignores late clipboard refusal after switching', async () => {
+    it('copies the complete message once and ignores late clipboard refusal after switching', async () => {
         const pending = Promise.withResolvers<void>();
         const writeText = vi
             .fn()
@@ -222,24 +303,25 @@ describe('NotificationHost (document queue)', () => {
             publishNotification(second);
         });
         act(() => element(copy).click());
-        expect(writeText).toHaveBeenCalledWith('Shared host\nCheck the routes.');
+        act(() => element(copy).click());
+        expect(writeText).toHaveBeenCalledExactlyOnceWith('Shared host: Check the routes.');
         act(() => element(more).click());
         await act(async () => pending.reject(new Error('denied')));
         expect(window.getSelection()?.toString()).toBe('');
         await act(async () => element(copy).click());
-        expect(writeText).toHaveBeenLastCalledWith('Saved\nSettings updated.');
-        expect(element(queued).textContent).toContain('Copied');
+        expect(writeText).toHaveBeenLastCalledWith('Saved: Settings updated.');
+        expect(element(copy).getAttribute('aria-label')).toBe('Copied');
         act(() => element(dismiss).click());
-        expect(element(queued).textContent).not.toContain('Copied');
+        expect(element(copy).getAttribute('aria-label')).toBe('Copy');
         await act(async () => element(copy).click());
-        expect(element(queued).textContent).toContain('Text selected. Press Ctrl+C.');
-        expect(window.getSelection()?.toString()).toBe('Shared host\nCheck the routes.');
+        expect(element(copy).getAttribute('aria-label')).toBe('Selected. Press Ctrl+C');
+        expect(window.getSelection()?.toString()).toBe('Shared host: Check the routes.');
         act(() => element(dismiss).click());
     });
 });
 
 describe('Modal (keyboard and queue)', () => {
-    it('leaves native Tab and Shift+Tab available on scrollable text between the notification buttons', () => {
+    it('wraps Tab after scrollable text and allows Shift+Tab back to the notification buttons', () => {
         act(() =>
             root.render(
                 <>
@@ -251,15 +333,15 @@ describe('Modal (keyboard and queue)', () => {
             )
         );
         act(() => publishNotification({ ...notice, message: 'Check the routes.\n'.repeat(80) }));
-        const text = element(`${queued} div:has(> strong)`);
+        const text = element(`${queued} p`);
         // jsdom не вычисляет прокрутку и сам не фокусирует скроллеры, в отличие от Chromium.
         text.tabIndex = -1;
         act(() => text.focus());
         expect(document.activeElement).toBe(text);
-        expect(press('Tab').defaultPrevented).toBe(false);
-        expect(document.activeElement).toBe(text);
         expect(press('Tab', true).defaultPrevented).toBe(false);
         expect(document.activeElement).toBe(text);
+        expect(press('Tab').defaultPrevented).toBe(true);
+        expect(document.activeElement).toBe(element(closeModal));
         act(() => element(dismiss).click());
     });
 
@@ -296,10 +378,10 @@ describe('Modal (keyboard and queue)', () => {
         act(() => publishNotification(notice));
         element('#trailing').focus();
         expect(press('Tab').defaultPrevented).toBe(true);
-        expect(document.activeElement).toBe(element(dismiss));
+        expect(document.activeElement).toBe(element(copy));
         act(() => element('h2').focus());
         press('Tab', true);
-        expect(document.activeElement).toBe(element(copy));
+        expect(document.activeElement).toBe(element(dismiss));
         act(() => element(dismiss).click());
     });
 
@@ -399,14 +481,14 @@ describe('Modal (keyboard and queue)', () => {
         act(() => publishNotification(second));
         element('#save').focus();
         press('Tab');
-        expect(document.activeElement).toBe(element(dismiss));
+        expect(document.activeElement).toBe(element(more));
         press('Tab', true);
         expect(document.activeElement).toBe(element('#save'));
-        act(() => element(more).focus());
+        act(() => element(dismiss).focus());
         press('Tab');
         expect(document.activeElement).toBe(element(closeModal));
         press('Tab', true);
-        expect(document.activeElement).toBe(element(more));
+        expect(document.activeElement).toBe(element(dismiss));
         act(() => element(dismiss).click());
         act(() => element(dismiss).focus());
         press('Escape');

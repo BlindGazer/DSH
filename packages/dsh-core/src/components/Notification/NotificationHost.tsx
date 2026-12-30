@@ -10,10 +10,11 @@ import { useNotificationQueue } from './useNotificationQueue.ts';
 export interface NotificationHostProps {
     readonly locale: string;
     readonly theme?: DshThemePreference;
+    readonly writeText?: (text: string) => Promise<void>;
 }
 
 /** Один экземпляр в локализованном shell.overlay каждого клиента. */
-export function NotificationHost({ locale, theme }: NotificationHostProps) {
+export function NotificationHost({ locale, theme, writeText }: NotificationHostProps) {
     const activeTheme = useEffectiveTheme(theme);
     const view = useNotificationQueue();
     const entry = view?.entries[0];
@@ -32,7 +33,10 @@ export function NotificationHost({ locale, theme }: NotificationHostProps) {
             onClose={() => advanceNotification(entry, false)}
             queue={{
                 id: entry.id,
-                heading: `${entry.source[language]} / ${labels[entry.severity]}`,
+                heading: entry.source[language],
+                severityLabel: labels[entry.severity],
+                closeTooltip: labels.closeTooltip,
+                writeText,
                 copied: labels.copied,
                 selected: labels.selected,
                 more: view.entries.length > 1 ? `${labels.more}: ${view.entries.length - 1}` : '',

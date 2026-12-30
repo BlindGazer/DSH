@@ -78,7 +78,8 @@ test('Router demo integration: all four tabs and settings work without a DSH ses
         await clickButton(card, labels.save);
         const notice = container.querySelector('aside[data-queued="true"]');
         expect(notice?.textContent).toContain(labels.saved);
-        await act(async () => notice?.querySelector('button')?.click());
+        await act(async () => notice?.querySelector<HTMLButtonElement>('button[aria-label="Закрыть уведомление"]')?.click());
+        expect(notice?.isConnected).toBe(false);
         expect(network).not.toHaveBeenCalled();
     } finally {
         await act(async () => root.unmount());

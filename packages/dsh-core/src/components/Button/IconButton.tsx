@@ -14,6 +14,8 @@ export interface IconButtonProps {
     readonly size?: 'small' | 'standard';
     readonly variant?: 'neutral' | 'danger';
     readonly tooltip?: string;
+    readonly label?: string;
+    readonly keepTooltipOnClick?: boolean;
     readonly tooltipSide?: TooltipSide;
     readonly onClick?: () => void;
     readonly disabled?: boolean;
@@ -28,6 +30,8 @@ export function IconButton({
     size = 'standard',
     variant,
     tooltip,
+    label,
+    keepTooltipOnClick = false,
     tooltipSide = 'top',
     onClick,
     disabled = false,
@@ -37,7 +41,7 @@ export function IconButton({
         <button
             type="button"
             data-testid={TestId.Common.IconButton}
-            aria-label={tooltip}
+            aria-label={label ?? tooltip}
             disabled={disabled}
             onClick={onClick}
             className={cx(
@@ -51,7 +55,7 @@ export function IconButton({
         </button>
     );
     return tooltip ? (
-        <Tooltip content={tooltip} triggerElement="span" side={tooltipSide}>
+        <Tooltip content={tooltip} triggerElement="span" side={tooltipSide} keepOpenOnClick={keepTooltipOnClick}>
             {button}
         </Tooltip>
     ) : (

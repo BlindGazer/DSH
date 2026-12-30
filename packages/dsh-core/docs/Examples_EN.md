@@ -48,18 +48,19 @@ export function connect(ctx: DshLocalizedClientContext) {
     return registerNotificationHost(ctx, 'example.settings', 'example.notifications');
 }
 
-export function saved() {
+export function refreshFailed() {
     publishNotification({
         source: 'Example',
-        severity: 'success',
-        title: { ru: 'Настройки сохранены', en: 'Settings saved' },
-        message: { ru: 'Изменения вступили в силу.', en: 'Changes are in effect.' }
+        severity: 'error',
+        message: { ru: 'Home: не удалось обновить список моделей.', en: 'Home: could not refresh models.' }
     });
 }
 ```
 
-Supported severities: `success`, `warning`, `error`, `info`. Each of `source`, `title` and `message` accepts a string for a fixed name, a pair of translations or a function like `locale => dictionaries[locale].saved`. Core reads both strings immediately and does not retain the function. Never pass raw responses, secrets or draft contents. Keep field validation messages next to their fields.
+Supported severities: `success`, `warning`, `error`, `info`. Both `source` and `message` accept a string for a fixed name, a pair of translations or a function like `locale => dictionaries[locale].refreshFailed`. Core reads both strings immediately and does not retain the function. If a client passes `title`, it becomes part of the message. Never pass raw responses, secrets or draft contents. Keep field validation messages next to their fields.
 
-In the Core demo, add several message types, click "Switch owner", then change language and theme. Open the dialog, select a message and click "Show". Try Tab, Shift+Tab, "More", copy and dismiss, including at 420 by 640 px. If clipboard access is denied, the text is selected. Escape closes the dialog but keeps the notification.
+In the Core demo, add several message types, click "Switch owner", then change language and theme. Open the dialog, select a message and click "Show". Try Tab, Shift+Tab, "More", copy and dismiss, including at 420 by 640 px. Escape closes the dialog but keeps the notification.
+
+The copy appears in "Demo clipboard" without accessing the system clipboard. Enable "Clipboard failure" and "Hold clipboard response until unchecked". Click copy, switch languages and click copy again. The request count increases by only one. Release the hold to select the message in the current language.
 
 [Setup and commands](Setup_EN.md) | [Russian](Examples.md)

@@ -70,7 +70,8 @@ describe('@kalex/dsh-core injected theme styles', () => {
         expect(styles).toContain('grid-template: minmax(0, 1fr) auto / minmax(0, 1fr)');
         expect(styles).toMatch(/> \.dsh-modal-card\s*\{[^}]*max-height: 100%;[^}]*overflow: auto;/);
         expect(styles).toMatch(/\[data-inline\]\s*\{[^}]*max-height: 35dvh;/);
-        expect(styles).toContain('width: min(408px, 94vw)');
+        expect(styles).toContain('width: min(408px, 100% - 32px)');
+        expect(styles).toContain('padding: 7px 7px 13px 14px');
     });
 
     it('keeps the shared spinner circular, neutral and fixed-size inside native DSH surfaces', () => {

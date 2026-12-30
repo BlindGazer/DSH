@@ -13,6 +13,7 @@ const transport = '../src/client/utils/api.ts';
 const labels = locales.ru;
 const container = document.createElement('div');
 const queued = 'aside[data-queued="true"]';
+const dismiss = `${queued} button:is([aria-label="Закрыть уведомление"], [aria-label="Dismiss notification"])`;
 let root: ReturnType<typeof createRoot>;
 
 beforeEach(() => {
@@ -27,7 +28,7 @@ beforeEach(() => {
 
 afterEach(async () => {
     for (let i = 0; i < 3 && container.querySelector(queued); i++) {
-        await act(async () => container.querySelector<HTMLButtonElement>(`${queued} button`)?.click());
+        await act(async () => container.querySelector<HTMLButtonElement>(dismiss)?.click());
     }
     await act(async () => root.unmount());
     container.remove();
@@ -752,7 +753,7 @@ test('incomplete HTTP 200 replies allow retry without losing edits or notifying 
         expect(container.textContent).not.toContain('private-fragment');
         expect(container.textContent).not.toContain(labels.saved);
         expect(saved).not.toHaveBeenCalled();
-        await act(async () => container.querySelector<HTMLButtonElement>(`${queued} button`)?.click());
+        await act(async () => container.querySelector<HTMLButtonElement>(dismiss)?.click());
         expect(container.querySelector(queued)).toBeNull();
     }
     try {
@@ -801,7 +802,7 @@ test('save error, language, theme and width changes preserve edits and translate
     expect(container.querySelector(queued)?.textContent).toContain(labels.retrySave);
     await click(labels.save);
     expect(card.textContent).not.toContain(labels.settingsSaveFailed);
-    await act(async () => container.querySelector<HTMLButtonElement>(`${queued} button`)?.click());
+    await act(async () => container.querySelector<HTMLButtonElement>(dismiss)?.click());
     expect(container.querySelector(queued)?.textContent).toContain(labels.saved);
     expect(fetch).not.toHaveBeenCalled();
 });

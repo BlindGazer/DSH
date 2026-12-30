@@ -5,10 +5,11 @@ export const notificationLabels = {
         warning: 'Warning',
         info: 'Info',
         close: 'Dismiss notification',
+        closeTooltip: 'Close',
         more: 'More',
         copy: 'Copy',
         copied: 'Copied',
-        selected: 'Text selected. Press Ctrl+C.'
+        selected: 'Selected. Press Ctrl+C'
     },
     ru: {
         success: 'Готово',
@@ -16,9 +17,10 @@ export const notificationLabels = {
         warning: 'Предупреждение',
         info: 'Информация',
         close: 'Закрыть уведомление',
+        closeTooltip: 'Закрыть',
         more: 'Ещё',
         copy: 'Скопировать',
         copied: 'Скопировано',
-        selected: 'Текст выделен. Нажмите Ctrl+C.'
+        selected: 'Текст выделен. Нажмите Ctrl+C'
     }
 };

@@ -9,6 +9,7 @@ export interface TooltipProps {
     readonly children: ReactNode;
     readonly content: ReactNode;
     readonly triggerMode?: 'hover' | 'click';
+    readonly keepOpenOnClick?: boolean;
     readonly delayMs?: number;
     readonly className?: string;
     readonly triggerClassName?: string;
@@ -24,6 +25,7 @@ export function Tooltip({
     children,
     content,
     triggerMode = 'hover',
+    keepOpenOnClick = false,
     delayMs = 0,
     className,
     triggerClassName,
@@ -34,7 +36,7 @@ export function Tooltip({
     portal = true,
     'data-testid': testId
 }: TooltipProps) {
-    const { anchor, bubble, portalTarget, positioned, triggerProps } = useTooltip(triggerMode, delayMs, side, align);
+    const { anchor, bubble, portalTarget, positioned, triggerProps } = useTooltip(triggerMode, delayMs, side, align, keepOpenOnClick);
     const trigger =
         triggerElement === 'span' || triggerMode === 'click' ? (
             <span {...triggerProps}>{children}</span>

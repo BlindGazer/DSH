@@ -2,7 +2,13 @@ import { type PointerEvent, useEffect, useLayoutEffect, useRef, useState } from 
 import { pointerModality } from './input-modality.ts';
 import { placeTooltip, type TooltipPlacement, type TooltipSide } from './tooltip-placement.ts';
 
-export function useTooltip(triggerMode: 'hover' | 'click', delayMs: number, side: TooltipSide | undefined, align: 'center' | 'end') {
+export function useTooltip(
+    triggerMode: 'hover' | 'click',
+    delayMs: number,
+    side: TooltipSide | undefined,
+    align: 'center' | 'end',
+    keepOpenOnClick = false
+) {
     const anchor = useRef<HTMLSpanElement>(null);
     const bubble = useRef<HTMLSpanElement>(null);
     const [portalTarget, setPortalTarget] = useState<Element>();
@@ -75,7 +81,7 @@ export function useTooltip(triggerMode: 'hover' | 'click', delayMs: number, side
             if (triggerMode === 'hover' && !pointerModality()) delayedShow();
         },
         onBlur: hide,
-        onClick: triggerMode === 'click' && !portalTarget ? show : hide
+        onClick: (triggerMode === 'click' ? !portalTarget : keepOpenOnClick) ? show : hide
     };
     return { anchor, bubble, portalTarget, positioned, triggerProps };
 }

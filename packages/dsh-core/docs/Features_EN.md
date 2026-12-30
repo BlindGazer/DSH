@@ -10,7 +10,7 @@
 
 `Notification` stays open until dismissed. You can select the text or use the copy button; if copying through the Clipboard API fails, the component selects the text for manual copying. Keep secrets out of the title and message.
 
-For operation results, use the [shared queue](Examples_EN.md#shared-queue). `publishNotification` adds a message with a source, severity, title and description. "More" shows the number of other messages and moves the current one to the end. Dismiss removes only the visible message. Identical queued messages are not repeated. Changing the language, theme or client displaying the queue preserves the messages in the current document. Reloading the page clears them.
+For operation results, use the [shared queue](Examples_EN.md#shared-queue). `publishNotification` displays a status icon, source and a single message. The copy icon to the right of the source copies the entire message without button labels. If the clipboard is unavailable, the text is selected for manual copying. "More" shows the number of other messages and moves the current one to the end. Dismiss removes only the visible message. Identical queued messages are not repeated. Changing the language, theme or client displaying the queue preserves the messages in the current document. Reloading the page clears them.
 
 In an open `Modal`, the notification has its own space below the card. Tab and Shift+Tab cycle through the dialog and notification actions. Escape closes the top dialog and returns focus to its opener. Use `initialFocus="dialog"` to focus the dialog rather than the first button. While saving, `closeDisabled` blocks the close icon, Escape and backdrop clicks. Disable the `footer` actions separately in the client.
 

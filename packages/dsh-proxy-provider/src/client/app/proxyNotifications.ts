@@ -5,7 +5,6 @@ export function notifyProxy(key: string, severity: 'success' | 'warning' | 'erro
     publishNotification({
         source: 'Proxy Provider',
         severity,
-        title: locale => (proxyDictionaries[locale] as Readonly<Record<string, string>>)['Proxy settings'] ?? 'Proxy Provider',
         message: locale => {
             const dictionary: Readonly<Record<string, string>> = proxyDictionaries[locale];
             const text = dictionary[key] ?? dictionary.Error ?? '';

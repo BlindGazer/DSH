@@ -341,6 +341,8 @@ it('loads the English production settings renderer', async () => {
 });
 
 it('updates the mounted settings and queued feedback without refetching or exposing the raw diagnostic', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
     const { wire, setLocale } = await mountBundle('en');
     const rawMessage = 'Save: Сохранить <raw diagnostic>';
     wire.save.mockResolvedValue({ ok: false, error: new Error(rawMessage) });
@@ -358,7 +360,10 @@ it('updates the mounted settings and queued feedback without refetching or expos
 
     expect(heading.textContent).toBe('Global settings');
     expect(notice.textContent).not.toContain(rawMessage);
-    expect(notice.textContent).toContain('Logger / Error');
+    expect(notice.getAttribute('aria-label')).toBe('Logger / Error');
+    expect(notice.textContent).not.toContain('Logger / Error');
+    await React.act(async () => required(notice.querySelector<HTMLButtonElement>('button[aria-label="Copy"]')).click());
+    expect(writeText).toHaveBeenCalledExactlyOnceWith('Could not save logger settings.');
     await setLocale('ru');
     expect(heading.textContent).toBe('Общие настройки');
     expect(reload.getAttribute('aria-label')).toBe('Перезагрузить');
