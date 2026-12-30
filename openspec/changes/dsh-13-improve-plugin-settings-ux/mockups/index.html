@@ -986,10 +986,28 @@ button.dsh-btn-danger {
   font-weight: 400;
 }
 
-select.dsh-input {
-  padding-right: 5px;
+/* Нативный выбор с геометрией ThemedSelect: 10 px до рамки и до текста. */
+.select-field {
+  position: relative;
+  display: grid;
+  min-width: 0;
+  width: 100%;
+}
+.select-field select {
+  appearance: none;
+  padding-inline: 10px 34px;
   text-overflow: ellipsis;
 }
+.select-field svg {
+  position: absolute;
+  inset-inline-end: 11px;
+  align-self: center;
+  width: 14px;
+  height: 14px;
+  stroke-width: 2;
+  pointer-events: none;
+}
+.select-field select:open + svg { transform: rotate(180deg); }
 
 svg {
   width: 16px;
@@ -1216,7 +1234,7 @@ hr {
 
 .crumb {
   border-bottom: 1px solid var(--dsh-ui-border);
-  padding: 12px 20px;
+  padding: 12px 24px;
   font-size: 13px;
   color: var(--dsh-ui-muted);
   min-height: 46px;
@@ -1376,6 +1394,9 @@ input[data-key=base] + button {
   border: 1px solid var(--dsh-ui-border-strong);
 }
 
+.icon.destructive, .workspace .destructive svg { color: var(--dsh-ui-danger); }
+.icon.destructive:is(:hover,:focus-visible) { background: var(--dsh-ui-danger-soft); }
+
 .dot {
   width: 7px;
   height: 7px;
@@ -1420,6 +1441,21 @@ input[data-key=base] + button {
   color: var(--dsh-ui-warning);
 }
 
+
+.profile-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.profile-bar h3 { margin-inline-end: auto; }
+.profile-transfer { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+@container (max-width: 540px) {
+  .profile-bar { flex-wrap: wrap; }
+  .profile-bar > .dsh-btn-primary { width: 100%; }
+}
+@container (max-width: 334px) {
+  .profile-transfer { width: 100%; }
+}
 
 .edit {
   border: 1px solid var(--dsh-ui-focus-ring);
@@ -1522,10 +1558,6 @@ label {
   width: min(50%, 340px);
 }
 
-.provider-list select {
-  font-size: 13px;
-}
-
 .provider-list .pill {
   font-weight: 400;
   padding-block: 0;
@@ -1552,6 +1584,12 @@ label {
     max-height: min(312px, 45vh);
   }
 }
+
+@container (max-width: 355px) {
+  .provider-head { grid-template-columns: minmax(0, 1fr); }
+  .provider-head label, .provider-head .scope-note { justify-self: stretch; justify-content: space-between; }
+}
+.provider-head .count { white-space: nowrap; }
 
 .footer {
   border-top: 1px solid var(--dsh-ui-border);
@@ -1624,6 +1662,7 @@ label {
 }
 
 dialog {
+  --dialog-inset: 20px;
   border: 1px solid var(--dsh-ui-border-strong);
   background: var(--dsh-ui-bg-modal);
   color: var(--dsh-ui-text);
@@ -1659,7 +1698,7 @@ body:has(> .dsh-notification:popover-open) {
 }
 
 dialog .head, dialog .foot {
-  padding: 12px 20px;
+  padding: 12px var(--dialog-inset);
   flex: none;
 }
 
@@ -1676,7 +1715,7 @@ dialog .foot {
 }
 
 .inside {
-  padding: 18px 20px;
+  padding: 18px var(--dialog-inset);
   overflow: auto;
   display: flex;
   flex-direction: column;
@@ -1804,8 +1843,9 @@ details[open] > summary {
   .folder .side {
     margin-left: auto;
   }
-  .inside, .head, .foot {
-    padding: 14px !important;
+  dialog .inside, dialog .head, dialog .foot {
+    --dialog-inset: 16px;
+    padding-block: 14px;
   }
   .mode {
     grid-template-columns: 16px minmax(0, 1fr);
@@ -1872,7 +1912,7 @@ details[open] > summary {
   .bar {
     padding: 12px;
   }
-  .tools {
+  .bar .tools {
     gap: 6px;
   }
   .rail img {
@@ -2033,12 +2073,30 @@ details[open] > summary {
 }
 
 dialog.hub-settings {
+  --dialog-inset: 24px;
   width: min(680px, 100vw - 24px);
+}
+
+.row > .reset-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.reset-actions .select-field { min-width: 180px; }
+.reset-actions button { flex: none; }
+@container (max-width: 520px) {
+  .row > .reset-actions { width: 100%; flex-wrap: wrap; }
+  .reset-actions .select-field { flex: 1 1 180px; }
+  .reset-actions button { flex: 1 0 auto; }
 }
 
 .hub-actions {
   width: 100%;
   gap: 12px;
+}
+@container (max-width: 480px) {
+  .hub-actions > .tools { width: 100%; gap: 8px; }
+  .hub-actions .dsh-btn { flex: 1 1 0; }
 }
 
 .hub-chat {
@@ -2167,8 +2225,8 @@ dialog.hub-settings {
   display: grid;
   gap: 20px;
 }
-.log-view .fields {
-  align-items: start;
+@container (width > 520px) {
+  .log-rule[open] > summary + small { min-height: 2lh; }
 }
 .log-view .log-policy {
   display: grid;
@@ -2212,10 +2270,7 @@ dialog.hub-settings {
 .log-view .log-rule summary ~ * {
   margin-top: 9px;
 }
-.log-view .log-rule .icon {
-  color: var(--dsh-ui-danger);
-  border: 0;
-}
+.log-view .log-rule .icon { border: 0; }
 .log-view .log-base {
   font-size: 12px;
   color: var(--dsh-ui-muted);
@@ -2413,7 +2468,7 @@ dialog.hub-settings {
 
 .hub-settings .inside {
   gap: 22px;
-  padding: 22px 24px;
+  padding: 22px var(--dialog-inset);
 }
 
 .hub-settings .foot {
@@ -2471,12 +2526,14 @@ const paths = { right: "M9 6l6 6-6 6", down: "M6 9l6 6 6-6", plus: "M5 12h14M12 
 const icon = (id) => `<svg viewBox="0 0 24 24"><path d="${paths[id]}"/></svg>`;
 const esc = (v) => String(v).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 const btn = (label, action, kind = "", disabled = false) => `<button class="dsh-btn ${kind ? "dsh-btn-" + kind : ""}" data-act="${action}" ${disabled ? "disabled" : ""}>${label}</button>`;
-const ib = (id, label, act) => `<button class="icon" title="${label}" data-act="${act}">${icon(id)}</button>`;
+const ib = (id, label, act) => `<button class="icon${id === 'trash' ? ' destructive' : ''}" title="${esc(label)}" data-act="${act}">${icon(id)}</button>`;
 const gear = (act) => ib("gear", t("Настройки", "Settings"), act);
 const sw = (v = true, key = "", title = "", disabled = false) => `<button class="dsh-switch" role="switch" aria-checked="${v}" data-checked="${v}" data-act="toggle" data-key="${key}" title="${title}" ${disabled ? 'disabled' : ''}><span></span></button>`;
 const input = (key, val2, placeholder = "") => `<input autocomplete="off" class="dsh-input" data-key="${key}" value="${esc(val2)}" placeholder="${esc(placeholder)}">`;
 const field = (name, html) => `<label>${name}${html}</label>`;
-const select = (opts, n = 0, key = "") => `<select class="dsh-input" data-key="${key}" title="${esc(opts[n] || "")}">${opts.map((v, i) => `<option ${n === i ? "selected" : ""}>${esc(v)}</option>`).join("")}</select>`;
+const select = (opts, n = 0, key = '', values) => `<span class="select-field">
+  <select class="dsh-input" data-key="${key}" title="${esc(opts[n] || '')}">${opts.map((v, i) => `<option${values ? ` value="${esc(values[i])}"` : ''}${n === i ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select>
+  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span>`;
 const row = (title, desc, right, cls = "") => `<div class="row ${cls}"><div class="copy"><strong>${title}</strong>${desc ? `<small>${desc}</small>` : ""}</div>${right}</div>`;
 const ctrl = (html) => `<div class="ctrl">${html}</div>`;
 const block = (title, body, action = "") => `<section class="block"><div class="split"><h3>${title}</h3>${action}</div>${body}</section>`;
@@ -2679,12 +2736,18 @@ function bundle(body, action = "") {
  <div class="tabstrip"><span>${t("Описание", "Overview")}</span><strong>${settings()}</strong></div>${body}
  <div class="footer block"><h3>${t("Компоненты", "Components")}</h3>${box(row(title, `<code>@kalex/dsh-${slugs[plugin]}</code>`, `<span class="pill"><i class="dot"></i>${t("Включён", "Enabled")}</span>`))}</div>`);
 }
-// После перерисовки страницы прежняя кнопка уже не входит в документ.
+// После перерисовки новая кнопка может оказаться за границей окна.
+function focusOpener(button) {
+  if (!button) return;
+  button.focus({preventScroll:true});
+  const rect = button.getBoundingClientRect();
+  if (rect.top < 8 || rect.bottom > innerHeight - 8) button.scrollIntoView({block:'center'});
+}
 for (const target of [modal,confirmBox]) target.addEventListener('close', () => {
   const focus = document.activeElement;
   if (target.open || !target.dataset.opener || (focus !== document.body && !target.contains(focus))) return;
   const buttons = document.querySelectorAll(`[data-act="${target.dataset.opener}"]`);
-  (buttons[Number(target.dataset.openerIndex)] || $('[data-act="hub:add"]') || $('.rail .scene.on'))?.focus({preventScroll:true});
+  focusOpener(buttons[Number(target.dataset.openerIndex)] || $('[data-act="hub:add"]') || $('.rail .scene.on'));
 });
 function dialog(title, body, foot = "", size = "", target = modal) {
   if (!target.open) {
@@ -2859,11 +2922,11 @@ function jump(n, s, id = '') {
 function change(el) {
   const key = el.dataset.key;
   if (key === 'denyClipboard') { denyClipboard = el.checked; return; }
+  if (el instanceof HTMLSelectElement) el.title = el.selectedOptions[0].textContent;
   if (hubChange(el) || loggerChange(el)) return;
   if (plugin === 1 && Object.hasOwn(routerDraft,key)) {
     $('[data-act=save]',modal.open ? modal : $('main')).textContent = t('Сохранить','Save');
     routerDraft[key] = key === 'logging' ? el.dataset.checked === 'true' : el.selectedIndex;
-    if (el instanceof HTMLSelectElement) el.title = el.selectedOptions[0].textContent;
     return;
   }
   if (key === 'wsTree') { $('[data-act="ws:done"]',modal).disabled = !el.selectedIndex; return; }
@@ -2872,7 +2935,6 @@ function change(el) {
     treeFields(+el.value);
     return;
   }
-  if (el instanceof HTMLSelectElement) el.title = el.selectedOptions[0].textContent;
   if (key === "sample") return;
   if (key === "usedOnly" || key === "providerSearch") {
     if (key === "usedOnly") usedOnly = el.dataset.checked === "true";
@@ -2930,7 +2992,10 @@ function change(el) {
     $("#result").hidden = true;
   }
   if (key === 'vscode') vscode = el.dataset.checked === 'true';
-  if (plugin === 2 && scene === 1 && el.closest('article')) $('article [data-act=save]').textContent = t('Сохранить','Save');
+  if (plugin === 2 && Object.hasOwn(directoryDraft,key)) {
+    directoryDraft[key] = el.dataset.checked === 'true';
+    $('article [data-act=save]').textContent = t('Сохранить','Save');
+  }
 }
 document.addEventListener("input", (e) => {
   if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) change(e.target);
@@ -2976,7 +3041,13 @@ document.addEventListener("click", (e) => {
     el.textContent = field.type === 'password' ? t('Показать','Show') : t('Скрыть','Hide');
     return;
   }
-  if (plugin === 3 && a === 'openProxy') { jump(0,2); return proxyAction(a); }
+  if (plugin === 3 && a === 'openProxy') {
+    const triggers = () => document.querySelectorAll('article [data-act="openProxy"]');
+    const index = [...triggers()].indexOf(el);
+    jump(0,2);
+    focusOpener(triggers()[index]);
+    return proxyAction(a);
+  }
   if (a.startsWith("plugin")) return jump(+a.slice(6), 0);
   if (a.startsWith("scene")) return jump(plugin, +a.slice(5));
   if (a.startsWith("theme") || a.startsWith("lang") || a.startsWith("width") || a === "compare") {
@@ -3000,11 +3071,12 @@ document.addEventListener("click", (e) => {
   }
   if (plugin === 0) return proxyAction(a);
   if (a === "locate") {
-    $("#routerTitle").focus();
-    $("#routerTitle").scrollIntoView({ block: "center" });
+    const first = $('#router-form select, #router-form button');
+    first.focus();
+    first.scrollIntoView({ block: 'center' });
     return;
   }
-  if (a === "router") return dialog(routerTitle(), routerForm());
+  if (a === "router") return dialog(names[1], routerForm());
   if (a === 'diagnostics') {
     $('#diagnostic').textContent = t('Проверено путей: 3. Ошибок нет.', 'Checked 3 paths. No errors.');
     return;
@@ -3021,7 +3093,7 @@ document.addEventListener("click", (e) => {
   }
   if (a === "reset") {
     routerDraft = {...routerDefaults};
-    if (modal.open) dialog(routerTitle(), routerForm());
+    if (modal.open) dialog(names[1], routerForm());
     else render();
     return;
   }
@@ -3054,7 +3126,7 @@ document.addEventListener("click", (e) => {
 const samples = () => [{ name: "Studio EU", host: "eu.proxy.example", port: "8443", protocol: "HTTPS", tls: true, auth: false, url: "https://check.example" }, { name: "Build network", host: "build.proxy.example", port: "1080", protocol: "SOCKS5", tls: true, auth: false, url: "https://check.example" }];
 let profiles = samples(), draft, index = -1, dirty = false, pending = "";
 const models = () => t("Модели", "Models");
-const proxyTitle = () => t("Настройки прокси", "Proxy settings");
+const proxyTitle = () => t("Прокси", "Proxy");
 const routes = () => [t("Напрямую (без прокси)", "Direct (no proxy)"), ...profiles.map(p => `${p.name} (${p.protocol} ${p.host}:${p.port})`)];
 const providers = [
   ["openai-hub", "", "OpenAI Hub"],
@@ -3141,8 +3213,15 @@ function proxyContent() {
   if (scene === 7) return `<p class="sub">${t('Настройки доступны только владельцу.', 'Settings are only available to the owner.')}</p>`;
   if (scene === 10) return `<div class="center pad"><span class="dsh-spinner"></span>${t("Загрузка профилей и маршрутов", "Loading profiles and routes")}</div>`;
   const list = profiles.map((p, i) => row(esc(p.name), `<code>${esc(p.protocol)} / ${esc(p.host)}:${esc(p.port)}</code>`, `<div class="tools">${btn(i === index ? t("Открыт", "Editing") : t("Изменить", "Edit"), "edit" + i, "", i === index)}${ib("trash", t("Удалить", "Delete"), "delete" + i)}</div>`)).join("");
-  return `<div class="${scene === 2 ? "end" : "split"}">${scene === 2 ? "" : `<h2>${proxyTitle()}</h2>`}<div class="tools">${btn(icon("import") + t("Импорт", "Import"), "import")}${btn(icon("export") + t("Экспорт", "Export"), "export")}</div></div>
- ${block(t("Профили", "Profiles") + `<span class="count">${profiles.length}</span>`, (list ? box(list) : !draft ? hint(t("Создайте первый профиль HTTP, HTTPS или SOCKS5. Пока все подключения прямые.", "Create an HTTP, HTTPS or SOCKS5 profile. All connections are currently direct.")) : "") + profileEditor(), draft ? "" : btn(icon("plus") + t("Добавить профиль", "Add profile"), "edit" + profiles.length, "primary"))}
+  return `<section class="block">
+    <div class="profile-bar">
+      <h3>${t('Профили','Profiles')}<span class="count">${profiles.length}</span></h3>
+      <div class="profile-transfer">${btn(icon('import') + t('Импорт','Import'),'import')}${btn(icon('export') + t('Экспорт','Export'),'export')}</div>
+      ${draft ? '' : btn(icon('plus') + t('Добавить профиль','Add profile'),'edit' + profiles.length,'primary')}
+    </div>
+    ${list ? box(list) : !draft ? hint(t('Создайте первый профиль HTTP, HTTPS или SOCKS5. Пока все подключения прямые.', 'Create an HTTP, HTTPS or SOCKS5 profile. All connections are currently direct.')) : ''}
+    ${profileEditor()}
+  </section>
  ${providerSection()}`;
 }
 
@@ -3153,9 +3232,10 @@ function proxySummary() {
   const count = bindings.filter(Boolean).length;
   return t(`Профилей: ${profiles.length}; провайдеров через прокси: ${count}`, `${profiles.length} profile(s); ${count} proxied provider(s)`);
 }
-function repaintProxy() {
+function repaintProxy(focusAction) {
   render();
   if (modal.open) dialog(proxyTitle(), proxyContent(), "", "large");
+  if (focusAction) $(`[data-act="${focusAction}"]`, modal.open ? modal : $('article'))?.focus();
 }
 function askDraft(act) {
   pending = act;
@@ -3205,7 +3285,8 @@ function nextProxy(act) {
     return;
   }
   if (act.startsWith("edit")) edit(+act.slice(4));
-  repaintProxy();
+  // После смены разметки диалог должен запомнить новую кнопку импорта.
+  repaintProxy(act === 'import' ? act : undefined);
   if (draft) {
     $(".edit input").focus();
     return;
@@ -3269,10 +3350,9 @@ function proxyAction(a) {
     confirmBox.close();
     if (a === 'ioDone') toast(noticeText('Импортировано профилей: 2.', 'Imported 2 profiles.'),'success');
     if (a === 'skipCredentials') sampleNotice(0);
-    repaintProxy();
+    repaintProxy(a === 'exportDone' ? 'export' : 'import');
   }
 }
-const routerTitle = () => t("Глобальные настройки плагина", "Global plugin settings");
 const routerDefaults = {theme:0,poll:1,logging:false};
 let routerSaved = {...routerDefaults}, routerDraft = {...routerSaved};
 modal.addEventListener('close', () => { if (plugin === 1 && !modal.open) routerDraft = {...routerSaved}; });
@@ -3283,21 +3363,27 @@ const routerForm = () => `<div class="sub"><code>~/.dsh/agents-router/global-set
 function routerPage() {
   if (example === 'R2') return frame(crumb('Plugins','Agents Router',gear('router')),block(t('Журнал проекта','Project log'),`<output id="diagnostic">${t('Готов к проверке','Ready to check')}</output>${btn(t('Проверить пути','Check paths'),'diagnostics')}`));
   if (scene === 2) return frame(crumb("Plugins", t("Маршрутизатор", "Router"), gear("router")), `<div class="tabstrip"><strong>${t("Правила", "Rules")}</strong><span>${t("Навыки", "Skills")}</span></div>${box(row("design-system.md", "<code>agents/front/rules/design-system.md</code>", `<span class="pill">${t("Активно", "Active")}</span>`))}`);
-  if (scene === 1) return frame(crumb(t("Плагины", "Plugins"), "Agents Router"), `<div class="split"><h2>Agents Router</h2>${gear("router")}</div><code>@kalex/dsh-agents-router</code>`);
-  return bundle(`<h2 id="routerTitle" tabindex="-1">${routerTitle()}</h2>` + (scene === 3 ? btn(t("Повторить", "Retry"), "scene0") : routerForm()), gear("locate"));
+  if (scene === 1) return frame(crumb(t("Плагины", "Plugins"), t('Установленные','Installed')), `<div class="split"><h2>Agents Router</h2>${gear("router")}</div><code>@kalex/dsh-agents-router</code>`);
+  return bundle(`<div class="block" id="router-form">${scene === 3 ? btn(t("Повторить", "Retry"), "scene0") : routerForm()}</div>`, gear("locate"));
 }
 const perm = () => t("Права доступа", "Folder permissions");
 const tree = () => t("Новая сессия worktree", "New worktree session");
 const treeLabel = () => t('Рабочее дерево', 'Worktree');
 const dirs = () => t("Подключенные каталоги", "Linked directories");
+const directoryDraft = {tools:true, context:true, protection:true};
+const directoryOption = (key, label, description) => row(label, description, sw(directoryDraft[key], key, label));
 let readonly = true;
 function workspacePage() {
   if (scene === 0) return bundle(block(t("Возможности", "Features"), box(row(t("Открыть в VS Code", "Open in VS Code"), t("Показывать действие VS Code в меню рабочей области.", "Show the VS Code action in the workspace menu."), sw(vscode, "vscode", "VS Code")))));
-  if (scene === 1) return frame(crumb(settings(), dirs()), `<h2>${dirs()}</h2><p class="smalltext">${t('Для всех рабочих пространств. Для отдельных папок выберите "Права доступа" в меню пространства.', "Applies to all workspaces. For individual folders, choose Folder permissions in the workspace menu.")}</p>${box(row(t("Инструменты каталогов агента", "Agent directory tools"), t("Разрешить агенту просматривать, добавлять и удалять подключенные каталоги.", "Allow the agent to list, add and remove associated directories."), sw(true)) + row(t("Контекст каталогов", "Directory context"), t("Добавлять сведения о каталогах в контекст агента.", "Include associated directories in the agent context."), sw(true)) + row(t("Защита от записи", "Read-only protection"), t("Учитывать ограничения записи в подключенные каталоги.", "Enforce the read-only flags on associated directories."), sw(true)))}<div class="end">${save()}</div>`);
+  if (scene === 1) return frame(crumb(settings(), dirs()), `<p class="smalltext">${t('Для всех рабочих пространств. Для отдельных папок выберите "Права доступа" в меню пространства.', "Applies to all workspaces. For individual folders, choose Folder permissions in the workspace menu.")}</p>${box(
+    directoryOption('tools', t("Инструменты каталогов агента", "Agent directory tools"), t("Разрешить агенту просматривать, добавлять и удалять подключенные каталоги.", "Allow the agent to list, add and remove associated directories.")) +
+    directoryOption('context', t("Контекст каталогов", "Directory context"), t("Добавлять сведения о каталогах в контекст агента.", "Include associated directories in the agent context.")) +
+    directoryOption('protection', t("Защита от записи", "Read-only protection"), t("Учитывать ограничения записи в подключенные каталоги.", "Enforce the read-only flags on associated directories."))
+  )}<div class="end">${save()}</div>`);
   if (scene === 5) return frame(crumb("Workspace Manager", "27.12.2026"), `<p class="sub">${t("Исходные изображения без изменений. Нажмите на макет, чтобы увидеть его в масштабе 1:1 при достаточной ширине окна.", "Original images, unchanged. Click to view at 1:1 if the window is wide enough.")}</p>` + originals.map((src, i) => `<figure><button data-act="original${i}"><img src="${src}" width="${[704, 784, 424, 424][i]}" alt="${i % 2 ? tree() : perm()}"></button><figcaption>${i % 2 ? tree() : perm()} / ${[640, 720, 360, 360][i]} px</figcaption></figure>`).join(""));
   const name = workspaceName;
   const item = (symbol, label, action, danger = false) => `<button role="menuitem" class="${danger ? 'destructive' : ''}" data-act="${action}">${icon(symbol)}${label}</button>`;
-  return frame(crumb(t('Рабочие пространства', 'Workspaces'), esc(name)), `<div class="workspace">
+  return frame(crumb('DSH', t('Рабочие пространства', 'Workspaces')), `<div class="workspace">
     <div class="workspace-header flex">${icon('folder')}<strong class="grow">${esc(name)}</strong><button class="icon" data-act="ws:menu" aria-expanded="true" aria-haspopup="menu" aria-controls="workspaceMenu" title="${t('Меню пространства','Workspace menu')}">${icon('dots')}</button>${ib('plus',t('Новая сессия','New session'),'ws:session')}</div>
     <div class="menu" id="workspaceMenu" role="menu" aria-label="${esc(name)}">
       ${item('edit',t('Изменить рабочее пространство...', 'Edit workspace...'),'ws:edit')}
@@ -3401,14 +3487,15 @@ const quotas = (c = hubCurrent) => {
   const bar = (label, rate, time) => `<div class="hub-meter"><div class="split"><b>${label}</b><span>${rate}%</span></div><progress aria-label="${label}" max="100" value="${rate}"></progress><small>${t('Обновится через ','Resets in ')}${time}</small></div>`;
   return `<div class="hub-usage">${shortLimit(c) === null ? '' : bar(t('За 5 часов','5 hours'), shortLimit(c), t('2 ч 15 мин','2h 15m'))}${bar(hubWeek(), c.weekly, t('4 дня 6 ч','4d 6h'))}</div>`;
 };
+const distinctHubId = c => c.name.trim().toLowerCase() !== c.id.toLowerCase();
 function hubCard(c, i) {
   const tooltip = t('Обновлять квоту каждые 5 минут, пока открыты настройки или чат аккаунта. При остатке менее 25% - каждую минуту.','Refresh every 5 minutes while settings or a chat using this account is open. Below 25%, refresh every minute.');
   const info = `<div class="hub-model-count">${models()}: ${c.catalog.filter(m => m.on).length}/${c.catalog.length}<div class="hub-segments" aria-hidden="true">${c.catalog.map(m => `<i class="${m.on ? 'enabled' : ''}"></i>`).join('')}</div></div>`;
   const expired = hubExpired(c);
   const access = `<div class="split hub-access"><span class="sub">${t('Требуется авторизация','Sign-in required')}</span><div class="tools">${btn(t('Войти','Sign in'),'hub:login:'+i,'primary')}${ib('trash',hubDelete(),'hub:remove:'+i)}</div></div>`;
-  return `<div class="box hub-card"><div><strong>${esc(c.name)}</strong>${c.name === c.id ? '' : `<small>${esc(c.id)}</small>`}</div>${info}
+  return `<div class="box hub-card"><div><strong>${esc(c.name)}</strong>${distinctHubId(c) ? `<small>${esc(c.id)}</small>` : ''}</div>${info}
     <div class="flex hub-indicators">${shortLimit(c) === null ? '' : hubRing(shortLimit(c),t('За 5 часов','5 hours'))}${hubRing(c.weekly,hubWeek())}</div>
-    <div class="flex hub-tools">${expired ? '' : sw(c.auto,'hub:auto:'+i,tooltip)}${ib('gear',settings()+': '+esc(c.name),'hub:account:'+i)}</div>${expired ? access : ''}</div>`;
+    <div class="flex hub-tools">${expired ? '' : sw(c.auto,'hub:auto:'+i,tooltip)}${ib('gear',settings()+': '+c.name,'hub:account:'+i)}</div>${expired ? access : ''}</div>`;
 }
 function hubPage() {
   if (scene === 4 || scene === 5) {
@@ -3423,7 +3510,7 @@ function hubPage() {
   if (plugin === 3 && scene === 8) return bundle(`<div class="hub-list">${accounts}</div>`);
   const provider = box(row(providers[1].name, providers[1].host, `<div class="flex ctrl">${select(routes(), bindings[1], "route1")}${gear("openProxy")}</div>`));
   return frame(crumb(settings(),models()), provider + outline(t('Добавить провайдера моделей','Add model provider'),'hub:provider') +
-    `<div class="box split hub-proxy">${btn(proxyTitle(),'openProxy')}<span class="sub">${proxySummary()}</span></div><div class="hub-list hub-divider">${accounts}</div>`);
+    `<div class="box split hub-proxy">${btn(t('Настроить прокси','Configure proxy'),'openProxy')}<span class="sub">${proxySummary()}</span></div><div class="hub-list hub-divider">${accounts}</div>`);
 }
 // Язык макета можно сменить и при заблокированной фоновой панели.
 document.addEventListener('keydown', e => {
@@ -3443,11 +3530,11 @@ function accountDialog(c = hubCurrent) {
   hubCurrent = c;
   const retry = hubRetryReset(c);
   const detail = retry ? `${cardLabel(c.selectedCard)}. ${t('Сервер не ответил. Повторите тот же запрос, чтобы узнать результат.','No response from the server. Retry the same request to check the result.')}` : c.cards.length ? t('Доступно: ','Available: ') + c.cards.length : t('Нет доступных карточек','No cards left');
-  const pick = !retry && c.cards.length ? `<select class="dsh-input" data-key="hub:card">${c.cards.map(id=>`<option value="${id}" ${id === c.selectedCard ? 'selected' : ''}>${cardLabel(id)}</option>`).join('')}</select>` : '';
-  const reset = box(row(t('Карточки сброса квоты','Quota reset cards'),detail,`<div class="tools">${pick}${btn(retry ? t('Повторить запрос','Retry request') : t('Использовать','Use card'),'hub:reset','',!c.cards.length)}</div>`));
+  const pick = !retry && c.cards.length ? select(c.cards.map(cardLabel),c.cards.indexOf(c.selectedCard),'hub:card',c.cards) : '';
+  const reset = box(row(t('Карточки сброса квоты','Quota reset cards'),detail,`<div class="reset-actions">${pick}${btn(retry ? t('Повторить запрос','Retry request') : t('Использовать','Use card'),'hub:reset','',!c.cards.length)}</div>`));
   const usage = block(hubQuota(),quotas(c) + `<div class="split"><span>${t('Кредиты','Credits')}</span><b>24</b></div>`,ib('refresh',t('Обновить квоту','Refresh quota'),'hub:usage')) + reset;
   const actions = `<div class="split hub-actions"><div class="tools">${btn(hubDelete(),'hub:remove','danger')}${btn(hubRename(),'hub:rename')}</div><div class="tools">${ib('refresh',t('Обновить каталог моделей','Refresh model catalog'),'hub:catalog')}${btn(t('Изменить модели','Edit models'),'hub:models','primary')}</div></div>`;
-  dialog(`${esc(c.name)} <span class="count">${esc(c.id)}</span>`,hubExpired(c) ? btn(t('Войти снова','Sign in again'),'hub:login','primary') : usage,actions,'hub-settings');
+  dialog(esc(c.name),hubExpired(c) ? btn(t('Войти снова','Sign in again'),'hub:login','primary') : usage,actions,'hub-settings');
   $('[data-act="hub:rename"]',modal).title = t('Изменить отображаемое имя и идентификатор поставщика','Change display name and provider ID');
 }
 function hubIdentity(c) {
@@ -3632,7 +3719,7 @@ function hubAction(a,el) {
       else success(catalogUpdated(c.name));
       break;
     case 'usage': el.innerHTML = icon('check'); el.title = t('Квота обновлена','Quota refreshed'); break;
-    case 'remove': dialog(hubDelete()+'?',`<p>${esc(c.name)} (${esc(c.id)}). ${t('Модели этого аккаунта больше не будут доступны в DSH.','Models from this account will no longer be available in DSH.')}</p>`,cancel()+btn(hubDelete(),'hub:delete','danger'),'confirm',confirmBox); break;
+    case 'remove': dialog(hubDelete()+'?',`<p>${esc(c.name)}${distinctHubId(c) ? ` (${esc(c.id)})` : ''}. ${t('Модели этого аккаунта больше не будут доступны в DSH.','Models from this account will no longer be available in DSH.')}</p>`,cancel()+btn(hubDelete(),'hub:delete','danger'),'confirm',confirmBox); break;
     case 'delete':
       if (consume('H6e')) { problem(noticeText(`${c.name}: не удалось удалить аккаунт. Повторите попытку.`,`${c.name}: could not delete the account. Try again.`)); break; }
       hubAccounts.splice(hubAccounts.indexOf(c),1); hubCurrent = hubAccounts[0]; confirmBox.close(); modal.close(); render();
@@ -3690,7 +3777,7 @@ function logCollection(i, kind) {
   const rows = list.map((value, j) => `<div class="flex"><input class="dsh-input" autocomplete="off" aria-label="${label} ${j + 1}" data-key="${id}:${j}" value="${esc(value)}">${ib("trash", t("Удалить", "Remove") + ": " + label + " " + (j + 1), id + ":" + j)}</div>`).join("");
   return `<details class="log-rule" ${logClosed.has(id) ? "" : "open"} data-rule="${id}">
     <summary>${keys ? t("Ключи", "Keys") : t("Пути", "Paths")}</summary>
-    <small>${keys ? t("Имя ключа на любой глубине, например email или token.", "Key name at any depth, such as email or token.") : t("Точный путь через точку, например user.email или request.headers.authorization.", "Exact dot-separated path, such as user.email or request.headers.authorization.")}</small>
+    <small>${keys ? t("Имя ключа на любой глубине, например email.", "Key name at any depth, such as email.") : t("Точный путь через точку, например user.email.", "Exact dot-separated path, such as user.email.")}</small>
     ${rows || `<small>${t("Нет дополнительных правил", "No additional rules")}</small>`}
     <button class="add-outline" data-act="${id}:add">${icon("plus")}${keys ? t("Добавить ключ", "Add key") : t("Добавить путь", "Add path")}</button>
   </details>`;
@@ -3709,7 +3796,7 @@ function logFields(i) {
     </div></div>`;
 }
 function logRules(i) {
-  return `<div class="block"><h3>${logMaskTitle()}</h3><p class="sub">${i ? t("Коллекции плагина дополняют общие правила. Базовая защита всегда включена.", "Plugin rules extend global rules. Base protection is always on.") : t("Общие коллекции для всех плагинов. Базовая защита всегда включена.", "Shared by all plugins. Base protection is always on.")}</p>
+  return `<div class="block"><h3>${i ? t('Правила скрытия для плагина','Plugin masking rules') : logMaskTitle()}</h3><p class="sub">${i ? t('Эти правила дополняют общие.','These rules extend the shared rules.') : t('Применяются ко всем плагинам. Базовая защита всегда включена.', 'Applies to all plugins. Base protection is always on.')}</p>
     <div class="fields">${logCollection(i, "keys")}${logCollection(i, "paths")}</div></div>`;
 }
 function logSummary(p) {
@@ -3729,7 +3816,7 @@ function logCount() {
 function loggerPage() {
   const p = logDraft[0];
   return bundle(`<div class="log-view">
-    <div class="split"><h2>${t("Общие настройки", "Global settings")}</h2>${sw(p.enabled, "log:0:enabled", t("Управляет логированием всех плагинов.", "Enable logging for all plugins."))}</div>
+    <div class="split"><h2>${t("Логирование для всех плагинов", "Logging for all plugins")}</h2>${sw(p.enabled, "log:0:enabled", t("Управляет логированием всех плагинов.", "Enable logging for all plugins."))}</div>
     ${logFields(0)}
     <div>${field(t("Каталог логов", "Log directory"), input("log:0:path", p.path))}
       <small class="log-error" id="logPathError" ${logError ? "" : "hidden"}>${t("Проверьте абсолютный путь и права доступа к каталогу.", "Check the absolute path and directory permissions.")}</small>
@@ -3771,10 +3858,12 @@ function loggerChange(el) {
   } else {
     for (const limit of document.querySelectorAll(".log-limit")) limit.textContent = p.size;
     for (const size of document.querySelectorAll(".log-policy input[type=number]")) size.placeholder = p.size;
-    for (const level of document.querySelectorAll(".log-policy select")) level.options[0].textContent = logInherit();
+    for (const level of document.querySelectorAll('.log-policy select')) {
+      level.options[0].textContent = logInherit();
+      if (!level.selectedIndex) level.title = level.options[0].textContent;
+    }
     $("#logDisabled").hidden = p.enabled;
   }
-  if (el instanceof HTMLSelectElement) el.title = el.selectedOptions[0].textContent;
   $("#logCount").textContent = logCount();
   $("#logState").textContent = logChangedText();
   for (const act of ["logCancel", "logSave"]) $(`[data-act="${act}"]`).disabled = !logDirty();
