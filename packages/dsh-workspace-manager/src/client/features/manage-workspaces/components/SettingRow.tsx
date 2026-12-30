@@ -2,7 +2,7 @@ import { SwitchControl } from '@kalex/dsh-core';
 import styles from '../WorkspaceManager.module.scss';
 
 export interface SettingRowProps {
-    readonly id: string;
+    readonly error: string | undefined;
     readonly label: string;
     readonly note: string;
     readonly checked: boolean;
@@ -10,13 +10,13 @@ export interface SettingRowProps {
     readonly onChange: (checked: boolean) => void;
 }
 
-export function SettingRow({ id, label, note, checked, disabled, onChange }: SettingRowProps) {
-    const labelId = `workspace-manager-${id}`;
+export function SettingRow({ error, label, note, checked, disabled, onChange }: SettingRowProps) {
     return (
-        <div className={styles.setting}>
+        <div className={styles.setting} data-invalid={Boolean(error)}>
             <div>
-                <span id={labelId}>{label}</span>
+                <span>{label}</span>
                 <p>{note}</p>
+                {error ? <div className={styles.error}>{error}</div> : null}
             </div>
             <SwitchControl
                 aria-label={label}

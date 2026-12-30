@@ -3,6 +3,7 @@ import { useId, useSyncExternalStore } from 'react';
 import type { Translate } from '../../../shared/constants/localizations/WorkspaceManagerLocalization.ts';
 import type { WorkspaceEditTarget } from '../manage-workspaces/models/WorkspaceEditTarget.ts';
 import type { SnapshotStore } from '../manage-workspaces/services/snapshotStore.ts';
+import { WorkspaceDialog } from '../WorkspaceDialog.tsx';
 import { useVscodeWorkflow } from './hooks/useVscodeWorkflow.ts';
 import styles from './VscodeOverlay.module.scss';
 
@@ -26,7 +27,7 @@ export function VscodeOverlay({ request, t }: VscodeOverlayProps) {
                     </div>
                 </Modal>
             ) : (
-                <Modal
+                <WorkspaceDialog
                     open
                     closeDisabled={isLaunching}
                     title={t('vscodeTitle')}
@@ -52,7 +53,7 @@ export function VscodeOverlay({ request, t }: VscodeOverlayProps) {
                         onChange={setSelection}
                         disabled={isLaunching}
                     />
-                </Modal>
+                </WorkspaceDialog>
             )}
         </div>
     );

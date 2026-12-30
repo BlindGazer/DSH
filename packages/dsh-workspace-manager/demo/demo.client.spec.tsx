@@ -24,6 +24,7 @@ beforeEach(() => {
 });
 
 async function setup() {
+    const publish = vi.spyOn(await import('@kalex/dsh-core'), 'publishNotification');
     const { startDemo } = await import('./src/runtime.ts');
     const network = vi.fn<typeof fetch>().mockRejectedValue(new Error('Unexpected network access'));
     vi.stubGlobal('fetch', network);
@@ -33,7 +34,7 @@ async function setup() {
         expect(network).not.toHaveBeenCalled();
     });
     const page = render(<WorkspaceDemo runtime={runtime} locale="en" theme="light" />);
-    return { runtime, page };
+    return { runtime, page, publish };
 }
 
 afterEach(() => {
@@ -90,7 +91,7 @@ it('validates synthetic POSIX, drive and UNC paths without creating trees for in
 
 describe('Workspace Manager demo using client registrations', () => {
     it('keeps one permissions editor across language and theme changes, restores focus and persists changes only in memory', async () => {
-        const { runtime, page } = await setup();
+        const { runtime, page, publish } = await setup();
         expect(runtime.slots.filter(slot => slot.name === 'plugins.bundle.config')).toMatchObject([
             { key: '@kalex/dsh-workspace-manager' }
         ]);
@@ -110,6 +111,7 @@ describe('Workspace Manager demo using client registrations', () => {
         expect(await screen.findByRole('switch', { checked: false })).toBeTruthy();
         fireEvent.keyDown(document, { key: 'Escape' });
         expect(document.activeElement).toBe(menu);
+        expect(publish).not.toHaveBeenCalled();
     });
 
     it('uses the shared tooltip for the workspace menu without a second native title', async () => {
@@ -126,7 +128,7 @@ describe('Workspace Manager demo using client registrations', () => {
         [labels.examples.pageLoad, en.featuresLoadFailed, 1],
         [labels.examples.generalLoad, en.globalLoadFailed, 3]
     ] as const)('opens %s and allows an explicit retry on the same tab', async (example, message, count) => {
-        await setup();
+        const { publish } = await setup();
         vi.spyOn(console, 'error').mockImplementation(() => undefined);
         await click(labels.scenario);
         fireEvent.change(screen.getByPlaceholderText(labels.search), { target: { value: 'load failed' } });
@@ -138,10 +140,68 @@ describe('Workspace Manager demo using client registrations', () => {
         await click(labels.scenario);
         await click(example);
         expect(await screen.findByText(message)).toBeTruthy();
+        expect(publish).not.toHaveBeenCalled();
+    });
+
+    it.each([labels.page, labels.settings])('shows the rejection by the focused switch on %s and retries silently', async tab => {
+        const { runtime, page, publish } = await setup();
+        await click(tab);
+        await click(labels.scenario);
+        await click(labels.examples.settingsField);
+        const general = tab === labels.settings;
+        const toggle = screen.getByRole('switch', { name: general ? en.guard : en.vscodeFeature });
+        const requests = vi.spyOn(runtime.api, 'request');
+        const change = async () => {
+            toggle.focus();
+            await act(async () => {
+                fireEvent.click(toggle);
+            });
+            if (general) {
+                screen.getByRole('button', { name: en.save }).focus();
+                await click(en.save);
+            }
+        };
+        await change();
+        expect(document.activeElement).toBe(toggle);
+        expect(toggle.parentElement?.dataset.invalid).toBe('true');
+        expect(toggle.getAttribute('aria-checked')).toBe(String(!general));
+        expect(toggle.parentElement?.contains(screen.getByText(en.settingRejected))).toBe(true);
+        if (general) fireEvent.click(screen.getByRole('switch', { name: en.context }));
+        page.rerender(<WorkspaceDemo runtime={runtime} locale="ru" theme="dark" />);
+        expect(toggle.parentElement?.contains(screen.getByText(ru.settingRejected))).toBe(true);
+        page.rerender(<WorkspaceDemo runtime={runtime} locale="en" theme="light" />);
+        expect(requests).toHaveBeenCalledTimes(1);
+        await change();
+        expect(screen.queryByText(en.settingRejected)).toBeNull();
+        expect(toggle.parentElement?.dataset.invalid).toBe('false');
+        expect(toggle.getAttribute('aria-checked')).toBe(String(general));
+        if (general) expect(screen.getByRole('switch', { name: en.context, checked: false })).toBeTruthy();
+        expect(requests).toHaveBeenCalledTimes(2);
+        expect(publish).not.toHaveBeenCalled();
+    });
+
+    it('reports a failed menu visibility write once, keeps the saved state and retries silently', async () => {
+        mountNotifications();
+        const { runtime, publish } = await setup();
+        vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        await click(labels.page);
+        await click(labels.scenario);
+        await click(labels.examples.settingsFailure);
+        const toggle = screen.getByRole('switch', { name: en.vscodeFeature });
+        const requests = vi.spyOn(runtime.api, 'request');
+        for (const expected of [true, false]) {
+            await act(async () => {
+                fireEvent.click(toggle);
+            });
+            expect(toggle.getAttribute('aria-checked')).toBe(String(expected));
+            expect(publish).toHaveBeenCalledTimes(1);
+            expect(screen.getByRole('alert').textContent).toBe(en.featuresSaveFailed);
+        }
+        expect(requests).toHaveBeenCalledTimes(2);
     });
 
     it('distinguishes lost permission to edit folders from restricted session creation', async () => {
-        await setup();
+        const { publish } = await setup();
         vi.spyOn(console, 'error').mockImplementation(() => undefined);
         await click(labels.scenario);
         await click(labels.examples.restricted);
@@ -161,6 +221,7 @@ describe('Workspace Manager demo using client registrations', () => {
         });
         expect(screen.queryByText(en.permissions)).toBeNull();
         expect(await screen.findByText(en.worktreeDelete)).toBeTruthy();
+        expect(publish).not.toHaveBeenCalled();
     });
 
     it('scrolls covered menu actions into view in the native deletion order', async () => {
@@ -179,27 +240,37 @@ describe('Workspace Manager demo using client registrations', () => {
 
     it('keeps a partially covered Save in place through pointer focus and resize until one retry', async () => {
         mountNotifications();
-        const { runtime } = await setup();
+        const { runtime, publish } = await setup();
         await click(labels.scenario);
         await click(labels.examples.settingsFailure);
         await click(en.save);
         const notice = screen.getByRole('complementary');
-        expect(notice.textContent).toContain(en.globalSaveFailed);
+        expect(publish).toHaveBeenCalledTimes(1);
+        expect(screen.getByRole('alert').textContent).toBe(en.globalSaveFailed);
         const save = screen.getByRole('button', { name: en.save });
         screen.getByRole('switch', { name: en.guard }).focus();
         const scroll = mockNoticeOverlap(notice, save);
+        // В jsdom прокрутка не меняет координаты. После неё кнопка уже выше карточки, как в панели демо.
+        scroll.mockImplementationOnce(() => {
+            const { x, width, height } = save.getBoundingClientRect();
+            save.getBoundingClientRect = () => new DOMRect(x, 427, width, height);
+        });
         const retry = vi.spyOn(runtime.api, 'request');
         act(() => focusWhilePressed(save));
         expect(scroll).not.toHaveBeenCalled();
-        await click(en.save);
+        await act(async () => save.click());
+        expect(scroll).toHaveBeenCalledTimes(1);
+        expect(save.getBoundingClientRect().bottom).toBeLessThan(notice.getBoundingClientRect().top);
+        fireEvent.resize(window);
         expect(scroll).toHaveBeenCalledTimes(1);
         expect(retry).toHaveBeenCalledTimes(1);
         expect(retry.mock.calls[0]?.[1]?.method).toBe('POST');
         expect(document.activeElement).toBe(save);
+        expect(publish).toHaveBeenCalledTimes(1);
     });
 
     it('applies the VS Code toggle immediately, preserves the three directory switches and keeps native actions', async () => {
-        await setup();
+        const { publish } = await setup();
         await click(labels.page);
         const toggle = await screen.findByRole('switch', { name: en.vscodeFeature, checked: true });
         await waitFor(() => expect(toggle).toHaveProperty('disabled', false));
@@ -218,10 +289,11 @@ describe('Workspace Manager demo using client registrations', () => {
         expect((await screen.findByTestId(TestId.Common.Switch)).getAttribute('data-checked')).toBe('false');
         await click(labels.menu);
         expect(screen.queryByText(en.vscodeTitle)).toBeNull();
+        expect(publish).not.toHaveBeenCalled();
     });
 
     it('keeps focus inside permissions on a failed read, rejected edit and explicit reload', async () => {
-        await setup();
+        const { publish } = await setup();
         vi.spyOn(console, 'error').mockImplementation(() => undefined);
         await click(labels.scenario);
         await click(labels.examples.permissionsFailure);
@@ -242,12 +314,38 @@ describe('Workspace Manager demo using client registrations', () => {
         expect(await screen.findByRole('switch', { checked: true })).toHaveProperty('disabled', false);
         expect(document.activeElement).toBe(screen.getByRole('dialog', { name: en.permissions }));
         expect(screen.getByRole('button', { name: en.save })).toHaveProperty('disabled', true);
+        expect(publish).not.toHaveBeenCalled();
+    });
+
+    it('keeps a rejected ownership confirmation local through reload, confirmation and save', async () => {
+        const { runtime, publish } = await setup();
+        vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        await click(labels.scenario);
+        await click(labels.examples.confirmationFailure);
+        const requests = vi.spyOn(runtime.api, 'request');
+        await click(en.permissions);
+        for (const rejected of [true, false]) {
+            expect(screen.getByRole('button', { name: en.permissionsConfirm })).toHaveProperty('disabled', true);
+            fireEvent.click(screen.getByRole('radio', { name: /Git.*old/ }));
+            await click(en.permissionsConfirm);
+            if (rejected) {
+                expect(screen.getByText(en.permissionsSaveFailed)).toBe(document.activeElement);
+                await click(en.permissionsReload);
+            }
+        }
+        expect(screen.queryByRole('radio')).toBeNull();
+        fireEvent.click(screen.getByRole('switch'));
+        await click(en.save);
+        expect(screen.queryByRole('dialog')).toBeNull();
+        expect(requests.mock.calls.filter(([url]) => String(url).endsWith('manager/permissions'))).toHaveLength(5);
+        expect(publish).not.toHaveBeenCalled();
     });
 
     it('keeps destructive actions conditional on a main repository and explicit target selection', async () => {
-        await setup();
+        const { publish } = await setup();
+        const requests = vi.spyOn(globalThis, 'fetch');
         await click(en.worktreeDelete);
-        expect(screen.getByRole('button', { name: en.worktreeDelete })).toHaveProperty('disabled', true);
+        expect(screen.getByRole('button', { name: en.worktreeDeleteAction })).toHaveProperty('disabled', true);
         await click(en.cancel);
         await click(labels.scenario);
         await click(labels.examples.linked);
@@ -260,17 +358,21 @@ describe('Workspace Manager demo using client registrations', () => {
         await click(en.worktreeOpenDirectory);
         await click('main (D:\\Git\\worktrees\\main)');
         expect(screen.getByRole('button', { name: en.worktreeOpenAction })).toHaveProperty('disabled', false);
-        await click(en.cancel);
+        await click(en.worktreeOpenAction);
+        expect(screen.queryByRole('dialog')).toBeNull();
+        expect(requests.mock.calls.filter(([url]) => String(url).endsWith('worktree/prepare'))).toHaveLength(1);
+        expect(requests.mock.calls.filter(([url]) => String(url).endsWith('worktree/delete'))).toHaveLength(0);
         await click(labels.scenario);
         await click(labels.examples.empty);
         expect(screen.queryByText(en.worktreeDelete)).toBeNull();
         await click(en.worktreeTitle);
         expect(await screen.findByText(en.worktreeNoBranches)).toBeTruthy();
+        expect(publish).not.toHaveBeenCalled();
     });
 
     it('queues identical removal warnings separately for different worktrees', async () => {
         mountNotifications();
-        await setup();
+        const { publish } = await setup();
         await click(labels.scenario);
         await click(labels.examples.warning);
         const menu = screen.getByRole('button', { expanded: true });
@@ -278,7 +380,7 @@ describe('Workspace Manager demo using client registrations', () => {
             await click(en.worktreeDelete);
             await click(en.worktreeCheckout);
             await click(label);
-            await click(en.worktreeDelete);
+            await click(en.worktreeDeleteAction);
         };
         await remove('main (D:\\Git\\worktrees\\main)');
         expect(menu.getAttribute('aria-expanded')).toBe('false');
@@ -287,19 +389,22 @@ describe('Workspace Manager demo using client registrations', () => {
         });
         await remove(`${en.worktreeDetached} (D:\\Git\\worktrees\\detached)`);
         const warning = en.worktreeWorkspaceDeleteFailed;
-        expect(screen.getByText(warning, { exact: false }).textContent).toBe(`${warning}\nD:\\Git\\worktrees\\main`);
+        expect(screen.getByText(warning, { exact: false }).textContent).toBe(
+            `Worktree main deleted.\n${warning}\nD:\\Git\\worktrees\\main`
+        );
         await click('More: 1');
-        expect(screen.getByText(warning, { exact: false }).textContent).toBe(`${warning}\nD:\\Git\\worktrees\\detached`);
+        expect(screen.getByText(warning, { exact: false }).textContent).toBe(`Worktree D:\\Git\\worktrees\\detached deleted.\n${warning}`);
+        expect(publish).toHaveBeenCalledTimes(2);
     });
 
     it.each([
-        [labels.examples.dirty, en.worktreeDirty],
+        [labels.examples.dirty, 'Could not delete worktree main: local changes found.'],
         [labels.examples.changed, en.worktreeChanged],
         [labels.examples.ownershipConflict, en.worktreeOwnershipConflict],
         [labels.examples.mergeConflict, en.worktreeMergeConflict]
     ])('keeps the selected tree in the dialog on %s', async (example, reason) => {
         mountNotifications();
-        await setup();
+        const { publish } = await setup();
         vi.spyOn(console, 'error').mockImplementation(() => undefined);
         await click(labels.scenario);
         await click(example);
@@ -312,10 +417,72 @@ describe('Workspace Manager demo using client registrations', () => {
             await click(en.worktreeMergeInto);
             await click('feature/free');
         }
-        await click(en.worktreeDelete);
+        await click(en.worktreeDeleteAction);
         expect(await screen.findByText(reason, { exact: false })).toBeTruthy();
         expect(screen.getByText(tree)).toBeTruthy();
-        expect(screen.getByRole('button', { name: en.worktreeDelete })).toHaveProperty('disabled', false);
+        expect(screen.getByRole('button', { name: en.worktreeDeleteAction })).toHaveProperty('disabled', false);
+        expect(publish).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ severity: 'error', source: 'Workspace Manager' }));
+    });
+
+    it.each([
+        [labels.examples.removal, 'success', 'Worktree feature/search deleted.'],
+        [labels.examples.warning, 'warning', 'Worktree deleted, but branch feature/search remains.'],
+        [
+            labels.examples.bothWarnings,
+            'warning',
+            `Worktree deleted, but branch feature/search remains.\n${en.worktreeWorkspaceDeleteFailed}`
+        ],
+        [labels.examples.dirty, 'error', 'Could not delete worktree feature/search: local changes found.']
+    ])('publishes one complete result for %s', async (example, severity, text) => {
+        mountNotifications();
+        const { runtime, publish } = await setup();
+        vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        await click(labels.scenario);
+        await click(example);
+        await click(en.worktreeDelete);
+        await click(en.worktreeCheckout);
+        const path = 'D:\\Git\\worktrees\\search';
+        await click(`feature/search (${path})`);
+        fireEvent.click(screen.getByLabelText(en.worktreeDeleteBranch));
+        const requests = vi.spyOn(runtime.api, 'request');
+        expect(publish).not.toHaveBeenCalled();
+        await click(en.worktreeDeleteAction);
+        expect(requests).toHaveBeenCalledTimes(1);
+        expect(publish).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ severity, source: 'Workspace Manager' }));
+        expect(screen.getByRole(severity === 'error' ? 'alert' : 'status').textContent).toBe(`${text}\n${path}`);
+        expect(Boolean(screen.queryByRole('dialog'))).toBe(severity === 'error');
+    });
+
+    it.each([401, 403, 409])('reports a denied deletion once and retries with the same selection (HTTP %i)', async status => {
+        mountNotifications();
+        const { runtime, publish } = await setup();
+        vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        await click(labels.scenario);
+        await click(status === 403 ? labels.examples.deleteDenied : labels.examples.removal);
+        await click(en.worktreeDelete);
+        await click(en.worktreeCheckout);
+        const path = 'D:\\Git\\worktrees\\search';
+        const tree = `feature/search (${path})`;
+        await click(tree);
+        fireEvent.click(screen.getByLabelText(en.worktreeDeleteBranch));
+        const requests = vi.spyOn(runtime.api, 'request');
+        if (status === 401) requests.mockResolvedValueOnce(new Response(null, { status }));
+        if (status === 409)
+            requests.mockResolvedValueOnce(Response.json({ ok: false, code: 'accessDenied', detail: 'private' }, { status }));
+        await click(en.worktreeDeleteAction);
+        expect(requests).toHaveBeenCalledTimes(1);
+        expect(publish).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ severity: 'error', source: 'Workspace Manager' }));
+        expect(screen.getByRole('alert').textContent).toBe(`Could not delete worktree feature/search. Check your permissions.\n${path}`);
+        await click('Dismiss notification');
+        expect(screen.getByText(tree)).toBeTruthy();
+        expect(screen.getByLabelText(en.worktreeDeleteBranch)).toHaveProperty('checked', true);
+        expect(screen.getByRole('button', { name: en.worktreeDeleteAction })).toHaveProperty('disabled', false);
+        await click(en.worktreeDeleteAction);
+        expect(requests).toHaveBeenCalledTimes(2);
+        expect(requests.mock.calls[1]).toEqual(requests.mock.calls[0]);
+        expect(publish).toHaveBeenCalledTimes(2);
+        expect(screen.getByRole('status').textContent).toBe(`Worktree feature/search deleted.\n${path}`);
+        expect(screen.queryByRole('dialog')).toBeNull();
     });
 
     it('keeps the branch available for another worktree after a partial deletion', async () => {
@@ -327,8 +494,8 @@ describe('Workspace Manager demo using client registrations', () => {
         await click(en.worktreeCheckout);
         await click('main (D:\\Git\\worktrees\\main)');
         fireEvent.click(screen.getByLabelText(en.worktreeDeleteBranch));
-        await click(en.worktreeDelete);
-        expect(await screen.findByText(en.worktreeBranchDeleteFailed, { exact: false })).toBeTruthy();
+        await click(en.worktreeDeleteAction);
+        expect(await screen.findByText('Worktree deleted, but branch main remains.', { exact: false })).toBeTruthy();
         await act(async () => {
             fireEvent.click(screen.getByRole('button', { expanded: false }));
         });
@@ -338,8 +505,22 @@ describe('Workspace Manager demo using client registrations', () => {
         expect(screen.getByRole('button', { name: 'main' })).toBeTruthy();
     });
 
+    it('retries Git inspection in the dialog without publishing', async () => {
+        const { runtime, publish } = await setup();
+        vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        await click(labels.scenario);
+        await click(labels.examples.git);
+        const requests = vi.spyOn(runtime.api, 'request');
+        await click(en.worktreeTitle);
+        expect(screen.getByText(en.worktreeGitMissing)).toBe(document.activeElement);
+        await click(en.retry);
+        expect(screen.getByText(en.worktreeGitMissing)).toBe(document.activeElement);
+        expect(requests.mock.calls.filter(([url]) => String(url).endsWith('worktree/inspect'))).toHaveLength(2);
+        expect(publish).not.toHaveBeenCalled();
+    });
+
     it('uses the DSH directory flow and retries a session without preparing a second worktree', async () => {
-        await setup();
+        const { publish } = await setup();
         const requests = vi.spyOn(globalThis, 'fetch');
         await click(labels.scenario);
         await click(labels.examples.retry);
@@ -347,6 +528,9 @@ describe('Workspace Manager demo using client registrations', () => {
         await click(en.browse);
         fireEvent.keyDown(document, { key: 'Escape' });
         expect(await screen.findByRole('button', { name: en.browse })).toBe(document.activeElement);
+        await click(en.browse);
+        await click(labels.pickFailure);
+        expect(screen.getByText(en.worktreePickFailed)).toBe(document.activeElement);
         await click(en.browse);
         await click('D:\\Git\\worktrees');
         expect(screen.getByRole('button', { name: en.browse })).toBe(document.activeElement);
@@ -358,6 +542,21 @@ describe('Workspace Manager demo using client registrations', () => {
         await click(en.worktreeRetryOpen);
         expect(requests.mock.calls.filter(([url]) => String(url).endsWith('worktree/prepare'))).toHaveLength(1);
         expect(screen.queryByTestId(TestId.Common.ModalCard)).toBeNull();
+        expect(publish).not.toHaveBeenCalled();
+    });
+
+    it('cancels a VS Code selection without a launch or notification', async () => {
+        const { runtime, publish } = await setup();
+        const menu = screen.getByRole('button', { expanded: true });
+        const requests = vi.spyOn(runtime.api, 'request');
+        await click(en.vscodeTitle);
+        expect(screen.getByRole('dialog', { name: en.vscodeTitle })).toBe(document.activeElement);
+        fireEvent.click(screen.getByRole('radio', { name: /plugins\.code-workspace/ }));
+        await click(en.cancel);
+        expect(document.activeElement).toBe(menu);
+        expect(requests.mock.calls.filter(([url]) => String(url).endsWith('vscode/discover'))).toHaveLength(1);
+        expect(requests.mock.calls.filter(([url]) => String(url).endsWith('vscode/launch'))).toHaveLength(0);
+        expect(publish).not.toHaveBeenCalled();
     });
 
     it.each([
@@ -366,25 +565,65 @@ describe('Workspace Manager demo using client registrations', () => {
         [labels.examples.vscodeSearch, en.vscodeDiscoverFailed]
     ])('handles %s without a file chooser', async (example, message) => {
         mountNotifications();
-        await setup();
+        const { publish } = await setup();
         vi.spyOn(console, 'error').mockImplementation(() => undefined);
         await click(labels.scenario);
         await click(example);
         await click(en.vscodeTitle);
         expect(await screen.findByText(message, { exact: false })).toBeTruthy();
         expect(screen.queryByRole('dialog')).toBeNull();
+        if (example === labels.examples.vscodeSearch)
+            expect(publish).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ severity: 'error' }));
+    });
+
+    it.each([
+        [labels.examples.changed, en.vscodeTargetChanged],
+        [labels.examples.vscodeDisabled, en.vscodeDisabled],
+        [labels.examples.vscodeDenied, en.vscodeAccessDenied],
+        [labels.examples.vscodeLaunch, en.vscodeLaunchFailed]
+    ])('reports the reason once with the affected VS Code path for %s', async (example, message) => {
+        mountNotifications();
+        const { runtime, publish } = await setup();
+        vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        await click(labels.scenario);
+        await click(example);
+        const requests = vi.spyOn(runtime.api, 'request');
+        const search = example === labels.examples.vscodeDenied;
+        await click(en.vscodeTitle);
+        if (!search) {
+            expect(publish).not.toHaveBeenCalled();
+            fireEvent.click(screen.getByRole('radio', { name: /tests\.workspace/ }));
+            await click(en.vscodeOpen);
+        }
+        const path = search ? 'D:\\Git\\DSH\\plugins' : 'D:\\Git\\DSH\\plugins\\tests.workspace';
+        expect(screen.getByRole('alert').textContent).toBe(`${message}\n${path}`);
+        expect(screen.queryByRole('dialog')).toBeNull();
+        expect(publish).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ severity: 'error', source: 'Workspace Manager' }));
+        expect(requests.mock.calls.filter(([url]) => String(url).endsWith('vscode/discover'))).toHaveLength(1);
+        expect(requests.mock.calls.filter(([url]) => String(url).endsWith('vscode/launch'))).toHaveLength(search ? 0 : 1);
+    });
+
+    it.each(['__proto__', 'worktreeChanged', 'unexpected server detail'])('keeps an unrelated VS Code failure private: %s', async code => {
+        mountNotifications();
+        const { runtime, publish } = await setup();
+        const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        vi.spyOn(runtime.api, 'request').mockResolvedValueOnce(Response.json({ ok: false, code, detail: 'private' }, { status: 409 }));
+        await click(en.vscodeTitle);
+        expect(screen.getByRole('alert').textContent).toBe(`${en.vscodeDiscoverFailed}\nD:\\Git\\DSH\\plugins`);
+        expect(publish).toHaveBeenCalledTimes(1);
+        expect(errors).toHaveBeenCalledExactlyOnceWith('[workspace-manager] vscodeDiscoverFailed');
     });
 
     it('routes VS Code failures to the shared queue and releases the command for a new attempt', async () => {
         mountNotifications();
-        await setup();
+        const { publish } = await setup();
         const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
         await click(labels.scenario);
         await click(labels.examples.vscode);
         await click(en.vscodeTitle);
-        expect(await screen.findByText(en.vscodeErrorTitle)).toBeTruthy();
-        expect(screen.getByText(/Install VS Code/).textContent).toContain('D:\\Git\\DSH\\plugins');
+        expect(screen.getByRole('alert').textContent).toBe(`${en.vscodeUnavailable}\nD:\\Git\\DSH\\plugins`);
         expect(errors).toHaveBeenCalledWith('[workspace-manager] vscodeUnavailable');
+        expect(publish).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ severity: 'error' }));
         await click('Dismiss notification');
         await click(labels.scenario);
         await click(labels.examples.normal);

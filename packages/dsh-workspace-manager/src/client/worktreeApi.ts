@@ -71,8 +71,15 @@ async function request(route: string, body: object, signal?: AbortSignal): Promi
         body: JSON.stringify(body),
         ...(signal === undefined ? {} : { signal })
     });
-    if (response.status === 401 || response.status === 403)
-        throw Object.assign(new Error('Worktree access denied'), { code: 'accessDenied' });
+    if (response.status === 401 || response.status === 403) {
+        // У Connection и отключённой команды один статус 403, но только маршрут редактора сообщает причину.
+        if (response.status === 403 && route.startsWith('vscode/') && response.headers.get('content-type')?.includes('application/json')) {
+            const result: Json = await response.json().catch(() => null);
+            if (isRecord(result) && result.ok === false && result.code === 'vscodeDisabled')
+                throw Object.assign(new Error('VS Code disabled'), { code: result.code });
+        }
+        throw Object.assign(new Error('Workspace access denied'), { code: 'accessDenied' });
+    }
     if (!response.headers.get('content-type')?.includes('application/json')) throw new Error('Worktree API unavailable');
     const result: Json = await response.json();
     if (!isRecord(result)) throw new Error('Invalid worktree response');

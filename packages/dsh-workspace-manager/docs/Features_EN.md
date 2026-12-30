@@ -9,6 +9,8 @@ In the sidebar, click `...` or right-click a workspace. Two adjacent commands se
 
 Under **Settings** > **Linked directories**, configure agent directory tools, directory context and read-only protection for all workspaces. Click **Save** to apply these options.
 
+Saving settings or permissions successfully does not trigger a notification. If a value is rejected, check the switch next to the message. If loading fails, click **Retry** in the form. If saving general settings fails, the draft stays in the form so you can save again. A failed change to the VS Code menu action leaves the switch at its previous value.
+
 Success and info messages stay visible for 5 seconds, warnings and errors for 10 seconds. Hover over the message or focus one of its buttons to pause the timer. Use **More** to view the next message. If copying fails, the text is selected and the message stays until you dismiss it.
 
 Changing the main folder does not clear an existing restriction. If a protected folder becomes the main folder, its flag stays visible. To change it, make the folder an additional folder again in the DSH editor. If a save is not confirmed, the dialog stays open. Check your access, then choose **Reload permissions** to discard the draft and read the saved list and flags from the Host. Check the new paths before reapplying your changes.
@@ -47,6 +49,8 @@ Before deleting a worktree, move important files that Git ignores elsewhere: the
 
 **Delete worktree** is available in the main workspace menu when additional worktrees exist. Select a worktree by branch and path. You can also request a branch merge and deletion in the dialog. See [Limits and ownership checks](Worktree_EN.md).
 
+After clicking **Delete**, check the notification. If the worktree was removed but cleanup was incomplete, one warning lists what remains, such as the branch and workspace registration. If deletion fails, the dialog keeps your selection. Creating or opening a session shows errors in the dialog and closes it without a notification on success.
+
 **Archiving and removal.** If you created the worktree with **New worktree session** in Workspace Manager, archiving that session leaves the directory and branch in place. To remove the directory, choose **Delete worktree** separately and confirm. The branch is kept by default.
 
 The built-in DSH service follows different rules. When you archive the session that created a worktree, DSH may remove its clean checkout if no other unarchived session needs it. The branch and commits remain, but ignored files can be lost. To keep these checkouts too, turn on `retainOnArchive` in the built-in service settings. Opening an existing worktree in Workspace Manager does not change which service created it.
@@ -54,6 +58,8 @@ The built-in DSH service follows different rules. When you archive the session t
 ## VS Code
 
 The **Open in VS Code** switch on the plugin page changes the workspace menu immediately. If several workspace files are available, choose one before opening. VS Code opens on the DSH Host, so install it on that machine.
+
+If the folder or file changed after selection, reopen the menu and select the target again. If the action is disabled, check the switch on the plugin page. If access was denied, check your workspace permissions. You can copy the folder or selected file path with the error message.
 
 ## Stack and structure
 

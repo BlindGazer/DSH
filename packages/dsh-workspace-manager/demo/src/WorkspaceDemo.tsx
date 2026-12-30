@@ -1,5 +1,6 @@
-import { Button, type DshLocaleCode, type DshThemeMode, Modal, Tabs, TextField, ThemedSelect } from '@kalex/dsh-core';
+import { Button, type DshLocaleCode, type DshThemeMode, Tabs, TextField, ThemedSelect } from '@kalex/dsh-core';
 import { PluginPage } from '../../../dsh-core/demo/shared/PluginPage.tsx';
+import { WorkspaceDialog } from '../../src/client/features/WorkspaceDialog.tsx';
 import { en, ru } from '../../src/shared/constants/localizations/WorkspaceManagerLocalization.ts';
 import { demoLabels, type Scenario } from './constants/localizations/demo.ts';
 import { useWorkspaceDemo } from './hooks/useWorkspaceDemo.ts';
@@ -21,16 +22,20 @@ export function WorkspaceDemo({ locale, theme, runtime }: WorkspaceDemoProps) {
     const slotProps: DemoSlotProps = {
         t: key => dictionary[key] ?? key,
         useTheme: select => select({ active: { colorScheme: theme } }),
-        renderFactorySlot: (_name, { onPicked, onCancel }) => (
-            <Modal
+        renderFactorySlot: (_name, { onPicked, onCancel, onError }) => (
+            <WorkspaceDialog
                 open
-                initialFocus="dialog"
                 title={copy.browse}
                 closeLabel={copy.close}
                 onClose={onCancel}
-                footer={<Button onClick={onCancel}>{copy.cancel}</Button>}>
+                footer={
+                    <>
+                        <Button onClick={() => onError(labels.pickFailure)}>{labels.pickFailure}</Button>
+                        <Button onClick={onCancel}>{copy.cancel}</Button>
+                    </>
+                }>
                 <Button onClick={() => onPicked('D:\\Git\\worktrees')}>D:\Git\worktrees</Button>
-            </Modal>
+            </WorkspaceDialog>
         )
     };
     const render = (name: string, revision = 0) =>
@@ -60,19 +65,23 @@ export function WorkspaceDemo({ locale, theme, runtime }: WorkspaceDemoProps) {
                 />
             </div>
             {demo.tab === 'page' ? (
-                <PluginPage title="Workspace Manager" locale={locale}>
-                    {render('plugins.bundle.config', demo.loadKey)}
-                </PluginPage>
+                <div className={styles.panel}>
+                    <PluginPage title="Workspace Manager" locale={locale}>
+                        {render('plugins.bundle.config', demo.loadKey)}
+                    </PluginPage>
+                </div>
             ) : demo.tab === 'settings' ? (
-                render('settings.section', demo.loadKey)
+                <div className={styles.panel}>
+                    <h2 className={styles.sectionTitle}>{copy.globalTitle}</h2>
+                    {render('settings.section', demo.loadKey)}
+                </div>
             ) : (
                 <WorkspaceMenu demo={demo} locale={locale} />
             )}
             {render('shell.overlay')}
             {demo.command && (
-                <Modal
+                <WorkspaceDialog
                     open
-                    initialFocus="dialog"
                     title={labels[demo.command]}
                     closeLabel={copy.close}
                     onClose={demo.cancel}
@@ -95,7 +104,7 @@ export function WorkspaceDemo({ locale, theme, runtime }: WorkspaceDemoProps) {
                     ) : (
                         labels.confirm
                     )}
-                </Modal>
+                </WorkspaceDialog>
             )}
         </div>
     );

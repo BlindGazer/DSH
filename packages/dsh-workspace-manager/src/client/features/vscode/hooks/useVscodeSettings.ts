@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { workspaceNotice } from '../../../workspaceNotice.ts';
 import { fetchGlobalConfig, saveVscodeEnabled, vscodeEnabled } from '../../manage-workspaces/services/addirApi.ts';
+import { RejectedSetting } from '../../manage-workspaces/services/RejectedSetting.ts';
 
 export function useVscodeSettings() {
     const enabled = useSyncExternalStore(vscodeEnabled.subscribe, vscodeEnabled.getSnapshot);
     const [ready, setReady] = useState(false);
     const [loadRequested, setLoadRequested] = useState(true);
     const [saving, setSaving] = useState(false);
+    const [rejected, setRejected] = useState(false);
     const inFlight = useRef(false);
 
     useEffect(() => {
@@ -27,11 +29,12 @@ export function useVscodeSettings() {
         if (!ready || inFlight.current) return;
         inFlight.current = true;
         setSaving(true);
+        setRejected(false);
         try {
             await saveVscodeEnabled(value);
-            workspaceNotice('success', 'featuresTitle', 'saved');
-        } catch {
-            workspaceNotice('error', 'featuresTitle', 'featuresSaveFailed');
+        } catch (error) {
+            if (error instanceof RejectedSetting) setRejected(true);
+            else workspaceNotice('error', 'featuresSaveFailed');
         } finally {
             inFlight.current = false;
             setSaving(false);
@@ -42,6 +45,7 @@ export function useVscodeSettings() {
         enabled,
         ready,
         saving,
+        rejected,
         failed: !loadRequested,
         update,
         retry: () => setLoadRequested(true)

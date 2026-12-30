@@ -43,12 +43,35 @@ it('rejects a malformed configuration without updating the switch', async () => 
     expect(error).toHaveBeenCalledExactlyOnceWith('[workspace-manager] GET config: invalid configuration payload');
 });
 
-it('diagnoses a rejected switch save without logging server reply text', async () => {
-    const { api, error } = await setup({ ok: false, error: 'Internal server details' }, 409);
+it('recognizes only the VS Code disabled response among forbidden requests', async () => {
+    const disabled = { ok: false, code: 'vscodeDisabled' };
+    const fetch = vi.fn<typeof globalThis.fetch>()
+        .mockResolvedValueOnce(Response.json(disabled, { status: 403 }))
+        .mockResolvedValueOnce(Response.json(disabled, { status: 401 }))
+        .mockResolvedValueOnce(new Response('not JSON', { status: 403, headers: { 'Content-Type': 'application/json' } }))
+        .mockResolvedValueOnce(Response.json({ ...disabled, ok: true }, { status: 403 }))
+        .mockResolvedValueOnce(Response.json(disabled, { status: 403 }));
+    vi.stubGlobal('fetch', fetch);
+    await expect(discoverVscode('one')).rejects.toMatchObject({ code: 'vscodeDisabled' });
+    for (let i = 0; i < 3; i++) await expect(discoverVscode('one')).rejects.toMatchObject({ code: 'accessDenied' });
+    await expect(prepareWorktree('one', { mode: 'open', path: '/tree' }, 'inspection')).rejects.toMatchObject({ code: 'accessDenied' });
+});
+
+it.each([[409, 'vscodeEnabled'], [400, 'enableTools'], [400, 'other'], [400, '__proto__']] as const)('diagnoses HTTP %s with unrelated field %s without logging server reply text', async (status, field) => {
+    const { api, error } = await setup({ ok: false, field, error: 'Internal server details' }, status);
     const previous = api.vscodeEnabled.getSnapshot();
 
-    await expect(api.saveVscodeEnabled(!previous)).rejects.toThrow('HTTP 409');
+    await expect(api.saveVscodeEnabled(!previous)).rejects.toThrow(`HTTP ${status}`);
 
     expect(api.vscodeEnabled.getSnapshot()).toBe(previous);
-    expect(error).toHaveBeenCalledExactlyOnceWith('[workspace-manager] POST config: server rejected the request', { status: 409 });
+    expect(error).toHaveBeenCalledExactlyOnceWith('[workspace-manager] POST config: server rejected the request', { status });
+});
+
+it.each(['enableTools', 'enableContextInjection', 'enforceReadOnly'])('returns only the rejected directory switch %s', async field => {
+    const { api, error } = await setup({ ok: false, field, error: 'Internal server details' }, 400);
+    const { RejectedSetting } = await import('../src/client/features/manage-workspaces/services/RejectedSetting.ts');
+    const save = api.saveGlobalConfig({ enableTools: true, enableContextInjection: true, enforceReadOnly: false });
+    await expect(save).rejects.toBeInstanceOf(RejectedSetting);
+    await expect(save).rejects.toMatchObject({ field, message: 'Invalid workspace setting' });
+    expect(error).not.toHaveBeenCalled();
 });

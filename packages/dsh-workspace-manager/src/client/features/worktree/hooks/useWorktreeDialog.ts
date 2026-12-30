@@ -3,7 +3,6 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CopyKey } from '../../../../shared/constants/localizations/WorkspaceManagerLocalization.ts';
 import type { WorktreeInspection, WorktreeSelection } from '../../../../shared/models/Worktree.ts';
 import { previewDestination, validFolder } from '../../../../shared/utils/worktreeDestination.ts';
-import { workspaceNotice } from '../../../workspaceNotice.ts';
 import { getWorktreeErrorKey, shouldRefreshWorktree } from '../worktreeError.ts';
 
 const logger = createClientLogger({ sink: (level, message, context) => console[level](message, context) });
@@ -194,10 +193,7 @@ export function useWorktreeDialog({ inspect, prepare, openSession, pick, onClose
                 if (!signal.aborted) setAction(undefined);
             }
         }
-        if (opened && !signal.aborted) {
-            workspaceNotice('success', 'worktreeTitle', 'worktreeSessionOpened');
-            onClose();
-        }
+        if (opened && !signal.aborted) onClose();
     };
 
     return {

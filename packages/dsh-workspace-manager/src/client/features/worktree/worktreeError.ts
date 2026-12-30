@@ -1,5 +1,6 @@
 import type { CopyKey } from '../../../shared/constants/localizations/WorkspaceManagerLocalization.ts';
 import type { WorktreeErrorCode } from '../../../shared/models/Worktree.ts';
+import { createWorkspaceErrorResolver } from '../../workspaceErrorKey.ts';
 
 export const worktreeErrorKeys = {
     accessDenied: 'worktreeAccessDenied',
@@ -34,14 +35,7 @@ export const worktreeErrorKeys = {
     mergeCleanupFailed: 'worktreeMergeCleanupFailed'
 } as const satisfies Record<WorktreeErrorCode, CopyKey>;
 
-function isWorktreeErrorCode(code: string): code is WorktreeErrorCode {
-    return Object.hasOwn(worktreeErrorKeys, code);
-}
-
-export function getWorktreeErrorKey(error: Error | undefined, fallback: CopyKey): CopyKey {
-    const code = error && 'code' in error ? error.code : undefined;
-    return typeof code === 'string' && isWorktreeErrorCode(code) ? worktreeErrorKeys[code] : fallback;
-}
+export const getWorktreeErrorKey = createWorkspaceErrorResolver(worktreeErrorKeys);
 
 export function shouldRefreshWorktree(key: CopyKey): boolean {
     return (

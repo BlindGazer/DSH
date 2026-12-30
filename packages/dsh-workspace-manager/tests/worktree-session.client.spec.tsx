@@ -77,6 +77,17 @@ it('starts one inspection only while allowed and ignores the result after revoca
     expect(inspect).toHaveBeenCalledTimes(2);
 });
 
+it('keeps a literal branch name and every distinct cleanup result in one notice', async () => {
+    mountNotifications();
+    const { reportWorktreeDeletion } = await import('../src/client/features/worktree/reportWorktreeDeletion.ts');
+    act(() => reportWorktreeDeletion(
+        ['mergeCleanupFailed', 'branchDeleteFailed', 'workspaceDeleteFailed', 'branchDeleteFailed'],
+        { branch: 'fix/$&', path: '/linked/feature' }
+    ));
+    expect(screen.getByRole('status').textContent).toBe(`Worktree deleted, but branch fix/$& remains.\n${en.worktreeMergeCleanupFailed}\n${en.worktreeWorkspaceDeleteFailed}\n/linked/feature`);
+    expect(screen.queryByText(/More:/)).toBeNull();
+});
+
 it.each([true, false])('shows server warnings without deleting a registration on the client (registered: %s)', async registered => {
     mountNotifications();
     const { apply } = await import('../src/client/index.tsx');
@@ -141,9 +152,9 @@ it.each([true, false])('shows server warnings without deleting a registration on
     fireEvent.click(screen.getByRole('button', { name: en.worktreeCheckout }));
     fireEvent.click(screen.getByRole('button', { name: `work (${checkout.path})` }));
     fireEvent.click(screen.getByRole('checkbox', { name: en.worktreeDeleteBranch }));
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: en.worktreeDelete })); });
-    const warning = registered ? en.worktreeWorkspaceDeleteFailed : en.worktreeBranchDeleteFailed;
-    expect((await screen.findByText(warning, { exact: false })).textContent).toBe(`${warning}\n${checkout.path}`);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: en.worktreeDeleteAction })); });
+    const warning = registered ? `Worktree work deleted.\n${en.worktreeWorkspaceDeleteFailed}` : 'Worktree deleted, but branch work remains.';
+    expect((await screen.findByRole('status')).textContent).toBe(`${warning}\n${checkout.path}`);
     expect(deleteWorktree).toHaveBeenCalledExactlyOnceWith(target.workspaceId, {
         targetToken: 'inspection', worktreePath: checkout.path, expectedBranch: checkout.branch, deleteBranch: true
     });

@@ -4,6 +4,7 @@ import { workspaceNotice } from '../../../workspaceNotice.ts';
 import { discoverVscode, launchVscode } from '../../../worktreeApi.ts';
 import type { WorkspaceEditTarget } from '../../manage-workspaces/models/WorkspaceEditTarget.ts';
 import type { SnapshotStore } from '../../manage-workspaces/services/snapshotStore.ts';
+import { vscodeErrorKey } from '../vscodeError.ts';
 
 type VscodeView =
     | { readonly kind: 'pending'; readonly target: WorkspaceEditTarget }
@@ -26,6 +27,16 @@ export function useVscodeWorkflow(request: SnapshotStore<WorkspaceEditTarget | u
             if (isCurrent()) setView({ kind: 'pending', target: current });
         }, Delay.Animation);
 
+        function fail(error: Error | undefined, fallback: 'vscodeDiscoverFailed' | 'vscodeLaunchFailed', path: string) {
+            if (!isCurrent()) return;
+            clearTimeout(pendingTimer);
+            const key = vscodeErrorKey(error, fallback);
+            console.error(`[workspace-manager] ${key}`);
+            workspaceNotice('error', key, { path });
+            setView(undefined);
+            request.set(undefined);
+        }
+
         async function launch(targetToken: string, file?: string) {
             if (!isCurrent() || launching) return;
             launching = true;
@@ -33,19 +44,12 @@ export function useVscodeWorkflow(request: SnapshotStore<WorkspaceEditTarget | u
             try {
                 await launchVscode(current.workspaceId, targetToken, file);
                 if (isCurrent()) {
-                    workspaceNotice('success', 'vscodeTitle', 'vscodeOpened');
+                    workspaceNotice('success', 'vscodeOpened', { title: 'vscodeTitle' });
                     setView(undefined);
                     request.set(undefined);
                 }
             } catch (error) {
-                if (!isCurrent()) return;
-                clearTimeout(pendingTimer);
-                const unavailable = error instanceof Error && 'code' in error && error.code === 'vscodeUnavailable';
-                const key = unavailable ? 'vscodeUnavailable' : 'vscodeLaunchFailed';
-                console.error(`[workspace-manager] ${key}`);
-                workspaceNotice('error', 'vscodeErrorTitle', key, file ?? current.path);
-                setView(undefined);
-                request.set(undefined);
+                fail(error instanceof Error ? error : undefined, 'vscodeLaunchFailed', file ?? current.path);
             } finally {
                 if (!signal.aborted) setIsLaunching(false);
             }
@@ -67,13 +71,8 @@ export function useVscodeWorkflow(request: SnapshotStore<WorkspaceEditTarget | u
                     setIsLaunching(false);
                     setView({ kind: 'choose', target: current, files });
                 }
-            } catch {
-                if (!isCurrent()) return;
-                clearTimeout(pendingTimer);
-                console.error('[workspace-manager] vscodeDiscoverFailed');
-                workspaceNotice('error', 'vscodeErrorTitle', 'vscodeDiscoverFailed', current.path);
-                setView(undefined);
-                request.set(undefined);
+            } catch (error) {
+                fail(error instanceof Error ? error : undefined, 'vscodeDiscoverFailed', current.path);
             }
         }
 

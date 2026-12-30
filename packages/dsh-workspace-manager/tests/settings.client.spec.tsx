@@ -28,7 +28,7 @@ describe('workspace settings', () => {
     });
 
     it('saves all global options without presenting a second editor or folder permission controls', async () => {
-        const host = mountNotifications();
+        mountNotifications();
         vi.resetModules();
         const saveGlobalConfig = vi.fn(async () => undefined);
         vi.doMock(api, () => ({
@@ -50,13 +50,12 @@ describe('workspace settings', () => {
         }
         await act(async () => { fireEvent.click(screen.getByRole('button', { name: ru.save })); });
         await waitFor(() => expect(saveGlobalConfig).toHaveBeenCalledExactlyOnceWith({ enableTools: true, enableContextInjection: false, enforceReadOnly: false }));
-        expect(await screen.findByText(en.saved)).toBeTruthy();
-        host.rerender(<NotificationHost locale="ru" theme="light" />);
-        expect(screen.getByText(ru.saved).closest('aside')?.dataset.severity).toBe('success');
+        expect(screen.queryByRole('complementary')).toBeNull();
+        expect(screen.queryByText(ru.globalTitle)).toBeNull();
     });
 
     it('retries reads, locks all controls during save and preserves the draft on rejection without exposing the response', async () => {
-        mountNotifications();
+        const host = mountNotifications();
         const pending = Promise.withResolvers<void>();
         const fetchGlobalConfig = vi.fn(async () => ({ enableTools: true, enableContextInjection: true, enforceReadOnly: true }))
             .mockRejectedValueOnce(new Error('private detail'));
@@ -83,6 +82,8 @@ describe('workspace settings', () => {
         expect(document.activeElement).toBe(save);
         expect(screen.getByText(en.globalSaveFailed).closest('aside')?.dataset.severity).toBe('error');
         expect(screen.queryByText(en.featuresSaveFailed)).toBeNull();
+        host.rerender(<NotificationHost locale="ru" theme="light" />);
+        expect(screen.getByRole('alert').textContent).toBe(ru.globalSaveFailed);
         expect(screen.queryByText('private detail')).toBeNull();
         expect(guard.getAttribute('data-checked')).toBe('false');
         expect(guard.disabled).toBe(false);

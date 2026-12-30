@@ -11,14 +11,14 @@ interface WorkspaceFeaturesSettingsProps {
 
 export function WorkspaceFeaturesSettings({ t }: WorkspaceFeaturesSettingsProps) {
     const theme = useEffectiveTheme();
-    const { enabled, ready, saving, failed, update, retry } = useVscodeSettings();
+    const { enabled, ready, saving, failed, rejected, update, retry } = useVscodeSettings();
     const focus = useWorkspaceSettingsFocus(saving || (!ready && !failed));
     return (
         <section {...focus} className={cx('dsh-core-root', styles.settings, styles.features)} data-theme={theme}>
             <h2>{t('featuresTitle')}</h2>
             <div className={styles.group}>
                 <SettingRow
-                    id="vscode"
+                    error={rejected ? t('settingRejected') : undefined}
                     label={t('vscodeFeature')}
                     note={t('vscodeFeatureNote')}
                     checked={enabled}
@@ -29,7 +29,7 @@ export function WorkspaceFeaturesSettings({ t }: WorkspaceFeaturesSettingsProps)
             {saving || (!ready && !failed) ? <Spinner /> : null}
             {failed ? (
                 <div>
-                    <p>{t('featuresLoadFailed')}</p>
+                    <p className={styles.error}>{t('featuresLoadFailed')}</p>
                     <Button onClick={retry}>{t('retry')}</Button>
                 </div>
             ) : null}

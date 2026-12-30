@@ -1,12 +1,12 @@
-import { Button, Checkbox, Modal, Spinner, ThemedSelect } from '@kalex/dsh-core';
+import { Button, Checkbox, Spinner, ThemedSelect } from '@kalex/dsh-core';
 import { useId } from 'react';
 import type { Translate } from '../../../shared/constants/localizations/WorkspaceManagerLocalization.ts';
 import type { WorktreeInspection } from '../../../shared/models/Worktree.ts';
 import { useWorkspaceDialogFocus } from '../hooks/useWorkspaceDialogFocus.ts';
 import type { WorkspaceEditTarget } from '../manage-workspaces/models/WorkspaceEditTarget.ts';
+import { WorkspaceDialog } from '../WorkspaceDialog.tsx';
 import { useDeleteWorktree, type WorktreeDeleted } from './hooks/useDeleteWorktree.ts';
 import styles from './WorktreeModal.module.scss';
-import { WorktreeSummary } from './WorktreeSummary.tsx';
 
 export interface DeleteWorktreeModalProps {
     readonly target: WorkspaceEditTarget;
@@ -25,14 +25,12 @@ export function DeleteWorktreeModal({ target, repository, t, onClose, onDeleted 
     };
 
     return (
-        <Modal
+        <WorkspaceDialog
             open
             closeDisabled={dialog.busy}
-            aria-label={t('worktreeDelete')}
             title={t('worktreeDelete')}
             closeLabel={t('close')}
             onClose={close}
-            cardClassName={styles.dialog ?? ''}
             footer={
                 <div className={styles.footer}>
                     <Button disabled={dialog.busy} onClick={close}>
@@ -40,17 +38,17 @@ export function DeleteWorktreeModal({ target, repository, t, onClose, onDeleted 
                     </Button>
                     <Button variant="danger" disabled={!dialog.canSubmit} onClick={() => void dialog.submit()}>
                         {dialog.busy ? <Spinner /> : null}
-                        {t('worktreeDelete')}
+                        {t('worktreeDeleteAction')}
                     </Button>
                 </div>
             }>
             <div ref={form} className={styles.form}>
-                <WorktreeSummary title={target.displayTitle} path={target.path} branch={repository.currentBranch} t={t} />
                 <div className={styles.field}>
                     <label htmlFor={`${id}-checkout`}>{t('worktreeCheckout')}</label>
                     <ThemedSelect
                         fullWidth
                         id={`${id}-checkout`}
+                        triggerClassName={styles.selection ?? ''}
                         optionClassName={styles.option ?? ''}
                         value={dialog.checkout?.path ?? ''}
                         options={[
@@ -98,6 +96,7 @@ export function DeleteWorktreeModal({ target, repository, t, onClose, onDeleted 
                         <ThemedSelect
                             fullWidth
                             id={id}
+                            triggerClassName={styles.selection ?? ''}
                             optionClassName={styles.option ?? ''}
                             value={dialog.mergeInto}
                             options={[
@@ -110,6 +109,6 @@ export function DeleteWorktreeModal({ target, repository, t, onClose, onDeleted 
                     </div>
                 ) : null}
             </div>
-        </Modal>
+        </WorkspaceDialog>
     );
 }

@@ -1,17 +1,18 @@
 import { Delay } from '@kalex/dsh-core';
-import type { GlobalConfig } from '../../src/client/features/manage-workspaces/services/addirApi.ts';
 import { createSnapshotStore } from '../../src/client/features/manage-workspaces/services/snapshotStore.ts';
 import type { PermissionFolder } from '../../src/shared/models/WorkspacePermissions.ts';
+import type { GlobalConfig } from '../../src/shared/models/WorkspaceSettings.ts';
 import type { WorktreeCheckout, WorktreeDeletion, WorktreeInspection, WorktreeSelection } from '../../src/shared/models/Worktree.ts';
 import { previewDestination, validFolder } from '../../src/shared/utils/worktreeDestination.ts';
 import type { Scenario } from './constants/localizations/demo.ts';
 
 const root = 'D:\\Git\\DSH\\plugins';
 const main = { branch: 'main', path: 'D:\\Git\\worktrees\\main' };
+const search = { branch: 'feature/search', path: 'D:\\Git\\worktrees\\search' };
 const original = [main, { branch: null, path: 'D:\\Git\\worktrees\\detached' }];
 
-function failure(code: string) {
-    return Response.json({ ok: false, code }, { status: 409 });
+function failure(code: string, status = 409) {
+    return Response.json({ ok: false, code }, { status });
 }
 
 // Демо проверяет только строку, не обращаясь к сетевому ресурсу или файловой системе.
@@ -41,10 +42,14 @@ export function createDemoApi() {
         canCreate.set(value !== 'restricted');
         canEdit.set(true);
         rejectOnce = true;
-        conflicts = value === 'conflict' ? ['D:\\Git\\old', 'D:\\Archive\\plugins'] : [];
+        conflicts = value === 'conflict' || value === 'confirmationFailure' ? ['D:\\Git\\old', 'D:\\Archive\\plugins'] : [];
         readOnly = true;
         trees = value === 'empty' ? [] : value === 'locked' ? [main] : [...original];
         branches = ['main', 'feature/free'];
+        if (value === 'removal' || value === 'dirty' || value === 'deleteDenied' || value === 'warning' || value === 'bothWarnings') {
+            trees.unshift(search);
+            branches.push(search.branch);
+        }
     }
 
     function target(title: string) {
@@ -73,6 +78,10 @@ export function createDemoApi() {
         if (!change.folders && !change.confirmRoot && scenario === 'permissionsFailure' && rejectOnce) {
             rejectOnce = false;
             return failure('unavailable');
+        }
+        if (change.confirmRoot && scenario === 'confirmationFailure' && rejectOnce) {
+            rejectOnce = false;
+            return failure('conflict');
         }
         if (change.confirmRoot && conflicts.includes(change.confirmRoot)) conflicts = [];
         if (change.folders && scenario === 'revoked') {
@@ -116,15 +125,20 @@ export function createDemoApi() {
         );
         if (!tree || scenario === 'changed') return failure('worktreeChanged');
         if (scenario === 'dirty') return failure('worktreeDirty');
+        if (scenario === 'deleteDenied' && rejectOnce) {
+            rejectOnce = false;
+            return new Response(null, { status: 403 });
+        }
         if (scenario === 'ownershipConflict') return failure('ownershipConflict');
         if (scenario === 'mergeConflict' && change.mergeInto) return failure('mergeConflict');
         trees = trees.filter(item => item !== tree);
-        if (change.deleteBranch && scenario !== 'warning') branches = branches.filter(name => name !== tree.branch);
-        const warning = change.deleteBranch ? 'branchDeleteFailed' : 'workspaceDeleteFailed';
-        return Response.json({
-            ok: true,
-            result: { worktreeRemoved: true, warnings: scenario === 'warning' ? [warning] : [] }
-        });
+        const warnings = [];
+        if (change.deleteBranch) {
+            if (scenario === 'warning' || scenario === 'bothWarnings') warnings.push('branchDeleteFailed');
+            else branches = branches.filter(name => name !== tree.branch);
+        }
+        if (scenario === 'bothWarnings' || (scenario === 'warning' && !change.deleteBranch)) warnings.push('workspaceDeleteFailed');
+        return Response.json({ ok: true, result: { worktreeRemoved: true, warnings } });
     }
 
     // Автономная страница: запросы клиента DSH обслуживаются только в памяти, без перехода к сети при ошибке.
@@ -143,6 +157,11 @@ export function createDemoApi() {
                     return failure('rejected');
                 }
                 const patch: Partial<GlobalConfig & { vscodeEnabled: boolean }> = JSON.parse(body);
+                if (init?.method === 'POST' && scenario === 'settingsField' && rejectOnce) {
+                    rejectOnce = false;
+                    const field = 'vscodeEnabled' in patch ? 'vscodeEnabled' : 'enforceReadOnly';
+                    return Response.json({ ok: false, field }, { status: 400 });
+                }
                 config = { ...config, ...patch };
                 return Response.json({ ok: true, config });
             }
@@ -155,13 +174,16 @@ export function createDemoApi() {
             case 'worktree/delete':
                 return remove(JSON.parse(body));
             case 'vscode/discover': {
-                if (scenario === 'vscodeSearch') return failure('unavailable');
+                if (scenario === 'vscodeSearch') return failure('vscodeFailed', 500);
+                if (scenario === 'vscodeDenied') return failure('accessDenied', 404);
                 const files = [`${root}\\plugins.code-workspace`, `${root}\\tests.workspace`];
                 const count = scenario === 'vscode' || scenario === 'vscodeFolder' ? 0 : scenario === 'vscodeFile' ? 1 : 2;
                 return Response.json({ ok: true, targetToken: 'demo', workspaceFiles: files.slice(0, count) });
             }
             case 'vscode/launch':
-                if (scenario === 'changed') return failure('worktreeChanged');
+                if (scenario === 'changed') return failure('workspaceFileMissing');
+                if (scenario === 'vscodeDisabled') return failure('vscodeDisabled', 403);
+                if (scenario === 'vscodeLaunch') return failure('vscodeFailed', 500);
                 return scenario === 'vscode' ? failure('vscodeUnavailable') : Response.json({ ok: true });
             default:
                 throw new Error('Unexpected demo route');

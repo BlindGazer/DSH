@@ -8,9 +8,10 @@ export function useWorkspaceSettingsFocus(waiting: boolean) {
         const root = section.current;
         const button = previous.current;
         if (waiting || !button || !root) return;
-        const target = root.contains(button) ? button : root.querySelector<HTMLButtonElement>('button:enabled');
+        const invalid = root.querySelector<HTMLButtonElement>('[data-invalid="true"] button:enabled');
+        const target = invalid ?? (root.contains(button) ? button : root.querySelector<HTMLButtonElement>('button:enabled'));
         const doc = root.ownerDocument;
-        if (doc.activeElement === doc.body) target?.focus();
+        if (doc.activeElement === doc.body || doc.activeElement === button) target?.focus();
     }, [waiting]);
 
     function onFocusCapture(event: FocusEvent<HTMLElement>) {

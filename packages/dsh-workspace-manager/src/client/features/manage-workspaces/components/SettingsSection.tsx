@@ -12,7 +12,7 @@ export interface SettingsSectionProps {
 
 export function AddirSettingsSection({ t }: SettingsSectionProps) {
     const theme = useEffectiveTheme();
-    const { config, busy, failed, retry, update, save } = useGlobalConfig();
+    const { config, busy, failed, rejected, retry, update, save } = useGlobalConfig();
     const focus = useWorkspaceSettingsFocus(busy || (!config && !failed));
     return (
         <section
@@ -20,12 +20,11 @@ export function AddirSettingsSection({ t }: SettingsSectionProps) {
             className={cx('dsh-core-root', styles.settings)}
             data-theme={theme}
             data-testid={TestId.WorkspaceManager.Settings}>
-            <h2>{t('globalTitle')}</h2>
             <p>{t('globalNote')}</p>
             {config === undefined ? (
                 failed ? (
-                    <div className={styles.error}>
-                        <p>{t('globalLoadFailed')}</p>
+                    <div>
+                        <p className={styles.error}>{t('globalLoadFailed')}</p>
                         <Button onClick={retry}>{t('retry')}</Button>
                     </div>
                 ) : (
@@ -35,7 +34,7 @@ export function AddirSettingsSection({ t }: SettingsSectionProps) {
                 <>
                     <div className={styles.group}>
                         <SettingRow
-                            id="tools"
+                            error={rejected === 'enableTools' ? t('settingRejected') : undefined}
                             label={t('tools')}
                             note={t('toolsNote')}
                             checked={config.enableTools}
@@ -43,7 +42,7 @@ export function AddirSettingsSection({ t }: SettingsSectionProps) {
                             onChange={value => update('enableTools', value)}
                         />
                         <SettingRow
-                            id="context"
+                            error={rejected === 'enableContextInjection' ? t('settingRejected') : undefined}
                             label={t('context')}
                             note={t('contextNote')}
                             checked={config.enableContextInjection}
@@ -51,7 +50,7 @@ export function AddirSettingsSection({ t }: SettingsSectionProps) {
                             onChange={value => update('enableContextInjection', value)}
                         />
                         <SettingRow
-                            id="guard"
+                            error={rejected === 'enforceReadOnly' ? t('settingRejected') : undefined}
                             label={t('guard')}
                             note={t('guardNote')}
                             checked={config.enforceReadOnly}

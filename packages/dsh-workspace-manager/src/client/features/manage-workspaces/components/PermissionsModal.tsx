@@ -1,9 +1,10 @@
-import { Button, cx, Modal, RadioCardGroup, Spinner, SwitchControl, useEffectiveTheme } from '@kalex/dsh-core';
+import { Button, cx, RadioCardGroup, Spinner, SwitchControl, useEffectiveTheme } from '@kalex/dsh-core';
 import { useId } from 'react';
 import type { Translate } from '../../../../shared/constants/localizations/WorkspaceManagerLocalization.ts';
 import { TestId } from '../../../../shared/constants/testId.ts';
 import { useWorkspaceDialogFocus } from '../../hooks/useWorkspaceDialogFocus.ts';
 import dialogStyles from '../../WorkspaceDialog.module.scss';
+import { WorkspaceDialog } from '../../WorkspaceDialog.tsx';
 import { WorkspaceFolderIcon } from '../../WorkspaceFolderIcon.tsx';
 import { useWorkspacePermissions } from '../hooks/useWorkspacePermissions.ts';
 import type { PermissionsRequest } from '../models/PermissionsRequest.ts';
@@ -24,18 +25,13 @@ export function PermissionsModal({ request, onClose, t }: PermissionsModalProps)
     if (!permissions.allowed) return null;
     return (
         <div className={cx('dsh-core-root', styles.root)} data-theme={theme}>
-            <Modal
+            <WorkspaceDialog
                 open
-                initialFocus="dialog"
                 closeDisabled={saving}
-                aria-label={t('permissions')}
                 title={t('permissions')}
                 closeLabel={t('close')}
                 onClose={close}
-                cardClassName={cx(styles.modal, dialogStyles.dialog)}
-                headerClassName={dialogStyles.header}
-                bodyClassName={dialogStyles.body}
-                footerClassName={dialogStyles.actions}
+                cardClassName={styles.modal}
                 footer={
                     <>
                         <Button disabled={saving} onClick={close}>
@@ -119,7 +115,7 @@ export function PermissionsModal({ request, onClose, t }: PermissionsModalProps)
                         </>
                     )}
                 </div>
-            </Modal>
+            </WorkspaceDialog>
         </div>
     );
 }

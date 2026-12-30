@@ -1,10 +1,10 @@
-import { Button, Modal, RadioCardGroup, Spinner, TextField, ThemedSelect, useEffectiveTheme } from '@kalex/dsh-core';
+import { Button, RadioCardGroup, Spinner, TextField, ThemedSelect, useEffectiveTheme } from '@kalex/dsh-core';
 import { useId } from 'react';
 import type { Translate } from '../../../shared/constants/localizations/WorkspaceManagerLocalization.ts';
 import type { WorktreeInspection, WorktreeSelection } from '../../../shared/models/Worktree.ts';
 import { useWorkspaceDialogFocus } from '../hooks/useWorkspaceDialogFocus.ts';
 import type { WorkspaceEditTarget } from '../manage-workspaces/models/WorkspaceEditTarget.ts';
-import dialogStyles from '../WorkspaceDialog.module.scss';
+import { WorkspaceDialog } from '../WorkspaceDialog.tsx';
 import { useWorktreeDialog } from './hooks/useWorktreeDialog.ts';
 import styles from './WorktreeModal.module.scss';
 import { WorktreeSummary } from './WorktreeSummary.tsx';
@@ -48,18 +48,13 @@ export function WorktreeModal({ target, t, ...actions }: WorktreeModalProps) {
     const primaryLabel = t(prepared ? 'worktreeRetryOpen' : dialog.mode === 'open' ? 'worktreeOpenAction' : 'worktreeCreate');
     return (
         <div className="dsh-core-root" data-theme={theme}>
-            <Modal
+            <WorkspaceDialog
                 open={dialog.action !== 'pick'}
-                initialFocus="dialog"
                 closeDisabled={dialog.action !== undefined}
-                aria-label={t('worktreeTitle')}
                 title={t('worktreeTitle')}
                 closeLabel={t('close')}
                 onClose={dialog.close}
-                cardClassName={`${styles.dialog} ${styles.creationDialog} ${dialogStyles.dialog}`}
-                headerClassName={dialogStyles.header}
-                bodyClassName={styles.creationBody}
-                footerClassName={dialogStyles.actions}
+                cardClassName={styles.creationDialog}
                 footer={
                     <div className={styles.footer}>
                         <Button disabled={dialog.action !== undefined} onClick={dialog.close}>
@@ -257,7 +252,7 @@ export function WorktreeModal({ target, t, ...actions }: WorktreeModalProps) {
                         </p>
                     ) : null}
                 </div>
-            </Modal>
+            </WorkspaceDialog>
         </div>
     );
 }

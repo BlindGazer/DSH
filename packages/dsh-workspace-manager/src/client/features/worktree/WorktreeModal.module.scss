@@ -1,18 +1,5 @@
-div.dialog {
-    box-sizing: border-box;
-    width: min(600px, 100%);
-}
-
-.dialog.creationDialog {
-    width: min(720px, 100%, var(--workspace-dialog-max-width, 100%));
-
-    .creationBody {
-        padding: 16px 19px 11px;
-    }
-
-    .form {
-        gap: 18px;
-    }
+.creationDialog {
+    --workspace-dialog-width: 720px;
 
     .summary {
         display: grid;
@@ -23,6 +10,11 @@ div.dialog {
 
     .location {
         display: contents;
+
+        svg,
+        p {
+            color: var(--dsh-ui-muted);
+        }
 
         strong {
             font-size: 14px;
@@ -35,6 +27,7 @@ div.dialog {
             margin-left: 6px;
             padding-left: 12px;
             border-left: 1px solid var(--dsh-ui-border-strong);
+            font-size: 12px;
             font-family: var(--ds-font-family-code, Consolas, monospace);
         }
     }
@@ -86,7 +79,7 @@ div.dialog {
 }
 
 @container (max-width: 580px) {
-    .dialog.creationDialog .summary {
+    .creationDialog .summary {
         grid-template-columns: 16px minmax(0, 1fr) fit-content(56%);
 
         .branch {
@@ -134,9 +127,16 @@ div.dialog {
 
 .form {
     display: grid;
-    gap: 12px;
+    gap: 16px;
     grid-template-columns: minmax(0, 1fr);
     overflow-wrap: anywhere;
+
+    > label {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        line-height: 1.45;
+    }
 
     p,
     dl,
@@ -149,33 +149,6 @@ div.dialog {
     }
     dt {
         color: var(--dsh-ui-muted);
-    }
-}
-
-.summary {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 8px 12px;
-}
-
-.location {
-    display: grid;
-    flex: 1 1 160px;
-    min-width: 0;
-    grid-template-columns: 16px minmax(0, 1fr);
-    gap: 3px 7px;
-    align-items: center;
-
-    svg,
-    p {
-        color: var(--dsh-ui-muted);
-    }
-    p {
-        grid-column: 2;
-        font-family: monospace;
-        font-size: 12px;
     }
 }
 
@@ -204,7 +177,9 @@ div.dialog {
 
 .field {
     display: grid;
-    gap: 4px;
+    font-size: 13px;
+    line-height: 1.45;
+    gap: 6px;
     grid-template-columns: minmax(0, 1fr);
 }
 

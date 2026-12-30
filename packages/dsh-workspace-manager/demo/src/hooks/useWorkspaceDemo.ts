@@ -51,7 +51,7 @@ export function useWorkspaceDemo(runtime: DemoRuntime, locale: DshLocaleCode) {
         setExpanded(true);
         if (value === 'pageLoad') setTab('page');
         else if (value === 'generalLoad') setTab('settings');
-        else if (value === 'settingsFailure') setTab(tab === 'menu' ? 'settings' : tab);
+        else if (value === 'settingsFailure' || value === 'settingsField') setTab(tab === 'menu' ? 'settings' : tab);
         else if (value !== 'normal' && value !== 'loading') setTab('menu');
         // Повтор выбора примера должен запускать чтение и на уже открытой вкладке.
         if (value === 'pageLoad' || value === 'generalLoad' || value === 'loading') setLoadKey(current => current + 1);

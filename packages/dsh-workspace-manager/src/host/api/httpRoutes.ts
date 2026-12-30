@@ -4,6 +4,7 @@ import type { ConnectionFetchRoute } from '@deepseek-ai/dsh-client-connection';
 import type { ConfigEditor } from '@deepseek-ai/dsh-config-editor';
 import { type DshLogger, NOOP_LOGGER } from '@kalex/dsh-logger-core';
 import type { AddDirectoryOptions } from '../../shared/models/WorkspaceDirectories.ts';
+import { workspaceSettings } from '../../shared/models/WorkspaceSettings.ts';
 import { type ResolvedConfig, resolveConfig } from '../config.ts';
 import { validId } from '../services/AddirStorage.ts';
 import { canonicalizePath } from '../services/pathUtils.ts';
@@ -68,10 +69,9 @@ export function registerAddirRoutes(
     const configEntry = ctx.fiber.entry;
     let vscodeEnabled = config.vscodeEnabled;
     const saveConfig = async (body: Fields) => {
-        const keys = ['enableTools', 'enableContextInjection', 'enforceReadOnly', 'vscodeEnabled'] as const;
-        const updates = keys.filter(key => Object.hasOwn(body, key));
-        if (!updates.length || updates.some(key => typeof body[key] !== 'boolean'))
-            return failure('Configuration switches must be booleans');
+        const updates = workspaceSettings.filter(key => Object.hasOwn(body, key));
+        const field = updates.find(key => typeof body[key] !== 'boolean');
+        if (!updates.length || field) return response({ ok: false, error: 'Configuration switches must be booleans', field }, 400);
         const editor: ConfigEditor | undefined = ctx.get('configEditor');
         if (!editor || !configEntry) {
             logger.record({

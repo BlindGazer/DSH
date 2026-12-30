@@ -15,10 +15,10 @@ import { VscodeMenuIcon } from './features/vscode/VscodeMenuIcon.tsx';
 import { VscodeOverlay } from './features/vscode/VscodeOverlay.tsx';
 import { WorkspaceFeaturesSettings } from './features/vscode/WorkspaceFeaturesSettings.tsx';
 import { DeleteWorktreeModal, type DeleteWorktreeModalProps } from './features/worktree/DeleteWorktreeModal.tsx';
+import { reportWorktreeDeletion } from './features/worktree/reportWorktreeDeletion.ts';
 import { WorktreeOverlay, type WorktreeRequest } from './features/worktree/WorktreeOverlay.tsx';
 import { createWorktreeMenuSource } from './features/worktree/worktreeMenuSource.ts';
 import type { WorkspaceManagerClientContext } from './models/WorkspaceManagerClientContext.ts';
-import { workspaceNotice } from './workspaceNotice.ts';
 
 export * from './features/manage-workspaces/components/SettingsSection.tsx';
 export * from './features/manage-workspaces/services/addirApi.ts';
@@ -144,9 +144,8 @@ export function apply(context: WorkspaceManagerClientContext): void {
                     deleteRequest.set({
                         target,
                         repository,
-                        onDeleted: (warnings, path) => {
-                            if (warnings.length) workspaceNotice('warning', 'worktreeFolderRemoved', warnings, path);
-                            else workspaceNotice('success', 'worktreeDelete', 'worktreeFolderRemoved', path);
+                        onDeleted: (warnings, checkout) => {
+                            reportWorktreeDeletion(warnings, checkout);
                             deleteRequest.set(undefined);
                         }
                     });
