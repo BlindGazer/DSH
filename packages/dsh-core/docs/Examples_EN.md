@@ -59,7 +59,9 @@ export function refreshFailed() {
 
 Supported severities: `success`, `warning`, `error`, `info`. Both `source` and `message` accept a string for a fixed name, a pair of translations or a function like `locale => dictionaries[locale].refreshFailed`. Core reads both strings immediately and does not retain the function. If a client passes `title`, it becomes part of the message. Never pass raw responses, secrets or draft contents. Keep field validation messages next to their fields.
 
-In the Core demo, add several message types, click "Switch owner", then change language and theme. Open the dialog, select a message and click "Show". Try Tab, Shift+Tab, "More", copy and dismiss, including at 420 by 640 px. Escape closes the dialog but keeps the notification.
+In the Core demo, add several message types, click "Switch owner", then change language and theme. Type in "Chat message" at the bottom of the page. Open the dialog, select a message and click "Show". At 420 by 640 and 780 by 640 px, try Tab, Shift+Tab, "More" and both tooltips above the notification. Escape closes the dialog but keeps the notification. Return to the field and check that you can still edit the draft.
+
+In the Hub demo, select "Catalog error", open Home settings and refresh the model list. Press Alt+L to change the language. Check that the bottom actions remain available and Escape returns focus to the Home settings button. Expand "Demo clipboard" to configure the simulated clipboard.
 
 The copy appears in "Demo clipboard" without accessing the system clipboard. Enable "Clipboard failure" and "Hold clipboard response until unchecked". Click copy, switch languages and click copy again. The request count increases by only one. Release the hold to select the message in the current language.
 

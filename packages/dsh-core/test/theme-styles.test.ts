@@ -68,8 +68,12 @@ describe('@kalex/dsh-core injected theme styles', () => {
         const styles = readFileSync(new URL('../src/theme/coreStyles.module.scss', import.meta.url), 'utf8');
         expect(styles).toContain('.dsh-modal-backdrop:has(> .dsh-modal-notifications:not(:empty))');
         expect(styles).toContain('grid-template: minmax(0, 1fr) auto / minmax(0, 1fr)');
+        expect(styles).toMatch(/\.dsh-modal-backdrop:has\([^{]+\{[^}]*gap: 28px;/);
         expect(styles).toMatch(/> \.dsh-modal-card\s*\{[^}]*max-height: 100%;[^}]*overflow: auto;/);
-        expect(styles).toMatch(/\[data-inline\]\s*\{[^}]*max-height: 35dvh;/);
+        expect(styles).toContain('height: var(--dsh-notice-height, 0px)');
+        expect(styles).toContain('inset: auto 16px 16px auto');
+        expect(styles).not.toContain('[data-top]');
+        expect(styles).toContain('bottom: calc(100% + 12px)');
         expect(styles).toContain('width: min(408px, 100% - 32px)');
         expect(styles).toContain('padding: 7px 7px 13px 14px');
     });

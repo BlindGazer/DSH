@@ -17,7 +17,8 @@ export interface TooltipProps {
     readonly triggerElement?: 'span' | 'div';
     readonly side?: TooltipSide;
     readonly align?: 'center' | 'end';
-    readonly portal?: boolean | 'body';
+    /** anchor: внутри триггера без измерений, для неподвижной панели у правого края окна. */
+    readonly portal?: boolean | 'body' | 'anchor';
     readonly 'data-testid'?: string;
 }
 
@@ -36,7 +37,15 @@ export function Tooltip({
     portal = true,
     'data-testid': testId
 }: TooltipProps) {
-    const { anchor, bubble, portalTarget, positioned, triggerProps } = useTooltip(triggerMode, delayMs, side, align, keepOpenOnClick);
+    const anchored = portal === 'anchor';
+    const { anchor, bubble, portalTarget, positioned, triggerProps } = useTooltip(
+        triggerMode,
+        delayMs,
+        side,
+        align,
+        keepOpenOnClick,
+        anchored
+    );
     const trigger =
         triggerElement === 'span' || triggerMode === 'click' ? (
             <span {...triggerProps}>{children}</span>
@@ -45,7 +54,9 @@ export function Tooltip({
                 {children}
             </button>
         );
-    const panel = portalTarget ? (
+    const panel = anchored ? (
+        portalTarget && <span className={cx(styles['dsh-tooltip-content'], contentClassName)}>{content}</span>
+    ) : portalTarget ? (
         <span
             ref={bubble}
             className={cx(styles['dsh-tooltip-content'], portal === 'body' ? 'dsh-core-root' : undefined, contentClassName)}
@@ -56,9 +67,9 @@ export function Tooltip({
         </span>
     ) : undefined;
     return (
-        <span ref={anchor} className={cx(styles['dsh-tooltip'], className)} data-testid={testId}>
+        <span ref={anchor} className={cx(styles['dsh-tooltip'], className)} data-testid={testId} data-anchored={anchored || undefined}>
             {trigger}
-            {portal && portalTarget ? createPortal(panel, portal === 'body' ? document.body : portalTarget) : panel}
+            {portal && !anchored && portalTarget ? createPortal(panel, portal === 'body' ? document.body : portalTarget) : panel}
         </span>
     );
 }

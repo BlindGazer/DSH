@@ -1,15 +1,8 @@
-import {
-    Button,
-    Checkbox,
-    CoreLocalization,
-    type DshLocaleCode,
-    type DshThemeId,
-    Modal,
-    NotificationHost,
-    RadioCardGroup
-} from '../../src/index.ts';
+import { Button, CoreLocalization, type DshLocaleCode, type DshThemeId, Modal, NotificationHost, RadioCardGroup } from '../../src/index.ts';
+import { DemoClipboard } from './DemoClipboard.tsx';
 import styles from './notificationDemo.module.scss';
 import { demoCopy } from './notificationSamples.ts';
+import { useDemoClipboard } from './useDemoClipboard.ts';
 import { useNotificationDemo } from './useNotificationDemo.ts';
 
 interface NotificationDemoProps {
@@ -19,25 +12,9 @@ interface NotificationDemoProps {
 }
 
 export function NotificationDemo({ theme, locale, onChangeLanguage }: NotificationDemoProps) {
-    const {
-        open,
-        setOpen,
-        mode,
-        setMode,
-        options,
-        publishSelected,
-        publishAll,
-        publishTypes,
-        clients,
-        switchOwner,
-        deny,
-        setDeny,
-        delayed,
-        setDelayed,
-        requests,
-        clipboard,
-        writeText
-    } = useNotificationDemo(locale);
+    const { open, setOpen, mode, setMode, options, publishSelected, publishAll, publishTypes, clients, switchOwner } =
+        useNotificationDemo(locale);
+    const clipboard = useDemoClipboard();
     const copy = demoCopy[locale];
     const labels = CoreLocalization[locale];
 
@@ -62,23 +39,10 @@ export function NotificationDemo({ theme, locale, onChangeLanguage }: Notificati
                     {copy.dialog}
                 </Button>
             </div>
-            <label className="row" htmlFor="demo-deny-clipboard">
-                <Checkbox id="demo-deny-clipboard" checked={deny} onChange={setDeny} />
-                {copy.deny}
-            </label>
-            <label className="row" htmlFor="demo-delay-clipboard">
-                <Checkbox id="demo-delay-clipboard" checked={delayed} onChange={setDelayed} />
-                {copy.delay}
-            </label>
-            <p>
-                {copy.writes}: {requests}
-            </p>
-            <p>
-                {copy.clipboard}: <output>{clipboard}</output>
-            </p>
+            <DemoClipboard locale={locale} state={clipboard} />
             {clients.map(client => (
                 <div key={client.id} data-client={client.name}>
-                    <NotificationHost locale={locale} theme={theme} writeText={writeText} />
+                    <NotificationHost locale={locale} theme={theme} writeText={clipboard.writeText} />
                 </div>
             ))}
             <Modal

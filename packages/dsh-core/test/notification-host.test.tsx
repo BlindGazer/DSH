@@ -14,6 +14,7 @@ import {
     withDshTheme
 } from '../src/index.ts';
 import { backdrop, card, copy, dismiss, more, mountNotifications, press, queued } from './notification-fixture.ts';
+import { focusWhilePressed, mockNoticeOverlap } from './utils/tests/mocks/noticeOverlap.ts';
 
 const notice: NotificationInput = {
     source: 'Proxy Provider',
@@ -66,38 +67,148 @@ describe('NotificationHost (document queue)', () => {
         expect(element(`${queued} p`).getAttribute('role')).toBe(severity === 'error' ? 'alert' : 'status');
     });
 
-    it('keeps the focused page control clear of the single floating notice without moving its own actions', () => {
+    it('restores a hovered hint on motion inside the same button and keeps the keyboard hint after pointer exit', () => {
+        renderHosts(NotificationHost, 'en', 'light');
+        act(() => publishNotification(notice));
+        const close = element(dismiss);
+        const hint = close.closest('[data-anchored]');
+        const pointer = (type: string) =>
+            act(() => {
+                close.dispatchEvent(new MouseEvent(type, { bubbles: true }));
+            });
+        pointer('pointerover');
+        press('Tab');
+        act(() => close.focus());
+        press('Tab', true);
+        act(() => element(copy).focus());
+        expect(hint?.textContent).toBe('');
+        pointer('pointermove');
+        expect(hint?.textContent).toBe('Close');
+        press('Tab');
+        act(() => close.focus());
+        pointer('pointerout');
+        expect(hint?.textContent).toBe('Close');
+        act(() => close.blur());
+        expect(hint?.textContent).toBe('');
+    });
+
+    it.each(['keyboard', 'mouse'])('keeps the dismiss hint for the next entry under the same %s target', input => {
+        renderHosts(NotificationHost, 'ru', 'light');
+        act(() => {
+            publishNotification(notice);
+            publishNotification(second);
+        });
+        const close = element(dismiss);
+        if (input === 'keyboard') {
+            press('Tab');
+            act(() => close.focus());
+            press('Enter');
+        } else {
+            act(() => {
+                close.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }));
+            });
+        }
+        act(() => close.click());
+        expect(element(dismiss)).toBe(close);
+        expect(element(queued).dataset.severity).toBe('success');
+        expect(close.closest('[data-anchored]')?.textContent).toBe('Закрыть');
+        act(() => close.click());
+        expect(container.querySelector(queued)).toBeNull();
+    });
+
+    it('reserves the actual height and reveals only covered page controls without moving the notice', () => {
         vi.stubGlobal('innerHeight', 640);
         renderHosts(NotificationHost, 'en', 'light', true, <input id="field" />);
         const field = element('#field');
+        const reveal = vi.fn();
+        field.scrollIntoView = reveal;
+        const space = () => field.ownerDocument.documentElement.style.getPropertyValue('--dsh-notice-space');
         const bounds = vi.spyOn(field, 'getBoundingClientRect').mockReturnValue(new DOMRect(40, 535, 160, 32));
         const measure = HTMLElement.prototype.getBoundingClientRect;
         vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-            if (this.matches(queued)) return new DOMRect(12, this.hasAttribute('data-top') ? 12 : 493, 396, 135);
+            if (this.matches(queued)) return new DOMRect(16, 489, 388, 135);
             return measure.call(this);
         });
         field.focus();
         act(() => publishNotification(notice));
         const floating = element(queued);
-        expect(floating.hasAttribute('data-top')).toBe(true);
+        expect(floating.hasAttribute('data-top')).toBe(false);
+        expect(space()).toBe('163px');
+        expect(reveal).toHaveBeenCalledWith({ block: 'center', inline: 'nearest' });
+        reveal.mockClear();
         expect(document.activeElement).toBe(field);
         act(() => element(copy).focus());
         window.dispatchEvent(new Event('resize'));
-        expect(floating.hasAttribute('data-top')).toBe(true);
+        expect(floating.hasAttribute('data-top')).toBe(false);
         bounds.mockReturnValue(new DOMRect(40, 40, 160, 32));
         act(() => field.focus());
         expect(floating.hasAttribute('data-top')).toBe(false);
-        bounds.mockReturnValue(new DOMRect(40, 458, 160, 32));
+        bounds.mockReturnValue(new DOMRect(40, 453, 160, 32));
         container.dispatchEvent(new Event('scroll'));
-        expect(floating.hasAttribute('data-top')).toBe(true);
+        expect(reveal).not.toHaveBeenCalled();
+        window.dispatchEvent(new Event('resize'));
+        expect(reveal).toHaveBeenCalledTimes(1);
         bounds.mockReturnValue(new DOMRect(500, 535, 160, 32));
         window.dispatchEvent(new Event('resize'));
+        expect(reveal).toHaveBeenCalledTimes(1);
+        bounds.mockReturnValue(new DOMRect(40, 1200, 160, 32));
+        window.dispatchEvent(new Event('resize'));
+        expect(reveal).toHaveBeenCalledTimes(2);
+        expect(document.activeElement).toBe(field);
         expect(floating.hasAttribute('data-top')).toBe(false);
         act(() => element(dismiss).click());
+        expect(space()).toBe('');
         bounds.mockClear();
         window.dispatchEvent(new Event('resize'));
         container.dispatchEvent(new Event('scroll'));
         expect(bounds).not.toHaveBeenCalled();
+    });
+
+    it('does not move a partially covered pointer target until its click has a destination', () => {
+        const action = vi.fn();
+        renderHosts(
+            NotificationHost,
+            'en',
+            'light',
+            true,
+            <button type="button" id="target" onClick={action}>
+                Open
+            </button>
+        );
+        act(() => publishNotification(notice));
+        const target = element('#target');
+        const reveal = mockNoticeOverlap(element(queued), target);
+        act(() => focusWhilePressed(target));
+        expect(reveal).not.toHaveBeenCalled();
+        act(() => target.click());
+        expect(action).toHaveBeenCalledTimes(1);
+        expect(reveal).toHaveBeenCalledTimes(1);
+        act(() => element(dismiss).click());
+    });
+
+    it.each(['Enter', ' '])('restores the hint when %j activates a pointer-focused dismiss button without refocusing', key => {
+        renderHosts(NotificationHost, 'en', 'light');
+        act(() => {
+            publishNotification(notice);
+            publishNotification(second);
+            publishNotification({ ...notice, severity: 'info' });
+        });
+        const close = element(dismiss);
+        const anchor = close.closest('[data-anchored]');
+        act(() => {
+            close.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+            close.focus();
+            close.click();
+            close.dispatchEvent(new MouseEvent('pointerout', { bubbles: true }));
+        });
+        expect(document.activeElement).toBe(close);
+        expect(anchor?.textContent).toBe('');
+        press(key);
+        act(() => close.click());
+        expect(element(queued).dataset.severity).toBe('info');
+        expect(document.activeElement).toBe(close);
+        expect(anchor?.textContent).toBe('Close');
+        act(() => close.click());
     });
 
     it('does not propagate translation errors or put them in the queue', () => {
@@ -321,6 +432,49 @@ describe('NotificationHost (document queue)', () => {
 });
 
 describe('Modal (keyboard and queue)', () => {
+    it('resizes only the active dock and anchors both translated hints above their buttons', () => {
+        let resize: () => void = vi.fn();
+        const disconnect = vi.fn();
+        vi.stubGlobal(
+            'ResizeObserver',
+            class {
+                constructor(update: () => void) {
+                    resize = update;
+                }
+                observe() {}
+                disconnect = disconnect;
+            }
+        );
+        const dialog = (
+            <Modal open onClose={() => undefined} title="Settings">
+                <input />
+            </Modal>
+        );
+        renderHosts(NotificationHost, 'en', 'light', true, dialog);
+        act(() => publishNotification(notice));
+        const floating = element(queued);
+        const dock = floating.parentElement;
+        const height = () => dock?.style.getPropertyValue('--dsh-notice-height');
+        const bounds = vi.spyOn(floating, 'getBoundingClientRect').mockReturnValue(new DOMRect(16, 529, 388, 95));
+        resize();
+        expect(height()).toBe('95px');
+        expect(document.documentElement.style.getPropertyValue('--dsh-notice-space')).toBe('');
+        press('Tab');
+        act(() => element(copy).focus());
+        expect(element(copy).closest('[data-anchored]')?.textContent).toBe('Copy');
+        renderHosts(NotificationHost, 'ru', 'dark', true, dialog);
+        bounds.mockReturnValue(new DOMRect(16, 510, 388, 113.6));
+        resize();
+        expect(height()).toBe('114px');
+        expect(document.activeElement).toBe(element(copy));
+        act(() => element(dismiss).focus());
+        expect(element(dismiss).closest('[data-anchored]')?.textContent).toBe('Закрыть');
+        disconnect.mockClear();
+        act(() => element(dismiss).click());
+        expect(height()).toBe('');
+        expect(disconnect).toHaveBeenCalledTimes(1);
+    });
+
     it('wraps Tab after scrollable text and allows Shift+Tab back to the notification buttons', () => {
         act(() =>
             root.render(

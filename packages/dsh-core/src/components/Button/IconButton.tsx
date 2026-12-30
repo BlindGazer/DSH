@@ -16,6 +16,7 @@ export interface IconButtonProps {
     readonly tooltip?: string;
     readonly label?: string;
     readonly keepTooltipOnClick?: boolean;
+    readonly anchorTooltip?: boolean;
     readonly tooltipSide?: TooltipSide;
     readonly onClick?: () => void;
     readonly disabled?: boolean;
@@ -32,6 +33,7 @@ export function IconButton({
     tooltip,
     label,
     keepTooltipOnClick = false,
+    anchorTooltip = false,
     tooltipSide = 'top',
     onClick,
     disabled = false,
@@ -55,7 +57,12 @@ export function IconButton({
         </button>
     );
     return tooltip ? (
-        <Tooltip content={tooltip} triggerElement="span" side={tooltipSide} keepOpenOnClick={keepTooltipOnClick}>
+        <Tooltip
+            content={tooltip}
+            triggerElement="span"
+            side={tooltipSide}
+            portal={anchorTooltip ? 'anchor' : true}
+            keepOpenOnClick={keepTooltipOnClick}>
             {button}
         </Tooltip>
     ) : (

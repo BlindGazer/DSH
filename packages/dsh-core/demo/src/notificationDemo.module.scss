@@ -22,6 +22,24 @@
     }
 }
 
+.clipboard {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    overflow-wrap: anywhere;
+    label {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+    }
+}
+
+.composer {
+    display: grid;
+    gap: 8px;
+    padding-block: 16px var(--dsh-notice-space, 0px);
+}
+
 .title {
     font-size: 16px;
 }

@@ -38,6 +38,21 @@
 .settings {
     container-type: inline-size;
     gap: 24px;
+    padding-bottom: var(--dsh-notice-space, 0px);
+}
+.footerRow {
+    position: relative;
+
+    // Продлеваем прокрутку до нажатия, не раздвигая строки, если ниже уже есть панель Hub.
+    &::after {
+        content: "";
+        position: absolute;
+        top: 100%;
+        left: 0;
+        width: 1px;
+        height: var(--dsh-notice-space, 0px);
+        pointer-events: none;
+    }
 }
 .title,
 .sectionTitle {

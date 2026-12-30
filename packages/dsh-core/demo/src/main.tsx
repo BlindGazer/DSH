@@ -31,6 +31,7 @@ import {
 import dshGithubStyles from './dsh-github-styles.css?inline';
 import { galleryCopy } from './galleryCopy.ts';
 import { NotificationDemo } from './NotificationDemo.tsx';
+import notificationStyles from './notificationDemo.module.scss';
 import { demoCopy } from './notificationSamples.ts';
 import galleryStyles from './style.module.css';
 
@@ -47,6 +48,7 @@ export function ComponentGallery() {
     const [tab, setTab] = useState('components');
     const [modalOpen, setModalOpen] = useState(false);
     const [radio, setRadio] = useState('alpha');
+    const [draft, setDraft] = useState('');
 
     useEffect(() => {
         document.body.toggleAttribute('data-ds-dark-theme', dark);
@@ -243,6 +245,10 @@ export function ComponentGallery() {
                     </>
                 )}
             </section>
+            <label className={notificationStyles.composer} htmlFor="core-demo-message">
+                {copy.composer}
+                <TextField id="core-demo-message" value={draft} onChange={setDraft} />
+            </label>
             <Modal
                 open={modalOpen}
                 onClose={() => setModalOpen(false)}

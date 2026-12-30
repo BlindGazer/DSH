@@ -22,6 +22,7 @@
     grid-template-columns: minmax(0, 1fr);
     gap: 21px;
     width: 100%;
+    padding-bottom: var(--dsh-notice-space, 0px);
     background: var(--dsh-ui-surface);
 }
 

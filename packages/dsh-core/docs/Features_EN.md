@@ -12,7 +12,9 @@
 
 For operation results, use the [shared queue](Examples_EN.md#shared-queue). `publishNotification` displays a status icon, source and a single message. The copy icon to the right of the source copies the entire message without button labels. If the clipboard is unavailable, the text is selected for manual copying. "More" shows the number of other messages and moves the current one to the end. Dismiss removes only the visible message. Identical queued messages are not repeated. Changing the language, theme or client displaying the queue preserves the messages in the current document. Reloading the page clears them.
 
-In an open `Modal`, the notification has its own space below the card. Tab and Shift+Tab cycle through the dialog and notification actions. Escape closes the top dialog and returns focus to its opener. Use `initialFocus="dialog"` to focus the dialog rather than the first button. While saving, `closeDisabled` blocks the close icon, Escape and backdrop clicks. Disable the `footer` actions separately in the client.
+The queued notification stays 16 px from the right and bottom edges of the viewport. Copy and dismiss tooltips appear above it. On a page, use `var(--dsh-notice-space, 0px)` for bottom padding in the scrollable area containing the fields. It includes the message height and clearance. An open `Modal` reserves this space automatically.
+
+Tab and Shift+Tab cycle through the dialog and notification actions. Escape closes the top dialog and returns focus to its opener. Use `initialFocus="dialog"` to focus the dialog rather than the first button. While saving, `closeDisabled` blocks the close icon, Escape and backdrop clicks. Disable the `footer` actions separately in the client.
 
 `RadioCardGroup` keeps the responsive card grid by default. With `layout="vertical"`, options stay in a single column at any width. Below 540 px of container width, descriptions wrap below their labels and rows grow to fit. Set `shortDescription` on an option to show a shorter version in narrow rows.
 

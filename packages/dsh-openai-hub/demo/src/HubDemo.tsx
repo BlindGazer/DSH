@@ -1,4 +1,7 @@
-import { Button, NotificationHost, ThemedSelect } from '@kalex/dsh-core';
+import { Button, NotificationHost, publishNotification, TextField, ThemedSelect } from '@kalex/dsh-core';
+import { DemoClipboard } from '../../../dsh-core/demo/src/DemoClipboard.tsx';
+import { demoCopy, fourTypes } from '../../../dsh-core/demo/src/notificationSamples.ts';
+import { useDemoClipboard } from '../../../dsh-core/demo/src/useDemoClipboard.ts';
 import { CodexModelsFooterEntry } from '../../src/client/features/settings/CodexModelsFooterEntry.tsx';
 import { CodexQuotaDock } from '../../src/client/features/settings/CodexQuotaDock.tsx';
 import styles from './demo.module.scss';
@@ -7,8 +10,15 @@ import { useHubDemo } from './useHubDemo.ts';
 
 export function HubDemo() {
     const demo = useHubDemo();
+    const clipboard = useDemoClipboard();
+    const copy = demoCopy[demo.locale];
     return (
-        <main className={`dsh-core-root ${styles.page}`} data-theme={demo.theme} lang={demo.locale} onClickCapture={demo.verify}>
+        <main
+            className={`dsh-core-root ${styles.page}`}
+            data-theme={demo.theme}
+            lang={demo.locale}
+            onClickCapture={demo.verify}
+            onKeyDownCapture={demo.handleShortcut}>
             <header className={styles.toolbar}>
                 <div>
                     <h1>{demo.labels.title}</h1>
@@ -49,6 +59,7 @@ export function HubDemo() {
                     ))}
                     <Button onClick={demo.toggleChat}>{demo.chat ? demo.labels.models : demo.labels.chat}</Button>
                     <Button onClick={demo.showNotification}>{demo.labels.notification}</Button>
+                    <Button onClick={() => fourTypes.forEach(publishNotification)}>{copy.types}</Button>
                     {demo.showCatalogAction && (
                         <Button onClick={() => void demo.refreshInBackground()}>
                             {demo.scene === 'loading' ? demo.labels.finish : demo.labels.background}
@@ -57,12 +68,22 @@ export function HubDemo() {
                     {demo.catalogStatus && <output>{demo.catalogStatus}</output>}
                 </div>
                 <p>{demo.chat ? demo.labels.chatGuide : demo.labels.guide[demo.scene]}</p>
+                <details className={styles.clipboard}>
+                    <summary>
+                        {copy.clipboard} / {demo.labels.languageShortcut}
+                    </summary>
+                    <DemoClipboard locale={demo.locale} state={clipboard} />
+                </details>
                 {demo.results.length > 0 && <output>{demo.results.join(' / ')}</output>}
             </header>
             <div className={styles.stage}>
                 <div className={styles.frame} data-width={demo.width}>
                     {demo.chat ? (
                         <div className={styles.chat}>
+                            <label className={styles.composer} htmlFor="hub-demo-message">
+                                {copy.composer}
+                                <TextField id="hub-demo-message" value={demo.draft} onChange={demo.setDraft} />
+                            </label>
                             {demo.route ? (
                                 <ThemedSelect value={demo.route} options={demo.options} onChange={demo.setSelected} />
                             ) : (
@@ -81,7 +102,7 @@ export function HubDemo() {
                     )}
                 </div>
             </div>
-            <NotificationHost locale={demo.locale} theme={demo.theme} />
+            <NotificationHost locale={demo.locale} theme={demo.theme} writeText={clipboard.writeText} />
         </main>
     );
 }

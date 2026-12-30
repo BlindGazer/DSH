@@ -1,5 +1,5 @@
 import { useEffectiveTheme } from '@kalex/dsh-core';
-import { type MouseEvent, useMemo, useState } from 'react';
+import { type KeyboardEvent, type MouseEvent, useMemo, useState } from 'react';
 import type { ModelDirectories } from '../../src/client/features/settings/modelSelectionSource.ts';
 import { notifyHub } from '../../src/client/features/settings/notifyHub.ts';
 import { OpenAICodexController, useCodexState } from '../../src/client/features/settings/openAICodexRuntime.ts';
@@ -25,6 +25,7 @@ export function useHubDemo() {
     const [locale, setLocale] = useState<'ru' | 'en'>('ru');
     const [width, setWidth] = useState(540);
     const [chat, setChat] = useState(false);
+    const [draft, setDraft] = useState('');
     const [selected, setSelected] = useState('');
     const [demo, setDemo] = useState(() => createDemo(true, 'accounts'));
     const { controller, scene, twoLimits } = demo;
@@ -52,6 +53,7 @@ export function useHubDemo() {
     }, [route]);
     const reset = (next: boolean, nextScene: DemoScene) => {
         setResults([]);
+        setDraft('');
         setChat(false);
         setSelected('');
         setDemo(createDemo(next, nextScene));
@@ -71,8 +73,14 @@ export function useHubDemo() {
         event.preventDefault();
         if (!browser) void demo.approveDevice().then(() => controller.load(true));
     };
+    const toggleLocale = () => {
+        setResults([]);
+        setLocale(locale === 'ru' ? 'en' : 'ru');
+    };
     return {
         controller,
+        draft,
+        setDraft,
         locale,
         theme,
         width,
@@ -97,9 +105,13 @@ export function useHubDemo() {
         catalogStatus: scene === 'catalog' && account?.catalogStatus === 'error' ? labels.catalogUnavailable : '',
         refreshInBackground: () => account && controller.refreshCatalog(account.accountLabel, 'background'),
         toggleChat: () => setChat(!chat),
-        toggleLocale: () => {
-            setResults([]);
-            setLocale(locale === 'ru' ? 'en' : 'ru');
+        toggleLocale,
+        // Эмулируем смену языка оболочки, не переводя фокус из открытого диалога на панель демо.
+        handleShortcut: (event: KeyboardEvent) => {
+            if (event.altKey && !event.ctrlKey && !event.repeat && event.code === 'KeyL') {
+                event.preventDefault();
+                toggleLocale();
+            }
         },
         toggleTheme: () => document.documentElement.setAttribute('data-theme', theme === 'light' ? 'dark' : 'light'),
         twoLimits,

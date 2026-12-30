@@ -187,7 +187,7 @@ it('retries a synthetic browser sign-in without an extra callback, including aft
     vi.stubGlobal('innerHeight', 640);
     const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
         if (this === add) return new DOMRect(30, 580, 360, 44);
-        if (this.matches('aside[data-queued]')) return new DOMRect(0, this.hasAttribute('data-top') ? 13 : 490, 388, 135);
+        if (this.matches('aside[data-queued]')) return new DOMRect(16, 489, 388, 135);
         return new DOMRect();
     });
     const reveal = vi.fn();
@@ -203,9 +203,9 @@ it('retries a synthetic browser sign-in without an extra callback, including aft
     expect(screen.getByText('browser')).toBeTruthy();
     expect(document.activeElement).toBe(add);
     vi.advanceTimersToNextFrame();
-    expect(screen.getByRole('complementary').hasAttribute('data-top')).toBe(true);
+    expect(screen.getByRole('complementary').hasAttribute('data-top')).toBe(false);
     expect(add.closest('[data-covered]')).toBeNull();
-    expect(reveal).not.toHaveBeenCalled();
+    expect(reveal).toHaveBeenCalledWith({ block: 'center', inline: 'nearest' });
     expect(network).not.toHaveBeenCalled();
 });
 
@@ -261,6 +261,32 @@ it.each([
     expect((await screen.findByRole('complementary')).dataset.severity).toBe('success');
 });
 
+it('keeps the chat draft and a single queue across account, language and clipboard changes', async () => {
+    const writeText = vi.fn();
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+    render(<HubDemo />);
+    fireEvent.click(screen.getByText('Квота в чате'));
+    fireEvent.change(screen.getByLabelText('Сообщение в чате'), { target: { value: 'Draft' } });
+    fireEvent.click(screen.getByText('Очередь: 4 типа'));
+    fireEvent.click(screen.getByText('Вернуться к моделям'));
+    const gear = await screen.findByRole('button', { name: /OpenAI Hub.*Home/ });
+    act(() => gear.focus());
+    fireEvent.click(gear);
+    const dialog = screen.getByRole('dialog');
+    fireEvent.keyDown(dialog, { code: 'KeyL', altKey: true });
+    const notice = screen.getByRole('complementary');
+    expect(notice.dataset.inline).toBe('true');
+    fireEvent.click(within(notice).getByText('More: 3'));
+    await act(async () => fireEvent.click(within(notice).getByRole('button', { name: 'Copy' })));
+    expect(document.querySelector('details output')?.textContent).toBe(within(notice).getByRole('alert').textContent);
+    expect(writeText).not.toHaveBeenCalled();
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(document.activeElement).toBe(gear);
+    fireEvent.click(screen.getByText('Chat quota'));
+    expect(screen.getByLabelText('Chat message')).toHaveProperty('value', 'Draft');
+    expect(screen.getByRole('complementary').dataset.inline).toBeUndefined();
+});
+
 it('keeps draft errors local and the chat dock available on return without duplicating the account list', async () => {
     render(<HubDemo />);
     fireEvent.click(screen.getByText('EN'));
@@ -313,6 +339,29 @@ it('confirms the selected reset card and reuses its request after rename without
     expect(await screen.findByText('Available reset credits: 1')).toBeTruthy();
     expect(screen.queryByText('Retry same reset')).toBeNull();
     expect(window.sessionStorage.length).toBe(0);
+});
+
+it('returns to the replacement Home gear after saving models and closing with a queued notice', async () => {
+    render(<HubDemo />);
+    fireEvent.click(screen.getByText('EN'));
+    fireEvent.click(screen.getByText('Queue: 4 types'));
+    const gear = await screen.findByRole('button', { name: /OpenAI Hub.*Home/ });
+    act(() => gear.focus());
+    fireEvent.click(gear);
+    fireEvent.click(screen.getByText('Edit models'));
+    fireEvent.change(screen.getByDisplayValue('Astra'), { target: { value: 'Edited' } });
+    fireEvent.click(screen.getByText('Save'));
+    await screen.findByText('Edit models');
+    // Имитируем замену кнопки при пересборке списка оболочкой, без смены идентификатора аккаунта.
+    const replacement = gear.cloneNode(true);
+    gear.replaceWith(replacement);
+    const count = screen.getByText(/^More: /).textContent;
+    const copy = within(screen.getByRole('complementary')).getByRole('button', { name: 'Copy' });
+    act(() => copy.focus());
+    fireEvent.keyDown(copy, { key: 'Escape' });
+    expect(document.activeElement).toBe(replacement);
+    expect(screen.getByText(/^More: /).textContent).toBe(count);
+    expect(screen.queryByRole('dialog')).toBeNull();
 });
 
 it('retains order, name and selection across a catalog update and keeps new models enabled', async () => {

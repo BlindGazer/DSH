@@ -14,7 +14,7 @@
 
 /* При переходе по форме оставляем под полем место для общей очереди вне диалогов. */
 body:has(aside[data-queued]:not([data-inline])) .section {
-    --logger-notice-space: min(40dvh, 280px);
+    --logger-notice-space: var(--dsh-notice-space, min(40dvh, 280px));
     padding-block-end: var(--logger-notice-space);
 
     :is(input, button, summary) {

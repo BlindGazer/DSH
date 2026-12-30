@@ -13,9 +13,9 @@
     }
 }
 
-// На отдельной странице демо под панелью нет других разделов для прокрутки.
-main:has(aside[data-queued]) .demo {
-    padding-bottom: min(40vh, 240px);
+// Только меню имитирует оболочку. Остальные вкладки получают отступ у рабочих форм.
+.demo[data-tab="menu"] {
+    padding-bottom: var(--dsh-notice-space, 0px);
 }
 
 .scenario {

@@ -16,6 +16,7 @@
     display: grid;
     grid-template: auto 1fr / minmax(0, 1fr);
     overflow: auto;
+    scroll-padding-bottom: var(--dsh-notice-space, 0px);
     color: var(--dsh-ui-text);
     background: var(--dsh-ui-elevated);
     font: 14px / 1.45 var(--dsw-font-family);
@@ -61,8 +62,23 @@
     gap: 8px;
 }
 
+.clipboard {
+    width: 100%;
+    summary {
+        cursor: pointer;
+        padding-block: 6px;
+    }
+}
+
+.composer {
+    display: grid;
+    width: 100%;
+    gap: 8px;
+}
+
 .chat {
     display: flex;
+    padding-bottom: var(--dsh-notice-space, 0px);
     align-items: center;
     justify-content: space-between;
     flex-wrap: wrap;

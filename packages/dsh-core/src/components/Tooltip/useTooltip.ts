@@ -7,7 +7,8 @@ export function useTooltip(
     delayMs: number,
     side: TooltipSide | undefined,
     align: 'center' | 'end',
-    keepOpenOnClick = false
+    keepOpenOnClick = false,
+    anchored = false
 ) {
     const anchor = useRef<HTMLSpanElement>(null);
     const bubble = useRef<HTMLSpanElement>(null);
@@ -70,18 +71,30 @@ export function useTooltip(
             window.removeEventListener('scroll', update, true);
         };
     }, [portalTarget, side, align]);
+    const hover = (event: PointerEvent) => {
+        if (triggerMode === 'hover' && event.pointerType !== 'touch') delayedShow();
+    };
+    const click = () => {
+        if (triggerMode === 'click') return portalTarget ? hide() : show();
+        if (keepOpenOnClick) return show();
+        // В очереди одна и та же кнопка остаётся под указателем или в фокусе при смене записи.
+        if (!anchored) hide();
+    };
     const triggerProps = {
-        onPointerEnter: (event: PointerEvent) => {
-            if (triggerMode === 'hover' && event.pointerType !== 'touch') delayedShow();
-        },
+        onPointerEnter: hover,
+        // После Shift+Tab указатель может остаться внутри кнопки, без повторного pointerenter.
+        onPointerMove: anchored && !portalTarget && !delayMs ? hover : undefined,
         onPointerLeave: () => {
+            if (anchored && anchor.current?.querySelector(':focus-visible')) return;
             if (triggerMode === 'hover') hide();
         },
         onFocus: () => {
             if (triggerMode === 'hover' && !pointerModality()) delayedShow();
         },
+        // После щелчка и ухода указателя клавиатура возвращает видимый фокус без нового focus.
+        onKeyDown: anchored && triggerMode === 'hover' && !portalTarget ? delayedShow : undefined,
         onBlur: hide,
-        onClick: (triggerMode === 'click' ? !portalTarget : keepOpenOnClick) ? show : hide
+        onClick: click
     };
     return { anchor, bubble, portalTarget, positioned, triggerProps };
 }

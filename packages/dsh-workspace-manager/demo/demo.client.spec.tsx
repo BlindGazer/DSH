@@ -2,6 +2,7 @@
 import { TestId } from '@kalex/dsh-core';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { focusWhilePressed, mockNoticeOverlap } from '../../dsh-core/test/utils/tests/mocks/noticeOverlap.ts';
 import { en, ru } from '../src/shared/constants/localizations/WorkspaceManagerLocalization.ts';
 import { mountNotifications } from '../tests/utils/tests/mocks/notifications.tsx';
 import { demoLabels } from './src/constants/localizations/demo.ts';
@@ -163,24 +164,38 @@ describe('Workspace Manager demo using client registrations', () => {
     });
 
     it('scrolls covered menu actions into view in the native deletion order', async () => {
+        mountNotifications();
         await setup();
+        await click(labels.session);
         const last = await screen.findByRole('button', { name: en.worktreeDelete });
         const native = screen.getByRole('button', { name: labels.delete });
-        const overlay = document.createElement('aside');
-        const hit = Object.getOwnPropertyDescriptor(document, 'elementFromPoint');
-        Object.defineProperty(document, 'elementFromPoint', { value: () => overlay, configurable: true });
-        onTestFinished(() => {
-            if (hit) Object.defineProperty(document, 'elementFromPoint', hit);
-            else Reflect.deleteProperty(document, 'elementFromPoint');
-        });
-        const scroll = vi.fn();
-        native.scrollIntoView = scroll;
-        last.scrollIntoView = scroll;
+        const scroll = mockNoticeOverlap(screen.getByRole('complementary'), native, last);
         fireEvent.keyDown(screen.getByText(labels.edit), { key: 'End' });
         expect(document.activeElement).toBe(last);
         fireEvent.keyDown(last, { key: 'ArrowUp' });
         expect(document.activeElement).toBe(native);
         expect(scroll).toHaveBeenCalledTimes(2);
+    });
+
+    it('keeps a partially covered Save in place through pointer focus and resize until one retry', async () => {
+        mountNotifications();
+        const { runtime } = await setup();
+        await click(labels.scenario);
+        await click(labels.examples.settingsFailure);
+        await click(en.save);
+        const notice = screen.getByRole('complementary');
+        expect(notice.textContent).toContain(en.globalSaveFailed);
+        const save = screen.getByRole('button', { name: en.save });
+        screen.getByRole('switch', { name: en.guard }).focus();
+        const scroll = mockNoticeOverlap(notice, save);
+        const retry = vi.spyOn(runtime.api, 'request');
+        act(() => focusWhilePressed(save));
+        expect(scroll).not.toHaveBeenCalled();
+        await click(en.save);
+        expect(scroll).toHaveBeenCalledTimes(1);
+        expect(retry).toHaveBeenCalledTimes(1);
+        expect(retry.mock.calls[0]?.[1]?.method).toBe('POST');
+        expect(document.activeElement).toBe(save);
     });
 
     it('applies the VS Code toggle immediately, preserves the three directory switches and keeps native actions', async () => {

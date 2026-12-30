@@ -232,6 +232,26 @@ it('releases the Hub contribution on lookup failure and never looks up a failed 
     expect(dictionaries.size).toBe(0);
 });
 
+it('ships the measured page clearance on the registered models footer without demo styles', async () => {
+    const { apply, releaseEffects, view, css } = loadBundle();
+    const dispose = await apply();
+    try {
+        render(view());
+        const footer = await screen.findByTestId('openai-hub-models-footer');
+        const rules = new CSSStyleSheet();
+        rules.replaceSync(css);
+        const reserved = Array.from(rules.cssRules).some(
+            rule =>
+                rule instanceof CSSStyleRule && rule.style.paddingBottom.includes('--dsh-notice-space') && footer.matches(rule.selectorText)
+        );
+        expect(reserved).toBe(true);
+    } finally {
+        cleanup();
+        releaseEffects();
+        await dispose();
+    }
+});
+
 it('reads and saves models through the mounted Hub service with one subscription per activation', async () => {
     const { apply, get, unmount, subscribe, unsubscribe, registrations, releaseEffects, wire, view } = loadBundle();
     for (const activation of [1, 2]) {

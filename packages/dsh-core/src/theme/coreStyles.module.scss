@@ -83,6 +83,8 @@
     display: flex;
     flex-direction: column;
     box-sizing: border-box;
+    position: fixed;
+    overflow: visible;
     inset: auto 16px 16px auto;
     width: min(408px, 100% - 32px);
     max-height: 40dvh;
@@ -95,16 +97,6 @@
     box-shadow: var(--dsh-ui-shadow-elevated);
     font: 13px / 19px var(--dsw-font-family, system-ui, sans-serif);
     pointer-events: auto;
-
-    &[data-top] {
-        top: 16px;
-        bottom: auto;
-    }
-
-    &[data-inline] {
-        width: 100%;
-        max-height: 35dvh;
-    }
 
     .dsh-notification-heading {
         display: flex;
@@ -122,8 +114,13 @@
             flex: 1;
             min-width: 0;
         }
-        .dsh-tooltip > span {
+        .dsh-tooltip > span:first-child {
             display: inline-flex;
+        }
+        // При смене способа ввода видна только подсказка последней активной кнопки.
+        &[data-pointer] .dsh-tooltip:not(:hover) .dsh-tooltip-content,
+        &:not([data-pointer]):focus-within .dsh-tooltip:not(:focus-within) .dsh-tooltip-content {
+            display: none;
         }
         .dsh-icon-btn svg {
             width: 16px;
@@ -729,7 +726,8 @@
 }
 .dsh-modal-notifications {
     position: relative;
-    z-index: 1;
+    z-index: 2;
+    height: var(--dsh-notice-height, 0px);
     justify-self: end;
     width: min(408px, 100%);
     min-width: 0;
@@ -740,7 +738,8 @@
 // Только активное окно с сообщением делит доступную высоту между карточкой и уведомлением.
 .dsh-modal-backdrop:has(> .dsh-modal-notifications:not(:empty)) {
     grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
-    gap: 12px;
+    // Сохраняем нижнее поле окна 16 px и зазор 12 px до сообщения, как в макете.
+    gap: 28px;
 
     > .dsh-modal-card {
         box-sizing: border-box;
@@ -911,6 +910,23 @@
     display: inline-flex;
     flex: none;
     align-items: center;
+
+    &[data-anchored] {
+        position: relative;
+        > .dsh-tooltip-content {
+            position: absolute;
+            right: -8px;
+            bottom: calc(100% + 12px);
+            max-width: calc(100vw - 88px);
+            padding: 7px 16px;
+            font-size: 12px;
+            line-height: 18px;
+            border-radius: 8px;
+            background: var(--dsh-ui-text);
+            color: var(--dsh-ui-bg-modal);
+            box-shadow: var(--dsh-ui-shadow-elevated);
+        }
+    }
 }
 .dsh-tooltip-trigger {
     display: inline-flex;

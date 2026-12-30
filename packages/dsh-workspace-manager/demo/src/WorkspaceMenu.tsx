@@ -2,7 +2,6 @@ import { type DshLocaleCode, IconButton, Tooltip, TrashIcon } from '@kalex/dsh-c
 import { PermissionsMenuIcon } from '../../src/client/features/manage-workspaces/components/PermissionsMenuIcon.tsx';
 import { VscodeMenuIcon } from '../../src/client/features/vscode/VscodeMenuIcon.tsx';
 import { WorkspaceFolderIcon } from '../../src/client/features/WorkspaceFolderIcon.tsx';
-import { revealFocusedButton } from '../../src/client/utils/revealFocusedButton.ts';
 import { demoLabels, type NativeCommand } from './constants/localizations/demo.ts';
 import type { useWorkspaceDemo } from './hooks/useWorkspaceDemo.ts';
 import styles from './WorkspaceDemo.module.scss';
@@ -93,7 +92,6 @@ export function WorkspaceMenu({ demo, locale }: WorkspaceMenuProps) {
                             type="button"
                             key={item.id}
                             onKeyDown={demo.navigate}
-                            onFocus={event => revealFocusedButton(event.currentTarget)}
                             data-command={item.id}
                             onClick={() => {
                                 demo.toggle(false);

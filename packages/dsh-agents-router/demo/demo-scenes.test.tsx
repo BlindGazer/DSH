@@ -4,6 +4,7 @@ import { TestId } from '@kalex/dsh-core';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { focusWhilePressed, mockNoticeOverlap } from '../../dsh-core/test/utils/tests/mocks/noticeOverlap.ts';
 import routerStyles from '../src/client/app/routerStyles.module.scss';
 import { DEFAULT_GLOBAL_SETTINGS } from '../src/shared/constants/constants.ts';
 import { locales } from '../src/shared/constants/localizations/RouterUiLocalization.ts';
@@ -706,23 +707,38 @@ test('the page scrolls only fields covered by the notification into view, withou
     expect(notice?.textContent).toContain(labels.settingsLoadFailed);
     expect(document.activeElement).toBe(theme);
     expect(logging.dataset.checked).toBe('true');
-    const scroll = vi.fn();
-    const original = Object.getOwnPropertyDescriptor(document, 'elementFromPoint');
-    Object.assign(polling, { scrollIntoView: scroll });
-    Object.assign(logging, { scrollIntoView: scroll });
-    Object.defineProperty(document, 'elementFromPoint', {
-        configurable: true,
-        value: () => (document.activeElement === polling ? notice : logging)
-    });
+    if (!notice) throw new Error('Missing load failure');
+    const scroll = mockNoticeOverlap(notice, polling);
+    logging.scrollIntoView = scroll;
+    polling.focus();
+    expect(scroll).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ block: 'center' }));
+    logging.focus();
+    expect(scroll).toHaveBeenCalledTimes(1);
+    expect(container.querySelector(queued)).toBe(notice);
+});
+
+test('a partially covered Save stays under the pointer until one retry reaches the editor', async () => {
+    await openDemo('mode=config&example=save-error');
+    const { globalSettingsApi } = await import('../src/client/features/global-settings/globalSettingsApi.ts');
+    const { card, logging } = settingsControls();
+    await act(async () => logging.click());
+    await click(labels.save);
+    const notice = container.querySelector(queued);
+    const save = card.querySelector<HTMLButtonElement>('button[type=submit]');
+    if (!notice || !save) throw new Error('Missing failed save');
+    expect(notice.textContent).toContain(labels.settingsSaveFailed);
+    logging.focus();
+    const scroll = mockNoticeOverlap(notice, save);
+    const retry = vi.spyOn(globalSettingsApi, 'save');
     try {
-        polling.focus();
-        expect(scroll).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ block: 'center' }));
-        logging.focus();
+        act(() => focusWhilePressed(save));
+        expect(scroll).not.toHaveBeenCalled();
+        await act(async () => save.click());
         expect(scroll).toHaveBeenCalledTimes(1);
-        expect(container.querySelector(queued)).toBe(notice);
+        expect(retry).toHaveBeenCalledTimes(1);
+        expect(document.activeElement).toBe(save);
     } finally {
-        if (original) Object.defineProperty(document, 'elementFromPoint', original);
-        else Reflect.deleteProperty(document, 'elementFromPoint');
+        retry.mockRestore();
     }
 });
 

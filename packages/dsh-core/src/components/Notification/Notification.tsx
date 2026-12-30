@@ -39,7 +39,7 @@ export function Notification({ inline, severity, title, message, onClose, copyLa
     const { copy, textRef, status } = useNotificationCopy(copyKey, queue?.id, queue?.writeText);
     const notice = (
         <aside
-            ref={queue && !inline ? positionNotification : undefined}
+            ref={queue ? positionNotification : undefined}
             className={`${coreStyleScopeClass} ${styles['dsh-notification']}`}
             aria-label={queue?.severityLabel ? `${queue.heading} / ${queue.severityLabel}` : queue?.heading}
             data-severity={severity}
@@ -47,14 +47,34 @@ export function Notification({ inline, severity, title, message, onClose, copyLa
             data-inline={inline || undefined}>
             {queue ? (
                 <>
-                    <div className={styles['dsh-notification-heading']}>
+                    <div
+                        className={styles['dsh-notification-heading']}
+                        onPointerMove={event =>
+                            event.currentTarget.toggleAttribute(
+                                'data-pointer',
+                                event.target instanceof Element && Boolean(event.target.closest('[data-anchored]'))
+                            )
+                        }
+                        onPointerLeave={event => event.currentTarget.removeAttribute('data-pointer')}
+                        onFocusCapture={event => event.currentTarget.removeAttribute('data-pointer')}
+                        onKeyDownCapture={event => event.currentTarget.removeAttribute('data-pointer')}>
                         <NotificationIcon kind={severity} />
                         <span>{queue.heading}</span>
                         {queue.more && <Button onClick={queue.onNext}>{queue.more}</Button>}
-                        <IconButton variant="neutral" tooltip={status ? queue[status] : copyLabel} keepTooltipOnClick onClick={copy}>
+                        <IconButton
+                            variant="neutral"
+                            tooltip={status ? queue[status] : copyLabel}
+                            anchorTooltip
+                            keepTooltipOnClick
+                            onClick={copy}>
                             <NotificationIcon kind={status === 'copied' ? 'success' : 'copy'} />
                         </IconButton>
-                        <IconButton variant="neutral" label={closeLabel} tooltip={queue.closeTooltip ?? closeLabel} onClick={onClose}>
+                        <IconButton
+                            variant="neutral"
+                            label={closeLabel}
+                            tooltip={queue.closeTooltip ?? closeLabel}
+                            anchorTooltip
+                            onClick={onClose}>
                             <CloseIcon />
                         </IconButton>
                     </div>

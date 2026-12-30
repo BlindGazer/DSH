@@ -30,6 +30,12 @@ it('translates tabs, examples, controls and both open dialogs without resetting 
     const tabs = `[data-testid="${TestId.Common.TabsList}"]`;
     try {
         act(() => root.render(<ComponentGallery />));
+        const composer = host.querySelector<HTMLInputElement>('#core-demo-message');
+        if (!composer) throw new Error('Missing chat field');
+        act(() => {
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(composer, 'Draft');
+            composer.dispatchEvent(new Event('input', { bubbles: true }));
+        });
         expect(host.querySelector(tabs)?.textContent).toBe('КомпонентыСостояния');
         click(language);
         expect(host.querySelector(tabs)?.textContent).toBe('ComponentsStates');
@@ -45,6 +51,9 @@ it('translates tabs, examples, controls and both open dialogs without resetting 
         click('section > .row:nth-of-type(2) button:last-child');
         click(`${modal} button:not([data-testid="${TestId.Common.ModalClose}"])`);
         expect(host.querySelector(modal)?.textContent).toContain('Notification in a dialog');
+        expect(host.querySelector('#core-demo-message')).toBe(composer);
+        expect(composer.value).toBe('Draft');
+        expect(composer.labels?.[0]?.textContent).toBe('Chat message');
         expect(host.querySelector('.gallery-grid')?.textContent).toContain('Delete');
         expect(host.querySelector('.gallery-grid')?.textContent).not.toMatch(/[А-Яа-яЁё]/);
     } finally {

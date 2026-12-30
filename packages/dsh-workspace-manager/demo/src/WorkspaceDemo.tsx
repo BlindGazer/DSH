@@ -37,7 +37,7 @@ export function WorkspaceDemo({ locale, theme, runtime }: WorkspaceDemoProps) {
         runtime.slots.filter(slot => slot.name === name).map(({ id, Component }) => <Component key={`${id}:${revision}`} {...slotProps} />);
     const editing = demo.command === 'edit';
     return (
-        <div className={styles.demo}>
+        <div className={styles.demo} data-tab={demo.tab}>
             <Tabs
                 className={styles.tabs ?? ''}
                 items={[

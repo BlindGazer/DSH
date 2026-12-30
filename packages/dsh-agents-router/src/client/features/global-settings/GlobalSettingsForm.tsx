@@ -8,15 +8,14 @@ const intervals = [2000, 3000, 5000, 10000] as const;
 
 interface GlobalSettingsFormProps extends DshLocalizedSlotProps {
     editor: NonNullable<ReturnType<typeof useGlobalSettings>>;
-    readonly onPage?: boolean;
 }
 
-export function GlobalSettingsForm({ editor, t, onPage = false }: GlobalSettingsFormProps) {
+export function GlobalSettingsForm({ editor, t }: GlobalSettingsFormProps) {
     const loggingId = useId();
     const { settings, loadFailed, busy, reload, update, resetDefaults, save } = editor;
-    const focus = useSettingsFocus(busy || (!settings && !loadFailed), onPage);
+    const focus = useSettingsFocus(busy || (!settings && !loadFailed));
     return (
-        <section ref={focus.section} id="agents-router-global-settings" className={styles.card} onFocusCapture={focus.onFocusCapture}>
+        <section ref={focus.section} id="agents-router-global-settings" className={styles.card}>
             {settings ? (
                 <form
                     className={styles.form}
