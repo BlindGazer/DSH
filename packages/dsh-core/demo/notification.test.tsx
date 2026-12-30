@@ -3,7 +3,18 @@ import { act, StrictMode } from 'react';
 import type { Root } from 'react-dom/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DshLocaleCode } from '../src/index.ts';
-import { backdrop, card, copy, dismiss, more, mountNotifications, press, queued } from '../test/notification-fixture.ts';
+import {
+    advanceTime,
+    backdrop,
+    card,
+    copy,
+    dismiss,
+    installTestClock,
+    more,
+    mountNotifications,
+    press,
+    queued
+} from '../test/notification-fixture.ts';
 import { NotificationDemo } from './src/NotificationDemo.tsx';
 
 let container: HTMLDivElement;
@@ -93,6 +104,7 @@ describe('Core notification demo', () => {
     });
 
     it('holds a denial through translation and handoff, then selects only the current message', async () => {
+        installTestClock();
         const onChangeLanguage = vi.fn();
         const render = (locale: DshLocaleCode) =>
             act(() => root.render(<NotificationDemo locale={locale} theme="light" onChangeLanguage={onChangeLanguage} />));
@@ -106,10 +118,38 @@ describe('Core notification demo', () => {
         act(() => element(copy).click());
         expect(container.textContent).toContain('Clipboard requests: 1');
         expect(window.getSelection()?.toString()).toBe('');
+        advanceTime(15000);
         await act(async () => element('#demo-delay-clipboard').click());
         expect(window.getSelection()?.toString()).toBe('Home: no quota reset needed.');
         expect(element(copy).getAttribute('aria-label')).toBe('Selected. Press Ctrl+C');
         expect(element('output').textContent).toBe('');
+        window.getSelection()?.removeAllRanges();
+        document.dispatchEvent(new Event('selectionchange'));
+        act(() => button('Switch owner (B)').click());
+        advanceTime(15000);
+        expect(element(`${queued} p`).textContent).toBe('Home: no quota reset needed.');
+    });
+
+    it('shows the persistent Logger sample alone and starts the four deadlines only when each card appears', () => {
+        installTestClock();
+        act(() => root.render(<NotificationDemo locale="ru" theme="dark" onChangeLanguage={vi.fn()} />));
+        act(() => button('Ошибка Logger').click());
+        act(() => button('Очередь: 4 типа').click());
+        advanceTime(30000);
+        expect(element(queued).getAttribute('aria-label')).toBe('Logger / Ошибка');
+        expect(element(more).textContent).toBe('Ещё: 4');
+        act(() => element(dismiss).click());
+        for (const [severity, duration] of [
+            ['success', 5000],
+            ['error', 10000],
+            ['warning', 10000],
+            ['info', 5000]
+        ] as const) {
+            advanceTime(duration - 1);
+            expect(element(queued).dataset.severity).toBe(severity);
+            advanceTime(1);
+        }
+        expect(container.querySelector(queued)).toBeNull();
     });
 
     it('cycles through all four real cards after a host handoff and publishes from the vertical group', () => {

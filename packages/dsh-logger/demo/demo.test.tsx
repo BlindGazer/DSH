@@ -90,7 +90,7 @@ describe('Logger demo (real page with in-memory data)', () => {
         expect(button('Перезагрузить').disabled).toBe(true);
         await act(async () => button('Ошибка при открытии').click());
         await act(async () => {
-            await vi.advanceTimersByTimeAsync(2000);
+            await vi.advanceTimersByTimeAsync(60000);
         });
         expect(document.querySelector('form')).toBeNull();
         expect(element('aside p').textContent).toBe(loggerDictionaries.ru.errorRead);
@@ -193,6 +193,7 @@ describe('Logger demo (real page with in-memory data)', () => {
     });
 
     it('allows keyboard cancellation, then confirms both path lists and warns after a committed cleanup failure', async () => {
+        vi.useFakeTimers();
         const scenario = element('#logger-scenario');
         press(scenario, 'ArrowDown');
         press(scenario, 'ArrowUp');
@@ -220,8 +221,15 @@ describe('Logger demo (real page with in-memory data)', () => {
         expect(element('aside[data-severity="warning"] p').textContent).toBe(loggerDictionaries.ru.cleanupFailed);
         expect(element('form').textContent).toContain('C:/demo-logs');
         expect(button('Сохранить').disabled).toBe(true);
+        act(() => {
+            vi.advanceTimersByTime(9999);
+        });
         act(() => button('EN').click());
         expect(element('aside p').textContent).toBe(loggerDictionaries.en.cleanupFailed);
+        act(() => {
+            vi.advanceTimersByTime(1);
+        });
+        expect(document.querySelector('aside[data-queued]')).toBeNull();
     });
 
     it('returns focus on Escape and keeps the complete draft when a confirmed reload fails', async () => {

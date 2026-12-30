@@ -8,9 +8,13 @@
 - Loading and progress: `Skeleton`, `Spinner`, `ProgressBar`, `ChildrenLazy`, `CircularProgress`, `LinearProgress`.
 - Expandable code block: `CodeDisclosure`.
 
-`Notification` stays open until dismissed. You can select the text or use the copy button; if copying through the Clipboard API fails, the component selects the text for manual copying. Keep secrets out of the title and message.
+A standalone `Notification` outside the queue stays open until dismissed. You can select the text or use the copy button. If copying through the Clipboard API fails, the component selects the text for manual copying. Keep secrets out of the title and message.
 
 For operation results, use the [shared queue](Examples_EN.md#shared-queue). `publishNotification` displays a status icon, source and a single message. The copy icon to the right of the source copies the entire message without button labels. If the clipboard is unavailable, the text is selected for manual copying. "More" shows the number of other messages and moves the current one to the end. Dismiss removes only the visible message. Identical queued messages are not repeated. Changing the language, theme or client displaying the queue preserves the messages in the current document. Reloading the page clears them.
+
+Queued success and info messages stay visible for 5 seconds, warnings and errors for 10 seconds. Dismiss Logger errors and messages that failed to copy manually, even if a later copy succeeds.
+
+Only the visible message uses time. Hovering over the card, focusing a control inside it, selecting its text, waiting for the clipboard or switching to another browser tab pauses the timer. The remaining time survives a pause, selecting "More" and changes of page, language, theme, dialog or client.
 
 The queued notification stays 16 px from the right and bottom edges of the viewport. Copy and dismiss tooltips appear above it. On a page, use `var(--dsh-notice-space, 0px)` for bottom padding in the scrollable area containing the fields. It includes the message height and clearance. An open `Modal` reserves this space automatically.
 

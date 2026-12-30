@@ -7,7 +7,7 @@ import { IconButton } from '../Button/IconButton.tsx';
 import CloseIcon from '../icons/CloseIcon.tsx';
 import { NotificationIcon } from './NotificationIcon.tsx';
 import { positionNotification } from './positionNotification.ts';
-import { useNotificationCopy } from './useNotificationCopy.ts';
+import { useNotificationMessage } from './useNotificationMessage.ts';
 
 export interface NotificationProps {
     readonly inline?: boolean;
@@ -36,7 +36,7 @@ export function Notification({ inline, severity, title, message, onClose, copyLa
     const context = title && title !== message ? title : '';
     // Заменяем только блок текста. Фокус на кнопке переключения очереди сохраняется.
     const copyKey = `${queue?.id ?? ''}:${title.length}:${title}${message}`;
-    const { copy, textRef, status } = useNotificationCopy(copyKey, queue?.id, queue?.writeText);
+    const { copy, textRef, status } = useNotificationMessage(copyKey, queue?.id, queue?.writeText);
     const notice = (
         <aside
             ref={queue ? positionNotification : undefined}

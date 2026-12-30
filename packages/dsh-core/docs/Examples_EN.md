@@ -59,10 +59,16 @@ export function refreshFailed() {
 
 Supported severities: `success`, `warning`, `error`, `info`. Both `source` and `message` accept a string for a fixed name, a pair of translations or a function like `locale => dictionaries[locale].refreshFailed`. Core reads both strings immediately and does not retain the function. If a client passes `title`, it becomes part of the message. Never pass raw responses, secrets or draft contents. Keep field validation messages next to their fields.
 
-In the Core demo, add several message types, click "Switch owner", then change language and theme. Type in "Chat message" at the bottom of the page. Open the dialog, select a message and click "Show". At 420 by 640 and 780 by 640 px, try Tab, Shift+Tab, "More" and both tooltips above the notification. Escape closes the dialog but keeps the notification. Return to the field and check that you can still edit the draft.
+Set `manualDismiss: true` for Logger errors. The publisher chooses this policy independently of the translated plugin name. Omit the option for other messages.
+
+In the Core demo, click "Queue: 4 types". Move the pointer to the left edge of the window. After 5 seconds, the Home update result gives way to a Workspace Manager error. A Proxy Provider warning follows 10 seconds later, then Home quota information after another 10 seconds. The queue empties after the final 5 seconds.
+
+Repeat the example. After 2 seconds, hover over the card and wait 5 seconds. Click "More" four times. The Home update is back with three more messages waiting. Click "Switch owner" to move focus and the pointer off the card. About 3 seconds remain until the next message. Dismiss removes only the current message.
+
+With an empty queue, click "Logger error". Change language and theme. Type in "Chat message" at the bottom of the page. Open the dialog, select a message and click "Show". At 420 by 640 and 780 by 640 px, try Tab, Shift+Tab, "More" and both tooltips above the notification. Escape closes the dialog but keeps the notification. Return to the field and check that you can still edit the draft. The Logger error stays in the queue until dismissed.
 
 In the Hub demo, select "Catalog error", open Home settings and refresh the model list. Press Alt+L to change the language. Check that the bottom actions remain available and Escape returns focus to the Home settings button. Expand "Demo clipboard" to configure the simulated clipboard.
 
-The copy appears in "Demo clipboard" without accessing the system clipboard. Enable "Clipboard failure" and "Hold clipboard response until unchecked". Click copy, switch languages and click copy again. The request count increases by only one. Release the hold to select the message in the current language.
+The copy appears in "Demo clipboard" without accessing the system clipboard. Enable "Clipboard failure" and "Hold clipboard response until unchecked". Click copy, switch languages and click copy again. The request count increases by only one. Release the hold to select the message in the current language. Clear the selection and move focus outside the card. After a failed copy the message stays until dismissed.
 
 [Setup and commands](Setup_EN.md) | [Russian](Examples.md)

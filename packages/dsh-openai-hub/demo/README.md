@@ -12,7 +12,8 @@
 - В сценарии "Неизвестный результат сброса" выберите карту `Home` и подтвердите. Переименуйте ID и повторите сброс. Демо примет только тот же запрос по той же карте. В сценарии "Ошибка каталога" обновите модели вручную. При "Отказе при первой записи" попробуйте добавить аккаунт, переименовать его или сохранить модели. Проверьте причину под полем и исправьте значение.
 - В сценарии "Сбой сохранения" первая попытка изменить настройки, удалить аккаунт или применить карту вызывает одно уведомление. Повторите действие без потери ввода. В сценарии "Аккаунт уже подключён" завершите вход с новым ID. После закрытия формы причина остаётся только в уведомлении.
 - В редакторе моделей перетаскивайте строки за точки или нажимайте стрелки на этой кнопке. После сохранения обновите модели: появится `gpt-reserve`, а порядок, имена и выбор сохранятся. Нажмите "Квота в чате" и откройте индикатор. Для возврата нажмите "Вернуться к моделям".
-- Смена сценария, лимитов и кнопка "Сбросить данные" восстанавливают исходные записи. Уведомления остаются до закрытия. Перезагрузка сбрасывает всю страницу.
+- Смена сценария, лимитов и кнопка "Сбросить данные" восстанавливают исходные записи. Перезагрузка сбрасывает всю страницу.
+- Нажмите "Показать уведомление". Отведите указатель и оставьте фокус вне карточки: ошибка исчезнет через 10 секунд. Предупреждения тоже видны 10 секунд, успех и информация - 5. При отказе демо-буфера сообщение нужно закрыть вручную.
 
 Демо не проверяет загрузчик DSH, выбор модели в оболочке, сеть или хранение данных.
 
@@ -26,4 +27,5 @@ After `pnpm install`, run `pnpm demo-openai-hub` from the repository root. Open 
 - In "Unknown reset result", confirm one Home card, change its account ID, then retry. Only the original request and card are accepted. In "Catalog error", refresh models manually. "First save rejected" shows an inline error on the first add, rename or model save. Correct the field to proceed.
 - In "Save failure", the first settings change, deletion or reset shows one error notification. Retry without losing the draft. In "Account already connected", complete sign-in with a new ID and close the dialog. The reason should appear only in the notification.
 - Drag a grip or use the up and down arrow keys. Save and refresh models: `gpt-reserve` appears without losing order, names or selection. Open "Chat quota" and select the quota indicator, then return to models.
-- Changing scenarios or limits and "Reset data" restore the sample accounts. Notifications stay until dismissed. Reload the page for a full reset.
+- Changing scenarios or limits and "Reset data" restore the sample accounts. Reload the page for a full reset.
+- Click "Show notification". Keep the pointer and focus outside the card: the error disappears after 10 seconds. Warnings also last 10 seconds, success and info messages last 5. If the demo clipboard rejects a copy, dismiss the message manually.

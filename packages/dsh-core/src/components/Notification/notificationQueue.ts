@@ -8,6 +8,8 @@ type NotificationText = string | Translations | ((locale: DshLocaleCode) => stri
 export interface NotificationInput {
     readonly source: NotificationText;
     readonly severity: NotificationProps['severity'];
+    /** Для ошибок, текст которых должен оставаться доступным до явного закрытия. */
+    readonly manualDismiss?: boolean;
     /** Для совместимости с клиентами, передающими контекст отдельно от результата. */
     readonly title?: NotificationText;
     readonly message: NotificationText;
@@ -15,6 +17,7 @@ export interface NotificationInput {
 
 interface Entry {
     readonly id: number;
+    readonly manualDismiss?: boolean;
     readonly opener?: WeakRef<HTMLElement> | undefined;
     readonly source: Translations;
     readonly severity: NotificationProps['severity'];
@@ -33,16 +36,19 @@ export interface QueueView {
     readonly dialogs: readonly Dialog[];
 }
 
-export interface CopySession {
+export interface NotificationSession {
     pending?: boolean;
     complete?: (copiedText: string | null) => void;
+    manual?: boolean;
+    remaining?: number;
+    refreshClock?: () => void;
 }
 
 // У каждой клиентской сборки свой Core. В документе нет React-узлов или ссылок на переводчики плагинов.
 const queueKey = Symbol.for('@kalex/dsh-core/notification-queue/v1');
 interface Queue {
     readonly hosts: Map<symbol, () => void>;
-    copies?: WeakMap<Entry, CopySession>;
+    copies?: WeakMap<Entry, NotificationSession>;
     nextId: number;
     view: QueueView;
 }
@@ -56,15 +62,37 @@ function queueFor(doc: QueueDocument): Queue {
     return doc[queueKey];
 }
 
-// Ожидание буфера относится к записи, даже если её теперь показывает другой клиент.
-export function notificationCopySession(doc: Document, id: number): CopySession | undefined {
+// У старых издателей v1 нет признака ручного закрытия. Только для таких записей нужен прежний источник.
+function manualDismiss(entry: Entry): boolean {
+    return entry.manualDismiss ?? (entry.severity === 'error' && entry.source.en === 'Logger');
+}
+
+// Инициатор из прежней сборки v1 сообщает результат только через complete, уже после передачи очереди.
+export function finishCopy(session: NotificationSession, text: string | null) {
+    if (text === null) session.manual = true;
+    session.refreshClock?.();
+}
+
+// Старый владелец при переходе по кнопке "Ещё" удалял обработчик вместе с текстом.
+// Восстанавливаем его один раз при получении очереди, без привязки к DOM текущей записи.
+function adoptPendingCopies(queue: Queue) {
+    if (!queue.copies) return;
+    for (const entry of queue.view.entries) {
+        const session = queue.copies.get(entry);
+        if (session?.pending) session.complete ??= finishCopy.bind(null, session);
+    }
+}
+
+// Расширяем сеанс копирования v1: остаток времени тоже принадлежит записи, а не клиенту.
+export function notificationSession(doc: Document, id: number) {
     const queue = queueFor(doc);
     const current = queue.view.entries[0];
     if (current?.id !== id) return undefined;
     queue.copies ??= new WeakMap();
-    const session = queue.copies.get(current) ?? {};
+    const session: NotificationSession = queue.copies.get(current) ?? {};
+    session.manual ??= manualDismiss(current);
     queue.copies.set(current, session);
-    return session;
+    return { entry: current, session };
 }
 
 function update(queue: Queue, change: Partial<QueueView>): void {
@@ -115,14 +143,15 @@ export function publishNotification(input: NotificationInput): void {
         focus && focus !== document.body && focus instanceof HTMLElement && !focus.closest('aside[data-queued]')
             ? new WeakRef(focus)
             : undefined;
-    update(queue, { entries: [...entries, { id, source, severity, title, message, opener }] });
+    const entry = { id, source, severity, title, message, opener, manualDismiss: input.manualDismiss ?? false };
+    update(queue, { entries: [...entries, entry] });
 }
 
-export function advanceNotification(current: Entry, keep: boolean): void {
+export function advanceNotification(current: Entry, action: 'next' | 'dismiss' | 'expire'): void {
     const queue = queueFor(document);
     const [first, ...rest] = queue.view.entries;
     if (first !== current) return;
-    if (!keep && !rest.length) {
+    if (action === 'dismiss' && !rest.length) {
         const dialog = queue.view.dialogs.at(-1);
         if (dialog) dialog.card.focus({ preventScroll: true });
         else if (document.activeElement?.closest('aside[data-queued]')) {
@@ -130,15 +159,26 @@ export function advanceNotification(current: Entry, keep: boolean): void {
             if (target?.isConnected && !target.matches(':disabled')) target.focus();
         }
     }
-    update(queue, { entries: keep ? [...rest, current] : rest });
+    update(queue, { entries: action === 'next' ? [...rest, current] : rest });
 }
 
 export function createNotificationClient() {
     const id = Symbol();
     return {
         subscribe(notify: () => void) {
-            const { hosts } = queueFor(document);
-            hosts.set(id, notify);
+            const queue = queueFor(document);
+            const { hosts } = queue;
+            const activate = () => {
+                hosts.set(id, notify);
+                adoptPendingCopies(queue);
+            };
+            // Резервный клиент получает первый вызов при уходе предыдущего владельца.
+            if (!hosts.size) activate();
+            else
+                hosts.set(id, () => {
+                    activate();
+                    notify();
+                });
             return () => {
                 const active = hosts.keys().next().value === id;
                 hosts.delete(id);

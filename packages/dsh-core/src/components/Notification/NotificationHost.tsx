@@ -30,7 +30,7 @@ export function NotificationHost({ locale, theme, writeText }: NotificationHostP
             message={entry.message[language]}
             copyLabel={labels.copy}
             closeLabel={labels.close}
-            onClose={() => advanceNotification(entry, false)}
+            onClose={() => advanceNotification(entry, 'dismiss')}
             queue={{
                 id: entry.id,
                 heading: entry.source[language],
@@ -40,7 +40,7 @@ export function NotificationHost({ locale, theme, writeText }: NotificationHostP
                 copied: labels.copied,
                 selected: labels.selected,
                 more: view.entries.length > 1 ? `${labels.more}: ${view.entries.length - 1}` : '',
-                onNext: () => advanceNotification(entry, true)
+                onNext: () => advanceNotification(entry, 'next')
             }}
         />
     );

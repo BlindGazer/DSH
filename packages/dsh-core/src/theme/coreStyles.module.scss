@@ -98,6 +98,15 @@
     font: 13px / 19px var(--dsw-font-family, system-ui, sans-serif);
     pointer-events: auto;
 
+    // До отпускания новая карточка не должна накрывать нажатую кнопку. Текст уже имеет свою прокрутку.
+    [data-dsh-notice-pending] > &[data-inline] {
+        max-height: min(40dvh, var(--dsh-notice-height));
+    }
+    // На странице в резерв также входят нижнее поле 16 px и зазор 12 px.
+    [data-dsh-notice-pending] &:not([data-inline]) {
+        max-height: min(40dvh, var(--dsh-notice-space) - 28px);
+    }
+
     .dsh-notification-heading {
         display: flex;
         align-items: center;
@@ -731,12 +740,13 @@
     justify-self: end;
     width: min(408px, 100%);
     min-width: 0;
-    &:empty {
+    &:empty:not([data-dsh-notice-pending]) {
         display: none;
     }
 }
-// Только активное окно с сообщением делит доступную высоту между карточкой и уведомлением.
-.dsh-modal-backdrop:has(> .dsh-modal-notifications:not(:empty)) {
+// При истечении срока оставляем пустую строку до отпускания указателя, чтобы нажатая кнопка не уехала.
+.dsh-modal-backdrop:has(> .dsh-modal-notifications:not(:empty)),
+.dsh-modal-backdrop:has(> .dsh-modal-notifications[data-dsh-notice-pending]) {
     grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
     // Сохраняем нижнее поле окна 16 px и зазор 12 px до сообщения, как в макете.
     gap: 28px;

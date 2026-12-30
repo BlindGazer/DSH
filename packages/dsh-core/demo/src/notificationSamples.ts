@@ -1,8 +1,9 @@
 import type { NotificationInput } from '../../src/index.ts';
 
-const loggerSample = {
+export const loggerSample = {
     source: 'Logger',
     severity: 'error',
+    manualDismiss: true,
     message: {
         ru: 'Не удалось сохранить настройки журналирования. Нет доступа к каталогу D:\\Projects\\Plugins\\diagnostics\\session-2026-12-29\\logs. Проверьте права записи.',
         en: 'Could not save logging settings. Access denied to D:\\Projects\\Plugins\\diagnostics\\session-2026-12-29\\logs. Check write permissions.'
@@ -59,6 +60,7 @@ export const demoCopy = {
         dark: 'Темная тема',
         light: 'Светлая тема',
         heading: 'Общая очередь уведомлений',
+        logger: 'Ошибка Logger',
         composer: 'Сообщение в чате',
         types: 'Очередь: 4 типа',
         all: 'Пять плагинов',
@@ -67,7 +69,7 @@ export const demoCopy = {
         writes: 'Обращений к буферу',
         clipboard: 'Демо-буфер',
         description:
-            'Добавьте несколько сообщений и смените владельца очереди. Нажимайте Tab: общая карточка не должна закрывать активную кнопку.',
+            'Успех и информация видны 5 секунд, предупреждения и ошибки - 10. Наведите указатель для паузы. Ошибку Logger и сообщение после отказа буфера закройте вручную.',
         owner: 'Сменить владельца',
         dialog: 'Открыть диалог',
         title: 'Уведомление в диалоге',
@@ -83,6 +85,7 @@ export const demoCopy = {
         dark: 'Dark theme',
         light: 'Light theme',
         heading: 'Shared notification queue',
+        logger: 'Logger error',
         composer: 'Chat message',
         types: 'Queue: 4 types',
         all: 'Five plugins',
@@ -91,7 +94,7 @@ export const demoCopy = {
         writes: 'Clipboard requests',
         clipboard: 'Demo clipboard',
         description:
-            'Add several messages and switch the queue owner. Press Tab to check that the shared card keeps the focused button visible.',
+            'Success and info stay visible for 5 seconds, warnings and errors for 10. Hover to pause. Dismiss Logger errors and messages with a failed copy manually.',
         owner: 'Switch owner',
         dialog: 'Open dialog',
         title: 'Notification in a dialog',

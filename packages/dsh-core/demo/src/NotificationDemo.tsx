@@ -12,7 +12,7 @@ interface NotificationDemoProps {
 }
 
 export function NotificationDemo({ theme, locale, onChangeLanguage }: NotificationDemoProps) {
-    const { open, setOpen, mode, setMode, options, publishSelected, publishAll, publishTypes, clients, switchOwner } =
+    const { open, setOpen, mode, setMode, options, publishSelected, publishLogger, publishAll, publishTypes, clients, switchOwner } =
         useNotificationDemo(locale);
     const clipboard = useDemoClipboard();
     const copy = demoCopy[locale];
@@ -28,6 +28,7 @@ export function NotificationDemo({ theme, locale, onChangeLanguage }: Notificati
                         {option.label}
                     </Button>
                 ))}
+                <Button onClick={publishLogger}>{copy.logger}</Button>
             </div>
             <div className="row">
                 <Button onClick={publishTypes}>{copy.types}</Button>

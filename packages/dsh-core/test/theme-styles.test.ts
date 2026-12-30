@@ -67,10 +67,18 @@ describe('@kalex/dsh-core injected theme styles', () => {
     it('reserves an independent row for queued notices and constrains each surface to its share of the viewport', () => {
         const styles = readFileSync(new URL('../src/theme/coreStyles.module.scss', import.meta.url), 'utf8');
         expect(styles).toContain('.dsh-modal-backdrop:has(> .dsh-modal-notifications:not(:empty))');
+        expect(styles).toContain('.dsh-modal-backdrop:has(> .dsh-modal-notifications[data-dsh-notice-pending])');
+        expect(styles).toContain('&:empty:not([data-dsh-notice-pending])');
         expect(styles).toContain('grid-template: minmax(0, 1fr) auto / minmax(0, 1fr)');
         expect(styles).toMatch(/\.dsh-modal-backdrop:has\([^{]+\{[^}]*gap: 28px;/);
         expect(styles).toMatch(/> \.dsh-modal-card\s*\{[^}]*max-height: 100%;[^}]*overflow: auto;/);
         expect(styles).toContain('height: var(--dsh-notice-height, 0px)');
+        expect(styles).toMatch(
+            /\[data-dsh-notice-pending\] > &\[data-inline\]\s*\{\s*max-height: min\(40dvh, var\(--dsh-notice-height\)\)/
+        );
+        expect(styles).toMatch(
+            /\[data-dsh-notice-pending\] &:not\(\[data-inline\]\)\s*\{\s*max-height: min\(40dvh, var\(--dsh-notice-space\) - 28px\)/
+        );
         expect(styles).toContain('inset: auto 16px 16px auto');
         expect(styles).not.toContain('[data-top]');
         expect(styles).toContain('bottom: calc(100% + 12px)');

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { notificationLabels } from '../../src/constants/localizations/notificationLabels.ts';
 import { type DshLocaleCode, type NotificationInput, publishNotification } from '../../src/index.ts';
-import { fivePlugins, fourTypes, samples } from './notificationSamples.ts';
+import { fivePlugins, fourTypes, loggerSample, samples } from './notificationSamples.ts';
 
 export function useNotificationDemo(locale: DshLocaleCode) {
     const [turn, setTurn] = useState(0);
@@ -23,6 +23,7 @@ export function useNotificationDemo(locale: DshLocaleCode) {
         setMode,
         options,
         publishSelected,
+        publishLogger: () => publishNotification(loggerSample),
         publishAll: () => fivePlugins.forEach(publishNotification),
         publishTypes: () => fourTypes.forEach(publishNotification),
         clients,

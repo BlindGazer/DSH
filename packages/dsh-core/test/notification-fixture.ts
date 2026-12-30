@@ -1,6 +1,6 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { vi } from 'vitest';
+import { onTestFinished, vi } from 'vitest';
 import { TestId } from '../src/index.ts';
 
 export const card = `[data-testid="${TestId.Common.ModalCard}"]`;
@@ -9,6 +9,19 @@ export const queued = 'aside[data-queued]';
 export const dismiss = `${queued} button:is([aria-label="Dismiss notification"], [aria-label="Закрыть уведомление"])`;
 export const copy = `${queued} [data-testid="${TestId.Common.IconButton}"]:not([aria-label="Dismiss notification"], [aria-label="Закрыть уведомление"])`;
 export const more = `${queued} [data-testid="${TestId.Common.Button}"]`;
+
+export function installTestClock() {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+        vi.useRealTimers();
+    });
+}
+
+export function advanceTime(ms: number) {
+    act(() => {
+        vi.advanceTimersByTime(ms);
+    });
+}
 
 export function press(key: string, shiftKey = false) {
     const event = new KeyboardEvent('keydown', { key, shiftKey, cancelable: true, bubbles: true });

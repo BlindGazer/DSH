@@ -7,7 +7,9 @@ In the sidebar, click `...` or right-click a workspace. Two adjacent commands se
 - **Edit workspace** opens the built-in DSH editor. Change the name, add or remove folders, or choose the main folder there. Save those changes first.
 - **Folder permissions** lists the saved folders for the selected workspace. Turn **Read only** on or off for additional folders and click **Save**. Reverting all changes disables **Save**. **Cancel** and Escape close the dialog without saving. The primary folder has a label instead of a switch. If it is the only folder, there is nothing to change here.
 
-Under **Settings** > **Linked directories**, configure agent directory tools, directory context and read-only protection for all workspaces. Click **Save** to apply these options. Operation notifications stay visible until dismissed. Copy a message or use **More** to view the next one.
+Under **Settings** > **Linked directories**, configure agent directory tools, directory context and read-only protection for all workspaces. Click **Save** to apply these options.
+
+Success and info messages stay visible for 5 seconds, warnings and errors for 10 seconds. Hover over the message or focus one of its buttons to pause the timer. Use **More** to view the next message. If copying fails, the text is selected and the message stays until you dismiss it.
 
 Changing the main folder does not clear an existing restriction. If a protected folder becomes the main folder, its flag stays visible. To change it, make the folder an additional folder again in the DSH editor. If a save is not confirmed, the dialog stays open. Check your access, then choose **Reload permissions** to discard the draft and read the saved list and flags from the Host. Check the new paths before reapplying your changes.
 

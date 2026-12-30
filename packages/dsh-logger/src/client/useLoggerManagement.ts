@@ -12,6 +12,7 @@ function notify(severity: NotificationInput['severity'], message: LoggerTextKey)
     publishNotification({
         source: 'Logger',
         severity,
+        manualDismiss: severity === 'error',
         message: locale => loggerDictionaries[locale][message]
     });
 }
