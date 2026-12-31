@@ -2,7 +2,7 @@
 
 [Русский](Lifecycle.md) | [Development](README_EN.md#development) | [Versions and notes](Versioning_EN.md)
 
-> **Status: implemented on this branch.** Validation is local until the workflows reach `main` and are tested in GitHub Actions. The images are mockups, not run reports. Run numbers, timings and statuses are illustrative.
+> The images are mockups, not run reports. Run numbers, timings and statuses are illustrative.
 
 ## Choose a branch
 
@@ -14,7 +14,7 @@ The files changed determine the checks. Publication also depends on the **source
 | --- | --- | --- |
 | `feature/*` or `bugfix/*` | Checks and a preview update | Stable release for a new version |
 | `feature/*` or `bugfix/*` with `release:skip` | Checks without packaging or publication | No release or version warning |
-| Any other branch, such as `pipeline/dsh-11` | Checks without packaging or publication | `Skipped`; no version bump needed |
+| Any other branch, such as `pipeline/checks` | Checks without packaging or publication | `Skipped`; no version bump needed |
 
 `release:skip` is the only release control label. Other branches do not need it. Labels do not select a version. Changes limited to documentation, scripts or both produce no packages regardless of branch.
 
@@ -22,8 +22,8 @@ Apply `release:skip` at opening if no publication is needed. If the label change
 
 ## Prepare a change
 
-1. For each independent change that belongs in a release, add a bilingual `docs/changes/<change-id>.md` file using the [example](Versioning_EN.md#changelog). Never edit, rename or delete notes already in `main`. Notes are optional with `release:skip`.
-2. For a stable release, set the new version manually in the [root manifest](../package.json) and synchronize all package versions. Run the [local checks](Versioning_EN.md#prepare-packages). A preview does not require a version bump.
+1. The agent automatically bumps the [branch version](Versioning_EN.md#branch-versions) when creating a branch intended for release. After merging `main` into it, the agent bumps again only if a new stable release equals or exceeds that version. The owner may override the number. CI checks and publishes the version but never bumps it.
+2. For each independent change that belongs in a release, add a bilingual `docs/changes/<change-id>.md` file using the [example](Versioning_EN.md#changelog). Never edit, rename or delete notes already in `main`. Notes are optional with `release:skip`. Run the [local checks](Versioning_EN.md#prepare-packages).
 3. Start release automation changes from current `main` and keep them separate from package code. Check changed scripts locally even when GitHub skips the build. Update dependent branches from `main` only after the human owner has merged the automation without a release.
 
 ## Pre-release: checks and preview packages
@@ -64,7 +64,7 @@ For an eligible merge, **Расчёт версии** compares the source version
 
 ### Release changes that have already merged
 
-Suppose the last stable tag is `1.1.2`. Two changes with notes have merged into `main`, but the version is still `1.1.2`. Create `feature/release-1.1.3` from current `main`, change only the manifest versions and open a pull request without `release:skip`. Do not write the notes again. Alternatively, raise the version with the next change from an eligible branch.
+Suppose the last stable tag is `1.1.2`. Two changes with notes have merged into `main`, but the version is still `1.1.2`. When creating the approved `feature/release-1.1.3` branch from current `main`, the agent sets `1.1.3`. For a separate release, include only the manifest version changes in the pull request and omit `release:skip`. Do not write the notes again. Alternatively, wait for the next release with project changes.
 
 The stable release description compares **the commit tagged by the previous stable release** with **the commit produced by the releasing merge**. Combine all new notes under `docs/changes/` in that range by language, including both earlier changes. Once `1.1.3` is published, its tag becomes the next baseline. The pull request and preview descriptions use only notes from the current request.
 

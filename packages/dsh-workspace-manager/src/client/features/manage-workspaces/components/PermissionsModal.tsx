@@ -1,7 +1,11 @@
-import { Button, cx, Modal, RadioCardGroup, Spinner, SwitchControl, useEffectiveTheme } from '@kalex/dsh-core';
+import { Button, cx, RadioCardGroup, Spinner, SwitchControl, useEffectiveTheme } from '@kalex/dsh-core';
 import { useId } from 'react';
 import type { Translate } from '../../../../shared/constants/localizations/WorkspaceManagerLocalization.ts';
 import { TestId } from '../../../../shared/constants/testId.ts';
+import { useWorkspaceDialogFocus } from '../../hooks/useWorkspaceDialogFocus.ts';
+import dialogStyles from '../../WorkspaceDialog.module.scss';
+import { WorkspaceDialog } from '../../WorkspaceDialog.tsx';
+import { WorkspaceFolderIcon } from '../../WorkspaceFolderIcon.tsx';
 import { useWorkspacePermissions } from '../hooks/useWorkspacePermissions.ts';
 import type { PermissionsRequest } from '../models/PermissionsRequest.ts';
 import styles from '../WorkspaceManager.module.scss';
@@ -17,18 +21,17 @@ export function PermissionsModal({ request, onClose, t }: PermissionsModalProps)
     const groupId = useId();
     const permissions = useWorkspacePermissions(request, onClose);
     const { result, conflicting, saving, rejected, retry, close } = permissions;
+    const form = useWorkspaceDialogFocus(saving || result === undefined, rejected || result === 'failed');
     if (!permissions.allowed) return null;
     return (
         <div className={cx('dsh-core-root', styles.root)} data-theme={theme}>
-            <Modal
+            <WorkspaceDialog
                 open
-                initialFocus="dialog"
-                aria-label={t('permissions')}
+                closeDisabled={saving}
                 title={t('permissions')}
                 closeLabel={t('close')}
                 onClose={close}
-                cardClassName={styles.modal ?? ''}
-                footerClassName={styles.modalActions}
+                cardClassName={styles.modal}
                 footer={
                     <>
                         <Button disabled={saving} onClick={close}>
@@ -46,12 +49,17 @@ export function PermissionsModal({ request, onClose, t }: PermissionsModalProps)
                         )}
                     </>
                 }>
-                <div className={styles.permissions} data-testid={TestId.WorkspaceManager.Permissions}>
-                    <strong>{request.displayTitle}</strong>
+                <div ref={form} className={styles.permissions} data-testid={TestId.WorkspaceManager.Permissions}>
+                    <strong className={dialogStyles.name}>
+                        <WorkspaceFolderIcon />
+                        {request.displayTitle}
+                    </strong>
                     {result === undefined ? (
                         <Spinner />
                     ) : result === 'failed' ? (
-                        <div className={styles.error}>{t('permissionsLoadFailed')}</div>
+                        <div role="alert" tabIndex={-1} className={styles.error}>
+                            {t('permissionsLoadFailed')}
+                        </div>
                     ) : (
                         <>
                             {!result.enforceReadOnly ? <div className={styles.warning}>{t('permissionsDisabled')}</div> : null}
@@ -99,11 +107,15 @@ export function PermissionsModal({ request, onClose, t }: PermissionsModalProps)
                                 ))}
                             </div>
                             {result.folders.length === 1 && !conflicting ? <div>{t('permissionsSingle')}</div> : null}
-                            {rejected ? <div className={styles.error}>{t('permissionsSaveFailed')}</div> : null}
+                            {rejected ? (
+                                <div role="alert" tabIndex={-1} className={styles.error}>
+                                    {t('permissionsSaveFailed')}
+                                </div>
+                            ) : null}
                         </>
                     )}
                 </div>
-            </Modal>
+            </WorkspaceDialog>
         </div>
     );
 }

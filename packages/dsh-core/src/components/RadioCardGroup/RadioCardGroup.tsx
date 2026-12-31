@@ -9,9 +9,11 @@ export interface RadioCardGroupProps<T extends string> {
         readonly value: T;
         readonly label: string;
         readonly description: string;
+        readonly shortDescription?: string;
     }[];
     readonly onChange: (value: T) => void;
     readonly disabled?: boolean;
+    readonly layout?: 'cards' | 'vertical';
     readonly className?: string;
 }
 
@@ -22,10 +24,11 @@ export function RadioCardGroup<T extends string>({
     options,
     onChange,
     disabled = false,
+    layout,
     className
 }: RadioCardGroupProps<T>) {
     return (
-        <fieldset className={cx(styles['dsh-radio-card-group'], className)} disabled={disabled}>
+        <fieldset className={cx(styles['dsh-radio-card-group'], className)} disabled={disabled} data-layout={layout}>
             <legend className={styles['dsh-radio-card-legend']}>{label}</legend>
             <div className={styles['dsh-radio-card-options']}>
                 {options.map(option => (
@@ -40,7 +43,14 @@ export function RadioCardGroup<T extends string>({
                         <span className={styles['dsh-radio-card-content']}>
                             <span className={styles['dsh-radio-card-title']}>{option.label}</span>
                             <span className={styles['dsh-radio-card-description']} id={`${name}-${option.value}-description`}>
-                                {option.description}
+                                {layout === 'vertical' && option.shortDescription ? (
+                                    <>
+                                        <span className={styles['dsh-radio-card-full']}>{option.description}</span>
+                                        <span className={styles['dsh-radio-card-short']}>{option.shortDescription}</span>
+                                    </>
+                                ) : (
+                                    option.description
+                                )}
                             </span>
                         </span>
                     </label>

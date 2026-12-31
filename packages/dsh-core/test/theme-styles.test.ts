@@ -23,8 +23,8 @@ afterEach(() => {
 describe('@kalex/dsh-core injected theme styles', () => {
     it('matches native DSH surfaces and progress colors without a tooltip arrow', () => {
         const styles = readFileSync(new URL('../src/theme/coreStyles.module.scss', import.meta.url), 'utf8');
-        expect(styles).toContain('var(--dsw-specific-menu)');
-        expect(styles).toContain('var(--dsw-radius-lg)');
+        expect(styles).toContain('var(--dsw-specific-menu, var(--dsh-ui-bg-modal))');
+        expect(styles).toContain('var(--dsw-radius-lg, 12px)');
         expect(styles).toContain('var(--dsw-alias-label-tertiary)');
         expect(styles).toContain('var(--dsw-alias-border-l3)');
         expect(styles).toMatch(/\.dsh-input\s*\{[^}]*box-sizing: border-box/);
@@ -62,6 +62,28 @@ describe('@kalex/dsh-core injected theme styles', () => {
         expect(styles).toContain('.dsh-radio-card:has(input:disabled)');
         expect(styles).toMatch(/\.dsh-radio-card\s*\{[^}]*min-height: 44px/);
         expect(styles).toContain('outline: 2px solid var(--dsh-ui-focus-ring)');
+    });
+
+    it('reserves an independent row for queued notices and constrains each surface to its share of the viewport', () => {
+        const styles = readFileSync(new URL('../src/theme/coreStyles.module.scss', import.meta.url), 'utf8');
+        expect(styles).toContain('.dsh-modal-backdrop:has(> .dsh-modal-notifications:not(:empty))');
+        expect(styles).toContain('.dsh-modal-backdrop:has(> .dsh-modal-notifications[data-dsh-notice-pending])');
+        expect(styles).toContain('&:empty:not([data-dsh-notice-pending])');
+        expect(styles).toContain('grid-template: minmax(0, 1fr) auto / minmax(0, 1fr)');
+        expect(styles).toMatch(/\.dsh-modal-backdrop:has\([^{]+\{[^}]*gap: 28px;/);
+        expect(styles).toMatch(/> \.dsh-modal-card\s*\{[^}]*max-height: 100%;[^}]*overflow: auto;/);
+        expect(styles).toContain('height: var(--dsh-notice-height, 0px)');
+        expect(styles).toMatch(
+            /\[data-dsh-notice-pending\] > &\[data-inline\]\s*\{\s*max-height: min\(40dvh, var\(--dsh-notice-height\)\)/
+        );
+        expect(styles).toMatch(
+            /\[data-dsh-notice-pending\] &:not\(\[data-inline\]\)\s*\{\s*max-height: min\(40dvh, var\(--dsh-notice-space\) - 28px\)/
+        );
+        expect(styles).toContain('inset: auto 16px 16px auto');
+        expect(styles).not.toContain('[data-top]');
+        expect(styles).toContain('bottom: calc(100% + 12px)');
+        expect(styles).toContain('width: min(408px, 100% - 32px)');
+        expect(styles).toContain('padding: 7px 7px 13px 14px');
     });
 
     it('keeps the shared spinner circular, neutral and fixed-size inside native DSH surfaces', () => {

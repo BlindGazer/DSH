@@ -14,6 +14,8 @@ import {
     modelName,
     reconcileModels
 } from '../shared/accounts.ts';
+import { parseCallbackUrl } from '../shared/callbackUrl.ts';
+import { catalogFallbackError, catalogStorageError } from '../shared/constants/catalog-errors.ts';
 import { DuplicateAccountLoginError } from '../shared/constants/oauth-errors.ts';
 import { credentialRefForAccount, PackageId } from '../shared/constants/runtime.ts';
 import type { OpenAIHubLogEvent } from '../shared/logging.ts';
@@ -67,11 +69,12 @@ interface LoginAttempt {
     accountLabel: string;
     authMethod: AuthMethod;
     cancelled: boolean;
-    committing: boolean;
+    committing?: PromiseWithResolvers<void>;
 }
 // При смене конфигурации Loader создает новый экземпляр внутри транзакции HMR.
 interface ConfigEdit {
     current: AccountsRuntime;
+    readonly previousAccounts: Map<string, AccountRuntime>;
     readonly finished: Promise<void>;
     readonly settled: Promise<void>;
 }
@@ -92,7 +95,7 @@ export interface AccountRuntime {
     active: boolean;
     redeem: ReturnType<typeof createResetRedeemer>;
     usageFlight?: UsageFlight | undefined;
-    catalogFlight?: Promise<void> | undefined;
+    catalogFlight?: Promise<string | undefined> | undefined;
 }
 function cancelUsage(account: AccountRuntime): void {
     const flight = account.usageFlight;
@@ -141,11 +144,29 @@ function runtime(config: AccountConfig, cache: UsageCache): AccountRuntime {
             loggedIn: false,
             expiresAt: 0,
             ...initialUsage(cache, config.credentialKey),
+            // Случайная метка для подтверждения сброса. Не передаём клиенту ID аккаунта или ключ хранилища.
+            resetScope: randomUUID(),
             resetCards: [],
             resetCardsStatus: 'idle'
         }
     };
 }
+type CatalogFailure = 'catalog_failed' | 'storage_failed';
+function catalogDiagnostic(code: CatalogFailure, loaded?: boolean) {
+    if (code === 'storage_failed') return catalogStorageError;
+    return loaded ? 'OpenAI Hub catalog refresh failed; retained previous models' : catalogFallbackError;
+}
+
+// При откате редактор может восстановить запись в другом Host. Не переносим ожидание без запроса.
+function interruptAccountRequests(account: AccountRuntime): void {
+    cancelUsage(account);
+    account.catalogFlight = undefined;
+    if (account.view.catalogStatus === 'fallback') {
+        account.view.catalogStatus = 'error';
+        account.view.catalogError = catalogDiagnostic('catalog_failed', account.config.catalogLoaded);
+    }
+}
+
 function profileDirectory(ctx: Context): string | undefined {
     if (!('profileContext' in ctx)) return undefined;
     const profile = ctx.profileContext;
@@ -212,6 +233,9 @@ export class AccountsRuntime {
         );
     }
     // При откате редактор может заменить Host повторно до завершения исходного вызова.
+    private get latest(): AccountsRuntime {
+        return this.replacement?.latest ?? this;
+    }
     get logging(): HubLogger {
         return this.replacement?.logging ?? this.localLogger;
     }
@@ -234,21 +258,24 @@ export class AccountsRuntime {
         );
         return result;
     }
-    private async persist(accounts: readonly AccountConfig[]): Promise<AccountsRuntime> {
+    private async persist(accounts: readonly AccountConfig[], restore?: AccountRuntime): Promise<AccountsRuntime> {
         const config = Config.parse({ accounts });
         const editor: ConfigEditor | undefined = this.ctx.get('configEditor');
         const entry = editor?.entries().find(row => row.options.name === PackageId);
         if (!editor || !entry) throw new Error('OpenAI Hub configuration cannot be saved');
         const finished = Promise.withResolvers<void>();
-        const edit: ConfigEdit = { current: this, finished: finished.promise, settled: this.mutation };
+        const edit: ConfigEdit = { current: this, previousAccounts: new Map(), finished: finished.promise, settled: this.mutation };
+        // Отмена входа возвращает прежний ключ отдельной записью, когда в текущем Host его уже нет.
+        if (restore) edit.previousAccounts.set(restore.config.credentialKey, restore);
         try {
             await configEdit.run(edit, () => editor.edit(entry, () => config));
         } finally {
+            edit.previousAccounts.clear();
             edit.current.finishHandoff();
             finished.resolve();
+            // После смены ID или её отката первый каталог может остаться без запроса в новом Host.
+            if (edit.current !== this && !loginAttempts.get(this.ctx)?.committing) edit.current.refreshMissingCatalogs();
         }
-        // Только продолжение исходного вызова находится вне HMR, включая его асинхронный контекст.
-        if (edit.current !== this) edit.current.refreshMissingCatalogs();
         return edit.current;
     }
     // Передача состояния при HMR обращается к экземпляру предыдущей версии класса.
@@ -268,11 +295,25 @@ export class AccountsRuntime {
         this.pendingMutation = edit.settled;
         source.replacement = this;
         edit.current = this;
-        for (const previous of source.accounts) {
+        // При откате удаления промежуточный Host уже не содержит запись. Храним её до завершения транзакции.
+        for (const previous of source.accounts) edit.previousAccounts.set(previous.config.credentialKey, previous);
+        for (const account of this.accounts) {
+            const previous = edit.previousAccounts.get(account.config.credentialKey);
+            if (!previous) continue;
+            // Отправленный сброс сохраняет ключ и карту при переименовании той же учётной записи.
+            account.redeem = previous.redeem;
+            account.view.resetScope = previous.view.resetScope;
+            if (previous.view.resetResult) account.view.resetResult = previous.view.resetResult;
+            // Сохранённый список не означает успех последнего запроса: клиент мог ещё не прочитать итог входа.
+            account.view.catalogStatus = previous.view.catalogStatus;
+            account.view.catalogError = previous.view.catalogError;
+            if (!previous.active || account.config.accountLabel !== previous.config.accountLabel) continue;
+            if (previous.catalogFlight) {
+                account.catalogFlight = previous.catalogFlight;
+                previous.catalogFlight = undefined;
+            }
             const flight = previous.usageFlight;
-            if (!flight || !previous.active) continue;
-            const account = this.activeAccount(previous.config.accountLabel);
-            if (!account || account.config.credentialKey !== previous.config.credentialKey) continue;
+            if (!flight) continue;
             previous.usageFlight = undefined;
             account.usageFlight = flight;
             flight.owner = this;
@@ -283,7 +324,7 @@ export class AccountsRuntime {
     private refreshMissingCatalogs(): void {
         if (this.disposed) return;
         for (const account of this.accounts) {
-            if (!account.config.catalogLoaded && !account.catalogFlight)
+            if (account.view.catalogStatus === 'fallback' && !account.catalogFlight)
                 void this.refreshCatalog({ accountLabel: account.config.accountLabel, afterLogin: true }).catch(() => undefined);
         }
     }
@@ -325,6 +366,9 @@ export class AccountsRuntime {
         });
     }
     async snapshot(): Promise<OpenAICodexSnapshot> {
+        // Ответ отмены и одновременный опрос не должны показать временный аккаунт между записью и откатом.
+        const committing = loginAttempts.get(this.ctx)?.committing;
+        if (committing) await committing.promise;
         for (const account of this.accounts) {
             if (this.replacement) break;
             const credential = await this.credentials.read(account.config);
@@ -375,8 +419,7 @@ export class AccountsRuntime {
             controller,
             accountLabel: request.accountLabel,
             authMethod: request.authMethod,
-            cancelled: false,
-            committing: false
+            cancelled: false
         };
         loginAttempts.set(this.ctx, attempt);
         this.loginController = controller;
@@ -545,18 +588,18 @@ export class AccountsRuntime {
                         Boolean(existingAccount && previousConfig?.credentialKey === config.credentialKey)
                     );
                     // Новая авторизация может сохранить прежний ключ, но ответ старого запроса уже неактуален.
-                    if (existingAccount) cancelUsage(existingAccount);
+                    if (existingAccount) interruptAccountRequests(existingAccount);
                     const previousAccounts = this.accounts.map(account => account.config);
-                    attempt.committing = true;
+                    attempt.committing = Promise.withResolvers<void>();
                     accountStage = 'account_config';
+                    let owner: AccountsRuntime;
                     try {
-                        await this.persist(
+                        owner = await this.persist(
                             this.accounts
                                 .map(account => (account === existingAccount ? config : account.config))
                                 .concat(existingAccount ? [] : [config])
                         );
                     } catch {
-                        attempt.committing = false;
                         if (previousTargetCredential) await this.credentials.store(config, previousTargetCredential, () => true, true);
                         else await this.credentials.delete(config);
                         if (!attempt.cancelled && !current())
@@ -570,11 +613,10 @@ export class AccountsRuntime {
                         throw new Error('OpenAI Hub account could not be saved');
                     }
                     if (attempt.cancelled) {
-                        attempt.committing = false;
                         let configRestored = true;
                         let credentialRestored = true;
                         try {
-                            await (this.replacement ?? this).persist(previousAccounts);
+                            await owner.persist(previousAccounts, existingAccount);
                         } catch {
                             configRestored = false;
                             this.diagnostic('Unable to restore account configuration after cancelled sign-in');
@@ -604,17 +646,20 @@ export class AccountsRuntime {
                         });
                         return;
                     }
-                    attempt.committing = false;
                     if (loginAttempts.get(this.ctx) === attempt) loginAttempts.delete(this.ctx);
                     if (existingAccount) {
                         existingAccount.config = config;
                         existingAccount.view.loggedIn = true;
                         existingAccount.view.expiresAt = credential.expires;
-                        existingAccount.catalogFlight = undefined;
-                        existingAccount.view.catalogStatus = 'fallback';
-                        existingAccount.view.catalogError = '';
+                        const signedIn = owner.find(config.accountLabel);
+                        signedIn.view.catalogStatus = 'fallback';
+                        signedIn.view.catalogError = '';
                         if (previousConfig && previousConfig.credentialKey !== config.credentialKey) {
                             cancelUsage(existingAccount);
+                            if (owner === this) {
+                                existingAccount.redeem = createResetRedeemer();
+                                existingAccount.view.resetScope = randomUUID();
+                            }
                             delete existingAccount.view.usageResetCredits;
                             delete existingAccount.view.resetResult;
                             Object.assign(existingAccount.view, initialUsage(this.usageCache, config.credentialKey), {
@@ -643,6 +688,8 @@ export class AccountsRuntime {
                         retryAvailable: false,
                         error: ''
                     });
+                    // Первый запрос принадлежит подтверждённому входу, а не промежуточной записи при замене Host.
+                    void owner.refreshCatalog({ accountLabel: config.accountLabel, afterLogin: true }).catch(() => undefined);
                     await this.logging({
                         event: 'login',
                         phase: 'completed',
@@ -650,10 +697,8 @@ export class AccountsRuntime {
                         accountLabel: config.accountLabel,
                         authMethod: config.authMethod
                     });
-                    if (!this.disposed) {
-                        void this.refreshCatalog({ accountLabel: config.accountLabel, afterLogin: true }).catch(() => undefined);
-                        if (existingAccount) void this.refreshUsage({ accountLabel: config.accountLabel }).catch(() => undefined);
-                    }
+                    if (!this.disposed && existingAccount)
+                        void this.refreshUsage({ accountLabel: config.accountLabel }).catch(() => undefined);
                 });
             } catch (error) {
                 if (current()) {
@@ -683,6 +728,7 @@ export class AccountsRuntime {
                 }
             } finally {
                 if (loginAttempts.get(this.ctx) === attempt) loginAttempts.delete(this.ctx);
+                attempt.committing?.resolve();
                 notifyReady?.();
             }
         })();
@@ -741,29 +787,8 @@ export class AccountsRuntime {
         };
         const parsed = SubmitCallbackUrlRequestSchema.safeParse(input);
         if (!parsed.success) return reject('invalid_url');
-        const pastedUrl = parsed.data.url.trim();
-        const rawUrl = pastedUrl.startsWith('localhost:1455/auth/callback?') ? `http://${pastedUrl}` : pastedUrl;
-        let url: URL;
-        try {
-            url = new URL(rawUrl);
-        } catch {
-            return reject('invalid_url');
-        }
-        if (
-            url.protocol !== 'http:' ||
-            url.hostname !== 'localhost' ||
-            url.port !== '1455' ||
-            url.pathname !== '/auth/callback' ||
-            url.username ||
-            url.password ||
-            url.hash
-        )
-            return reject('invalid_endpoint');
-        // OpenAI может добавлять scope и другие метаданные; уникальными обязаны быть только code и state.
-        if (url.searchParams.getAll('code').length > 1) return reject('duplicate_code');
-        if (url.searchParams.getAll('state').length > 1) return reject('duplicate_state');
-        if (!url.searchParams.get('code')?.trim()) return reject('missing_code');
-        if (!url.searchParams.get('state')?.trim()) return reject('missing_state');
+        const callback = parseCallbackUrl(parsed.data.url);
+        if ('issue' in callback) return reject(callback.issue);
         if (!this.login.callbackUrlRequested || !this.submitManualCode || this.disposed) return reject('inactive_prompt');
         const attempt = loginAttempts.get(this.ctx);
         if (attempt)
@@ -773,7 +798,7 @@ export class AccountsRuntime {
                 accountLabel: attempt.accountLabel,
                 authMethod: attempt.authMethod
             });
-        this.submitManualCode(rawUrl);
+        this.submitManualCode(callback.url);
         return this.snapshot();
     }
     async updateAccount(input: UpdateAccountRequest): Promise<OpenAICodexSnapshot> {
@@ -792,8 +817,12 @@ export class AccountsRuntime {
             const owner = await this.persist(this.accounts.map(other => (other === account ? next : other.config)));
             account.config = next;
             const flight = owner.activeAccount(request.accountLabel)?.usageFlight;
-            if (request.newLabel !== request.accountLabel) cancelUsage(account);
-            else if (!next.autoRefreshLimits && flight) {
+            if (request.newLabel !== request.accountLabel) {
+                cancelUsage(account);
+                // Ответ для старого ID нельзя ни записать, ни выдать за обновление нового ID.
+                account.catalogFlight = undefined;
+                if (owner === this) this.refreshMissingCatalogs();
+            } else if (!next.autoRefreshLimits && flight) {
                 for (const [release, automatic] of flight.consumers) {
                     if (automatic) release();
                 }
@@ -841,7 +870,7 @@ export class AccountsRuntime {
             try {
                 credential = await this.credentials.take(account.config, () => {
                     account.active = false;
-                    cancelUsage(account);
+                    interruptAccountRequests(account);
                 });
                 await this.persist(this.accounts.filter(other => other !== account).map(other => other.config));
                 this.accounts = this.accounts.filter(other => other !== account);
@@ -855,18 +884,27 @@ export class AccountsRuntime {
         });
         return this.snapshot();
     }
+    // Пока результат ждал в очереди, запись соседнего аккаунта могла заменить Host.
+    // Переходим к его очереди только после завершения предыдущей транзакции.
+    private serializeCatalog<T>(operation: (owner: AccountsRuntime) => Promise<T>): Promise<T> {
+        return this.serialized(() => (this.replacement ? this.replacement.serializeCatalog(operation) : operation(this)));
+    }
     async refreshCatalog(input: CatalogRequest): Promise<OpenAICodexSnapshot> {
         const { accountLabel, afterLogin } = CatalogRequestSchema.parse(input);
         const account = this.find(accountLabel);
+        const scope = account.view.resetScope;
         if (!account.catalogFlight) {
             // Первый запрос мог завершиться между получением снимка входа и подключением клиента.
             if (afterLogin && account.view.catalogStatus !== 'fallback') return this.snapshot();
             void this.logging({ event: 'catalog_refresh', phase: 'started', accountLabel });
-            const flight = Promise.resolve().then(async () => {
-                const current = (): boolean => this.current(account, accountLabel) && account.catalogFlight === flight;
-                let errorCode: 'catalog_failed' | 'storage_failed' = 'catalog_failed';
+            const flight: Promise<string | undefined> = Promise.resolve().then(async () => {
+                const current = () => {
+                    const active = this.latest.activeAccount(accountLabel);
+                    return active?.catalogFlight === flight ? active : undefined;
+                };
+                let errorCode: CatalogFailure = 'catalog_failed';
                 try {
-                    const credential = await this.credentials.valid(account.config, current);
+                    const credential = await this.credentials.valid(account.config, () => Boolean(this.latest.remounting || current()));
                     const remoteCatalog = await requestCatalog(credential, hubFetch, diagnostic => {
                         void this.logging({
                             event: 'catalog_refresh',
@@ -881,12 +919,14 @@ export class AccountsRuntime {
                         });
                     });
                     const catalog = mergeCatalog(remoteCatalog);
-                    await this.serialized(async () => {
-                        if (!current()) return;
+                    errorCode = 'storage_failed';
+                    const saved = await this.serializeCatalog(async owner => {
+                        const active = current();
+                        if (!active) return false;
                         const next = {
-                            ...account.config,
+                            ...active.config,
                             models: reconcileModels(
-                                account.config.models,
+                                active.config.models,
                                 catalog.map(model => model.id)
                             ),
                             catalogLoaded: true,
@@ -896,33 +936,48 @@ export class AccountsRuntime {
                                 maxTokens: model.maxTokens
                             }))
                         };
-                        errorCode = 'storage_failed';
-                        await this.persist(this.accounts.map(other => (other === account ? next : other.config)));
-                        account.config = next;
-                        account.catalog = catalog;
-                        account.view.catalogStatus = 'ready';
-                        account.view.catalogError = '';
+                        await owner.persist(owner.accounts.map(other => (other === active ? next : other.config)));
+                        const committed = current();
+                        if (!committed) return false;
+                        committed.config = next;
+                        committed.catalog = catalog;
+                        committed.view.catalogStatus = 'ready';
+                        committed.view.catalogError = '';
+                        return true;
                     });
+                    if (!saved) return catalogDiagnostic('catalog_failed', account.config.catalogLoaded);
                     await this.logging({ event: 'catalog_refresh', phase: 'completed', accountLabel });
+                    return undefined;
                 } catch {
-                    if (current()) {
-                        account.view.catalogStatus = 'error';
-                        account.view.catalogError = 'OpenAI Hub catalog refresh failed; retained previous models';
-                        await this.logging({
-                            event: 'catalog_refresh',
-                            phase: 'failed',
-                            errorCode,
-                            accountLabel
-                        });
+                    const failure = catalogDiagnostic(errorCode, account.config.catalogLoaded);
+                    // Откат мог заменить Host дважды. Ошибка относится только к владельцу этого запроса.
+                    if (this.latest.remounting) await this.latest.remounting;
+                    const target = current();
+                    if (target) {
+                        target.view.catalogStatus = 'error';
+                        target.view.catalogError = failure;
                     }
+                    await this.logging({ event: 'catalog_refresh', phase: 'failed', errorCode, accountLabel });
+                    return failure;
                 } finally {
-                    if (account.catalogFlight === flight) account.catalogFlight = undefined;
+                    const target = current();
+                    if (target) target.catalogFlight = undefined;
                 }
             });
             account.catalogFlight = flight;
         }
-        await account.catalogFlight;
-        return this.snapshot();
+        const failure = await account.catalogFlight;
+        const snapshot = await this.snapshot();
+        if (!failure) return snapshot;
+        // Все ожидающие получают результат именно этого запроса, даже если новый экземпляр уже начал повтор.
+        return {
+            ...snapshot,
+            accounts: snapshot.accounts.map(item =>
+                item.accountLabel === accountLabel && item.resetScope === scope
+                    ? { ...item, catalogStatus: 'error', catalogError: failure }
+                    : item
+            )
+        };
     }
     async refreshUsage(input: UsageRequest, signal?: AbortSignal): Promise<OpenAICodexSnapshot> {
         if (signal?.aborted) return this.currentSnapshot();
@@ -1034,19 +1089,34 @@ export class AccountsRuntime {
     async consumeReset(input: ResetRequest): Promise<OpenAICodexSnapshot> {
         const request = ResetRequestSchema.parse(input);
         const account = this.find(request.accountLabel);
+        // Под той же меткой уже могла войти другая учётная запись с таким же ID карты.
+        if (!request.resetScope || request.resetScope !== account.view.resetScope)
+            return { ...(await this.snapshot()), resetOutcome: 'account_changed' };
         const key = account.config.credentialKey;
-        const current = () => this.current(account, request.accountLabel) && account.config.credentialKey === key;
-        const credential = await this.credentials.valid(account.config, current);
-        const result = await account.redeem(
+        const redeem = account.redeem;
+        const current = () => {
+            const active = this.latest.activeAccount(request.accountLabel);
+            return active?.redeem === redeem && active.config.credentialKey === key ? active : undefined;
+        };
+        const credential = await this.credentials.valid(account.config, () => Boolean(this.latest.remounting || current()));
+        const result = await redeem(
             credential,
             { creditId: request.creditId, idempotencyKey: request.idempotencyKey, confirmed: true },
             hubFetch,
-            current
+            async () => {
+                // Проверка карты могла завершиться между выгрузкой Host и регистрацией его замены.
+                if (this.latest.remounting) await this.latest.remounting;
+                return Boolean(current());
+            }
         );
-        if (!current()) return this.snapshot();
-        account.view.resetResult = result;
+        if (this.latest.remounting) await this.latest.remounting;
+        const active = current();
+        // При смене записи итог относится к запросу, а не к аккаунту, занявшему прежнюю метку.
+        if (!active || result === 'account_changed') return { ...(await this.snapshot()), resetOutcome: result };
+        active.view.resetResult = result;
         // Запрос, начатый до сброса, может вернуть уже использованную карту.
-        if (result === 'reset') cancelUsage(account);
-        return this.refreshUsage({ accountLabel: request.accountLabel });
+        if (result === 'reset') cancelUsage(active);
+        const snapshot = await this.latest.refreshUsage({ accountLabel: request.accountLabel });
+        return current() ? snapshot : { ...snapshot, resetOutcome: result };
     }
 }

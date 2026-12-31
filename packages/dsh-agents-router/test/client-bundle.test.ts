@@ -98,8 +98,7 @@ test('client bundle registers under the package name expected by the host', asyn
     assert.equal(styles, await readFile(new URL(stylesheetPath, root), 'utf8'));
     assert.match(styles, /--dsh-ui-accent\s*:/);
     const moduleRequests = new Set<string>();
-    const stateValues: RuntimeValue[] = [{ theme: 'dark', pollingIntervalMs: 3000, globalLogging: false }, '', '', false];
-    let stateIndex = 0;
+    const draft = { theme: 'dark', pollingIntervalMs: 3000, globalLogging: false };
     let memoCalls = 0;
     const reactInternals = {
         H: {
@@ -124,11 +123,15 @@ test('client bundle registers under the package name expected by the host', asyn
             Component: mockReactComponent,
             createContext: () => (props: RuntimeObject) => props.children,
             useContext: () => 'light',
-            useState: (initial?: RuntimeValue) => [initial === undefined ? stateValues[stateIndex++] : initial, () => {}],
+            useId: () => 'settings-logging',
+            useState: (initial?: RuntimeValue) => [initial, () => {}],
             useEffect: () => {},
             useLayoutEffect: () => {},
             useCallback: <Callback extends (...args: never[]) => RuntimeValue>(callback: Callback) => callback,
-            useSyncExternalStore: (_subscribe: (callback: () => void) => () => void, getSnapshot: () => RuntimeValue) => getSnapshot(),
+            useSyncExternalStore: (_subscribe: (callback: () => void) => () => void, getSnapshot: () => RuntimeValue) => {
+                const state = getSnapshot();
+                return state && typeof state === 'object' && 'settings' in state ? { ...state, settings: draft } : state;
+            },
             useMemo: <Value>(fn: () => Value) => fn(),
             useRef: () => ({ current: undefined })
         };
@@ -178,8 +181,9 @@ test('client bundle registers under the package name expected by the host', asyn
         }
     });
     client.apply(ctx);
-    assert.deepEqual(slots, ['conversation.view', 'plugins.detail.actions', 'plugins.bundle.config']);
-    assert.equal(tabs.length, 3);
+    assert.deepEqual(slots, ['conversation.view', 'plugins.detail.actions', 'plugins.bundle.config', 'shell.overlay']);
+    assert.equal(tabs.length, 4);
+    assert.equal(tabs[3]?.id, 'agents-router-notifications');
     assert.ok(tabs.every(tab => tab.locale === 'dsh-agents-router-client'));
     const mainTab = tabs[0];
     const actionTab = tabs[1];
@@ -203,7 +207,7 @@ test('client bundle registers under the package name expected by the host', asyn
     assert.isUndefined(renderAction('bundle', '@other/plugin'));
     const rowAction = renderAction('row', pkg.name);
     assert.ok(rowAction);
-    const rowActionChildren = (rowAction as RuntimeObject).props as RuntimeObject;
+    const rowActionChildren = asElement(rowAction).props;
     const action = (rowActionChildren.children as RuntimeValue[])[0];
     assert.equal(settingsTab.id, 'agents-router-global-settings');
     assert.equal(settingsTab.key, pkg.name);
@@ -211,9 +215,9 @@ test('client bundle registers under the package name expected by the host', asyn
     assert.equal(view.tag, 'div');
     assert.equal(view.props['data-theme'], 'dark', 'Router preference overrides the light shell');
     assert.match(String(view.props.className), /\bar-settings-root\b/);
-    const layout = asElement(view.props.children);
-    assert.isUndefined(layout.props['data-theme']);
-    const card = asElement(layout.props.children);
+    const card = asElement(view.props.children);
+    assert.equal(card.props.tabIndex, -1);
+    assert.isUndefined(card.props['data-theme']);
     assert.equal(card.tag, 'section');
     assert.equal(card.props.id, 'agents-router-global-settings');
     assert.include(styles, `.${String(card.props.className)}{`);
@@ -232,7 +236,9 @@ test('client bundle registers under the package name expected by the host', asyn
     visit(card);
     const form = nodes.find(node => node.tag === 'form');
     assert.ok(form);
-    const [row] = form.props.children as RenderedElement[];
+    const fields = (form.props.children as RenderedElement[])[1];
+    assert.ok(fields);
+    const [row] = fields.props.children as RenderedElement[];
     assert.ok(row?.props.className);
     assert.equal(nodes.filter(node => node.props.className === row.props.className).length, 3);
     assert.include(styles, `.${String(row.props.className)}{`);
@@ -240,12 +246,13 @@ test('client bundle registers under the package name expected by the host', asyn
     visit(asElement(action));
     const gear = nodes.find(node => node.tag === 'button');
     assert.ok(gear);
-    const small = String(gear.props.className)
+    const icon = String(gear.props.className)
         .split(' ')
-        .find(name => name.includes('dsh-btn-sm'));
-    assert.ok(small && small !== 'dsh-btn-sm');
+        .find(name => name.includes('dsh-icon-btn'));
+    assert.ok(icon && icon !== 'dsh-icon-btn');
+    assert.equal(gear.props['aria-label'], 'Settings');
     assert.equal(asElement(gear.props.children).tag, 'svg');
-    assert.include(styles, `.${small}{`);
+    assert.include(styles, `.${icon}{`);
     assert.ok(memoCalls > 0, 'Compiled components must use the shared React dispatcher');
     for (const dispose of disposers) dispose();
     assert.equal(dictionaries.size, 0);

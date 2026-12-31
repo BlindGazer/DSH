@@ -1,0 +1,79 @@
+.page {
+    --dsw-font-family: "Segoe UI", system-ui, sans-serif;
+    --demo-panel-width: 770px;
+    position: fixed;
+    inset: 0;
+    overflow: auto;
+    color: var(--dsh-ui-text);
+    background: var(--dsh-ui-elevated);
+    font: 14px / 1.45 var(--dsw-font-family);
+    color-scheme: light;
+
+    &[data-theme="dark"] {
+        color-scheme: dark;
+    }
+
+    &[data-width="780"] {
+        --demo-panel-width: 780px;
+    }
+
+    &[data-width="540"] {
+        --demo-panel-width: 540px;
+    }
+
+    &[data-width="360"] {
+        --demo-panel-width: 360px;
+    }
+
+    *,
+    *::before,
+    *::after {
+        box-sizing: border-box;
+    }
+}
+
+.bar,
+.controls {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.bar {
+    justify-content: space-between;
+    padding: 14px clamp(12px, 3vw, 40px);
+    border-bottom: 1px solid var(--dsh-ui-border);
+    background: var(--dsh-ui-surface);
+
+    h1 {
+        margin: 0;
+        font-size: 18px;
+    }
+
+    p {
+        margin: 3px 0 0;
+        color: var(--dsh-ui-muted);
+        font-size: 13px;
+    }
+}
+
+.page .panel {
+    box-sizing: content-box;
+    width: var(--demo-panel-width);
+    max-width: calc(100% - 58px);
+    margin: 24px auto;
+    padding: 16px;
+    border: 1px solid var(--dsh-ui-border-strong);
+    border-radius: 13px;
+    background: var(--dsh-ui-surface);
+    box-shadow: 0 3px 10px var(--dsh-ui-border);
+
+    @media (max-width: 418px) {
+        margin-block: 0;
+        padding: 12px;
+        max-width: calc(100% - 24px);
+        border: 0;
+        border-radius: 0;
+    }
+}

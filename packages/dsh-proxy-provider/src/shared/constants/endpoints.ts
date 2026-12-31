@@ -10,6 +10,9 @@ export const API_BASE = '/api/dsh-proxy-provider';
  */
 export const DEFAULT_TEST_URL = 'https://platform.openai.com';
 
+// Начальный приоритет маршрутов не зависит от порядка карточек в каталоге DSH.
+export const DEFAULT_PROVIDER_IDS = ['deepseek-account', 'deepseek-official', 'google'] as const;
+
 /**
  * Известные пространства имен настроек провайдеров в DSH.
  */

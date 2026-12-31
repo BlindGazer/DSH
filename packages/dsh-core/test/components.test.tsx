@@ -8,8 +8,11 @@ import {
     IconButton,
     LinearProgress,
     Modal,
+    OutlineIcon,
+    OutlineSettingsIcon,
     ProgressBar,
     RadioCardGroup,
+    SettingsIcon,
     Skeleton,
     Spinner,
     SwitchControl,
@@ -31,7 +34,7 @@ describe('@kalex/dsh-core UI Components', () => {
                 disabled
                 options={[
                     { value: 'code', label: 'By code', description: 'Enter the device code.' },
-                    { value: 'link', label: 'By link', description: 'Paste the callback URL.' }
+                    { value: 'link', label: 'By link', description: 'Paste the callback URL.', shortDescription: 'Paste URL.' }
                 ]}
                 onChange={() => undefined}
             />
@@ -43,6 +46,29 @@ describe('@kalex/dsh-core UI Components', () => {
         expect(html.match(/checked=""/g)).toHaveLength(1);
         expect(html).toContain('Paste the callback URL.');
         expect(html).toContain('id="method-link-description"');
+        expect(html).not.toContain('data-layout=');
+        expect(html).not.toContain('Paste URL.');
+    });
+
+    it('opts into vertical rows without changing the native radio group contract', () => {
+        const html = renderToString(
+            <RadioCardGroup
+                layout="vertical"
+                name="mode"
+                label="Mode"
+                value="new"
+                options={[
+                    { value: 'new', label: 'New', description: 'Create a branch.' },
+                    { value: 'existing', label: 'Existing', description: 'Choose a branch.', shortDescription: 'Choose.' }
+                ]}
+                onChange={() => undefined}
+            />
+        );
+        expect(html).toContain('data-layout="vertical"');
+        expect(html.match(/name="mode"/g)).toHaveLength(2);
+        expect(html.match(/checked=""/g)).toHaveLength(1);
+        expect(html).toContain('Choose a branch.');
+        expect(html).toContain('Choose.');
     });
 
     it('renders ThemedSelect', () => {
@@ -61,7 +87,8 @@ describe('@kalex/dsh-core UI Components', () => {
     });
 
     it.each([false, true])('renders SwitchControl with checked=%s', checked => {
-        const html = renderToString(<SwitchControl checked={checked} onChange={() => undefined} />);
+        const html = renderToString(<SwitchControl id="logging" checked={checked} onChange={() => undefined} />);
+        expect(html).toContain('<button id="logging"');
         expect(html).toContain('type="button"');
         expect(html).toContain(`data-checked="${checked}"`);
     });
@@ -93,6 +120,30 @@ describe('@kalex/dsh-core UI Components', () => {
         expect(html).toContain('type="button"');
         expect(html).not.toContain('title="Delete account"');
         expect(html).toContain('disabled=""');
+    });
+
+    it('uses a decorative 16px outline without changing the existing filled settings icon', () => {
+        const outline = renderToString(<OutlineSettingsIcon />);
+        for (const attribute of [
+            'aria-hidden="true"',
+            'focusable="false"',
+            'width="16"',
+            'height="16"',
+            'viewBox="0 0 24 24"',
+            'fill="none"',
+            'stroke="currentColor"',
+            'stroke-width="1.7"',
+            'stroke-linecap="round"',
+            'stroke-linejoin="round"'
+        ]) {
+            expect(outline).toContain(attribute);
+        }
+        expect(outline).toContain('M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0');
+        expect(renderToString(<OutlineIcon path="M2 12h20" />)).toContain('<path d="M2 12h20"');
+        const filled = renderToString(<SettingsIcon width={18} height={18} />);
+        expect(filled).toContain('fill="currentColor"');
+        expect(filled).toContain('width="18" height="18"');
+        expect(filled).not.toContain('stroke=');
     });
 
     it.each([undefined, 18])('renders the outlined TrashIcon at size %s', size => {

@@ -1,0 +1,58 @@
+.panel {
+    display: grid;
+    gap: 12px;
+    grid-template-columns: minmax(0, 1fr);
+    margin-bottom: 20px;
+    padding: 16px;
+    border: 1px solid var(--dsh-ui-border);
+    border-radius: 12px;
+    background: var(--dsh-ui-surface);
+    overflow-wrap: anywhere;
+    > h2 {
+        margin: 0;
+        font-size: 16px;
+    }
+    > p {
+        margin: 0;
+        color: var(--dsh-ui-muted);
+        line-height: 1.45;
+    }
+    > div[data-client] {
+        display: contents;
+    }
+}
+
+.clipboard {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    overflow-wrap: anywhere;
+    label {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+    }
+}
+
+.composer {
+    display: grid;
+    gap: 8px;
+    padding-block: 16px var(--dsh-notice-space, 0px);
+}
+
+.title {
+    font-size: 16px;
+}
+
+.dialog {
+    display: flex;
+    flex-direction: column;
+}
+
+.body {
+    display: grid;
+    min-height: 0;
+    overflow: auto;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+}

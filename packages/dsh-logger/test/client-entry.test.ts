@@ -27,6 +27,36 @@ describe('logger settings client', () => {
             updated
         );
     });
+    it('rejects incomplete file lists but accepts a preserved file or deletion of the directory itself', async () => {
+        const request = { path: 'C:/new' };
+        const value = { ...request, controlled: 1, unknown: 0, deleted: ['pkg.jsonl'], preserved: [] };
+        const previewPath = vi
+            .fn<LoggerWireRemote['previewPath']>()
+            .mockResolvedValueOnce({ ok: true, value: { ...value, unknown: 1 } })
+            .mockResolvedValueOnce({ ok: true, value: { ...value, deleted: [], preserved: ['pkg.jsonl'] } })
+            .mockResolvedValueOnce({ ok: true, value: { ...value, deleted: ['pkg.jsonl', 'C:/old'] } });
+        const remote = createLoggerRemote({ ...wire, previewPath });
+        await expect(remote.previewPath(request)).rejects.toThrow('Incomplete logger directory preview');
+        expect((await remote.previewPath(request)).preserved).toEqual(['pkg.jsonl']);
+        expect((await remote.previewPath(request)).deleted).toEqual(['pkg.jsonl', 'C:/old']);
+    });
+    it.each([
+        { config: {} },
+        ...Object.keys(snapshot.config).map(field => ({ config: { ...snapshot.config, [field]: undefined } })),
+        { resolvedPath: ' ' },
+        { packageNames: ['pkg', 'pkg'] },
+        { config: { ...snapshot.config, plugins: { missing: { enabled: true } } } },
+        { cleanupWarning: '' }
+    ])('requires a complete response for both read and save: %j', async patch => {
+        const bad = vi.fn<LoggerWireRemote['read']>();
+        const value = Object.assign({}, snapshot, patch);
+        bad.mockResolvedValue({ ok: true, value });
+        const remote = createLoggerRemote({ ...wire, read: bad, save: bad });
+        await expect(remote.read()).rejects.toThrow('Incomplete logger settings');
+        await expect(remote.save({ config: snapshot.config, expectedConfig: snapshot.config, confirmPathChange: false })).rejects.toThrow(
+            'Incomplete logger settings'
+        );
+    });
     function client() {
         let mounted = false;
         const dispose = vi.fn(() => {
@@ -96,7 +126,7 @@ describe('logger settings client', () => {
         releaseEffects();
         expect(dispose).toHaveBeenCalledTimes(3);
     });
-    it('registers exactly one settings section per activation and releases it before remounting', async () => {
+    it('registers only the keyed bundle page and a global notification host, releasing both before remounting', async () => {
         const { context, mount, get, register, unregisterSlot, registerDictionary, unregister, dispose, releaseEffects } = client();
         for (const activation of [1, 2]) {
             const cleanup = await apply(context);
@@ -104,11 +134,17 @@ describe('logger settings client', () => {
                 expect(mount).toHaveBeenNthCalledWith(activation, TYPERT_REMOTE);
                 expect(get).toHaveBeenCalledTimes(activation);
                 expect(get).toHaveBeenLastCalledWith('remote:loggerSettings');
-                expect(register).toHaveBeenCalledTimes(activation);
-                expect(register).toHaveBeenLastCalledWith(
-                    expect.objectContaining({ name: 'settings.section', id: 'dsh-logger', locale: 'settings.logger' }),
-                    expect.any(Function)
-                );
+                expect(register).toHaveBeenCalledTimes(activation * 2);
+                expect(register.mock.calls.slice(-2)).toEqual([
+                    [
+                        expect.objectContaining({ name: 'plugins.bundle.config', key: '@kalex/dsh-logger', locale: 'settings.logger' }),
+                        expect.any(Function)
+                    ],
+                    [
+                        expect.objectContaining({ name: 'shell.overlay', id: 'dsh-logger-notifications', locale: 'settings.logger' }),
+                        expect.any(Function)
+                    ]
+                ]);
                 expect(registerDictionary.mock.calls.slice(-2)).toEqual([
                     ['settings.logger', 'en', expect.objectContaining({ save: 'Save' })],
                     ['settings.logger', 'ru', expect.objectContaining({ save: 'Сохранить' })]
@@ -117,7 +153,7 @@ describe('logger settings client', () => {
                 releaseEffects();
                 await cleanup();
             }
-            expect(unregisterSlot).toHaveBeenCalledTimes(activation);
+            expect(unregisterSlot).toHaveBeenCalledTimes(activation * 2);
             expect(unregister).toHaveBeenCalledTimes(activation * 2);
             expect(dispose).toHaveBeenCalledTimes(activation);
         }

@@ -1,7 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { createClientLogger } from '@kalex/dsh-logger-core';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CopyKey } from '../../../../shared/constants/localizations/WorkspaceManagerLocalization.ts';
 import type { WorktreeInspection, WorktreeSelection } from '../../../../shared/models/Worktree.ts';
+import { previewDestination, validFolder } from '../../../../shared/utils/worktreeDestination.ts';
 import { getWorktreeErrorKey, shouldRefreshWorktree } from '../worktreeError.ts';
+
+const logger = createClientLogger({ sink: (level, message, context) => console[level](message, context) });
 
 interface WorktreeDialogActions {
     readonly inspect: (signal: AbortSignal) => Promise<WorktreeInspection>;
@@ -9,13 +13,6 @@ interface WorktreeDialogActions {
     readonly openSession: (path: string) => Promise<void>;
     readonly pick: () => Promise<string | undefined>;
     readonly onClose: () => void;
-}
-
-function previewDestination(basePath: string, folderName: string): string {
-    const windows = /^(?:[a-z]:[\\/]|\\\\)/i.test(basePath);
-    const base = windows ? basePath.replaceAll('/', '\\') : basePath;
-    const separator = windows ? '\\' : '/';
-    return `${base.endsWith(separator) ? base : `${base}${separator}`}${folderName}`;
 }
 
 interface RepositoryState {
@@ -40,6 +37,14 @@ export function useWorktreeDialog({ inspect, prepare, openSession, pick, onClose
     const locked = useRef(false);
     const lifetime = useRef<AbortSignal | undefined>(undefined);
     const inspectRef = useRef(inspect);
+    const picker = useRef<HTMLDivElement>(null);
+    const returningFromPicker = useRef(false);
+
+    // При обзоре каталога DSH заменяет окно. Исходной кнопки уже нет в документе.
+    useLayoutEffect(() => {
+        if (returningFromPicker.current && !actionError) picker.current?.querySelector('button')?.focus();
+        returningFromPicker.current = action === 'pick';
+    }, [action, actionError]);
 
     useEffect(() => {
         inspectRef.current = inspect;
@@ -61,10 +66,9 @@ export function useWorktreeDialog({ inspect, prepare, openSession, pick, onClose
                 setSnapshot({ generation, repository });
             } catch (error) {
                 if (!controller.signal.aborted) {
-                    setSnapshot({
-                        generation,
-                        error: getWorktreeErrorKey(error instanceof Error ? error : undefined, 'worktreeInspectFailed')
-                    });
+                    const key = getWorktreeErrorKey(error instanceof Error ? error : undefined, 'worktreeInspectFailed');
+                    logger.error('worktree-inspect-failed', { key });
+                    setSnapshot({ generation, error: key });
                 }
             }
         };
@@ -96,11 +100,9 @@ export function useWorktreeDialog({ inspect, prepare, openSession, pick, onClose
     const selectedBranch = existingOptions.find(option => option.value === draftBranch);
     const checkout = checkouts.some(item => item.path === draftCheckout) ? draftCheckout : '';
     const basePath = draftBase ?? repository?.defaultBasePath ?? '';
-    const destination = { basePath: basePath.trim(), folderName: folderName.trim() };
-    const invalidFolder = Boolean(
-        destination.folderName && (/[/\\]/.test(destination.folderName) || ['.', '..'].includes(destination.folderName))
-    );
-    const hasDestination = Boolean(destination.basePath && destination.folderName && !invalidFolder);
+    const destination = { basePath: basePath.trim(), folderName };
+    const invalidFolder = folderName.length > 0 && !validFolder(folderName);
+    const hasDestination = Boolean(destination.basePath && folderName.trim() && !invalidFolder);
     const resultPath = hasDestination ? previewDestination(destination.basePath, destination.folderName) : undefined;
     let selection: WorktreeSelection | undefined;
     if (mode === 'open' && checkout) selection = { mode, path: checkout };
@@ -123,6 +125,13 @@ export function useWorktreeDialog({ inspect, prepare, openSession, pick, onClose
         if (!locked.current) onClose();
     };
 
+    function edit<T extends string>(set: (value: T) => void) {
+        return (value: T) => {
+            setActionError(undefined);
+            set(value);
+        };
+    }
+
     const reload = (): void => {
         setActionError(undefined);
         setGeneration(current => current + 1);
@@ -138,7 +147,10 @@ export function useWorktreeDialog({ inspect, prepare, openSession, pick, onClose
             const path = await pick();
             if (path !== undefined && !signal.aborted) setBasePath(path);
         } catch {
-            if (!signal.aborted) setActionError('worktreePickFailed');
+            if (!signal.aborted) {
+                logger.error('worktree-pick-failed', { key: 'worktreePickFailed' });
+                setActionError('worktreePickFailed');
+            }
         } finally {
             locked.current = false;
             if (!signal.aborted) setAction(undefined);
@@ -165,10 +177,12 @@ export function useWorktreeDialog({ inspect, prepare, openSession, pick, onClose
         } catch (error) {
             if (signal.aborted) return;
             if (path !== undefined) {
+                logger.error('worktree-session-failed', { key: 'worktreeSessionFailed' });
                 setActionError('worktreeSessionFailed');
                 return;
             }
             const key = getWorktreeErrorKey(error instanceof Error ? error : undefined, 'worktreeGitFailed');
+            logger.error('worktree-prepare-failed', { key });
             setActionError(key);
             if (shouldRefreshWorktree(key) || (key === 'worktreeBranchExists' && selection?.mode === 'existing')) {
                 setGeneration(current => current + 1);
@@ -184,23 +198,23 @@ export function useWorktreeDialog({ inspect, prepare, openSession, pick, onClose
 
     return {
         mode,
-        setMode,
+        setMode: edit<WorktreeSelection['mode']>(setMode),
         repository,
         sourceOptions,
         sourceBranch: selectedSource?.value ?? '',
-        setSourceBranch,
+        setSourceBranch: edit<string>(setSourceBranch),
         branchName,
-        setBranchName,
+        setBranchName: edit<string>(setBranchName),
         existingOptions,
         branch: selectedBranch?.value ?? '',
-        setBranch,
+        setBranch: edit<string>(setBranch),
         checkouts,
         checkout,
-        setCheckout,
+        setCheckout: edit<string>(setCheckout),
         basePath,
-        setBasePath,
+        setBasePath: edit<string>(setBasePath),
         folderName,
-        setFolderName,
+        setFolderName: edit<string>(setFolderName),
         invalidFolder,
         resultPath,
         loading,
@@ -211,6 +225,7 @@ export function useWorktreeDialog({ inspect, prepare, openSession, pick, onClose
         canSubmit,
         reload,
         close,
+        picker,
         pickBasePath,
         submit
     };

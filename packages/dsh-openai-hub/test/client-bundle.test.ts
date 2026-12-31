@@ -2,14 +2,18 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { runInNewContext } from 'node:vm';
-import type { DshThemeProps, DshTranslate } from '@kalex/dsh-core';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import type { DshLocalizedSlotProps, DshSlotRegistrationOptions, DshThemeProps, DshTranslate } from '@kalex/dsh-core';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import * as React from 'react';
 import * as jsxRuntime from 'react/jsx-runtime';
 import * as ReactDOM from 'react-dom';
-import { expect, it, vi } from 'vitest';
+import { beforeEach, expect, it, vi } from 'vitest';
+import manifest from '../package.json' with { type: 'json' };
 import type { OpenAIHubWireRemote } from '../src/client/features/settings/remoteBoundary.ts';
 import type { OpenAICodexSnapshot, TYPERT_REMOTE } from '../src/shared/remote.ts';
+import { isolateHubDocument } from './isolateHubDocument.ts';
+
+beforeEach(isolateHubDocument);
 
 const ok = <T>(value: T) => Promise.resolve({ ok: true as const, value });
 
@@ -20,19 +24,19 @@ function resolveRuntime(name: string) {
     throw new Error(`Unexpected runtime import: ${name}`);
 }
 
-interface SlotOptions {
-    readonly name: string;
-    readonly id?: string;
+interface SlotOptions extends DshSlotRegistrationOptions {
     readonly locale: string;
+}
+
+interface SlotProps extends DshThemeProps, DshLocalizedSlotProps {
+    readonly sessionId?: string;
+    readonly view?: 'page';
 }
 
 const useTheme: DshThemeProps['useTheme'] = select => select({ active: { colorScheme: 'light' } });
 
-function loadBundle() {
-    const registrations = new Map<
-        string,
-        { options: SlotOptions; component: React.ComponentType<DshThemeProps & { t: DshTranslate; sessionId?: string }> }
-    >();
+function loadBundle({ autoRefreshLimits = false, loggedIn = true } = {}) {
+    const registrations = new Map<string, { options: SlotOptions; component: React.ComponentType<SlotProps> }>();
     const dictionaries = new Map<string, Readonly<Record<string, string>>>();
     const disposers: (() => void)[] = [];
     let active = 'en';
@@ -49,8 +53,9 @@ function loadBundle() {
             {
                 accountLabel: 'work',
                 authMethod: 'device-code',
-                autoRefreshLimits: false,
-                loggedIn: true,
+                autoRefreshLimits,
+                loggedIn,
+                resetScope: crypto.randomUUID(),
                 expiresAt: 0,
                 models: [{ id: 'model', name: 'Model', enabled: true }],
                 catalogStatus: 'ready',
@@ -126,10 +131,10 @@ function loadBundle() {
         effect: (callback: () => () => void) => disposers.push(callback()),
         slots: {
             inject: (_name: string, callback: () => () => void) => disposers.push(callback()),
-            register: (options: SlotOptions, component: React.ComponentType<DshThemeProps & { t: DshTranslate; sessionId?: string }>) => {
-                const key = `${options.name}:${options.id ?? ''}`;
+            register: (options: SlotOptions, component: React.ComponentType<SlotProps>) => {
+                const key = `${options.name}:${options.key ?? options.id ?? ''}`;
                 if (registrations.has(key)) throw new Error(`Duplicate slot: ${key}`);
-                registrations.set(key, { options, component });
+                registrations.set(key, { options: { ...options }, component });
                 return () => registrations.delete(key);
             }
         }
@@ -160,6 +165,7 @@ function loadBundle() {
     runInNewContext(readFileSync(resolve(import.meta.dirname, '../lib/client.js'), 'utf8'), {
         window: browser,
         console,
+        AbortController,
         setInterval,
         clearInterval,
         setTimeout,
@@ -171,18 +177,26 @@ function loadBundle() {
     });
     if (!plugin) throw new Error('OpenAI Hub bundle did not register');
     const client = plugin;
-    function view() {
+    function view(bundle?: string) {
         const footer = registrations.get('settings.models.footer:openai-hub-models');
         const quota = registrations.get('conversation.composer.dock:openai-hub-quota');
-        if (!footer || !quota) throw new Error('OpenAI Hub slots did not register');
+        const overlay = registrations.get('shell.overlay:openai-hub-usage-error');
+        if (!footer || !quota || !overlay) throw new Error('OpenAI Hub slots did not register');
+        const panel = bundle ? registrations.get(`plugins.bundle.config:${bundle}`) : footer;
         return React.createElement(
             React.Fragment,
             undefined,
-            React.createElement(footer.component, { useTheme, t: (key, params) => bind(footer.options.locale)(key, params) }),
+            React.createElement(overlay.component, { useTheme, t: bind(overlay.options.locale) }),
+            panel &&
+                React.createElement(panel.component, {
+                    useTheme,
+                    t: bind(panel.options.locale),
+                    ...(bundle ? { view: 'page' as const } : {})
+                }),
             React.createElement(quota.component, {
                 useTheme,
                 sessionId: 'session',
-                t: (key, params) => bind(quota.options.locale)(key, params)
+                t: bind(quota.options.locale)
             })
         );
     }
@@ -200,6 +214,7 @@ function loadBundle() {
         dictionaries,
         releaseEffects,
         wire,
+        snapshot,
         view,
         setLocale,
         css,
@@ -228,6 +243,225 @@ it('releases the Hub contribution on lookup failure and never looks up a failed 
     expect(dictionaries.size).toBe(0);
 });
 
+it('offers the first account on the Hub page without a host form and not on another package page', async () => {
+    expect(manifest.dsh.client.inject).toContain('@deepseek-ai/dsh-client-ui-plugin-manager');
+    const { apply, releaseEffects, view, wire, snapshot, setLocale } = loadBundle();
+    wire.snapshot.mockImplementation(() => ok({ ...snapshot, accounts: [] }));
+    const dispose = await apply();
+    try {
+        const { rerender } = render(view(manifest.name));
+        const add = await screen.findByRole('button', { name: 'Add account' });
+        setLocale('ru');
+        rerender(view(manifest.name));
+        expect(screen.getByRole('button', { name: 'Добавить аккаунт' })).toBe(add);
+        fireEvent.click(add);
+        expect(screen.getByRole('dialog', { name: 'Добавление аккаунта' })).toBeTruthy();
+        rerender(view('@kalex/dsh-logger'));
+        expect(screen.queryByTestId('openai-hub-models-footer')).toBeNull();
+        expect(screen.queryByRole('dialog')).toBeNull();
+        expect(wire.snapshot).toHaveBeenCalledOnce();
+    } finally {
+        cleanup();
+        releaseEffects();
+        await dispose();
+    }
+});
+
+function expectBlocked() {
+    expect(screen.queryByTestId('openai-hub-models-footer-work')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Delete account|Sign in|Add account/ })).toBeNull();
+}
+
+it('shares the first account read and explicit retry across registered slots and languages', async () => {
+    const { apply, releaseEffects, view, wire, snapshot, setLocale } = loadBundle();
+    const first = Promise.withResolvers<OpenAICodexSnapshot>();
+    const retry = Promise.withResolvers<OpenAICodexSnapshot>();
+    wire.snapshot.mockImplementationOnce(() => first.promise.then(ok)).mockImplementationOnce(() => retry.promise.then(ok));
+    const dispose = await apply();
+    try {
+        const { rerender } = render(view());
+        expect(screen.getByRole('status').textContent).toContain('Loading accounts...');
+        expectBlocked();
+        await waitFor(() => expect(wire.snapshot).toHaveBeenCalledOnce());
+        setLocale('ru');
+        rerender(view(manifest.name));
+        expect(screen.getByRole('status').textContent).toContain('Загружаем аккаунты...');
+        await act(async () => first.reject(new Error('Offline')));
+        expect(screen.getByRole('alert').textContent).toContain('Не удалось загрузить список аккаунтов.');
+        expect(screen.queryByRole('button', { name: 'Добавить аккаунт' })).toBeNull();
+        setLocale('en');
+        rerender(view());
+        expect(screen.getByRole('alert').textContent).toContain('Could not load accounts.');
+        expect(wire.snapshot).toHaveBeenCalledOnce();
+        fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+        rerender(view(manifest.name));
+        expect(screen.getByRole('status').textContent).toContain('Loading accounts...');
+        expectBlocked();
+        await act(async () => retry.resolve({ ...snapshot, accounts: [] }));
+        expect(screen.getByRole('button', { name: 'Add account' })).toBeTruthy();
+        expect(screen.queryByRole('alert')).toBeNull();
+        expect(wire.snapshot).toHaveBeenCalledTimes(2);
+        expect(wire.refreshUsage).not.toHaveBeenCalled();
+        expect(wire.refreshCatalog).not.toHaveBeenCalled();
+        expect(wire.startLogin).not.toHaveBeenCalled();
+    } finally {
+        cleanup();
+        releaseEffects();
+        await dispose();
+    }
+});
+
+it('blocks stale account actions until a fresh check and drops deletion on same-ID replacement', async () => {
+    const { apply, releaseEffects, view, wire, snapshot, setLocale } = loadBundle({ loggedIn: false });
+    const dispose = await apply();
+    try {
+        const { rerender } = render(view());
+        fireEvent.click(await screen.findByRole('button', { name: 'Delete account' }));
+        expect(screen.getByText('Delete this account and its settings?')).toBeTruthy();
+        rerender(view('@kalex/dsh-logger'));
+        await Promise.resolve();
+
+        const accounts = snapshot.accounts.map(account => ({ ...account, displayName: 'Replacement', resetScope: crypto.randomUUID() }));
+        const check = Promise.withResolvers<OpenAICodexSnapshot>();
+        wire.snapshot.mockImplementationOnce(() => check.promise.then(ok)).mockImplementation(() => ok({ ...snapshot, accounts }));
+        rerender(view(manifest.name));
+        await waitFor(() => expect(wire.snapshot).toHaveBeenCalledTimes(2));
+        expect(screen.getByRole('status').textContent).toContain('Checking accounts...');
+        expectBlocked();
+        setLocale('ru');
+        rerender(view(manifest.name));
+        expect(screen.getByRole('status').textContent).toContain('Проверяем аккаунты...');
+        await act(async () => check.reject(new Error('Offline')));
+        expect(screen.getByRole('alert').textContent).toContain('Не удалось проверить аккаунты. Повторите попытку.');
+        expect(screen.getByRole('button', { name: 'Повторить' })).toBeTruthy();
+        setLocale('en');
+        rerender(view(manifest.name));
+        expect(screen.getByRole('alert').textContent).toContain('Could not check accounts. Try again.');
+        expectBlocked();
+        fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+        expect(await screen.findByText('Replacement')).toBeTruthy();
+        expect(screen.queryByRole('dialog')).toBeNull();
+        expect(wire.snapshot).toHaveBeenCalledTimes(3);
+        expect(wire.deleteAccount).not.toHaveBeenCalled();
+    } finally {
+        cleanup();
+        releaseEffects();
+        await dispose();
+    }
+});
+
+it('does not read another snapshot when saving models fails after disposal', async () => {
+    const { apply, releaseEffects, view, wire } = loadBundle();
+    const save = Promise.withResolvers<OpenAICodexSnapshot>();
+    wire.saveModels.mockImplementationOnce(() => save.promise.then(ok));
+    const dispose = await apply();
+    try {
+        render(view(manifest.name));
+        const row = await screen.findByTestId('openai-hub-models-footer-work');
+        fireEvent.click(within(row).getByTestId('dsh-button'));
+        fireEvent.click(screen.getByRole('button', { name: 'Edit models' }));
+        fireEvent.change(screen.getByDisplayValue('Model'), { target: { value: 'Renamed' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+        expect(wire.saveModels).toHaveBeenCalledOnce();
+    } finally {
+        cleanup();
+        releaseEffects();
+        await dispose();
+    }
+    await act(async () => save.reject(new Error('Write failed')));
+    expect(wire.snapshot).toHaveBeenCalledOnce();
+});
+
+it('does not request a missing catalog when a login poll succeeds after disposal', async () => {
+    const { apply, releaseEffects, view, wire, snapshot } = loadBundle({ loggedIn: false });
+    const poll = Promise.withResolvers<OpenAICodexSnapshot>();
+    const dispose = await apply();
+    try {
+        render(view());
+        fireEvent.click(await screen.findByRole('button', { name: 'Sign in' }));
+        wire.startLogin.mockImplementationOnce(() => ok({ ...snapshot, status: 'starting' as const }));
+        wire.snapshot.mockImplementationOnce(() => poll.promise.then(ok));
+        fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Sign in' }));
+        await waitFor(() => expect(wire.snapshot).toHaveBeenCalledTimes(2));
+        expect(wire.startLogin).toHaveBeenCalledOnce();
+    } finally {
+        cleanup();
+        releaseEffects();
+        await dispose();
+    }
+    await act(async () => {
+        poll.resolve({
+            ...snapshot,
+            status: 'done',
+            accounts: snapshot.accounts.map(account => ({ ...account, loggedIn: true, catalogStatus: 'fallback' as const }))
+        });
+    });
+    expect(wire.refreshCatalog).not.toHaveBeenCalled();
+});
+
+it('shares an open editor and a single quota poll with chat when changing panels', async ({ onTestFinished }) => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+        vi.useRealTimers();
+    });
+    const { apply, releaseEffects, view, subscribe, wire } = loadBundle({ autoRefreshLimits: true });
+    const dispose = await apply();
+    try {
+        const { rerender } = render(view());
+        await act(() => vi.advanceTimersByTimeAsync(0));
+        const row = screen.getByTestId('openai-hub-models-footer-work');
+        fireEvent.click(within(row).getByTestId('dsh-button'));
+        fireEvent.click(screen.getByRole('button', { name: 'Edit models' }));
+        fireEvent.change(screen.getByDisplayValue('Model'), { target: { value: 'Draft' } });
+        const dock = screen.getByTestId('openai-hub-quota-dock');
+        for (const bundle of [manifest.name, undefined]) {
+            rerender(view(bundle));
+            expect(screen.getByDisplayValue('Draft')).toBeTruthy();
+            expect(screen.getByTestId('openai-hub-quota-dock')).toBe(dock);
+            expect(dock.textContent).toContain('90%');
+        }
+        expect(wire.refreshUsage).not.toHaveBeenCalled();
+        await act(() => vi.advanceTimersByTimeAsync(300_000));
+        expect(wire.refreshUsage).toHaveBeenCalledExactlyOnceWith({ accountLabel: 'work', automatic: true }, expect.any(AbortSignal));
+        expect(wire.snapshot).toHaveBeenCalledOnce();
+        expect(wire.saveModels).not.toHaveBeenCalled();
+        expect(subscribe).toHaveBeenCalledOnce();
+    } finally {
+        cleanup();
+        releaseEffects();
+        await dispose();
+    }
+    await vi.advanceTimersByTimeAsync(300_000);
+    expect(wire.refreshUsage).toHaveBeenCalledOnce();
+});
+
+it('ships the measured page clearance on the registered models footer without demo styles', async () => {
+    const { apply, releaseEffects, view, css } = loadBundle();
+    const dispose = await apply();
+    try {
+        const { rerender } = render(view());
+        const footer = await screen.findByTestId('openai-hub-models-footer');
+        const rules = new CSSStyleSheet();
+        rules.replaceSync(css);
+        const divider = Array.from(rules.cssRules).filter(
+            (rule): rule is CSSStyleRule => rule instanceof CSSStyleRule && footer.matches(rule.selectorText) && !!rule.style.borderTop
+        );
+        expect(divider.map(rule => [rule.style.marginTop, rule.style.paddingTop])).toEqual([['4px', '20px']]);
+        const reserved = Array.from(rules.cssRules).some(
+            rule =>
+                rule instanceof CSSStyleRule && rule.style.paddingBottom.includes('--dsh-notice-space') && footer.matches(rule.selectorText)
+        );
+        expect(reserved).toBe(true);
+        rerender(view(manifest.name));
+        const page = await screen.findByTestId('openai-hub-models-footer');
+        expect(divider.some(rule => page.matches(rule.selectorText))).toBe(false);
+    } finally {
+        cleanup();
+        releaseEffects();
+        await dispose();
+    }
+});
+
 it('reads and saves models through the mounted Hub service with one subscription per activation', async () => {
     const { apply, get, unmount, subscribe, unsubscribe, registrations, releaseEffects, wire, view } = loadBundle();
     for (const activation of [1, 2]) {
@@ -235,8 +469,16 @@ it('reads and saves models through the mounted Hub service with one subscription
         try {
             expect(get).toHaveBeenCalledTimes(activation);
             expect(get).toHaveBeenLastCalledWith('remote:openaiHub');
-            expect(registrations.size).toBe(3);
-            render(view());
+            expect(registrations.size).toBe(4);
+            expect(registrations.get(`plugins.bundle.config:${manifest.name}`)?.options).toStrictEqual({
+                name: 'plugins.bundle.config',
+                key: manifest.name,
+                locale: 'settings.openai-hub'
+            });
+            const footer = registrations.get('settings.models.footer:openai-hub-models')?.options;
+            expect(footer).toMatchObject({ order: 60, locale: 'settings.openai-hub' });
+            expect(typeof footer?.label === 'function' && footer.label()).toBe('OpenAI Hub');
+            render(view(activation === 1 ? undefined : manifest.name));
             const row = await screen.findByTestId('openai-hub-models-footer-work');
             expect(wire.snapshot).toHaveBeenCalledTimes(activation);
             expect(subscribe).toHaveBeenCalledTimes(activation);
@@ -249,6 +491,14 @@ it('reads and saves models through the mounted Hub service with one subscription
                 accountLabel: 'work',
                 models: [{ id: 'model', name: 'Renamed', enabled: true }]
             });
+            await screen.findByRole('button', { name: 'Edit models' });
+            expect(screen.queryByRole('complementary')).toBeNull();
+            fireEvent.click(screen.getByRole('button', { name: 'Refresh models' }));
+            const notice = await screen.findByRole('complementary');
+            expect(notice.dataset.queued).toBe('true');
+            expect(wire.refreshCatalog).toHaveBeenCalledTimes(activation);
+            expect(notice.textContent).toContain('Model list for work updated.');
+            fireEvent.click(within(notice).getByRole('button', { name: 'Dismiss notification' }));
         } finally {
             cleanup();
             releaseEffects();
@@ -260,6 +510,37 @@ it('reads and saves models through the mounted Hub service with one subscription
     }
 });
 
+it('keeps the add-account spacing when the quota tooltip joins the footer', async () => {
+    const { apply, css, view, releaseEffects } = loadBundle();
+    const dispose = await apply();
+    const sheet = document.createElement('style');
+    sheet.textContent = css;
+    document.head.append(sheet);
+    try {
+        render(view());
+        const row = await screen.findByTestId('openai-hub-models-footer-work');
+        const panel = document.querySelector('[data-add-account]')?.parentElement;
+        const limit = within(row).getByText('90%');
+        if (!panel) throw new Error('Missing add-account panel');
+        expect(getComputedStyle(panel).marginTop).toBe('4px');
+        fireEvent.pointerEnter(limit);
+        expect(panel.nextElementSibling?.textContent).toContain('5-hour limit: 90%');
+        expect(getComputedStyle(panel).marginTop).toBe('4px');
+        fireEvent.pointerLeave(limit);
+        expect(getComputedStyle(panel).marginTop).toBe('4px');
+    } finally {
+        sheet.remove();
+        cleanup();
+        releaseEffects();
+        await dispose();
+    }
+});
+
+function style(group: CSSRule[], element: Element | null) {
+    return group.find((rule): rule is CSSStyleRule => rule instanceof CSSStyleRule && rule.selectorText === `.${element?.className}`)
+        ?.style;
+}
+
 it('relocalizes the built, open OpenAI Hub footer, quota and settings without fetching again', async () => {
     const { apply, wire, css, view, setLocale, resetAt, expiresAt, dictionaries, releaseEffects } = loadBundle();
     const dispose = await apply();
@@ -270,29 +551,58 @@ it('relocalizes the built, open OpenAI Hub footer, quota and settings without fe
         const summary = await screen.findByText('Models: 1/1');
         const row = screen.getByTestId('openai-hub-models-footer-work');
         // Проверяем подключенные к реальной разметке правила, а не хеши CSS Modules или размеры из jsdom.
+        const ring = row.querySelector<SVGElement>('svg[data-size="standard"]');
+        expect(ring?.style.getPropertyValue('--dsh-progress-color')).toBe('var(--dsh-ui-info)');
+        const hasFocusRule = (root: HTMLElement) =>
+            css
+                .split('}')
+                .some(
+                    rule =>
+                        [...root.classList].some(name => rule.includes(`.${name} `)) &&
+                        rule.includes(':focus-visible') &&
+                        rule.includes('outline:2px solid var(--dsh-ui-info)') &&
+                        rule.includes('outline-offset:2px')
+                );
+        expect(hasFocusRule(screen.getByTestId('openai-hub-models-footer'))).toBe(true);
         const bar = row.querySelector('[data-enabled]')?.parentElement;
         const metrics = bar?.parentElement?.parentElement;
         if (!bar || !metrics) throw new Error('Missing model count or quota group');
         expect(document.querySelector('style[data-plugin-css]')).toBeNull();
         expect(css).toContain('--dsh-ui-text:');
-        const rules = css
-            .split(`.${bar.className}{`)
-            .slice(1)
-            .map(rule => rule.split('}')[0]);
-        expect(rules[0]).toContain('width:98px');
-        expect(rules[0]).toContain('height:4px');
-        expect(rules[0]).toContain('flex:none');
-        expect(css.split('@container (width<=360px)')[1]?.split('@container')[0]).toContain(`.${bar.className}{width:72px`);
-        expect(css.split(`.${metrics.className}{`)[1]?.split('}')[0]).toContain('justify-content:center');
-        const compact = css.split('@container (540px<=width<=605px)')[1]?.split('@container')[0];
-        expect(compact).toContain(`.${metrics.parentElement?.className}{grid-template-columns:minmax(88px,1fr) minmax(0,4fr) auto`);
-        expect(compact).toContain(`.${metrics.className}`);
-        expect(compact).toContain('flex-wrap:nowrap');
-        expect(css.split('@container (width<540px)')[1]?.split('@container')[0]).toContain(
-            `.${metrics.className}{justify-content:space-between`
-        );
-        fireEvent.click(within(row).getByTestId('dsh-button'));
+        // В сборке несколько контейнеров с одинаковым условием. Не захватываем соседние базовые правила.
+        const sheet = new CSSStyleSheet();
+        sheet.replaceSync(css);
+        const rules = Array.from(sheet.cssRules);
+        const container = (condition: string) =>
+            rules.flatMap(rule => (rule instanceof CSSContainerRule && rule.conditionText === condition ? Array.from(rule.cssRules) : []));
+        const base = style(rules, bar);
+        expect(base?.width).toBe('98px');
+        expect(base?.height).toBe('4px');
+        expect(base?.flex).toBe('0 0 auto');
+        expect(style(rules, metrics)?.justifyContent).toBe('center');
+        expect(style(rules, metrics)?.gap).toBe('16px');
+        expect(style(rules, metrics.parentElement)?.gap).toBe('16px');
+        expect(style(rules, row)?.background).toBe('');
+        expect(style(rules, row)?.padding).toBe('16px 18px');
+        const compact = container('(540px <= width <= 605px)');
+        expect(style(compact, metrics.parentElement)?.gridTemplateColumns).toBe('minmax(86px, 1fr) minmax(0px, 4fr) minmax(86px, 1fr)');
+        expect(style(compact, metrics)?.flexWrap).toBe('nowrap');
+        const narrow = container('(width < 540px)');
+        expect(style(narrow, bar)?.width).toBe('72px');
+        expect(style(narrow, metrics)?.justifyContent).toBe('space-between');
+        expect(style(narrow, metrics.parentElement)?.gridTemplateAreas).toBe('"name actions" "usage usage"');
+        const gear = within(row).getByTestId('dsh-button');
+        expect(
+            gear.querySelector('svg[aria-hidden="true"][fill="none"][stroke="currentColor"][stroke-width="1.7"] path')?.getAttribute('d')
+        ).toContain('M10 3l.5-2h3');
+        const gearRule = [...gear.classList]
+            .map(name => css.split(` .${name}{`)[1]?.split('}')[0])
+            .find(rule => rule?.includes('width:32px'));
+        expect(gearRule).toContain('height:32px');
+        expect(gearRule).toContain('border:1px solid var(--dsh-ui-border-strong)');
+        fireEvent.click(gear);
         const settings = screen.getByTestId('dsh-modal-card');
+        expect(hasFocusRule(settings)).toBe(true);
         const quotaRoot = await screen.findByTestId('openai-hub-quota-dock');
         fireEvent.click(within(quotaRoot).getByRole('button'));
         const quotaDetails = screen.getAllByText('5-hour limit').find(node => !settings.contains(node));
@@ -315,7 +625,7 @@ it('relocalizes the built, open OpenAI Hub footer, quota and settings without fe
         expect(settings.textContent).toContain(new Date(expiresAt).toLocaleString('ru'));
         expect(settings.textContent).toContain(new Intl.NumberFormat('ru').format(1234.5));
         expect(resetTooltip.textContent).toBe(new Date(resetAt).toLocaleString('ru'));
-        expect(within(quotaRoot).getByRole('button').textContent).toContain(new Intl.NumberFormat('ru', { style: 'percent' }).format(0.9));
+        expect(within(quotaRoot).getByRole('button').textContent).toContain('90%');
         expect(calls()).toStrictEqual(before);
 
         setLocale('en');

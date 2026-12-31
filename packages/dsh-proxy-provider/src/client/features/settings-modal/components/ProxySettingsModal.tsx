@@ -1,23 +1,18 @@
 import type { DshLocalizedSlotProps } from '@kalex/dsh-core';
-import { useEffect } from 'react';
 import { proxyStore, useProxyStore } from '../../../app/proxyStore.ts';
-import { ProxySettingsContent } from './ProxySettingsContent.tsx';
+import type { FileTransfer } from '../../import-export/hooks/useImportExportHandlers.ts';
+import { useModelsModal } from '../hooks/useSettingsActions.ts';
+import { ProxySettings } from './ProxySettings.tsx';
 
 export interface ProxySettingsModalProps extends DshLocalizedSlotProps {
     readonly active: string;
     readonly open: boolean;
     readonly onClose: () => void;
+    readonly files?: FileTransfer | undefined;
 }
 
-/**
- * Модальное окно управления профилями прокси, маршрутизацией провайдеров и экспортом/импортом.
- */
-export function ProxySettingsModal(props: ProxySettingsModalProps) {
+export function ProxySettingsModal({ open, ...props }: ProxySettingsModalProps) {
     const snap = useProxyStore();
-    const { open } = props;
-    useEffect(() => {
-        if (open) void proxyStore.refresh();
-    }, [open]);
-    // Ответы из прежней сессии не должны менять новый черновик после возврата прав.
-    return <ProxySettingsContent key={snap.error === 'proxyOwnerRequired' ? 'denied' : proxyStore.lifetime} {...props} snap={snap} />;
+    useModelsModal(open);
+    return open ? <ProxySettings key={proxyStore.lifetime} snap={snap} {...props} /> : null;
 }

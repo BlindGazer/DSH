@@ -335,6 +335,21 @@ describe('proxy regression coverage', () => {
         expect(snapshot).toContain('hasCredentials');
     });
 
+    it('skips credentials from the file but retains existing credentials only for a matching profile ID', async ({ onTestFinished }) => {
+        const { controller } = createMemoryController(randomBytes(32));
+        onTestFinished(() => controller.dispose());
+        const profile = { id: 'build', name: 'Build', host: 'proxy.test', port: 1080, auth: { enabled: true, username: 'source' } };
+        await controller.updateConfig({ profiles: [profile, { ...profile, id: 'new' }] });
+        const payload = controller.exportConfig({ includeCredentials: true, password: 'synthetic' });
+        const saved = await controller.updateConfig({ profiles: [{ ...profile, auth: { enabled: true, username: 'local' } }] });
+        const { config } = await controller.importConfig({ payload, skipCredentials: true });
+        expect(config.profiles.map(p => p.auth)).toEqual([
+            saved.config.profiles[0]?.auth,
+            { enabled: true, hasCredentials: false, usernameMask: '' }
+        ]);
+        expect(config.profiles[0]?.auth.hasCredentials).toBe(true);
+    });
+
     it('exports portable encrypted credentials and imports them with the passphrase on another key', async () => {
         const passphrase = 'test-only-passphrase';
         const source = createMemoryController(randomBytes(32));

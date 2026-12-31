@@ -1,11 +1,9 @@
 import type { PermissionFolder, WorkspacePermissions } from '../../../../shared/models/WorkspacePermissions.ts';
+import { type GlobalConfig, workspaceSettings } from '../../../../shared/models/WorkspaceSettings.ts';
+import { RejectedSetting } from './RejectedSetting.ts';
 import { createSnapshotStore } from './snapshotStore.ts';
 
-export interface GlobalConfig {
-    enableTools: boolean;
-    enableContextInjection: boolean;
-    enforceReadOnly: boolean;
-}
+export type { GlobalConfig } from '../../../../shared/models/WorkspaceSettings.ts';
 
 type PermissionChange =
     | { readonly revision: string; readonly folders: readonly Pick<PermissionFolder, 'path' | 'readOnly'>[] }
@@ -42,15 +40,19 @@ async function request<T>(
             throw new Error(`Addir API: HTTP ${status}`);
         }
         failure = 'invalid JSON response';
-        const result = (await response.json()) as T & { ok?: boolean };
+        const result = (await response.json()) as T & { ok?: boolean; field?: string };
         if (typeof result !== 'object' || result === null || typeof result.ok !== 'boolean') {
             throw new Error(`Invalid ${action} response`);
         }
         failure = 'server rejected the request';
+        if (status === 400 && action === 'config' && body && !result.ok) {
+            const field = workspaceSettings.find(key => key === result.field && Object.hasOwn(body, key));
+            if (field) throw new RejectedSetting(field);
+        }
         if (!response.ok || !result.ok) throw new Error(`HTTP ${status}`);
         return result;
     } catch (error) {
-        if (!signal?.aborted) {
+        if (!signal?.aborted && !(error instanceof RejectedSetting)) {
             console.error(`[workspace-manager] ${method} ${action}: ${failure}`, { status });
         }
         throw error;

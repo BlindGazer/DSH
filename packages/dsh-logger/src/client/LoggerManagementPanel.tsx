@@ -1,10 +1,9 @@
 import { Button, IconButton, Modal, RefreshIcon, SwitchControl, TextField, ThemedSelect, Tooltip } from '@kalex/dsh-core';
 import type { LogLevel } from '@kalex/dsh-logger-core';
-
-import { DEFAULT_LEVEL, DEFAULT_MAX_FILE_BYTES, type LoggerConfig, type LoggerPolicy } from '../shared/index.ts';
-import { type LoggerText, loggerDictionaries } from '../shared/localization.ts';
+import type { LoggerText } from '../shared/constants/localizations/logger.ts';
+import type { LoggerConfig } from '../shared/index.ts';
 import type { LoggerPathPreview } from '../shared/remote.ts';
-import styles from './LoggerManagementPanel.module.css';
+import styles from './LoggerManagementPanel.module.scss';
 import { LoggerSanitizerRules } from './LoggerSanitizerRules.tsx';
 import { useLoggerPanel } from './useLoggerPanel.ts';
 
@@ -14,39 +13,31 @@ export interface LoggerManagementPanelProps {
     readonly resolvedPath?: string;
     readonly text?: LoggerText;
     readonly packageNames?: readonly string[];
-    readonly onChange: (config: LoggerConfig) => void;
+    readonly limits?: Readonly<Record<string, string>>;
+    readonly onChange: (config: LoggerConfig, limits?: Readonly<Record<string, string>>) => void;
     readonly onSave?: (config: LoggerConfig) => void;
-    readonly onEdit?: () => void;
     readonly onReload?: () => void;
     readonly busy?: boolean;
     readonly loading?: boolean;
-    readonly onPathChange?: (path: string) => boolean;
-    readonly pathSummary?: { readonly controlled: number; readonly unknown: number };
+    readonly result?: 'saved' | 'reloaded' | undefined;
+    readonly onInvalidatePreview?: () => void;
     readonly onPreviewPath?: (path: string) => void;
     readonly pathPreview?: LoggerPathPreview;
     readonly pathError?: string;
     readonly pathPreviewStatus?: 'idle' | 'loading' | 'ready' | 'error';
     readonly previewDraft?: string;
 }
-const MIB = 1048576;
-
 export function LoggerManagementPanel(props: LoggerManagementPanelProps): React.JSX.Element {
-    const text: LoggerText = props.text ?? (key => loggerDictionaries.en[key]);
     const state = useLoggerPanel(props);
-    const level = props.config.level ?? DEFAULT_LEVEL;
-    const limit = props.config.maxFileBytes ?? DEFAULT_MAX_FILE_BYTES;
-    const levelOptions = (['debug', 'info', 'warn', 'error'] as const).map(value => ({
-        value,
-        label: text(value === 'error' ? 'levelError' : value)
-    }));
-    const setPlugin = (name: string, policy: LoggerPolicy): void =>
-        props.onChange({ ...props.config, plugins: { ...props.config.plugins, [name]: policy } });
-    const names = props.packageNames ?? Object.keys(props.config.plugins ?? {});
-    const visible = names.filter(name => name.toLowerCase().includes(state.search.toLowerCase()));
+    const { text, level, levelOptions, limit, setPlugin, visible } = state;
+    const globalSwitchId = `enabled-${state.limitId}`;
     return (
         <form
             className={styles.panel}
             noValidate
+            onBlur={event => {
+                if (event.target.id === state.pathId) state.normalizePath();
+            }}
             onSubmit={event => {
                 event.preventDefault();
                 state.submit();
@@ -54,9 +45,13 @@ export function LoggerManagementPanel(props: LoggerManagementPanelProps): React.
             <div className={styles.body}>
                 <section>
                     <div className={styles.row}>
-                        <h2>{text('globalSettings')}</h2>
+                        <h2>
+                            <label htmlFor={globalSwitchId}>{text('globalSettings')}</label>
+                        </h2>
                         <Tooltip triggerElement="span" content={text('globalGate')} side="bottom" align="end">
                             <SwitchControl
+                                id={globalSwitchId}
+                                aria-label={text('globalSettings')}
                                 checked={props.config.enabled}
                                 onChange={enabled => props.onChange({ ...props.config, enabled })}
                             />
@@ -64,39 +59,37 @@ export function LoggerManagementPanel(props: LoggerManagementPanelProps): React.
                     </div>
                     <div className={styles.grid}>
                         <div className={styles.field}>
-                            {text('defaultLevel')}
+                            <label htmlFor={`level-${state.limitId}`}>{text('defaultLevel')}</label>
                             <ThemedSelect<LogLevel>
+                                id={`level-${state.limitId}`}
                                 value={level}
                                 fullWidth
-                                menuClassName={styles.levelMenu}
                                 options={levelOptions}
                                 onChange={value => props.onChange({ ...props.config, level: value })}
                             />
                         </div>
                         <div className={styles.field}>
-                            {text('maxFileMiB')}
+                            <label htmlFor={state.limitId}>{text('maxFileMiB')}</label>
                             <TextField
                                 className={styles.input}
                                 type="number"
                                 id={state.limitId}
-                                error={state.invalidLimit(limit) ? text('limitError') : undefined}
-                                value={String(limit / MIB)}
-                                onChange={value => props.onChange({ ...props.config, maxFileBytes: Math.round(Number(value) * MIB) })}
+                                error={state.invalidLimit(props.config.maxFileBytes) ? text('limitError') : undefined}
+                                value={limit}
+                                onChange={value => state.editLimit(value)}
                             />
                             <small>{text('fileLimitHelp')}</small>
                         </div>
                     </div>
                     <div className={styles.field}>
-                        {text('pathLabel')}
+                        <label htmlFor={state.pathId}>{text('pathLabel')}</label>
                         <TextField
-                            className={styles.input}
+                            className={`${styles.input} ${styles.machineValue}`}
+                            spellCheck={false}
                             id={state.pathId}
                             error={state.pathError}
                             value={state.pathDraft}
-                            onChange={value => {
-                                props.onEdit?.();
-                                state.setPathDraft(value);
-                            }}
+                            onChange={state.setPathDraft}
                         />
                         {state.checkingPath ? <small>{text('previewLoading')}</small> : null}
                         {props.resolvedPath ? (
@@ -106,6 +99,8 @@ export function LoggerManagementPanel(props: LoggerManagementPanelProps): React.
                         ) : null}
                     </div>
                     <LoggerSanitizerRules
+                        scope={state.limitId}
+                        validate={state.validateRules}
                         rules={props.config.sanitizer}
                         isGlobal
                         text={text}
@@ -118,133 +113,117 @@ export function LoggerManagementPanel(props: LoggerManagementPanelProps): React.
                 <section>
                     <h2>{text('connectedPlugins')}</h2>
                     <p className={styles.muted}>
-                        {names.length} {text('connected')} · {names.filter(name => props.config.plugins?.[name]?.enabled !== false).length}{' '}
-                        {text('enabledCount')}
+                        {state.connectedCount} {text('connected')}, {state.enabledCount} {text('enabledCount')}
                     </p>
                     {!props.config.enabled ? <p className={styles.muted}>{text('globalDisabled')}</p> : null}
                     <div className={styles.field}>
-                        {text('search')}
-                        <TextField className={styles.input} value={state.search} onChange={state.setSearch} />
+                        <label htmlFor={`search-${state.pathId}`}>{text('search')}</label>
+                        <TextField id={`search-${state.pathId}`} className={styles.input} value={state.search} onChange={state.setSearch} />
                     </div>
-                    {visible.map(name => {
-                        const policy = props.config.plugins?.[name] ?? { enabled: true };
-                        const expanded = state.expanded.includes(name);
-                        const overrides: string[] = [];
-                        if (policy.level !== undefined) {
-                            overrides.push(levelOptions.find(option => option.value === policy.level)?.label ?? policy.level);
-                        }
-                        if (policy.maxFileBytes !== undefined) {
-                            overrides.push(`${policy.maxFileBytes / MIB} ${text('mib')}`);
-                        }
-                        if (policy.sanitizer?.keys?.some(key => key.trim()) || policy.sanitizer?.paths?.some(path => path.trim())) {
-                            overrides.push(text('sanitizer'));
-                        }
-                        return (
-                            <article className={styles.plugin} key={name}>
-                                <div className={styles.row}>
-                                    <div>
-                                        <h3>
+                    {visible.map(({ name, policy, expanded, limitId, switchId, pluginLimit, overrides }) => (
+                        <article className={styles.plugin} key={name}>
+                            <header className={styles.pluginHeader}>
+                                <h3>
+                                    <Tooltip triggerElement="span" className={styles.nameHint} content={name} side="top">
+                                        <label htmlFor={switchId}>
                                             <code>{name}</code>
-                                        </h3>
+                                        </label>
+                                    </Tooltip>
+                                </h3>
+                                <div className={styles.pluginControls}>
+                                    <SwitchControl
+                                        id={switchId}
+                                        aria-label={name}
+                                        checked={policy.enabled}
+                                        onChange={enabled => setPlugin(name, { ...policy, enabled })}
+                                    />
+                                    <IconButton
+                                        variant="neutral"
+                                        tooltip={`${text(expanded ? 'collapse' : 'configure')} ${name}`}
+                                        onClick={() => state.toggle(name)}>
+                                        <svg
+                                            width={14}
+                                            height={14}
+                                            viewBox="0 0 24 24"
+                                            fill="none"
+                                            stroke="currentColor"
+                                            strokeWidth={2}
+                                            strokeLinecap="round"
+                                            strokeLinejoin="round">
+                                            <path d={expanded ? 'm6 15 6-6 6 6' : 'm6 9 6 6 6-6'} />
+                                        </svg>
+                                    </IconButton>
+                                </div>
+                            </header>
+                            {overrides.length > 0 ? (
+                                <p className={styles.summary}>
+                                    {text('overridden')}: {overrides.join(', ')}
+                                </p>
+                            ) : null}
+                            {expanded ? (
+                                <div className={styles.pluginBody}>
+                                    <div className={styles.grid}>
+                                        <div className={styles.field}>
+                                            <label htmlFor={`level-${limitId}`}>{text('level')}</label>
+                                            <ThemedSelect<LogLevel | 'inherit'>
+                                                id={`level-${limitId}`}
+                                                value={policy.level ?? 'inherit'}
+                                                fullWidth
+                                                options={[
+                                                    {
+                                                        value: 'inherit',
+                                                        label: `${text('globalLevel')}: ${levelOptions.find(option => option.value === level)?.label ?? level}`
+                                                    },
+                                                    ...levelOptions
+                                                ]}
+                                                onChange={value => {
+                                                    const { level: _removed, ...rest } = policy;
+                                                    setPlugin(name, value === 'inherit' ? rest : { ...rest, level: value });
+                                                }}
+                                            />
+                                        </div>
+                                        <div className={styles.field}>
+                                            <label htmlFor={limitId}>{text('pluginFileMiB')}</label>
+                                            <TextField
+                                                className={styles.input}
+                                                type="number"
+                                                id={limitId}
+                                                error={state.invalidLimit(policy.maxFileBytes) ? text('limitError') : undefined}
+                                                value={pluginLimit}
+                                                placeholder={limit}
+                                                onChange={value => state.editLimit(value, name)}
+                                            />
+                                            <small>
+                                                {text('emptyInherits')} {limit} {text('mib')}
+                                            </small>
+                                        </div>
                                     </div>
+                                    <LoggerSanitizerRules
+                                        scope={limitId}
+                                        validate={state.validateRules}
+                                        rules={policy.sanitizer}
+                                        text={text}
+                                        onChange={sanitizer => {
+                                            const { sanitizer: _removed, ...rest } = policy;
+                                            setPlugin(name, sanitizer ? { ...rest, sanitizer } : rest);
+                                        }}
+                                    />
                                     <div className={styles.actions}>
-                                        <SwitchControl
-                                            checked={policy.enabled}
-                                            onChange={enabled => setPlugin(name, { ...policy, enabled })}
-                                        />
-                                        <IconButton
-                                            size="small"
-                                            variant="neutral"
-                                            tooltip={text(expanded ? 'collapse' : 'configure')}
-                                            onClick={() => state.toggle(name)}>
-                                            <svg
-                                                width={14}
-                                                height={14}
-                                                viewBox="0 0 24 24"
-                                                fill="none"
-                                                stroke="currentColor"
-                                                strokeWidth={2}
-                                                strokeLinecap="round"
-                                                strokeLinejoin="round">
-                                                <path d={expanded ? 'm6 15 6-6 6 6' : 'm6 9 6 6 6-6'} />
-                                            </svg>
-                                        </IconButton>
+                                        <Button onClick={() => setPlugin(name, { enabled: policy.enabled })}>
+                                            {text('resetOverrides')}
+                                        </Button>
                                     </div>
                                 </div>
-                                {overrides.length > 0 ? (
-                                    <p className={styles.summary}>
-                                        {text('overridden')}: {overrides.join(', ')}
-                                    </p>
-                                ) : null}
-                                {expanded ? (
-                                    <div className={styles.pluginBody}>
-                                        <div className={styles.grid}>
-                                            <div className={styles.field}>
-                                                {text('level')}
-                                                <ThemedSelect<LogLevel | 'inherit'>
-                                                    value={policy.level ?? 'inherit'}
-                                                    fullWidth
-                                                    menuClassName={styles.levelMenu}
-                                                    options={[
-                                                        {
-                                                            value: 'inherit',
-                                                            label: `${text('globalLevel')}: ${levelOptions.find(option => option.value === level)?.label ?? level}`
-                                                        },
-                                                        ...levelOptions
-                                                    ]}
-                                                    onChange={value => {
-                                                        const { level: _removed, ...rest } = policy;
-                                                        setPlugin(name, value === 'inherit' ? rest : { ...rest, level: value });
-                                                    }}
-                                                />
-                                            </div>
-                                            <div className={styles.field}>
-                                                {text('pluginFileMiB')}
-                                                <TextField
-                                                    className={styles.input}
-                                                    type="number"
-                                                    id={state.pluginLimitId(name)}
-                                                    error={state.invalidLimit(policy.maxFileBytes) ? text('limitError') : undefined}
-                                                    value={policy.maxFileBytes === undefined ? '' : String(policy.maxFileBytes / MIB)}
-                                                    placeholder={String(limit / MIB)}
-                                                    onChange={value => {
-                                                        const { maxFileBytes: _removed, ...rest } = policy;
-                                                        setPlugin(
-                                                            name,
-                                                            value === '' ? rest : { ...rest, maxFileBytes: Math.round(Number(value) * MIB) }
-                                                        );
-                                                    }}
-                                                />
-                                                <small>
-                                                    {text('emptyInherits')} {limit / MIB} {text('mib')}
-                                                </small>
-                                            </div>
-                                        </div>
-                                        <LoggerSanitizerRules
-                                            rules={policy.sanitizer}
-                                            text={text}
-                                            onChange={sanitizer => {
-                                                const { sanitizer: _removed, ...rest } = policy;
-                                                setPlugin(name, sanitizer ? { ...rest, sanitizer } : rest);
-                                            }}
-                                        />
-                                        <div className={styles.actions}>
-                                            <Button onClick={() => setPlugin(name, { enabled: policy.enabled })}>
-                                                {text('resetOverrides')}
-                                            </Button>
-                                        </div>
-                                    </div>
-                                ) : null}
-                            </article>
-                        );
-                    })}
+                            ) : null}
+                        </article>
+                    ))}
                     {!visible.length ? <p className={styles.muted}>{text('noPlugins')}</p> : null}
                 </section>
             </div>
-            <footer className={styles.footer}>
-                {props.busy || props.loading || state.dirty ? (
-                    <small>{text(props.busy ? 'saving' : props.loading ? 'loading' : 'dirty')}</small>
-                ) : null}
+            <footer ref={state.footerRef} className={styles.footer}>
+                <small role="status" tabIndex={props.busy || props.loading ? -1 : undefined}>
+                    {state.feedback ? text(state.feedback) : null}
+                </small>
                 <div className={styles.actions}>
                     {props.onReload ? (
                         <IconButton
@@ -258,16 +237,25 @@ export function LoggerManagementPanel(props: LoggerManagementPanelProps): React.
                     <Button disabled={!state.dirty || props.busy === true || props.loading === true} onClick={state.cancel}>
                         {text('cancelChanges')}
                     </Button>
-                    <Button type="submit" variant="primary" disabled={!state.dirty || props.busy === true || props.loading === true}>
+                    <Button
+                        type="submit"
+                        variant="primary"
+                        disabled={!state.dirty || state.checkingPath || props.busy === true || props.loading === true}>
                         {text('save')}
                     </Button>
                 </div>
             </footer>
             <Modal
                 open={state.reloadConfirming}
+                aria-label={text('reloadTitle')}
+                initialFocus="dialog"
                 onClose={state.cancelReload}
-                title={text('reloadTitle')}
+                title={<h2>{text('reloadTitle')}</h2>}
                 closeLabel={text('close')}
+                cardClassName={styles.reloadDialog}
+                headerClassName={styles.dialogEdge}
+                footerClassName={styles.dialogEdge}
+                bodyClassName={styles.dialogBody}
                 footer={
                     <div className={styles.actions}>
                         <Button onClick={state.cancelReload}>{text('cancel')}</Button>
@@ -280,10 +268,15 @@ export function LoggerManagementPanel(props: LoggerManagementPanelProps): React.
             </Modal>
             <Modal
                 open={state.confirming}
+                aria-label={text('pathTitle')}
+                initialFocus="dialog"
                 onClose={state.cancelPath}
-                title={text('pathTitle')}
+                title={<h2>{text('pathTitle')}</h2>}
                 closeLabel={text('close')}
                 cardClassName={styles.pathDialog}
+                headerClassName={styles.dialogEdge}
+                footerClassName={styles.dialogEdge}
+                bodyClassName={styles.dialogBody}
                 footer={
                     <div className={styles.actions}>
                         <Button onClick={state.cancelPath}>{text('cancel')}</Button>
@@ -300,29 +293,32 @@ export function LoggerManagementPanel(props: LoggerManagementPanelProps): React.
                 <p>
                     {text('newPath')}: <code>{props.pathPreview?.path ?? state.pathDraft}</code>
                 </p>
-                {state.previewReady ? (
+                {state.previewReady && props.pathPreview ? (
                     <>
                         <p>
-                            {text('controlled')}: {props.pathPreview?.controlled}; {text('unknown')}: {props.pathPreview?.unknown}
+                            {text('controlled')}: {props.pathPreview.controlled}. {text('unknown')}: {props.pathPreview.unknown}.
                         </p>
-                        <h3>{text('willDelete')}</h3>
-                        <ul>
-                            {props.pathPreview?.deleted.map(path => (
-                                <li key={path}>
-                                    <code>{path}</code>
-                                </li>
-                            ))}
-                        </ul>
-                        {!props.pathPreview?.deleted.length ? <p>{text('none')}</p> : null}
-                        <h3>{text('willKeep')}</h3>
-                        <ul>
-                            {props.pathPreview?.preserved.map(path => (
-                                <li key={path}>
-                                    <code>{path}</code>
-                                </li>
-                            ))}
-                        </ul>
-                        {!props.pathPreview?.preserved.length ? <p>{text('none')}</p> : null}
+                        {(
+                            [
+                                ['willDelete', props.pathPreview.deleted],
+                                ['willKeep', props.pathPreview.preserved]
+                            ] as const
+                        ).map(([label, paths]) => (
+                            <div key={label}>
+                                <h3>{text(label)}</h3>
+                                {paths.length ? (
+                                    <ul>
+                                        {paths.map(path => (
+                                            <li key={path}>
+                                                <code>{path}</code>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                ) : (
+                                    <p>{text('none')}</p>
+                                )}
+                            </div>
+                        ))}
                     </>
                 ) : null}
             </Modal>

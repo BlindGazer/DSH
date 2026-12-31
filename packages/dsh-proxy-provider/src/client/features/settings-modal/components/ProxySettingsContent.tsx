@@ -1,66 +1,96 @@
-import { useEffect, useState } from 'react';
-import type { ProxyClientSnapshot } from '../../../app/proxyStore.ts';
+import { Button, type DshLocalizedSlotProps, Spinner } from '@kalex/dsh-core';
+import { ProxyTestId } from '../../../../shared/constants/testId.ts';
+import { bindingProvider, type ProxyClientSnapshot } from '../../../app/proxyStore.ts';
 import { proxyClasses } from '../../../app/proxyStyles.ts';
-import { ImportExportSection } from '../../import-export/components/ImportExportSection.tsx';
-import { useImportExportHandlers } from '../../import-export/hooks/useImportExportHandlers.ts';
 import { ProfilesSection } from '../../profiles/components/ProfilesSection.tsx';
-import { useProfileActions } from '../../profiles/hooks/useProfileActions.ts';
 import { RoutingSection } from '../../routing/components/RoutingSection.tsx';
-import type { ProxySettingsModalProps } from './ProxySettingsModal.tsx';
+import type { SettingsActions } from '../hooks/useSettingsActions.ts';
 
-interface ProxySettingsContentProps extends ProxySettingsModalProps {
+interface ProxySettingsContentProps extends DshLocalizedSlotProps {
+    readonly active: string;
     readonly snap: ProxyClientSnapshot;
+    readonly settings: SettingsActions;
 }
 
-export function ProxySettingsContent({ open, onClose, t, active, snap }: ProxySettingsContentProps) {
-    const denied = snap.error === 'proxyOwnerRequired';
-    const { resetForOpen: resetProfileForOpen, ...profileActions } = useProfileActions(snap);
-    const { resetForOpen: resetImportExportForOpen, ...importExport } = useImportExportHandlers({
-        setEditingDraft: profileActions.setEditingDraft
-    });
-    const [providerSearch, setProviderSearch] = useState('');
-
-    useEffect(() => {
-        if (!open && !denied) return;
-        resetProfileForOpen(denied);
-        resetImportExportForOpen();
-    }, [open, denied, resetImportExportForOpen, resetProfileForOpen]);
-
-    if (!open) return undefined;
-
+export function ProxySettingsContent({ t, active, snap, settings }: ProxySettingsContentProps) {
+    const { actions, request, routes, io, blocked, focus } = settings;
     return (
-        <div className={proxyClasses('modalBackdrop')}>
-            <div className={proxyClasses('modal')}>
-                <div className={proxyClasses('modalHeader')}>
-                    <h2 className={proxyClasses('modalTitle')}>{t('Proxy settings')}</h2>
-                    {!denied && <ImportExportSection active={active} t={t} placement="header" {...importExport} />}
-                    <button type="button" className={proxyClasses('button', 'buttonSmall')} onClick={onClose}>
-                        {t('Close')}
-                    </button>
-                </div>
-                <div className={proxyClasses('modalBody')}>
-                    {denied ? (
-                        <div role="alert" className={proxyClasses('alert', 'alertError')}>
-                            {t('proxyOwnerRequired')}
-                        </div>
-                    ) : (
-                        <>
-                            <ImportExportSection active={active} t={t} placement="body" snap={snap} {...importExport} />
-                            <ProfilesSection active={active} t={t} {...profileActions} />
-                            <RoutingSection
-                                active={active}
-                                t={t}
-                                providers={profileActions.providers}
-                                profiles={profileActions.profiles}
-                                bindings={profileActions.bindings}
-                                conflicts={profileActions.conflicts}
-                                providerSearch={providerSearch}
-                                setProviderSearch={setProviderSearch}
+        <section aria-label={t('Proxy settings')} className={proxyClasses('settings')} data-testid={ProxyTestId.Form} {...focus}>
+            <ProfilesSection
+                active={active}
+                t={t}
+                actions={actions}
+                blocked={blocked}
+                onEdit={profileId => request({ profileId })}
+                transferActions={
+                    <div className={proxyClasses('transfer')} data-transfer-actions>
+                        {!io.sampleMode && (
+                            <input
+                                type="file"
+                                hidden
+                                ref={io.fileInputRef}
+                                accept=".json,application/json"
+                                onChange={event => io.handleFile(event.currentTarget)}
                             />
-                        </>
-                    )}
-                </div>
-            </div>
-        </div>
+                        )}
+                        <Button disabled={actions.busy} onClick={() => request('import')}>
+                            {actions.transferring && !io.importing && !io.exportOpen ? (
+                                <Spinner size="small" />
+                            ) : (
+                                <svg
+                                    aria-hidden="true"
+                                    width="16"
+                                    height="16"
+                                    viewBox="0 0 24 24"
+                                    stroke="currentColor"
+                                    fill="none"
+                                    strokeWidth="1.7">
+                                    <path d="M4 15v5h16v-5M12 3v12m-5-5 5 5 5-5" />
+                                </svg>
+                            )}
+                            {t('Import')}
+                        </Button>
+                        <Button disabled={actions.busy} onClick={io.openExport}>
+                            <svg
+                                aria-hidden="true"
+                                width="16"
+                                height="16"
+                                viewBox="0 0 24 24"
+                                stroke="currentColor"
+                                fill="none"
+                                strokeWidth="1.7">
+                                <path d="M4 15v5h16v-5M12 15V3m-5 5 5-5 5 5" />
+                            </svg>
+                            {t('Export')}
+                        </Button>
+                    </div>
+                }>
+                {io.error && !io.importing && !io.exportOpen && (
+                    <div role="alert" className={proxyClasses('alert', 'alertError')}>
+                        {t(io.error)}
+                    </div>
+                )}
+                {io.chooseFile && (
+                    <div className={proxyClasses('tools')} data-import-chooser>
+                        <Button onClick={io.reset}>{t('Cancel')}</Button>
+                        <Button variant="primary" onClick={() => request('import')}>
+                            {t('Choose JSON file')}
+                        </Button>
+                    </div>
+                )}
+            </ProfilesSection>
+            <RoutingSection
+                active={active}
+                t={t}
+                providers={snap.providers}
+                profiles={snap.config.profiles}
+                bindings={snap.config.providerBindings}
+                conflicts={snap.conflicts}
+                routableProviders={snap.routableProviders}
+                bindingId={bindingProvider(snap, 'form')}
+                disabled={actions.busy}
+                {...routes}
+            />
+        </section>
     );
 }

@@ -11,6 +11,7 @@ const target = Object.freeze({ workspaceId: 'one', path: '/shared', displayTitle
 type Menu = Parameters<WorkspaceManagerClientContext['contextMenus']['register']>[0];
 
 function setup() {
+    const disposers: Array<() => void> = [];
     const access = createSnapshotStore(true);
     const source = vi.fn(() => access);
     const whenAccess = vi.fn<WorkspaceManagerClientContext['remoteAccess']['whenAccess']>((_action, install) => install());
@@ -28,7 +29,7 @@ function setup() {
     const context: WorkspaceManagerClientContext = {
         effect: start => {
             const dispose = start() ?? (() => undefined);
-            onTestFinished(dispose);
+            disposers.push(dispose);
             return dispose;
         },
         slots: { inject: (_name, install) => install(), register: vi.fn(() => () => undefined) },
@@ -39,7 +40,11 @@ function setup() {
         remoteAccess: { source, whenAccess },
         contextMenus: { register: menu => { menus.push(menu); return release; } }
     };
-    return { access, language, list, source, menus, release, context, whenAccess };
+    function unload() {
+        while (disposers.length) disposers.pop()?.();
+    }
+    onTestFinished(unload);
+    return { access, language, list, source, menus, release, context, whenAccess, unload };
 }
 
 afterEach(() => {
@@ -64,12 +69,55 @@ it('places one permissions command between native workspace.edit and Git/VS Code
     ]);
     expect(menus.flatMap(menu => menu.resolve(target).map(action => action.label))).toEqual([en.permissions, en.worktreeTitle, en.vscodeTitle]);
     const slots = vi.mocked(context.slots.register).mock.calls.map(([slot]) => slot);
+    const icons = slots.filter(slot => slot.name === 'contextMenu.icon');
+    for (const icon of icons) expect(icon).not.toHaveProperty('id');
+    expect(icons.map(icon => icon.key).toSorted()).toEqual([
+        '@kalex/dsh-workspace-manager.branch', '@kalex/dsh-workspace-manager.permissions', '@kalex/dsh-workspace-manager.vscode'
+    ]);
+    expect(menus.flatMap(menu => menu.resolve(target).map(action => action.icon.key))).toEqual([
+        '@kalex/dsh-workspace-manager.permissions', '@kalex/dsh-workspace-manager.branch', '@kalex/dsh-workspace-manager.vscode'
+    ]);
     expect(slots.filter(slot => slot.name === 'shell.overlay').map(slot => slot.id)).toEqual([
         '@kalex/dsh-workspace-manager.picker', '@kalex/dsh-workspace-manager.permissions', '@kalex/dsh-workspace-manager.worktree',
-        '@kalex/dsh-workspace-manager.delete-worktree', '@kalex/dsh-workspace-manager.vscode'
+        '@kalex/dsh-workspace-manager.delete-worktree', '@kalex/dsh-workspace-manager.vscode', '@kalex/dsh-workspace-manager.notifications'
     ]);
+    expect(slots.find(slot => slot.id?.endsWith('.notifications'))).toMatchObject({ locale: 'dsh-workspace-manager' });
     expect(slots.filter(slot => slot.name === 'settings.section')).toHaveLength(1);
     expect(slots.filter(slot => slot.name === 'plugins.bundle.config')).toHaveLength(1);
+});
+
+it('rejects stale VS Code commands and cancels discovery when the registration ends, even without an overlay', async () => {
+    const { context, menus, access, unload } = setup();
+    const config = { enableTools: true, enableContextInjection: true, enforceReadOnly: true, vscodeEnabled: true };
+    const discovery = Promise.withResolvers<Response>();
+    const request = vi.fn((url: URL, _options: RequestInit) => url.pathname.endsWith('/config')
+        ? Promise.resolve(Response.json({ ok: true, config })) : discovery.promise);
+    vi.stubGlobal('fetch', request);
+    const { apply } = await import('../src/client/index.tsx');
+    const { vscodeEnabled } = await import('../src/client/features/manage-workspaces/services/addirApi.ts');
+    apply(context);
+    const action = menus.flatMap(menu => menu.resolve(target)).find(item => item.id === 'vscode');
+    if (!action) throw new Error('Missing VS Code action');
+    access.set(false);
+    action.run();
+    access.set(true);
+    vscodeEnabled.set(false);
+    action.run();
+    expect(request).toHaveBeenCalledTimes(1);
+    vscodeEnabled.set(true);
+    action.run();
+    action.run();
+    expect(request).toHaveBeenCalledTimes(2);
+    const [url, options] = request.mock.calls[1] ?? [];
+    expect(url?.pathname).toBe('/api/dsh-workspace-vscode/discover');
+    expect(options?.body).toBe(JSON.stringify({ workspaceId: target.workspaceId }));
+    expect(options?.signal?.aborted).toBe(false);
+    unload();
+    expect(options?.signal?.aborted).toBe(true);
+    action.run();
+    discovery.resolve(Response.json({ ok: true, workspaceFiles: [], targetToken: 'old' }));
+    await new Promise<void>(resolve => setTimeout(resolve, 0));
+    expect(request).toHaveBeenCalledTimes(2);
 });
 
 function menuSetup() {

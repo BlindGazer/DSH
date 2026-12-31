@@ -1,7 +1,42 @@
 import { useEffect, useRef } from 'react';
+import { accountName } from '../../../../shared/accountIdentity.ts';
 import type { AccountSnapshot } from '../../../../shared/remote.ts';
+import { notifyHub } from '../notifyHub.ts';
 import type { OpenAICodexController } from '../openAICodexRuntime.ts';
 import { retainQuotaPolling } from '../quotaPolling.ts';
+import { useHubActionFocus } from './useHubActionFocus.ts';
+
+export function useQuotaToggle(account: AccountSnapshot, controller: OpenAICodexController, busy: boolean) {
+    // Отклик соседней записи не снимает блокировку этого переключателя.
+    const { panel, polling } = controller.session;
+    const rememberAction = useHubActionFocus(busy);
+    const change = async (checked: boolean) => {
+        const label = account.accountLabel;
+        const { toggles } = panel.getSnapshot();
+        if (toggles.has(label)) return;
+        rememberAction();
+        panel.update({ toggles: new Set(toggles).add(label) });
+        const request = checked && document.visibilityState === 'visible';
+        try {
+            const result = await controller.updateAccount(label, label, checked, snapshot => {
+                if (
+                    request &&
+                    !snapshot.accountErrors &&
+                    snapshot.accounts.some(item => item.accountLabel === label && item.autoRefreshLimits)
+                )
+                    polling.requestOnEnable(label);
+            });
+            if (result.accountErrors) notifyHub('error', 'autoRefreshFailed', accountName(account));
+        } catch {
+            // Об отказе транспорта уже сообщил контроллер.
+        } finally {
+            const remaining = new Set(panel.getSnapshot().toggles);
+            remaining.delete(label);
+            panel.update({ toggles: remaining });
+        }
+    };
+    return { busy, change };
+}
 
 export function usageRefreshInterval(account: AccountSnapshot, selectedModel?: string): number {
     if (!selectedModel) return 300000;

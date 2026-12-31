@@ -1,35 +1,53 @@
-import { useCallback, useEffect, useId, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { accountName } from '../../../../shared/accountIdentity.ts';
 import type { AuthMethod } from '../../../../shared/accounts.ts';
 import type { OpenAICodexText } from '../../../../shared/constants/localizations/OpenAICodexLocalization.ts';
 import { DuplicateAccountLoginError } from '../../../../shared/constants/oauth-errors.ts';
 import type { AccountSnapshot, OpenAICodexSnapshot } from '../../../../shared/remote.ts';
-import type { OpenAICodexController } from '../openAICodexRuntime.ts';
+import { notifyLoginFailure } from '../notifyHub.ts';
+import type { CodexClientState, OpenAICodexController } from '../openAICodexRuntime.ts';
 import { useAccountIdentity } from './useAccountIdentity.ts';
+import { useHubActionFocus } from './useHubActionFocus.ts';
+
+const callbackMessages = {
+    invalid_url: 'callbackFailed',
+    invalid_endpoint: 'callbackEndpoint',
+    missing_code: 'callbackMissingCode',
+    missing_state: 'callbackMissingState',
+    duplicate_code: 'callbackDuplicateCode',
+    duplicate_state: 'callbackDuplicateState'
+} as const;
+
 export function useCodexSettingsPanel(
     controller: OpenAICodexController,
+    state: CodexClientState,
     text: (key: OpenAICodexText) => string,
+    active: boolean,
     reauthenticateAccount?: Pick<AccountSnapshot, 'accountLabel' | 'authMethod'>,
     onReauthenticationClose?: () => void
 ) {
-    const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
     const snapshot = state.snapshot;
-    const identity = useAccountIdentity(snapshot?.accounts ?? []);
-    const [addLoginOpen, setAddLoginOpen] = useState(false),
-        [authMethod, setAuthMethod] = useState<AuthMethod>('device-code'),
-        [error, setError] = useState<{ detail: string; key: OpenAICodexText } | null>(),
-        [busy, setBusy] = useState(false),
-        [callbackInFlight, setCallbackInFlight] = useState(false),
-        [loginStarted, setLoginStarted] = useState(false),
-        [loginPending, setLoginPending] = useState(false),
-        [callbackUrl, setCallbackUrl] = useState(''),
-        [copyFeedback, setCopyFeedback] = useState<OpenAICodexText>();
+    const { session } = controller;
+    const { login } = session;
+    const form = useSyncExternalStore(login.subscribe, login.getSnapshot, login.getSnapshot);
+    const identity = useAccountIdentity(snapshot?.accounts ?? [], form.identity, login.update);
+    const { addLoginOpen, authMethod, error, busy, callbackInFlight, loginStarted, loginPending, callbackUrl } = form;
+    const [copyFeedback, setCopyFeedback] = useState<OpenAICodexText>();
     const isReauthentication = Boolean(reauthenticateAccount);
-    const loginOpen = addLoginOpen || isReauthentication;
+    const loginOpen = active && (addLoginOpen || isReauthentication);
     const activeLabel = reauthenticateAccount?.accountLabel ?? identity.label;
     const activeAuthMethod = reauthenticateAccount?.authMethod ?? authMethod;
     const retryAvailable = snapshot?.retryAvailable && !snapshot.loginErrors;
     const labelId = useId();
+    const actionsRef = useRef<HTMLDivElement>(null);
+    const addRef = useRef<HTMLDivElement>(null);
+    const adding = useRef(false);
+    useLayoutEffect(() => {
+        if (active && adding.current && !loginOpen && document.activeElement === document.body)
+            addRef.current?.querySelector('button')?.focus();
+        adding.current = active && addLoginOpen;
+    }, [active, addLoginOpen, loginOpen]);
+    const rememberAction = useHubActionFocus(busy);
     const copyVerificationLink = async () => {
         const verificationUri = snapshot?.verificationUri;
         if (!verificationUri) return;
@@ -40,45 +58,42 @@ export function useCodexSettingsPanel(
             setCopyFeedback('verificationLinkCopyFailed');
         }
     };
-    useEffect(() => {
-        if (state.status === 'loading') void controller.load();
-    }, [controller, state.status]);
-    const { reset, reject } = identity;
+    const { reject } = identity;
     const finishLogin = useCallback(() => {
-        setAddLoginOpen(false);
-        setLoginStarted(false);
-        setLoginPending(false);
-        setCallbackInFlight(false);
-        setCallbackUrl('');
-        reset();
+        session.nextLoginAttempt();
+        login.reset();
         if (isReauthentication) onReauthenticationClose?.();
-    }, [isReauthentication, onReauthenticationClose, reset]);
+    }, [isReauthentication, onReauthenticationClose, session, login]);
     const handleLoginResult = useCallback(
         (result: OpenAICodexSnapshot) => {
             if (result.loginErrors) {
                 reject(result.loginErrors);
-                setLoginPending(false);
-                setLoginStarted(false);
-                setError(undefined);
+                login.update({ loginPending: false, loginStarted: false, error: undefined });
             } else if (result.status === 'done') {
                 finishLogin();
             } else if (result.status === 'error') {
-                setLoginPending(false);
-                setError({ detail: result.error, key: 'loginFailed' });
+                // Окончательный результат принадлежит контроллеру, промежуточный отказ допускает повтор из формы.
+                if (result.retryAvailable) notifyLoginFailure('loginRetry');
+                login.update({
+                    loginPending: false,
+                    error: result.error && result.error !== DuplicateAccountLoginError ? result.error : null
+                });
             } else if (result.status === 'waiting' || result.status === 'starting') {
-                setLoginStarted(true);
-                setLoginPending(true);
+                login.update({ loginStarted: true, loginPending: true });
             }
         },
-        [finishLogin, reject]
+        [finishLogin, reject, login]
     );
+    const pollLogin = active && (loginOpen ? loginPending : snapshot?.status === 'starting' || snapshot?.status === 'waiting');
+    useLayoutEffect(() => {
+        // Опрос может убрать ссылку подтверждения без нажатия кнопки. Не трогаем фокус на отмене или уведомлении.
+        if (!loginOpen || !loginPending || snapshot?.status !== 'error' || document.activeElement !== document.body) return;
+        actionsRef.current?.querySelector<HTMLButtonElement>('button:last-child:enabled')?.focus();
+    }, [loginOpen, loginPending, snapshot?.status]);
+    const openLabel = isReauthentication ? '' : session.panel.getSnapshot().openAccountLabel;
     useEffect(() => {
-        if (!loginOpen || !loginPending) return;
-        const poll = () => void controller.load(true);
-        const timer = window.setInterval(poll, 1000);
-        poll();
-        return () => window.clearInterval(timer);
-    }, [controller, loginOpen, loginPending]);
+        if (active) session.polling.sync(snapshot?.accounts ?? [], openLabel, pollLogin);
+    }, [active, session, snapshot?.accounts, openLabel, pollLogin]);
     useEffect(() => {
         if (!loginOpen || !loginPending || (snapshot?.status !== 'done' && snapshot?.status !== 'error')) return;
         const timer = window.setTimeout(() => handleLoginResult(snapshot), 0);
@@ -86,72 +101,75 @@ export function useCodexSettingsPanel(
     }, [handleLoginResult, loginOpen, loginPending, snapshot]);
     const openLogin = () => {
         const pending = snapshot?.status === 'starting' || snapshot?.status === 'waiting';
-        setLoginPending(pending);
-        setLoginStarted(pending);
-        setCallbackUrl('');
         setCopyFeedback(undefined);
-        setError(undefined);
         if (isReauthentication) onReauthenticationClose?.();
-        setAddLoginOpen(true);
+        login.update({ loginPending: pending, loginStarted: pending, callbackUrl: '', error: undefined, addLoginOpen: true });
     };
     const closeLogin = () => {
         if (loginStarted || loginPending || snapshot?.status === 'starting' || snapshot?.status === 'waiting' || retryAvailable)
             void controller.cancelLogin().catch(() => undefined);
         finishLogin();
     };
+    const url = callbackUrl.trim();
+    const callback = url ? controller.parseCallback(url) : undefined;
+    const callbackError = callback && 'issue' in callback ? text(callbackMessages[callback.issue]) : undefined;
+    const canSubmitCallback = !busy && Boolean(url) && !callbackError;
     const submitCallbackUrl = async () => {
-        const url = callbackUrl.trim();
-        if (!url) {
-            setError({ detail: '', key: 'callbackFailed' });
-            return;
-        }
-        setBusy(true);
-        setCallbackInFlight(true);
-        setError(undefined);
+        if (!canSubmitCallback || login.getSnapshot().busy) return;
+        const current = session.loginAttempt;
+        rememberAction();
+        login.update({ busy: true, callbackInFlight: true, error: undefined });
         try {
             const result = await controller.submitCallbackUrl(url);
-            setCallbackUrl('');
+            if (current !== session.loginAttempt) return;
+            login.update({ callbackUrl: '' });
             handleLoginResult(result);
         } catch {
-            setError({ detail: '', key: 'callbackFailed' });
+            if (current === session.loginAttempt) notifyLoginFailure('callbackRetry');
         } finally {
-            setCallbackInFlight(false);
-            setBusy(false);
+            if (current === session.loginAttempt) login.update({ callbackInFlight: false, busy: false });
         }
     };
     const retryLogin = async () => {
-        setBusy(true);
-        setError(undefined);
+        if (login.getSnapshot().busy || !retryAvailable) return;
+        const current = session.loginAttempt;
+        rememberAction();
+        login.update({ busy: true, error: undefined });
         try {
-            handleLoginResult(await controller.retryLogin());
+            const result = await controller.retryLogin();
+            if (current === session.loginAttempt) handleLoginResult(result);
         } catch {
-            setError({ detail: '', key: 'loginFailed' });
+            if (current === session.loginAttempt) {
+                notifyLoginFailure('loginRetry');
+                login.update({ error: null });
+            }
         } finally {
-            setBusy(false);
+            if (current === session.loginAttempt) login.update({ busy: false });
         }
     };
     const startLogin = async () => {
         const displayName = isReauthentication ? undefined : identity.displayName.trim() || undefined;
-        if (busy || (!isReauthentication && !identity.validate())) return;
-        setBusy(true);
-        setError(undefined);
-        setLoginStarted(true);
+        if (login.getSnapshot().busy || (!isReauthentication && !identity.validate())) return;
+        const current = session.nextLoginAttempt();
+        rememberAction();
+        login.update({ busy: true, error: undefined, loginStarted: true });
         try {
-            handleLoginResult(await controller.startLogin(activeLabel, activeAuthMethod, isReauthentication, displayName));
+            const result = await controller.startLogin(activeLabel, activeAuthMethod, isReauthentication, displayName);
+            if (current === session.loginAttempt) handleLoginResult(result);
         } catch {
-            setLoginPending(false);
-            setLoginStarted(false);
-            setError({ detail: '', key: 'loginFailed' });
+            if (current !== session.loginAttempt) return;
+            notifyLoginFailure('loginRetry');
+            login.update({ loginPending: false, loginStarted: false, error: null });
         } finally {
-            setBusy(false);
+            if (current === session.loginAttempt) login.update({ busy: false });
         }
     };
-    const loginErrorDetail = error?.key === 'loginFailed' ? error.detail : snapshot?.error;
-    const localizedLoginError =
-        loginErrorDetail === DuplicateAccountLoginError ? text('accountAlreadyConnected') : loginErrorDetail || text('loginFailed');
+    const diagnostic = snapshot?.error !== DuplicateAccountLoginError ? snapshot?.error : undefined;
+    const loginError = error === undefined && retryAvailable ? diagnostic : error;
     return {
-        state,
-        snapshotLoginError: localizedLoginError,
+        actionsRef,
+        addRef,
+        snapshotLoginError: snapshot?.status === 'error' && !snapshot.loginErrors ? diagnostic : undefined,
         snapshot,
         loginOpen,
         accountName: reauthenticateAccount
@@ -160,24 +178,31 @@ export function useCodexSettingsPanel(
         authMethod: activeAuthMethod,
         identity,
         retryAvailable,
-        callbackError: error?.key === 'callbackFailed' ? text(error.key) : undefined,
-        loginError:
-            error?.key === 'loginFailed' || (error === undefined && snapshot?.status === 'error' && retryAvailable)
-                ? localizedLoginError
-                : undefined,
-        dismissError: () => setError(null),
+        callbackError,
+        canSubmitCallback,
+        loginError,
+        dismissError: () => login.update({ error: null }),
+        copyError: async () => {
+            if (!loginError) return;
+            try {
+                await navigator.clipboard.writeText(loginError);
+                setCopyFeedback('copied');
+            } catch {
+                setCopyFeedback('copyErrorFailed');
+            }
+        },
         busy,
         signingIn: (callbackInFlight || snapshot?.status === 'starting') && snapshot?.status !== 'error' && snapshot?.status !== 'done',
         loginStarted,
         isReauthentication,
         labelId,
         callbackUrl,
-        setCallbackUrl,
+        setCallbackUrl: (value: string) => login.update({ callbackUrl: value }),
         copyFeedback: copyFeedback ? text(copyFeedback) : undefined,
         copyVerificationLink,
         closeLogin,
         openLogin,
-        setAuthMethod,
+        setAuthMethod: (value: AuthMethod) => login.update({ authMethod: value }),
         startLogin,
         submitCallbackUrl,
         retryLogin

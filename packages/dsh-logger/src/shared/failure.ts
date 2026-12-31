@@ -10,6 +10,7 @@ export function loggerFailureKind(error: Error | undefined): LoggerFailureKind {
         return 'conflict';
     if (error.message.includes('cannot be saved') || error.message.endsWith('(unavailable)')) return 'unavailable';
     if (error.message.endsWith('(internal)')) return 'internal';
+    if (error.message.endsWith('(invalid)')) return 'invalid';
     if (error.name === 'ZodError' || ('code' in error && error.code === 'gateway/bad-request')) return 'invalid';
     if ('code' in error && (error.code === 'gateway/invocation-unavailable' || error.code === 'gateway/definition-unavailable'))
         return 'unavailable';

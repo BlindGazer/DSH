@@ -2,7 +2,11 @@
 
 ## Accounts and sign-in
 
-In **Settings** > **Models**, the same two fields appear when you [add an account](Examples_EN.md#add-an-account) or [rename one](Examples_EN.md#rename-an-account). On a narrow screen, the second field moves below the first. Hover over the info icon beside a label or focus it with Tab to read the hint. Errors and the ID change warning remain visible below the field.
+Open **Plugins**, select **OpenAI Codex provider** (`@kalex/dsh-openai-hub`) and open the **Settings** tab. Above the component list, you can add your first account or manage existing accounts. The same controls are available in **Settings** > **Models**. If you switch between these sections in the same DSH tab, you can pick up where you left off. Saved changes appear in both sections.
+
+The add button is hidden while Hub loads the account list. If the list fails to load, select **Retry**. You do not need to sign in again. If the list is empty, select **Add account**.
+
+The same two fields appear when you [add an account](Examples_EN.md#add-an-account) or [rename one](Examples_EN.md#rename-an-account). On a narrow screen, the second field moves below the first. Hover over the info icon beside a label or focus it with Tab to read the hint. Errors and the ID change warning remain visible below the field.
 
 1. **Display name** is optional. If you leave it blank, Hub shows the ID instead. This also applies to existing accounts without a name. Visible names must be unique across Hub. Comparison is case-sensitive and ignores leading and trailing spaces.
 2. **Provider ID** is required and must be unique across Hub. Use 1 to 32 characters. Start with a lowercase letter `a-z`, then use only `a-z`, digits `0-9` and hyphens `-`.
@@ -13,9 +17,11 @@ When adding an account, errors appear below a field after you change it or try t
 
 ## Account panels
 
-Each panel shows the account name with the ID in muted text below it. If they match, the value appears only once. The account settings and **Available models** titles show the account name without the sign-in method.
+Each panel shows the account name with the ID in muted text below it. If they match or differ only in capitalization, the value appears only once. The account settings and **Available models** titles show the account name without the sign-in method.
 
-When the panel is at least 540 pixels wide, the enabled model count, quotas and controls share a row with the name. On a narrow panel, the figures move below the name while the auto-refresh switch and settings gear stay beside it. If the account has only a weekly limit, neither the panel nor the settings show a zero or a blank row for the missing 5-hour limit.
+When the panel is at least 540 pixels wide, the enabled model count, quotas and controls share a row with the name. On a narrow panel, the figures move below the name while the auto-refresh switch and settings gear stay beside it.
+
+The panel and settings show the remaining quota for each limit the service reports. For example, an account with only an hourly or only a weekly limit has one indicator. Zero means the quota is exhausted. If the service reports no limits, you see "No data" instead of a percentage.
 
 ## Combined model catalog
 
@@ -46,6 +52,8 @@ Hub merges catalogs by ID. Unknown models inherit a Codex metadata template. The
 
 Each account has its own model list settings. Refresh preserves display names, order, and enabled state for models that remain in the merged catalog. New models are enabled by default, and models no longer in the merged catalog are removed from the list.
 
+Select the gear next to the account and choose **Edit models**. Drag a row by the dots on its left or focus that grip and press the up or down arrow key. Keep at least one model enabled. Correct any errors under the fields and select **Save**. Escape discards changes and returns to account settings.
+
 With Logger enabled, look for `data.operation: saveModels` to trace model settings saves. `started` is followed by `completed` or `failed` even if DSH restarts Hub during the save. A `plugin` event with phase `stopped` is not by itself a failure. During catalog refresh, `response_received` marks the response, not the end of the refresh. New records store UTC time in the top-level `timestamp` field. Older Hub records used `data.timestamp`.
 
 ### Model limits
@@ -64,17 +72,23 @@ The chat indicator is shown only for the selected OpenAI Hub model and its accou
 
 When you open or switch to a chat with a Hub model or change the selected Hub model, Hub checks the accounts and models for changes made in other clients. You do not need to open settings. The chat waits for DSH to confirm model availability before requesting quota data.
 
-Automatic quota refresh is configured per account and enabled by default. Hub polls only while the account settings dialog or a chat using a valid model from that account is open. The account list alone does not start polling. The dialog and chat share one request. Closing the last view or turning off auto-refresh cancels any pending background request.
+Automatic quota refresh is configured per account and enabled by default. Hub checks limits at regular intervals only while the account settings dialog or a chat using a valid model from that account is open. The account list alone does not start polling. The dialog and chat share one request. Closing the last view or turning off auto-refresh cancels any pending background request.
 
-If you enable auto-refresh with the dialog or a matching chat open and no limit windows are available, Hub requests them immediately, even if the credit balance is already known. It then normally polls every five minutes. For the account of the selected chat model, it runs every minute if less than 25% of the applicable quota remains. Window priority for choosing the interval is hourly, then five-hour, then daily. Polling pauses while the DSH page is hidden and runs once when it becomes visible again.
+If you enable auto-refresh in the list on a visible page and no limit windows are available, Hub requests them once immediately, even if the credit balance is already known. With the account dialog or a matching chat open, Hub normally polls every five minutes. For the account of the selected chat model, it runs every minute if less than 25% of the applicable quota remains. Window priority for choosing the interval is hourly, then five-hour, then daily. Polling pauses while the DSH page is hidden and runs once when it becomes visible again.
 
-If the first model list request after sign-in or a manual **Refresh models** request fails, Hub shows one notification for that account. Background retries, returning to the tab and quota refreshes do not trigger these notifications. Opening the panel does not replay earlier errors.
+When you select **Refresh models**, one notification names the account and confirms the update or explains the failure. If a background request is already running, the button waits for that result. Seeing the previous or fallback list after a failure does not mean the update succeeded. If sign-in succeeds but the first catalog request fails, one message reports both results.
+
+Background retries and returning to the tab do not trigger notifications. Quota refresh errors appear under **Remaining quota**. Saving the account name, models or auto-refresh setting triggers a notification only if the write fails. Validation errors appear below the fields.
+
+Notifications from Hub and other plugins appear one at a time. **More** cycles through them without deleting any. You can copy or dismiss a message without closing the dialog. The refresh button next to **Remaining quota** requests usage, while the one next to **Edit models** updates the catalog.
 
 Hub stores its cache in the `openai-hub` folder under the DSH home directory (`~/.dsh/openai-hub` by default, or `$DSH_HOME/openai-hub` if configured). It keeps profiles and accounts separate and restores the data on startup. Turning off auto-refresh does not discard it.
 
 - **Limits** remain available even if a new response contains no limit windows.
 - **Credits** shows the ordinary balance. A failed request or missing credit information leaves it unchanged. An explicit response that there are no credits clears it.
 - **Reset cards** shows a separate count of available resets. It can update even when the quota request fails. If card details are unavailable, Hub keeps the last known count. Opening the section does not request cards. Using one requires the specific card details and your confirmation.
+
+Choose a card from the list and check the account and expiry before confirming. A notification names the account and reports the result. If the result is uncertain, select **Retry same reset**. Hub never retries automatically. In the same tab, it keeps the selected card and request ID even after you rename the entry. You cannot select a different card until the result is known. If you sign in to a different account under the same name, the previous retry is unavailable. A new reset requires separate confirmation.
 
 See the [service outage example](Examples_EN.md#quotas).
 

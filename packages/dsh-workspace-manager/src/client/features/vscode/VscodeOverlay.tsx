@@ -1,42 +1,41 @@
-import { Button, cx, Modal, Notification, RadioCardGroup, Spinner, useEffectiveTheme } from '@kalex/dsh-core';
+import { Button, cx, Modal, RadioCardGroup, Spinner, useEffectiveTheme } from '@kalex/dsh-core';
 import { useId, useSyncExternalStore } from 'react';
 import type { Translate } from '../../../shared/constants/localizations/WorkspaceManagerLocalization.ts';
-import type { WorkspaceEditTarget } from '../manage-workspaces/models/WorkspaceEditTarget.ts';
-import type { SnapshotStore } from '../manage-workspaces/services/snapshotStore.ts';
-import { useVscodeWorkflow } from './hooks/useVscodeWorkflow.ts';
+import { useWorkspaceDialogFocus } from '../hooks/useWorkspaceDialogFocus.ts';
+import { WorkspaceDialog } from '../WorkspaceDialog.tsx';
+import type { createVscodeWorkflow } from './services/vscodeWorkflow.ts';
 import styles from './VscodeOverlay.module.scss';
 
 interface VscodeOverlayProps {
-    readonly request: SnapshotStore<WorkspaceEditTarget | undefined>;
+    readonly workflow: ReturnType<typeof createVscodeWorkflow>;
     readonly t: Translate;
 }
 
-export function VscodeOverlay({ request, t }: VscodeOverlayProps) {
-    const target = useSyncExternalStore(request.subscribe, request.getSnapshot);
+export function VscodeOverlay({ workflow, t }: VscodeOverlayProps) {
+    const view = useSyncExternalStore(workflow.subscribe, workflow.getSnapshot);
+    const form = useWorkspaceDialogFocus(view?.isLaunching ?? false);
     const theme = useEffectiveTheme();
     const groupId = useId();
-    const { view, selection, setSelection, isLaunching, submit, close } = useVscodeWorkflow(request, target);
     if (view === undefined) return null;
+    const { close, isLaunching } = view;
     return (
         <div className={cx('dsh-core-root', styles.root)} data-theme={theme}>
             {view.kind === 'pending' ? (
-                <Modal key="pending" open onClose={close} cardClassName={styles.pendingCard ?? ''}>
+                <Modal
+                    open
+                    initialFocus="dialog"
+                    aria-label={t('vscodeOpening')}
+                    onClose={close}
+                    closeDisabled={isLaunching}
+                    cardClassName={styles.pendingCard ?? ''}>
                     <div className={styles.progress}>
                         <Spinner /> {t('vscodeOpening')}
                     </div>
                 </Modal>
-            ) : view.kind === 'error' ? (
-                <Notification
-                    severity="error"
-                    title={t('vscodeErrorTitle')}
-                    message={`${t(view.key)}\n${view.path}`}
-                    onClose={close}
-                    copyLabel={t('vscodeCopy')}
-                    closeLabel={t('close')}
-                />
             ) : (
-                <Modal
+                <WorkspaceDialog
                     open
+                    closeDisabled={isLaunching}
                     title={t('vscodeTitle')}
                     closeLabel={t('close')}
                     onClose={close}
@@ -45,22 +44,28 @@ export function VscodeOverlay({ request, t }: VscodeOverlayProps) {
                             <Button disabled={isLaunching} onClick={close}>
                                 {t('cancel')}
                             </Button>
-                            <Button variant="primary" disabled={isLaunching || selection === ''} onClick={submit}>
+                            <Button variant="primary" disabled={isLaunching || view.selection === ''} onClick={view.submit}>
                                 {isLaunching ? <Spinner /> : null}
                                 {t('vscodeOpen')}
                             </Button>
                         </>
                     }>
-                    <RadioCardGroup
-                        name={groupId}
-                        className={styles.files ?? ''}
-                        label={t('vscodeSelectWorkspace')}
-                        value={selection}
-                        options={view.files.map(file => ({ value: file, label: file.split(/[\\/]/).at(-1) ?? file, description: file }))}
-                        onChange={setSelection}
-                        disabled={isLaunching}
-                    />
-                </Modal>
+                    <div ref={form}>
+                        <RadioCardGroup
+                            name={groupId}
+                            className={styles.files ?? ''}
+                            label={t('vscodeSelectWorkspace')}
+                            value={view.selection}
+                            options={view.files.map(file => ({
+                                value: file,
+                                label: file.split(/[\\/]/).at(-1) ?? file,
+                                description: file
+                            }))}
+                            onChange={view.setSelection}
+                            disabled={isLaunching}
+                        />
+                    </div>
+                </WorkspaceDialog>
             )}
         </div>
     );

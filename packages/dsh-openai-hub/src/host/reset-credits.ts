@@ -133,7 +133,7 @@ export function createResetRedeemer(): (
     credential: ResetCredential,
     input: ResetRequest,
     fetchImpl: typeof fetch,
-    isCurrent?: () => boolean
+    isCurrent?: () => boolean | Promise<boolean>
 ) => Promise<RedeemResult> {
     const attempts = new Map<string, Attempt>();
     let pending: string | undefined;
@@ -159,7 +159,7 @@ export function createResetRedeemer(): (
                     const details = await requestResetCredits(credential, fetchImpl);
                     if (details.availableCount === 0 || !details.cards.some(card => card.id === input.creditId)) return 'no_credit';
                 }
-                if (!isCurrent()) return 'account_changed';
+                if (!(await isCurrent())) return 'account_changed';
                 currentEntry.sent = true;
                 return await consumeResetCredit(credential, input, fetchImpl);
             } catch {

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
+import { NotificationHost } from '@kalex/dsh-core';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CodexModelsFooterEntry } from '../src/client/features/settings/CodexModelsFooterEntry.tsx';
 import { CodexQuotaDock } from '../src/client/features/settings/CodexQuotaDock.tsx';
 import { usageRefreshInterval } from '../src/client/features/settings/hooks/useCodexAccountPolling.ts';
@@ -9,6 +10,9 @@ import { OpenAICodexController } from '../src/client/features/settings/openAICod
 import { disposeQuotaPolling, retainQuotaPolling } from '../src/client/features/settings/quotaPolling.ts';
 import { translateOpenAICodex } from '../src/shared/constants/localizations/OpenAICodexLocalization.ts';
 import { AccountSnapshotSchema, type OpenAIHubRemote, SnapshotSchema } from '../src/shared/remote.ts';
+import { isolateHubDocument } from './isolateHubDocument.ts';
+
+beforeEach(isolateHubDocument);
 
 const text = (key: Parameters<typeof translateOpenAICodex>[1]) => translateOpenAICodex('en', key);
 function account(label: string, usedPercent = 90) {
@@ -84,7 +88,6 @@ afterEach(() => {
     cleanup();
     vi.useRealTimers();
     vi.restoreAllMocks();
-    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
 });
 describe('selected OpenAI Hub account', () => {
     it('does not poll enabled accounts without a dialog or a matching chat, even with no windows', async () => {
@@ -101,6 +104,94 @@ describe('selected OpenAI Hub account', () => {
         expect(h.remote.refreshUsage).not.toHaveBeenCalled();
         expect(vi.getTimerCount()).toBe(0);
     });
+    it.each(['list', 'chat first', 'list first', 'hidden'])(
+        'requests missing windows only once from the switch with credits: %s',
+        async mode => {
+            vi.useFakeTimers();
+            const work = { ...account('work'), usageLimits: [], usageCredits: '12' };
+            const h = harness([work]);
+            const enabled = { ...h.snapshot, accounts: [{ ...work, autoRefreshLimits: true }] };
+            h.remote.updateAccount.mockResolvedValueOnce(enabled);
+            h.remote.refreshUsage.mockResolvedValueOnce(enabled);
+            const view = await act(async () =>
+                render(
+                    <>
+                        {mode === 'chat first' && h.dock('one')}
+                        <CodexModelsFooterEntry controller={h.controller} locale="en" text={text} />
+                        {mode === 'list first' && h.dock('one')}
+                    </>
+                )
+            );
+            const toggle = view.container.querySelector('button[data-checked]');
+            if (!toggle) throw new Error('Missing switch');
+            expect(h.remote.refreshUsage).not.toHaveBeenCalled();
+            if (mode === 'hidden') Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+            await act(async () => {
+                fireEvent.click(toggle);
+            });
+            expect(toggle.getAttribute('data-checked')).toBe('true');
+            if (mode === 'hidden') expect(h.remote.refreshUsage).not.toHaveBeenCalled();
+            else
+                expect(h.remote.refreshUsage).toHaveBeenCalledExactlyOnceWith(
+                    { accountLabel: 'work', automatic: true },
+                    expect.any(AbortSignal)
+                );
+            if (mode === 'list') {
+                await vi.advanceTimersByTimeAsync(600_000);
+                expect(h.remote.refreshUsage).toHaveBeenCalledOnce();
+                expect(vi.getTimerCount()).toBe(0);
+            }
+        }
+    );
+    it.each(['transport', 'validation'])(
+        'does not request missing limits on a remote enable after a rejected local toggle: %s',
+        async failure => {
+            const work = { ...account('work'), usageLimits: [], usageCredits: '12' };
+            const h = harness([work]);
+            if (failure === 'transport') h.remote.updateAccount.mockRejectedValueOnce(new Error('Save failed'));
+            else h.remote.updateAccount.mockResolvedValueOnce({ ...h.snapshot, accountErrors: { accountLabel: 'duplicateLabel' } });
+            render(<NotificationHost locale="en" />);
+            render(<CodexModelsFooterEntry controller={h.controller} locale="en" text={text} />);
+            const row = await screen.findByTestId('openai-hub-models-footer-work');
+            const toggle = row.querySelector('button[data-checked]');
+            if (!toggle) throw new Error('Missing switch');
+            await act(async () => {
+                fireEvent.click(toggle);
+            });
+            const message = translateOpenAICodex('en', 'autoRefreshFailed', { name: 'work' });
+            expect(within(row).queryByText(message)).toBeNull();
+            expect(screen.getByRole('alert').textContent).toBe(message);
+            expect(toggle.getAttribute('data-checked')).toBe('false');
+            const enabled = { ...h.snapshot, accounts: [{ ...work, autoRefreshLimits: true }] };
+            h.remote.snapshot.mockResolvedValueOnce(enabled);
+            h.remote.refreshUsage.mockResolvedValueOnce(enabled);
+            await act(async () => {
+                await h.controller.load(true);
+            });
+            expect(toggle.getAttribute('data-checked')).toBe('true');
+            expect(h.remote.refreshUsage).not.toHaveBeenCalled();
+        }
+    );
+    it('cancels an unfinished one-time request on disable', async () => {
+        const work = { ...account('work'), usageLimits: [] };
+        const h = harness([work]);
+        const pending = Promise.withResolvers<typeof h.snapshot>();
+        h.remote.updateAccount.mockResolvedValueOnce({ ...h.snapshot, accounts: [{ ...work, autoRefreshLimits: true }] });
+        h.remote.refreshUsage.mockReturnValueOnce(pending.promise);
+        const view = render(<CodexModelsFooterEntry controller={h.controller} locale="en" text={text} />);
+        await screen.findByTestId('openai-hub-models-footer-work');
+        const toggle = view.container.querySelector('button[data-checked]');
+        if (!toggle) throw new Error('Missing switch');
+        await act(async () => {
+            fireEvent.click(toggle);
+        });
+        expect(h.remote.refreshUsage.mock.calls[0]?.[1]?.aborted).toBe(false);
+        await act(async () => {
+            fireEvent.click(toggle);
+        });
+        expect(h.remote.refreshUsage.mock.calls[0]?.[1]?.aborted).toBe(true);
+        pending.resolve(h.snapshot);
+    });
     it('shares a pending request between the dialog and chat and cancels it only on last close', async () => {
         vi.useFakeTimers();
         const h = harness([
@@ -114,7 +205,10 @@ describe('selected OpenAI Hub account', () => {
         await act(async () => {
             render(<CodexModelsFooterEntry controller={h.controller} locale="en" text={text} />);
         });
-        const gear = within(screen.getByTestId('openai-hub-models-footer-work')).getByTestId('dsh-button');
+        const row = within(screen.getByTestId('openai-hub-models-footer-work'));
+        expect(row.getByText('10%')).toBeTruthy();
+        expect(row.queryByText('No data')).toBeNull();
+        const gear = row.getByTestId('dsh-button');
         fireEvent.click(gear);
         expect(screen.getByTestId('openai-hub-account-work')).toBeTruthy();
         await act(async () => {
@@ -536,6 +630,27 @@ describe('selected OpenAI Hub account', () => {
         await poll;
         expect(h.controller.getSnapshot().snapshot?.accounts).toEqual([renewed]);
     });
+    it.each([true, false])('keeps cards with their account when a poll finishes before the new snapshot: %s', async pollFirst => {
+        const work = { ...account('work'), autoRefreshLimits: true, resetScope: crypto.randomUUID() };
+        const replacement = { ...work, resetScope: crypto.randomUUID(), resetCards: [{ id: 'replacement' }] };
+        const h = harness([work]);
+        await h.controller.load();
+        const pending = Promise.withResolvers<typeof h.snapshot>();
+        const reading = Promise.withResolvers<typeof h.snapshot>();
+        h.remote.refreshUsage.mockReturnValueOnce(pending.promise);
+        h.remote.snapshot.mockReturnValueOnce(reading.promise);
+        const poll = h.controller.pollUsage('work', new AbortController().signal);
+        const load = h.controller.load(true);
+        const finishPoll = async () => {
+            pending.resolve({ ...h.snapshot, accounts: [{ ...work, resetCards: [{ id: 'old' }] }] });
+            await poll;
+        };
+        if (pollFirst) await finishPoll();
+        reading.resolve({ ...h.snapshot, accounts: [replacement] });
+        await load;
+        if (!pollFirst) await finishPoll();
+        expect(h.controller.getSnapshot().snapshot?.accounts).toEqual([replacement]);
+    });
     it('accepts current quota data when the rotated expiry was already published', async () => {
         const work = { ...account('work'), autoRefreshLimits: true };
         const h = harness([work]);
@@ -664,12 +779,12 @@ describe('selected OpenAI Hub account', () => {
 
         expect(status.querySelector('[title], title')).toBeNull();
         fireEvent.pointerOver(trigger);
-        const tooltip = screen.getByText('Codex: 10%');
+        const tooltip = screen.getByText('Hourly limit: 10%');
         expect(tooltip.parentElement).toBe(document.body);
         expect(tooltip.dataset.theme).toBe(status.dataset.theme);
         expect(screen.queryByRole('dialog')).toBeNull();
         fireEvent.pointerOut(trigger);
-        expect(screen.queryByText('Codex: 10%')).toBeNull();
+        expect(screen.queryByText('Hourly limit: 10%')).toBeNull();
     });
     it('opens available quota percentages, linear charts, and reset times on click', async () => {
         const selected = {

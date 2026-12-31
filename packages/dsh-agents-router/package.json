@@ -1,6 +1,6 @@
 {
   "name": "@kalex/dsh-agents-router",
-  "version": "1.1.3",
+  "version": "1.1.4",
   "description": "Project-aware rules and skills routing for DeepSeek Harness",
   "icon": "assets/icon.svg",
   "type": "module",
@@ -83,19 +83,19 @@
     "@deepseek-ai/dsh-skill-filesystem": "^0.4.0-rc.1"
   },
   "dependencies": {
-    "@deepseek-ai/dsh-fs-exec-host": "^0.4.0-rc.1",
+    "@deepseek-ai/dsh-fs-exec-host": "^0.4.0-rc.2",
     "yaml": "^2.9.1"
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "~4.3.0",
-    "@deepseek-ai/dsh-exec-host": "^0.4.0-rc.1",
-    "@deepseek-ai/dsh-fs": "^0.4.0-rc.1",
-    "@deepseek-ai/dsh-fs-local": "^0.4.0-rc.1",
-    "@deepseek-ai/dsh-fs-patch": "^0.4.0-rc.1",
-    "@deepseek-ai/dsh-llm": "^0.4.0-rc.1",
-    "@deepseek-ai/dsh-scope": "^0.4.0-rc.1",
-    "@deepseek-ai/dsh-skill-filesystem": "^0.4.0-rc.1",
-    "@deepseek-ai/dsh-working-directory": "^0.4.0-rc.1",
+    "@deepseek-ai/dsh-exec-host": "^0.4.0-rc.2",
+    "@deepseek-ai/dsh-fs": "^0.4.0-rc.2",
+    "@deepseek-ai/dsh-fs-local": "^0.4.0-rc.2",
+    "@deepseek-ai/dsh-fs-patch": "^0.4.0-rc.2",
+    "@deepseek-ai/dsh-llm": "^0.4.0-rc.2",
+    "@deepseek-ai/dsh-scope": "^0.4.0-rc.2",
+    "@deepseek-ai/dsh-skill-filesystem": "^0.4.0-rc.2",
+    "@deepseek-ai/dsh-working-directory": "^0.4.0-rc.2",
     "jsdom": "^31.3.0"
   }
 }

@@ -11,7 +11,16 @@ export {
     CodeDisclosure,
     type CodeDisclosureProps
 } from './CodeDisclosure/index.ts';
-export { CloseIcon, InfoIcon, RefreshIcon, SettingsIcon, TrashIcon } from './icons/index.ts';
+export {
+    CloseIcon,
+    InfoIcon,
+    OutlineIcon,
+    type OutlineIconProps,
+    OutlineSettingsIcon,
+    RefreshIcon,
+    SettingsIcon,
+    TrashIcon
+} from './icons/index.ts';
 export {
     ChildrenLazy,
     type ChildrenLazyProps,
@@ -24,6 +33,9 @@ export {
 } from './Loader/index.ts';
 export { Modal, type ModalProps } from './Modal/index.ts';
 export { Notification, type NotificationProps } from './Notification/Notification.tsx';
+export { NotificationHost, type NotificationHostProps } from './Notification/NotificationHost.tsx';
+export { type NotificationInput, publishNotification } from './Notification/notificationQueue.ts';
+export { registerNotificationHost } from './Notification/registerNotificationHost.tsx';
 export { Popover, type PopoverProps } from './Popover/index.ts';
 export {
     CircularProgress,

@@ -1,58 +1,101 @@
-.panel {
+.panel,
+.card,
+.usage,
+.quotaList,
+.quotaItem,
+.loginError,
+.modalBody {
     box-sizing: border-box;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 12px;
-    width: 100%;
-    max-width: 100%;
     min-width: 0;
-    container-type: inline-size;
-    color: var(--dsh-ui-text);
-}
-
-.header,
-.usageRow {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 10px;
-    min-width: 0;
-}
-
-.panel h2,
-.panel h3,
-.panel p {
-    margin: 0;
-}
-
-.panel h2,
-.panel h3 {
-    font-size: 0.875rem;
-    line-height: 1.3;
-}
-
-.panel p {
-    color: var(--dsh-ui-muted);
     overflow-wrap: anywhere;
 }
 
-.card {
-    box-sizing: border-box;
-    display: grid;
-    gap: 10px;
+.panel {
+    width: 100%;
+    color: var(--dsh-ui-text);
+    font-size: 14px;
+    line-height: 20px;
+    container-type: inline-size;
+}
+
+.addPanel {
+    margin-top: 4px;
+}
+
+.panel :is(h3, p),
+.modalBody p,
+.modalFooter p {
+    margin: 0;
+}
+
+.panel h3 {
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 20px;
+}
+
+.panel p,
+.modalBody p {
+    color: var(--dsh-ui-muted);
+}
+
+.header,
+.usageRow,
+.quotaLabel,
+.modalActionGroups,
+.verificationLink,
+.actionsLeft,
+.actionsRight {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
     min-width: 0;
-    padding: 12px;
+}
+
+.header,
+.usageRow,
+.quotaLabel,
+.modalActionGroups {
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.card,
+.loginError {
+    gap: 10px;
+    padding: 14px;
     border: 1px solid var(--dsh-ui-border);
     border-radius: 12px;
     background: var(--dsh-ui-surface);
 }
 
+.card code {
+    font-size: 18px;
+    font-weight: 600;
+    letter-spacing: 1px;
+}
+
+.card p,
+.usageRow > span,
+.quotaReset,
+.labelWarning,
+.accountId,
+.loginCard .modalBody > p {
+    font-size: 12px;
+    line-height: 18px;
+    color: var(--dsh-ui-muted);
+}
+
 .identityFields {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
     align-items: start;
-    gap: 12px;
+    gap: 14px;
     min-width: 0;
-    overflow-wrap: anywhere;
 }
 
 .identityFields > div {
@@ -65,11 +108,19 @@
     display: flex;
     align-items: center;
     gap: 4px;
+    font-size: 13px;
+    font-weight: 500;
     line-height: 20px;
 }
 
-.requiredMark {
-    color: var(--dsw-alias-state-error-primary, var(--dsh-ui-danger));
+.requiredMark,
+.usage .usageError,
+.loginError p {
+    color: var(--dsh-ui-danger);
+}
+
+.loginError {
+    border-color: var(--dsh-ui-danger);
 }
 
 .fieldCaption .fieldHelp {
@@ -78,6 +129,10 @@
     border-radius: 50%;
     color: var(--dsh-ui-muted);
     cursor: help;
+}
+
+.fieldHelp > span {
+    display: inline-flex;
 }
 
 .fieldCaption .fieldHelp:hover,
@@ -90,12 +145,9 @@
     color: var(--dsh-ui-warning);
 }
 
-.verificationLink {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 8px;
-    min-width: 0;
+.verificationLink a {
+    color: var(--dsh-ui-info);
+    text-decoration: underline;
 }
 
 .verificationQr {
@@ -132,36 +184,13 @@
     background: var(--dsh-ui-surface);
 }
 
-/* Ð—Ð¾Ð½Ð° ÑƒÐ´Ð°Ð»ÐµÐ½Ð¸Ñ Ð²ÑÐµÑ… Ð´Ð°Ð½Ð½Ñ‹Ñ…: ÐºÑ€Ð°ÑÐ½Ð°Ñ Ñ€Ð°Ð¼ÐºÐ° Ð¿Ñ€ÐµÐ´ÑƒÐ¿Ñ€ÐµÐ¶Ð´Ð°ÐµÑ‚ Ð¾Ð± Ð½ÐµÐ¾Ð±Ñ€Ð°Ñ‚Ð¸Ð¼Ð¾Ð¼ Ð´ÐµÐ¹ÑÑ‚Ð²Ð¸Ð¸. */
-.dangerZone {
-    box-sizing: border-box;
-    display: grid;
-    gap: 10px;
-    min-width: 0;
-    padding: 12px;
-    border: 1px solid var(--dsh-ui-danger);
-    border-radius: 12px;
-    background: var(--dsh-ui-surface);
-}
-
-.dangerZone h3 {
-    margin: 0;
-    color: var(--dsh-ui-danger);
-}
-
-.dangerZone p {
-    margin: 0;
-    color: var(--dsh-ui-muted);
-}
-
+.usage,
 .quotaList {
-    display: grid;
-    gap: 14px;
+    gap: 18px;
 }
 
 .quotaItem {
-    display: grid;
-    gap: 4px;
+    gap: 6px;
 }
 
 .quotaUnavailable {
@@ -171,223 +200,141 @@
 .quotaEmptyTrack {
     height: 6px;
     border: 1px dashed var(--dsh-ui-border);
-    border-radius: 999px;
-}
-
-.quotaReset {
-    margin: 0;
-    color: var(--dsh-ui-muted);
-    font-size: 12px;
+    border-radius: 3px;
 }
 
 .usageRow {
-    justify-content: space-between;
-    padding-block: 6px;
+    padding-top: 10px;
     border-top: 1px solid var(--dsh-ui-border);
 }
 
 .usageRow > * {
     min-width: 0;
-    overflow-wrap: anywhere;
 }
 
-.quotaItem {
-    display: grid;
-    gap: 4px;
-}
-
-.quotaLabel {
+.card.resetRow,
+.resetActions {
     display: flex;
-    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
     gap: 8px;
+    min-width: 0;
+}
+
+.card.resetRow {
+    justify-content: space-between;
+    padding: 13px 15px;
+}
+
+.resetRow > :first-child {
+    flex: 1 1 200px;
+    min-width: 0;
+}
+
+.resetActions > .resetSelect {
+    width: 180px;
+    flex: 1 1 180px;
+}
+
+.resetActions > span {
+    flex: 1 0 auto;
+
+    button {
+        width: 100%;
+    }
+}
+
+.quotaLabel,
+.usage .credits {
     color: var(--dsh-ui-text);
-}
-
-.usageInfo {
-    display: flex;
-    justify-content: space-between;
-    gap: 12px;
-}
-
-.linearUsage {
-    display: grid;
-    gap: 4px;
-    min-width: 0;
-    color: var(--dsw-alias-label-secondary);
-    font-size: 12px;
-    line-height: 20px;
-}
-
-.linearUsageLabel {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 12px;
-    min-width: 0;
+    font-weight: 500;
 }
 
 .linearUsageValue {
     flex: none;
-    color: var(--dsw-alias-label-primary);
     font-variant-numeric: tabular-nums;
-    font-weight: 500;
+    font-weight: 400;
 }
 
-.quotaUsed {
-    color: var(--dsw-alias-label-tertiary);
-    font-size: 12px;
-    line-height: 20px;
-}
-
-.circularChart {
-    display: inline-flex;
-    flex: none;
-    align-items: center;
-    gap: 6px;
-    color: var(--dsw-alias-label-tertiary);
-    font-variant-numeric: tabular-nums;
-    line-height: 20px;
-}
-
-.circularChartValue {
-    color: var(--dsw-alias-label-tertiary);
-    font-size: 14px;
-    line-height: 20px;
-    white-space: nowrap;
-}
-
-.circularChart[data-size="small"] .circularChartValue {
-    font-size: 13px;
-}
-
-.chatQuota {
-    display: inline-flex;
-    flex: none;
-}
-
-.chatQuotaTrigger {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    flex: none;
-    padding: 1px 8px;
-    border: none;
-    border-radius: var(--dsw-radius-sm);
-    background: transparent;
-    color: var(--dsw-alias-label-tertiary);
-    font-family: inherit;
-    font-size: 13px;
-    font-variant-numeric: tabular-nums;
-    line-height: 20px;
-    white-space: nowrap;
-    cursor: pointer;
-}
-
-.chatQuotaTrigger:hover,
-.chatQuotaTrigger:focus-visible {
-    background: var(--dsw-alias-interactive-bg-hover);
-    color: var(--dsw-alias-label-secondary);
-}
-
-.chatQuotaTrigger:focus-visible {
-    outline: 2px solid var(--dsw-alias-button-info-fill);
-    outline-offset: 2px;
-}
-
-.quotaTooltipContents {
-    display: grid;
-    gap: 8px;
-    min-width: 0;
-}
-
-/* Ð¡Ñ‚Ñ€Ð¾ÐºÐ° Ð·Ð°Ð³Ñ€ÑƒÐ·ÐºÐ¸ Ð»Ð¸Ð¼Ð¸Ñ‚Ð¾Ð²: ÑÐ¿Ð¸Ð½Ð½ÐµÑ€ Ð¸ Ñ‚ÐµÐºÑÑ‚ Ð² Ð¾Ð´Ð½Ñƒ ÑÑ‚Ñ€Ð¾ÐºÑƒ. */
-.quotaLoading {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    color: var(--dsh-ui-muted);
-}
-
-.signInRequired {
-    display: grid;
-    gap: 12px;
-    padding: 16px;
-    border: 1px solid var(--dsh-ui-border);
-    border-radius: 12px;
-    background: var(--dsh-ui-surface);
-}
-
-.loading {
-    display: grid;
-    min-height: 64px;
-    place-items: center;
+.accountId {
+    margin-left: 10px;
+    font-weight: 400;
 }
 
 div.modalCard {
-    background: var(--dsh-ui-bg-modal);
-    color: var(--dsh-ui-text);
+    --hub-dialog-inset: 20px;
+    --hub-body-padding: 18px;
+    --hub-footer-padding: 12px;
+    box-sizing: border-box;
     display: flex;
     flex-direction: column;
-    width: min(760px, calc(100vw - 32px));
-    max-width: 100%;
-    max-height: 88dvh;
-    overflow: hidden;
+    width: min(640px, 100%);
+    min-width: 0;
+    max-height: calc(100dvh - 32px);
+    color: var(--dsh-ui-text);
+    background: var(--dsh-ui-bg-modal);
+    border-radius: 14px;
+    font-size: 14px;
+    line-height: 20px;
+    container-type: inline-size;
+}
+
+.modalCard.accountCard {
+    --hub-dialog-inset: 24px;
+    --hub-body-padding: 22px;
+    --hub-footer-padding: 16px;
+    width: min(680px, 100%);
+}
+
+.modalCard.confirmCard {
+    width: min(485px, 100%);
 }
 
 .modalCard > .modalHeader {
-    flex: 0 0 auto;
+    flex: none;
+    padding: 12px var(--hub-dialog-inset);
 }
 
+.modalCard > .modalHeader > :first-child {
+    font-size: 16px;
+    line-height: 22px;
+    max-height: 3lh;
+    overflow: auto;
+}
+
+.modalCard > .modalContent,
 .modalLayout {
     display: flex;
     flex: 1 1 auto;
     flex-direction: column;
     min-height: 0;
-    max-height: calc(88dvh - 72px);
-    overflow: hidden;
+    padding: 0;
+    gap: 0;
 }
 
-.modalBody {
-    display: grid;
-    flex: 1 1 auto;
-    gap: 12px;
-    width: 100%;
-    min-height: 0;
-    max-width: none;
-    overflow: auto;
-    padding: 20px 24px;
+.modalBody,
+.modelScroll {
     box-sizing: border-box;
-    font-size: 0.875rem;
-    line-height: 1.4;
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: var(--hub-body-padding) var(--hub-dialog-inset);
+    gap: 22px;
+    overflow: auto;
+    overscroll-behavior: contain;
+    scroll-padding-block: 12px 4rem;
 }
 
-.modalFooter {
-    display: grid;
-    flex: 0 0 auto;
-    gap: 8px;
-    padding: 12px 24px max(16px, env(safe-area-inset-bottom));
+.modalFooter,
+.modelEditor > .editorFooter {
+    flex: none;
+    padding: var(--hub-footer-padding) var(--hub-dialog-inset);
     border-top: 1px solid var(--dsh-ui-border);
     background: var(--dsh-ui-bg-modal);
 }
 
-.modalFooter > p {
-    margin: 0;
-}
-
-.modalActionGroups {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    flex-wrap: wrap;
-}
-
-.actionsLeft,
-.actionsRight {
-    display: flex;
-    align-items: center;
+.modalFooter {
+    display: grid;
     gap: 8px;
-    flex-wrap: wrap;
 }
 
 .actionsRight {
@@ -395,72 +342,38 @@ div.modalCard {
     margin-left: auto;
 }
 
-.usageActions {
-    display: flex;
-    justify-content: flex-end;
-}
-
-.modalBody p,
-.modalBody label,
-.modalBody input,
-.modalBody button {
-    font-size: inherit;
-}
-
 .modalCard.modelEditor {
-    max-height: calc(100dvh - 32px);
-    overflow: hidden;
-}
-
-.modalCard > .modalContent {
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-    padding: 0;
-}
-
-.modelEditor > .editorFooter {
-    flex: none;
-}
-
-.modalCard > .modalHeader > :first-child {
-    max-height: 2lh;
-    overflow: hidden;
+    width: min(780px, 100%);
 }
 
 .modelScroll {
-    box-sizing: border-box;
-    min-height: 0;
-    padding: 16px;
-    overflow: auto;
-    overscroll-behavior: contain;
-    scroll-padding-block: 12px 4rem;
     container-type: inline-size;
-    font-size: 0.875rem;
-    line-height: 1.4;
+}
+
+.modelScroll p {
+    margin: 0 0 18px;
+    overflow-wrap: anywhere;
 }
 
 .modelList {
     display: flex;
     flex-direction: column;
     min-width: 0;
-    border: 1px solid var(--dsh-ui-border);
-    border-radius: 8px;
 }
 
 .modelHeader {
     display: flex;
-    flex: 0 0 auto;
+    flex: none;
     color: var(--dsh-ui-muted);
-    font-size: 0.75rem;
-    font-weight: 600;
-    background: var(--dsh-ui-surface);
-    text-align: left;
+    font-size: 13px;
+    gap: 12px;
+    margin-bottom: 12px;
 }
 
 .modelRows {
     display: flex;
     flex-direction: column;
+    gap: 10px;
     min-width: 0;
     margin: 0;
     padding: 0;
@@ -469,9 +382,9 @@ div.modalCard {
 
 .modelRow {
     display: flex;
-    align-items: stretch;
+    gap: 12px;
+    align-items: flex-start;
     min-width: 0;
-    border-top: 1px solid var(--dsh-ui-border);
 }
 
 .modelCell {
@@ -479,98 +392,76 @@ div.modalCard {
     display: flex;
     align-items: center;
     min-width: 0;
-    padding: 8px 12px;
+    overflow-wrap: anywhere;
+}
+
+.modelRow .modelCell {
+    min-height: 32px;
 }
 
 .modelGripColumn {
-    flex: 0 0 48px;
+    flex: 0 0 24px;
     justify-content: center;
 }
 
 .modelIdColumn {
-    flex: 0 1 220px;
-}
-
-.modelNameColumn {
     flex: 1 1 0%;
 }
 
+.modelNameColumn {
+    flex: 1.4 1 0%;
+}
+
 .modelEnabledColumn {
-    flex: 0 1 160px;
+    flex: 0 0 108px;
 }
 
 .modelGrip {
     display: grid;
     width: 24px;
-    height: 28px;
+    height: 32px;
     place-items: center;
     padding: 0;
     border: 0;
-    border-radius: 4px;
+    border-radius: 6px;
     background: transparent;
     color: var(--dsh-ui-muted);
     cursor: grab;
+}
+
+.modelGrip:hover:not(:disabled),
+.modelGrip:focus-visible {
+    background: var(--dsh-ui-hover);
+    color: var(--dsh-ui-text);
 }
 
 .modelGrip:active {
     cursor: grabbing;
 }
 
-.modelGrip span {
-    width: 4px;
-    height: 18px;
-    background-image: radial-gradient(circle, currentColor 1px, transparent 1.5px);
-    background-size: 4px 5px;
+.modelGrip:disabled {
+    opacity: 0.5;
+    cursor: default;
 }
 
-.modelGrip:focus-visible {
-    outline: 2px solid var(--dsh-ui-focus-ring);
-    outline-offset: 1px;
+.modelGrip span {
+    width: 12px;
+    height: 18px;
+    background-image: radial-gradient(circle, currentColor 1.2px, transparent 1.5px);
+    background-size: 6px 6px;
 }
 
 .modelId {
-    overflow-wrap: anywhere;
     color: var(--dsh-ui-muted);
 }
 
 .modelNameColumn > span {
     width: 100%;
     min-width: 0;
-    overflow-wrap: anywhere;
 }
 
 .modelNameLabel {
     display: none;
-}
-
-@container (max-width: 600px) {
-    .modelHeader {
-        display: none;
-    }
-
-    .modelRow {
-        flex-wrap: wrap;
-    }
-
-    .modelIdColumn {
-        flex: 1 1 calc(100% - 48px);
-    }
-
-    .modelEnabledColumn {
-        flex: none;
-    }
-
-    .modelNameColumn {
-        flex: 1 1 14rem;
-        flex-direction: column;
-        align-items: stretch;
-        gap: 4px;
-    }
-
-    .modelNameLabel {
-        display: block;
-        color: var(--dsh-ui-muted);
-    }
 }
 
 .modelEnabledColumn .checkLabel {
@@ -580,21 +471,71 @@ div.modalCard {
     white-space: nowrap;
 }
 
-.panel button:focus-visible,
-.panel a:focus-visible,
-.modalBody input:focus-visible {
-    outline: 2px solid var(--dsh-ui-accent);
+.modalCard :is(button, a, input):focus-visible {
+    outline: 2px solid var(--dsh-ui-info);
     outline-offset: 2px;
 }
 
-@container (max-width: 480px) {
-    .header {
-        align-items: stretch;
-        flex-direction: column;
+@container (max-width: 580px) {
+    .modelHeader {
+        display: none;
     }
 
-    .usageRow {
-        align-items: flex-start;
+    .modelRow {
+        flex-wrap: wrap;
+        gap: 6px;
+    }
+
+    .modelRow + .modelRow {
+        border-top: 1px solid var(--dsh-ui-border);
+        padding-top: 10px;
+    }
+
+    .modelEnabledColumn {
+        flex: none;
+        font-size: 12px;
+    }
+
+    .modelNameColumn {
+        order: 1;
+        flex: 1 1 100%;
         flex-direction: column;
+        align-items: stretch;
+        gap: 4px;
+    }
+
+    .modelNameLabel {
+        display: block;
+        color: var(--dsh-ui-muted);
+        font-size: 12px;
+    }
+}
+
+@container (max-width: 520px) {
+    .card.resetRow {
+        padding: 12px;
+    }
+
+    .resetActions {
+        width: 100%;
+    }
+
+    .modalCard > .modalHeader,
+    .modalCard > .confirmFooter,
+    .modalBody,
+    .modelScroll,
+    .modalFooter,
+    .modelEditor > .editorFooter {
+        padding: 14px 16px;
+    }
+
+    .accountCard .modalBody,
+    .accountCard .modalFooter {
+        padding: 16px;
+    }
+
+    .modalFooter button {
+        font-size: 13px;
+        padding-inline: 9px;
     }
 }

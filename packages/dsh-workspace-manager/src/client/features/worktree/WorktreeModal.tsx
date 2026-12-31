@@ -1,8 +1,10 @@
-import { Button, Modal, RadioCardGroup, Spinner, TextField, ThemedSelect, useEffectiveTheme } from '@kalex/dsh-core';
+import { Button, RadioCardGroup, Spinner, TextField, ThemedSelect, useEffectiveTheme } from '@kalex/dsh-core';
 import { useId } from 'react';
 import type { Translate } from '../../../shared/constants/localizations/WorkspaceManagerLocalization.ts';
 import type { WorktreeInspection, WorktreeSelection } from '../../../shared/models/Worktree.ts';
+import { useWorkspaceDialogFocus } from '../hooks/useWorkspaceDialogFocus.ts';
 import type { WorkspaceEditTarget } from '../manage-workspaces/models/WorkspaceEditTarget.ts';
+import { WorkspaceDialog } from '../WorkspaceDialog.tsx';
 import { useWorktreeDialog } from './hooks/useWorktreeDialog.ts';
 import styles from './WorktreeModal.module.scss';
 import { WorktreeSummary } from './WorktreeSummary.tsx';
@@ -26,6 +28,8 @@ export function WorktreeModal({ target, t, ...actions }: WorktreeModalProps) {
     const basePathId = `${id}-base`;
     const folderNameId = `${id}-folder`;
     const locked = dialog.action !== undefined || dialog.loading;
+    const error = dialog.loadError ?? dialog.actionError;
+    const form = useWorkspaceDialogFocus(locked, Boolean(error));
     const prepared = dialog.preparedPath !== undefined;
     const branchOptions =
         dialog.mode === 'new'
@@ -44,12 +48,13 @@ export function WorktreeModal({ target, t, ...actions }: WorktreeModalProps) {
     const primaryLabel = t(prepared ? 'worktreeRetryOpen' : dialog.mode === 'open' ? 'worktreeOpenAction' : 'worktreeCreate');
     return (
         <div className="dsh-core-root" data-theme={theme}>
-            <Modal
+            <WorkspaceDialog
                 open={dialog.action !== 'pick'}
+                closeDisabled={dialog.action !== undefined}
                 title={t('worktreeTitle')}
                 closeLabel={t('close')}
                 onClose={dialog.close}
-                cardClassName={`${styles.dialog} ${styles.creationDialog}`}
+                cardClassName={styles.creationDialog}
                 footer={
                     <div className={styles.footer}>
                         <Button disabled={dialog.action !== undefined} onClick={dialog.close}>
@@ -67,7 +72,7 @@ export function WorktreeModal({ target, t, ...actions }: WorktreeModalProps) {
                         )}
                     </div>
                 }>
-                <div className={styles.form}>
+                <div ref={form} className={styles.form}>
                     <WorktreeSummary
                         title={target.displayTitle}
                         path={target.path}
@@ -90,24 +95,41 @@ export function WorktreeModal({ target, t, ...actions }: WorktreeModalProps) {
                         <>
                             <RadioCardGroup
                                 name={id}
+                                layout="vertical"
                                 label={t('worktreeMode')}
                                 value={dialog.mode}
                                 onChange={dialog.setMode}
                                 disabled={locked}
                                 options={[
-                                    { value: 'new', label: t('worktreeNew'), description: t('worktreeNewDescription') },
-                                    { value: 'existing', label: t('worktreeExisting'), description: t('worktreeExistingDescription') },
-                                    { value: 'open', label: t('worktreeOpen'), description: t('worktreeOpenDescription') }
+                                    {
+                                        value: 'new',
+                                        label: t('worktreeNew'),
+                                        description: t('worktreeNewDescription'),
+                                        shortDescription: t('worktreeNewShort')
+                                    },
+                                    {
+                                        value: 'existing',
+                                        label: t('worktreeExisting'),
+                                        description: t('worktreeExistingDescription'),
+                                        shortDescription: t('worktreeExistingShort')
+                                    },
+                                    {
+                                        value: 'open',
+                                        label: t('worktreeOpen'),
+                                        description: t('worktreeOpenDescription'),
+                                        shortDescription: t('worktreeOpenShort')
+                                    }
                                 ]}
                             />
                             {dialog.mode === 'open' ? (
                                 <div className={styles.field}>
                                     {checkoutOptions.length ? (
                                         <>
-                                            <label htmlFor={selectId}>{t('worktreeCheckout')}</label>
+                                            <label htmlFor={selectId}>{t('worktreeOpenDirectory')}</label>
                                             <ThemedSelect
                                                 fullWidth
                                                 id={selectId}
+                                                triggerClassName={styles.selection ?? ''}
                                                 optionClassName={styles.option ?? ''}
                                                 value={dialog.checkout}
                                                 search={{
@@ -128,7 +150,7 @@ export function WorktreeModal({ target, t, ...actions }: WorktreeModalProps) {
                                 </div>
                             ) : (
                                 <>
-                                    <div className={styles.branchFields}>
+                                    <div className={dialog.mode === 'new' ? styles.branchFields : undefined}>
                                         <div className={styles.field}>
                                             {branchOptions.length ? (
                                                 <>
@@ -139,6 +161,7 @@ export function WorktreeModal({ target, t, ...actions }: WorktreeModalProps) {
                                                         key={dialog.mode}
                                                         fullWidth
                                                         id={selectId}
+                                                        triggerClassName={styles.selection ?? ''}
                                                         optionClassName={styles.option ?? ''}
                                                         value={dialog.mode === 'new' ? dialog.sourceBranch : dialog.branch}
                                                         search={{
@@ -159,9 +182,13 @@ export function WorktreeModal({ target, t, ...actions }: WorktreeModalProps) {
                                         </div>
                                         {dialog.mode === 'new' ? (
                                             <div className={styles.field}>
-                                                <label htmlFor={branchNameId}>{t('worktreeBranchName')}</label>
+                                                <label htmlFor={branchNameId}>
+                                                    {t('worktreeBranchName')} <span>{t('worktreeRequired')}</span>
+                                                </label>
                                                 <TextField
                                                     id={branchNameId}
+                                                    required
+                                                    placeholder={t('worktreeBranchExample')}
                                                     className={styles.input ?? ''}
                                                     value={dialog.branchName}
                                                     onChange={dialog.setBranchName}
@@ -170,38 +197,48 @@ export function WorktreeModal({ target, t, ...actions }: WorktreeModalProps) {
                                             </div>
                                         ) : null}
                                     </div>
-                                    <div className={styles.field}>
-                                        <label htmlFor={basePathId}>{t('worktreeBasePath')}</label>
-                                        <div className={styles.picker}>
-                                            <TextField
-                                                id={basePathId}
-                                                className={styles.input ?? ''}
-                                                value={dialog.basePath}
-                                                onChange={dialog.setBasePath}
-                                                disabled={locked}
-                                            />
-                                            <Button disabled={locked} onClick={() => void dialog.pickBasePath()}>
-                                                {dialog.action === 'pick' ? <Spinner /> : null}
-                                                {t('browse')}
-                                            </Button>
+                                    <div className={styles.destination}>
+                                        <div className={styles.field}>
+                                            <label htmlFor={basePathId}>{t('worktreeBasePath')}</label>
+                                            <div ref={dialog.picker} className={styles.picker}>
+                                                <TextField
+                                                    id={basePathId}
+                                                    required
+                                                    className={styles.input ?? ''}
+                                                    value={dialog.basePath}
+                                                    onChange={dialog.setBasePath}
+                                                    disabled={locked}
+                                                />
+                                                <Button disabled={locked} onClick={() => void dialog.pickBasePath()}>
+                                                    {dialog.action === 'pick' ? <Spinner /> : null}
+                                                    {t('browse')}
+                                                </Button>
+                                            </div>
                                         </div>
-                                    </div>
-                                    <div className={styles.field}>
-                                        <label htmlFor={folderNameId}>{t('worktreeFolderName')}</label>
-                                        <TextField
-                                            id={folderNameId}
-                                            className={styles.input ?? ''}
-                                            value={dialog.folderName}
-                                            onChange={dialog.setFolderName}
-                                            disabled={locked}
-                                            error={dialog.invalidFolder ? t('worktreeInvalidFolder') : undefined}
-                                        />
+                                        <div className={styles.field}>
+                                            <label htmlFor={folderNameId}>
+                                                {t('worktreeFolderName')} <span>{t('worktreeRequired')}</span>
+                                            </label>
+                                            <TextField
+                                                id={folderNameId}
+                                                required
+                                                placeholder={t('worktreeFolderExample')}
+                                                className={styles.input ?? ''}
+                                                value={dialog.folderName}
+                                                onChange={dialog.setFolderName}
+                                                disabled={locked}
+                                                error={dialog.invalidFolder ? t('worktreeInvalidFolder') : undefined}
+                                            />
+                                        </div>
                                     </div>
                                     <dl>
                                         <div>
                                             <dt>{t('worktreeResultPath')}</dt>
                                             <dd className={dialog.resultPath ? undefined : styles.pathHint}>
-                                                {dialog.resultPath ?? (dialog.invalidFolder ? '-' : t('worktreeResultPathHint'))}
+                                                {dialog.resultPath ??
+                                                    (dialog.invalidFolder
+                                                        ? '-'
+                                                        : t(dialog.basePath.trim() ? 'worktreeResultPathHint' : 'worktreeBasePathHint'))}
                                             </dd>
                                         </div>
                                     </dl>
@@ -209,10 +246,13 @@ export function WorktreeModal({ target, t, ...actions }: WorktreeModalProps) {
                             )}
                         </>
                     ) : null}
-                    {dialog.actionError ? <p className={styles.error}>{t(dialog.actionError)}</p> : null}
-                    {dialog.loadError ? <p className={styles.error}>{t(dialog.loadError)}</p> : null}
+                    {error ? (
+                        <p role="alert" tabIndex={-1} className={styles.error}>
+                            {t(error)}
+                        </p>
+                    ) : null}
                 </div>
-            </Modal>
+            </WorkspaceDialog>
         </div>
     );
 }

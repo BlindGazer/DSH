@@ -14,6 +14,8 @@ export interface TextFieldProps {
     readonly type?: InputHTMLAttributes<HTMLInputElement>['type'];
     readonly className?: string;
     readonly id?: string;
+    readonly min?: number;
+    readonly max?: number;
     readonly maxLength?: number;
     readonly autoComplete?: string;
     readonly spellCheck?: boolean;
@@ -49,6 +51,8 @@ export function TextField(props: TextFieldProps) {
             disabled={disabled}
             required={props.required}
             id={id}
+            min={props.min}
+            max={props.max}
             maxLength={maxLength}
             autoComplete={autoComplete}
             spellCheck={spellCheck}

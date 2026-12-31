@@ -5,6 +5,7 @@
         "ignoreUnknown": true,
         "includes": [
             "**/packages/**/src/**/*",
+            "**/packages/*/demo/*.tsx",
             "**/packages/**/*.scss",
             "**/packages/**/test/**/*",
             "**/packages/**/scripts/**/*",

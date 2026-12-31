@@ -101,7 +101,7 @@ If you add or remove a skill file without changing isolation settings, refresh t
 
 ## Audit log
 
-The routing event log is available on the **Log and Project** tab. Logging requires both switches: `globalLogging` (**Global logging (master switch)**) and `projectLogging` (**Logging for this project**).
+The routing event log is available on the **Log and Project** tab. Logging requires both switches: `globalLogging` (**Global logging**) and `projectLogging` (**Logging for this project**).
 
 On the **Log and Project** tab, click **Delete session logs**. This clears only the current session's log. Other sessions' logs and your logging settings stay unchanged.
 
@@ -126,11 +126,19 @@ In the session, open **Router** > **Log and Project** > **Current project settin
 
 ## Global settings
 
-The interface language follows the DSH setting.
+Open **Settings** on the Agents Router page. The gear in the component actions or Router header focuses the theme selector, or **Retry** if loading failed. If the page is hidden, the dialog uses its existing draft and keeps any save in progress. Closing the dialog leaves the draft on the page.
 
-- `theme` - theme (`auto`, `dark`, `light`).
-- `pollingIntervalMs` - polling interval (2000, 3000, 5000, 10000).
-- `globalLogging` - global logging.
+If the page is not open, the gear opens a standalone dialog. The close button or Escape discards its unsaved edits and returns focus to the gear.
+
+- `theme` - follow DSH (`auto`), dark (`dark`) or light (`light`). Changing the DSH language keeps your edits.
+- `pollingIntervalMs` - 2, 3, 5 or 10 seconds (2000, 3000, 5000, 10000 ms). Polling runs only when the memory tab is open and visible.
+- `globalLogging` - global logging. **Saving with logging turned off deletes logs for all projects.**
+
+**Reset defaults** only edits the draft: DSH theme, 3 seconds, logging off. Select **Save** to apply it. Fields, buttons and dialog dismissal are disabled during the write.
+
+After a successful save, the page button reads **Saved** until your next edit or reset. If settings are open in a dialog, it closes and focus returns to the gear that opened it. Neither resetting the draft nor saving successfully produces a notification.
+
+Select **Retry** after a load failure. A failed save keeps the dialog open and preserves your edits. Check the connection and select **Save** again. You can copy the error text from the notification.
 
 ## Tech stack
 

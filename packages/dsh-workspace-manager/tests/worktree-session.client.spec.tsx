@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
-import type { DshResponsiveProps, DshThemeProps } from '@kalex/dsh-core';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { DshResponsiveProps, DshSlotRegistrationOptions, DshThemeProps } from '@kalex/dsh-core';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { type ComponentType, createElement } from 'react';
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import type { WorkspaceManagerClientContext } from '../src/client/models/WorkspaceManagerClientContext.ts';
 import { createSnapshotStore } from '../src/client/features/manage-workspaces/services/snapshotStore.ts';
 import { en } from '../src/shared/constants/localizations/WorkspaceManagerLocalization.ts';
+import { mountNotifications } from './utils/tests/mocks/notifications.tsx';
 
 const api = '../src/client/worktreeApi.ts';
 
@@ -76,7 +77,19 @@ it('starts one inspection only while allowed and ignores the result after revoca
     expect(inspect).toHaveBeenCalledTimes(2);
 });
 
+it('keeps a literal branch name and every distinct cleanup result in one notice', async () => {
+    mountNotifications();
+    const { reportWorktreeDeletion } = await import('../src/client/features/worktree/reportWorktreeDeletion.ts');
+    act(() => reportWorktreeDeletion(
+        ['mergeCleanupFailed', 'branchDeleteFailed', 'workspaceDeleteFailed', 'branchDeleteFailed'],
+        { branch: 'fix/$&', path: '/linked/feature' }
+    ));
+    expect(screen.getByRole('status').textContent).toBe(`Worktree deleted, but branch fix/$& remains.\n${en.worktreeMergeCleanupFailed}\n${en.worktreeWorkspaceDeleteFailed}\n/linked/feature`);
+    expect(screen.queryByText(/More:/)).toBeNull();
+});
+
 it.each([true, false])('shows server warnings without deleting a registration on the client (registered: %s)', async registered => {
+    mountNotifications();
     const { apply } = await import('../src/client/index.tsx');
     const { inspectWorktrees, deleteWorktree } = await import('../src/client/worktreeApi.ts');
     if (registered) vi.mocked(deleteWorktree).mockResolvedValueOnce(['workspaceDeleteFailed']);
@@ -103,7 +116,10 @@ it.each([true, false])('shows server warnings without deleting a registration on
                 dispose.push(release);
                 return release;
             },
-            register: ({ id }: { id: string }, component: ComponentType<DshThemeProps & DshResponsiveProps & { t: (key: keyof typeof en) => string }>) => { if (id.endsWith('.delete-worktree')) overlay = component; return () => undefined; }
+            register: ({ name, id }: DshSlotRegistrationOptions, component: ComponentType<DshThemeProps & DshResponsiveProps & { t: (key: keyof typeof en) => string }>) => {
+                if (name === 'shell.overlay' && id === '@kalex/dsh-workspace-manager.delete-worktree') overlay = component;
+                return () => undefined;
+            }
         },
         locale: {
             register: () => () => undefined,
@@ -119,11 +135,11 @@ it.each([true, false])('shows server warnings without deleting a registration on
     apply(context as Parameters<typeof apply>[0]);
     const menu = menus.find(item => item.id.endsWith('.delete-worktree'));
     if (!menu || !overlay) throw new Error('Expected a delete contribution and shell overlay');
-    expect(menu.order).toBeGreaterThan(300);
+    expect(menu.order).toBe(1000);
     const unsubscribe = menu.observe(target).map(source => source.subscribe(() => undefined));
     await waitFor(() => expect(menu.resolve(target)).toHaveLength(1));
     const [action] = menu.resolve(target);
-    expect(action).toBeDefined();
+    expect(action).toMatchObject({ icon: { key: '@kalex/dsh-workspace-manager.branch' }, danger: true });
     expect(action).not.toHaveProperty('separatorBefore');
     expect(action).not.toHaveProperty('afterContent');
     for (const release of unsubscribe) release();
@@ -139,8 +155,9 @@ it.each([true, false])('shows server warnings without deleting a registration on
     fireEvent.click(screen.getByRole('button', { name: en.worktreeCheckout }));
     fireEvent.click(screen.getByRole('button', { name: `work (${checkout.path})` }));
     fireEvent.click(screen.getByRole('checkbox', { name: en.worktreeDeleteBranch }));
-    fireEvent.click(screen.getByRole('button', { name: en.worktreeDelete }));
-    expect(await screen.findByText(registered ? en.worktreeWorkspaceDeleteFailed : en.worktreeBranchDeleteFailed)).toBeTruthy();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: en.worktreeDeleteAction })); });
+    const warning = registered ? `Worktree work deleted.\n${en.worktreeWorkspaceDeleteFailed}` : 'Worktree deleted, but branch work remains.';
+    expect((await screen.findByRole('status')).textContent).toBe(`${warning}\n${checkout.path}`);
     expect(deleteWorktree).toHaveBeenCalledExactlyOnceWith(target.workspaceId, {
         targetToken: 'inspection', worktreePath: checkout.path, expectedBranch: checkout.branch, deleteBranch: true
     });
@@ -177,8 +194,8 @@ it('opens an explicitly new session in the selected worktree via the native work
                 dispose.push(release);
                 return release;
             },
-            register: ({ id }: { id: string }, component: ComponentType<DshThemeProps & DshResponsiveProps & { t: (key: keyof typeof en) => string }>) => {
-                if (id.endsWith('.worktree')) overlay = component;
+            register: ({ name, id }: DshSlotRegistrationOptions, component: ComponentType<DshThemeProps & DshResponsiveProps & { t: (key: keyof typeof en) => string }>) => {
+                if (name === 'shell.overlay' && id === '@kalex/dsh-workspace-manager.worktree') overlay = component;
                 return () => undefined;
             }
         },
@@ -200,7 +217,7 @@ it('opens an explicitly new session in the selected worktree via the native work
     action?.run();
     render(createElement(overlay, { ...shell, t: key => en[key] }));
     fireEvent.click(await screen.findByRole('radio', { name: /Open existing worktree/i }));
-    fireEvent.click(screen.getByRole('button', { name: en.worktreeCheckout }));
+    fireEvent.click(screen.getByRole('button', { name: en.worktreeOpenDirectory }));
     fireEvent.click(screen.getByRole('button', { name: 'work (/repo-worktrees/work)' }));
     fireEvent.click(screen.getByRole('button', { name: en.worktreeOpenAction }));
     const retry = await screen.findByRole('button', { name: en.worktreeRetryOpen });

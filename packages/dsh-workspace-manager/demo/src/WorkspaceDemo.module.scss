@@ -1,0 +1,184 @@
+.demo {
+    --workspace-dialog-max-width: var(--demo-panel-width);
+    container-type: inline-size;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+
+    .tabs {
+        display: flex;
+        flex-wrap: wrap;
+        width: fit-content;
+        max-width: 100%;
+    }
+}
+
+// Только меню имитирует оболочку. Остальные вкладки получают отступ у рабочих форм.
+.demo[data-tab="menu"] {
+    padding-bottom: var(--dsh-notice-space, 0px);
+}
+
+.panel {
+    padding: 22px 24px 24px;
+    border: 1px solid var(--dsh-ui-border);
+    border-radius: 9px;
+
+    @container (max-width: 480px) {
+        padding: 16px;
+    }
+}
+
+.sectionTitle {
+    margin: 0 0 18px;
+    font-size: 16px;
+    font-weight: 600;
+}
+
+.examples {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 16px;
+    font-size: 13px;
+    color: var(--dsh-ui-muted);
+}
+
+.counts {
+    overflow-wrap: anywhere;
+    font-variant-numeric: tabular-nums;
+    line-height: 16px;
+}
+
+.scenario {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    width: min(100%, 356px);
+    min-width: 0;
+}
+
+.workspace {
+    width: min(100%, 356px);
+    min-height: 330px;
+    overflow-wrap: anywhere;
+
+    svg {
+        width: 16px;
+        height: 16px;
+        flex: none;
+    }
+
+    svg:not([fill]) {
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.3;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+    }
+
+    button {
+        cursor: pointer;
+        color: inherit;
+        background: transparent;
+        border: 0;
+        border-radius: 6px;
+        font: inherit;
+
+        &:focus-visible {
+            outline: 2px solid var(--dsh-ui-focus-ring);
+        }
+    }
+}
+
+.header {
+    display: flex;
+    align-items: center;
+    padding: 3px 4px 3px 10px;
+    gap: 4px;
+    background: var(--dsh-ui-hover);
+    border-radius: 8px;
+
+    .title {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 0;
+        text-align: left;
+        min-width: 0;
+        flex: 1;
+    }
+
+    .trigger {
+        display: grid;
+        place-items: center;
+        flex: none;
+        padding: 0;
+        width: 32px;
+        height: 32px;
+    }
+
+    button:not(.title) {
+        color: var(--dsh-ui-muted);
+    }
+
+    button:hover,
+    button[aria-expanded="true"] {
+        background: var(--dsh-ui-active);
+        color: var(--dsh-ui-text);
+    }
+}
+
+.menu {
+    width: max-content;
+    max-width: 100%;
+    padding: 5px;
+    margin: 5px min(8%, 30px) 0 auto;
+    border-radius: 11px;
+    border: 1px solid var(--dsh-ui-border);
+    background: var(--dsh-ui-elevated);
+    box-shadow: var(--dsh-ui-shadow-elevated);
+    font-size: 13px;
+    line-height: 20px;
+
+    @container (max-width: 520px) {
+        margin-right: 0;
+    }
+
+    button {
+        display: flex;
+        align-items: center;
+        text-align: left;
+        gap: 10px;
+        width: 100%;
+        padding: 7px 10px;
+
+        &:hover,
+        &:focus-visible {
+            background: var(--dsh-ui-hover);
+        }
+
+        &[data-command="delete"] {
+            margin-top: 8px;
+            position: relative;
+
+            &::before {
+                content: "";
+                position: absolute;
+                inset: -4px 0 auto;
+                border-top: 1px solid var(--dsh-ui-border);
+            }
+        }
+
+        &[data-danger="true"] {
+            color: color-mix(in srgb, var(--dsh-ui-danger) 80%, var(--dsh-ui-text));
+
+            svg {
+                color: var(--dsh-ui-danger);
+            }
+
+            &:hover {
+                background: var(--dsh-ui-danger-soft);
+            }
+        }
+    }
+}

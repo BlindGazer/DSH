@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { workspaceNotice } from '../../../workspaceNotice.ts';
 import { fetchGlobalConfig, saveVscodeEnabled, vscodeEnabled } from '../../manage-workspaces/services/addirApi.ts';
-
-type SettingsError = 'featuresLoadFailed' | 'featuresSaveFailed';
+import { RejectedSetting } from '../../manage-workspaces/services/RejectedSetting.ts';
 
 export function useVscodeSettings() {
     const enabled = useSyncExternalStore(vscodeEnabled.subscribe, vscodeEnabled.getSnapshot);
     const [ready, setReady] = useState(false);
     const [loadRequested, setLoadRequested] = useState(true);
     const [saving, setSaving] = useState(false);
-    const [error, setError] = useState<SettingsError>();
+    const [rejected, setRejected] = useState(false);
     const inFlight = useRef(false);
 
     useEffect(() => {
@@ -20,7 +20,6 @@ export function useVscodeSettings() {
             })
             .catch(() => {
                 if (controller.signal.aborted) return;
-                setError('featuresLoadFailed');
                 setLoadRequested(false);
             });
         return () => controller.abort();
@@ -30,11 +29,12 @@ export function useVscodeSettings() {
         if (!ready || inFlight.current) return;
         inFlight.current = true;
         setSaving(true);
-        setError(undefined);
+        setRejected(false);
         try {
             await saveVscodeEnabled(value);
-        } catch {
-            setError('featuresSaveFailed');
+        } catch (error) {
+            if (error instanceof RejectedSetting) setRejected(true);
+            else workspaceNotice('error', 'featuresSaveFailed');
         } finally {
             inFlight.current = false;
             setSaving(false);
@@ -45,12 +45,9 @@ export function useVscodeSettings() {
         enabled,
         ready,
         saving,
-        error,
+        rejected,
+        failed: !loadRequested,
         update,
-        dismissError: () => setError(undefined),
-        retry: () => {
-            setError(undefined);
-            setLoadRequested(true);
-        }
+        retry: () => setLoadRequested(true)
     };
 }

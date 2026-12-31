@@ -68,6 +68,109 @@
     gap: 8px;
     justify-content: flex-end;
 }
+.dsh-notification[data-queued] {
+    --tone: var(--dsh-ui-info);
+    &[data-severity="success"] {
+        --tone: var(--dsh-ui-success);
+    }
+    &[data-severity="warning"] {
+        --tone: var(--dsh-ui-warning);
+    }
+    &[data-severity="error"] {
+        --tone: var(--dsh-ui-danger);
+    }
+
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    position: fixed;
+    overflow: visible;
+    inset: auto 16px 16px auto;
+    width: min(408px, 100% - 32px);
+    max-height: 40dvh;
+    margin: 0;
+    padding: 7px 7px 13px 14px;
+    border: 1px solid color-mix(in srgb, var(--tone) 32%, var(--dsh-ui-border));
+    border-radius: 14px;
+    background: color-mix(in srgb, var(--tone) 10%, var(--dsh-ui-surface));
+    color: var(--dsh-ui-text);
+    box-shadow: var(--dsh-ui-shadow-elevated);
+    font: 13px / 19px var(--dsw-font-family, system-ui, sans-serif);
+    pointer-events: auto;
+
+    // До отпускания новая карточка не должна накрывать нажатую кнопку. Текст уже имеет свою прокрутку.
+    [data-dsh-notice-pending] > &[data-inline] {
+        max-height: min(40dvh, var(--dsh-notice-height));
+    }
+    // На странице в резерв также входят нижнее поле 16 px и зазор 12 px.
+    [data-dsh-notice-pending] &:not([data-inline]) {
+        max-height: min(40dvh, var(--dsh-notice-space) - 28px);
+    }
+
+    .dsh-notification-heading {
+        display: flex;
+        align-items: center;
+        user-select: none;
+        font-size: 12px;
+        font-weight: 600;
+        color: color-mix(in srgb, var(--tone) 63%, var(--dsh-ui-text));
+
+        > svg {
+            flex: none;
+            margin-right: 6px;
+        }
+        > span:first-of-type {
+            flex: 1;
+            min-width: 0;
+        }
+        .dsh-tooltip > span:first-child {
+            display: inline-flex;
+        }
+        // При смене способа ввода видна только подсказка последней активной кнопки.
+        &[data-pointer] .dsh-tooltip:not(:hover) .dsh-tooltip-content,
+        &:not([data-pointer]):focus-within .dsh-tooltip:not(:focus-within) .dsh-tooltip-content {
+            display: none;
+        }
+        .dsh-icon-btn svg {
+            width: 16px;
+            height: 16px;
+        }
+        .dsh-icon-btn,
+        .dsh-btn {
+            flex: none;
+            box-sizing: border-box;
+            height: 32px;
+            border: 0;
+            border-radius: 7px;
+            color: var(--dsh-ui-text);
+            background: transparent;
+            &:is(:hover, :focus-visible) {
+                background: var(--dsh-ui-border);
+            }
+            &:active {
+                background: var(--dsh-ui-active);
+            }
+        }
+        .dsh-btn {
+            font-size: 12px;
+            font-weight: 500;
+            padding: 0 8px;
+        }
+    }
+
+    .dsh-notification-text {
+        margin: 3px 7px 0 0;
+        overflow: auto;
+        min-height: 19px;
+        max-height: max(38px, 36dvh - 60px);
+        white-space: pre-wrap;
+        font: inherit;
+    }
+
+    button:focus-visible {
+        outline: 2px solid var(--dsh-ui-accent);
+    }
+}
 .dsh-select {
     position: relative;
     width: 220px;
@@ -78,6 +181,12 @@
 .dsh-select-full {
     width: 100%;
     flex: 1 1 auto;
+}
+.dsh-select > .dsh-tooltip,
+.dsh-select > .dsh-tooltip > span:first-child {
+    display: block;
+    width: 100%;
+    min-width: 0;
 }
 .dsh-select-trigger {
     display: flex;
@@ -117,7 +226,11 @@
 .dsh-select-trigger {
     @include disabled-control;
 }
+.dsh-select-trigger > svg {
+    flex: none;
+}
 .dsh-select-label {
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -520,6 +633,82 @@
     color: var(--dsh-ui-muted);
     line-height: 1.5;
 }
+.dsh-radio-card-group[data-layout="vertical"] {
+    font: 600 13px / 18px var(--dsw-font-family, system-ui, sans-serif);
+
+    .dsh-radio-card-options {
+        container-type: inline-size;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 0;
+        box-shadow: inset 0 0 0 1px var(--dsh-ui-border-strong);
+        border-radius: 9px;
+    }
+
+    .dsh-radio-card {
+        align-items: center;
+        gap: 11px;
+        padding: 10px 13px;
+        border: none;
+        border-radius: 0;
+        background: transparent;
+        &:first-child {
+            border-start-start-radius: 9px;
+            border-start-end-radius: 9px;
+        }
+        &:last-child {
+            border-end-start-radius: 9px;
+            border-end-end-radius: 9px;
+        }
+        &:not(:first-child, :has(input:checked), :has(input:checked) + label) {
+            box-shadow: inset 0 1px var(--dsh-ui-border);
+        }
+        &:hover:not(:has(input:disabled)) {
+            background: var(--dsh-ui-hover);
+        }
+        &:has(input:checked) {
+            background: color-mix(in srgb, var(--dsh-ui-accent) 12%, var(--dsh-ui-surface));
+            box-shadow: inset 0 0 0 1.5px var(--dsh-ui-accent);
+            border-radius: 8px;
+        }
+        &:has(input:focus-visible) {
+            position: relative;
+            z-index: 1;
+        }
+        input {
+            margin: 0;
+        }
+    }
+
+    .dsh-radio-card-content {
+        grid-template-columns: 184px minmax(0, 1fr);
+        align-items: center;
+        gap: 4px 12px;
+    }
+
+    .dsh-radio-card-description {
+        font: 400 12px / 16px var(--dsw-font-family, system-ui, sans-serif);
+    }
+    .dsh-radio-card-short {
+        display: none;
+    }
+
+    @container (width < 540px) {
+        .dsh-radio-card {
+            align-items: flex-start;
+            padding: 11px 12px;
+            gap: 10px;
+        }
+        .dsh-radio-card-content {
+            grid-template-columns: minmax(0, 1fr);
+        }
+        .dsh-radio-card-full {
+            display: none;
+        }
+        .dsh-radio-card-short {
+            display: inline;
+        }
+    }
+}
 .dsh-tab {
     display: inline-flex;
     align-items: center;
@@ -553,6 +742,33 @@
     padding: 16px;
     background: var(--dsh-ui-backdrop);
     overflow: auto;
+}
+.dsh-modal-notifications {
+    position: relative;
+    z-index: 2;
+    height: var(--dsh-notice-height, 0px);
+    justify-self: end;
+    width: min(408px, 100%);
+    min-width: 0;
+    &:empty:not([data-dsh-notice-pending]) {
+        display: none;
+    }
+}
+// При истечении срока оставляем пустую строку до отпускания указателя, чтобы нажатая кнопка не уехала.
+.dsh-modal-backdrop:has(> .dsh-modal-notifications:not(:empty)),
+.dsh-modal-backdrop:has(> .dsh-modal-notifications[data-dsh-notice-pending]) {
+    grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
+    // Сохраняем нижнее поле окна 16 px и зазор 12 px до сообщения, как в макете.
+    gap: 28px;
+
+    > .dsh-modal-card {
+        box-sizing: border-box;
+        min-height: 0;
+        max-height: 100%;
+        max-width: 100%;
+        margin: 0;
+        overflow: auto;
+    }
 }
 .dsh-modal-backdrop-control {
     position: absolute;
@@ -597,7 +813,11 @@
     line-height: 1;
     cursor: pointer;
 }
-.dsh-modal-close:hover {
+.dsh-modal-close:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+}
+.dsh-modal-close:hover:not(:disabled) {
     background: var(--dsh-ui-hover);
 }
 .dsh-modal-body {
@@ -710,6 +930,23 @@
     display: inline-flex;
     flex: none;
     align-items: center;
+
+    &[data-anchored] {
+        position: relative;
+        > .dsh-tooltip-content {
+            position: absolute;
+            right: -8px;
+            bottom: calc(100% + 12px);
+            max-width: calc(100vw - 88px);
+            padding: 7px 16px;
+            font-size: 12px;
+            line-height: 18px;
+            border-radius: 8px;
+            background: var(--dsh-ui-text);
+            color: var(--dsh-ui-bg-modal);
+            box-shadow: var(--dsh-ui-shadow-elevated);
+        }
+    }
 }
 .dsh-tooltip-trigger {
     display: inline-flex;
@@ -743,7 +980,7 @@
 }
 .dsh-tooltip-trigger:focus-visible,
 .dsh-popover-trigger:focus-visible {
-    outline: 2px solid var(--dsw-alias-button-info-fill);
+    outline: 2px solid var(--dsw-alias-button-info-fill, var(--dsh-ui-info));
     outline-offset: 2px;
 }
 .dsh-tooltip-content,
@@ -763,11 +1000,13 @@
     width: max-content;
     max-width: min(300px, calc(100vw - 24px));
     padding: 8px 12px;
-    border-radius: var(--dsw-radius-sm);
-    background: var(--dsw-alias-tooltip-bg, var(--dsh-ui-text));
-    --dsh-tooltip-surface: var(--dsw-specific-menu);
-    --dsh-tooltip-radius: var(--dsw-radius-lg);
-    color: var(--dsw-alias-tooltip-label, var(--dsh-ui-bg-modal));
+    border-radius: var(--dsw-radius-sm, 8px);
+    corner-shape: superellipse(1.5);
+    background: var(--dsw-alias-tooltip-bg, var(--dsh-ui-tooltip-bg));
+    color: var(--dsw-alias-tooltip-label, var(--dsh-ui-tooltip-label));
+    font-family: var(--dsw-font-family, "Segoe UI", system-ui, sans-serif);
+    font-weight: 400;
+    text-align: start;
     font-size: 13px;
     line-height: 20px;
     cursor: default;

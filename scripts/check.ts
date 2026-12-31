@@ -1,7 +1,8 @@
 import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
-import { extname, join, relative, resolve } from 'node:path';
+import { extname, join, matchesGlob, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import ci from '../tsconfig.ci.json' with { type: 'json' };
 
 const rootDir = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const jsExtensions = new Set(['.js', '.jsx', '.mjs', '.cjs']);
@@ -15,11 +16,12 @@ function findSourceViolations(dirPath: string): string[] {
     for (const entry of readdirSync(dirPath, { withFileTypes: true })) {
         if (ignoredDirs.has(entry.name)) continue;
         const fullPath = join(dirPath, entry.name);
+        const path = relative(rootDir, fullPath).replaceAll('\\', '/');
+        if (process.env.CI && ci.exclude.some(pattern => matchesGlob(path, pattern))) continue;
         if (entry.isDirectory()) {
             violations.push(...findSourceViolations(fullPath));
             continue;
         }
-        const path = relative(rootDir, fullPath).replaceAll('\\', '/');
         const extension = extname(entry.name).toLowerCase();
         if (jsExtensions.has(extension)) violations.push(`${path}: use TypeScript for repository code`);
         if (ignoredFiles.has(entry.name) || !textExtensions.has(extension)) continue;

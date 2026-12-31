@@ -2,14 +2,16 @@ import {
     Button,
     Checkbox,
     type DshActiveLocale,
+    type DshTranslate,
     IconButton,
     LinearProgress,
     Modal,
     RefreshIcon,
     TextField,
+    ThemedSelect,
     Tooltip
 } from '@kalex/dsh-core';
-import { accountName } from '../../../shared/accountIdentity.ts';
+import { accountCaption, accountName, distinctAccountId } from '../../../shared/accountIdentity.ts';
 import type { OpenAICodexText } from '../../../shared/constants/localizations/OpenAICodexLocalization.ts';
 import { TestId } from '../../../shared/constants/testId.ts';
 import type { AccountSnapshot } from '../../../shared/remote.ts';
@@ -18,8 +20,10 @@ import styles from './codexStyles.module.scss';
 import { formatQuotaReset } from './formatQuotaReset.ts';
 import { useCodexAccountCard } from './hooks/useCodexAccountCard.ts';
 import type { OpenAICodexController } from './openAICodexRuntime.ts';
+import { quotaWindows } from './quotaWindows.ts';
 
 const modalClasses = {
+    initialFocus: 'dialog' as const,
     cardClassName: styles.modalCard ?? '',
     headerClassName: styles.modalHeader,
     bodyClassName: styles.modalContent
@@ -27,23 +31,83 @@ const modalClasses = {
 
 export interface CodexAccountCardProps {
     readonly account: AccountSnapshot;
+    readonly accounts: readonly AccountSnapshot[];
     readonly controller: OpenAICodexController;
     readonly locale: DshActiveLocale;
-    readonly text: (key: OpenAICodexText) => string;
+    readonly text: DshTranslate<OpenAICodexText>;
     readonly title: string;
     readonly onClose: () => void;
+    readonly onSignIn: () => void;
     readonly onRenamed: (previousLabel: string, newLabel: string) => void;
 }
-export function CodexAccountCard({ account, controller, locale, text, title, onClose, onRenamed }: CodexAccountCardProps) {
-    const panel = useCodexAccountCard(account, controller, text, onRenamed);
+export function CodexAccountCard({
+    account,
+    accounts,
+    controller,
+    locale,
+    text,
+    title,
+    onClose,
+    onSignIn,
+    onRenamed
+}: CodexAccountCardProps) {
+    const panel = useCodexAccountCard(account, accounts, controller, onRenamed, onClose);
+    const name = accountName(account);
+    const expiry = (expiresAt?: number) =>
+        expiresAt ? text('expires', { date: new Date(expiresAt).toLocaleString(locale) }) : text('expiresUnknown');
+    if (panel.deleteModalOpen || panel.resetCard) {
+        const deleting = panel.deleteModalOpen;
+        const selected = account.resetCards.find(card => card.id === panel.resetCard);
+        const cancel = () => (deleting ? panel.setDeleteModalOpen(false) : panel.setResetCard(''));
+        return (
+            <Modal
+                key="confirm"
+                open
+                aria-label={text(deleting ? 'deleteAccount' : 'resetConfirmTitle')}
+                closeDisabled={panel.busy}
+                onClose={cancel}
+                title={text(deleting ? 'deleteAccount' : 'resetConfirmTitle')}
+                closeLabel={text('close')}
+                {...modalClasses}
+                cardClassName={`${styles.modalCard} ${styles.confirmCard}`}
+                footerClassName={styles.confirmFooter}
+                footer={
+                    <div className={styles.actionsRight}>
+                        <Button disabled={panel.busy} onClick={cancel}>
+                            {text('cancel')}
+                        </Button>
+                        <Button
+                            variant={deleting ? 'danger' : 'primary'}
+                            disabled={panel.busy || (!deleting && !selected && !panel.pendingReset)}
+                            onClick={() => void (deleting ? panel.deleteAccount() : panel.confirmReset())}>
+                            {text(panel.busy ? 'working' : deleting ? 'deleteAccount' : 'confirm')}
+                        </Button>
+                    </div>
+                }>
+                <div className={styles.modalBody}>
+                    <p>
+                        {deleting ? text('confirmAccount', { name: accountCaption(account) }) : `${name}: ${expiry(selected?.expiresAt)}`}
+                    </p>
+                    <p>{text(deleting ? 'deleteAccountConfirm' : panel.pendingReset ? 'resetRetryConfirm' : 'resetConfirm')}</p>
+                </div>
+            </Modal>
+        );
+    }
     if (panel.renameOpen) {
         return (
-            <Modal key="rename" open onClose={panel.cancelRename} title={text('renameTitle')} closeLabel={text('close')} {...modalClasses}>
+            <Modal
+                key="rename"
+                open
+                aria-label={text('renameTitle')}
+                closeDisabled={panel.busy}
+                onClose={panel.cancelRename}
+                title={text('renameTitle')}
+                closeLabel={text('close')}
+                {...modalClasses}>
                 <div className={styles.modalBody}>
                     <AccountIdentityFields identity={panel.identity} text={text} disabled={panel.busy} />
                 </div>
                 <footer className={styles.modalFooter} data-testid={TestId.OpenAIHub.ModalFooter}>
-                    {panel.error ? <p>{panel.error}</p> : null}
                     <div className={styles.actionsRight}>
                         <Button disabled={panel.busy} onClick={panel.cancelRename}>
                             {text('cancel')}
@@ -57,40 +121,50 @@ export function CodexAccountCard({ account, controller, locale, text, title, onC
         );
     }
     const number = new Intl.NumberFormat(locale);
-    const percent = new Intl.NumberFormat(locale, { style: 'percent' });
-    const weeklyLimit = account.usageLimits.find(limit => limit.windowSeconds === 604_800);
+    const limits = quotaWindows(account.usageLimits, locale, text);
     const settings = (
-        <section className={`${styles.panel} ${styles.modalLayout}`} data-testid={`${TestId.OpenAIHub.Account}-${account.accountLabel}`}>
+        <section
+            ref={panel.settingsRef}
+            className={`${styles.panel} ${styles.modalLayout}`}
+            data-testid={`${TestId.OpenAIHub.Account}-${account.accountLabel}`}>
             <div className={styles.modalBody}>
-                <section className={styles.card} data-testid={`${TestId.OpenAIHub.Usage}-${account.accountLabel}`}>
-                    <h3 id={`${panel.labelId}-usage`}>{text('usage')}</h3>
+                {!account.loggedIn ? (
+                    <div className={styles.usageRow} data-panel-sign-in>
+                        <p>{text('signInRequired')}</p>
+                        <Button variant="primary" disabled={panel.busy} onClick={onSignIn}>
+                            {text('signIn')}
+                        </Button>
+                    </div>
+                ) : null}
+                <section className={styles.usage} data-testid={`${TestId.OpenAIHub.Usage}-${account.accountLabel}`}>
+                    <div className={styles.header} data-action="quota">
+                        <h3 id={`${panel.labelId}-usage`}>{text('usage')}</h3>
+                        <IconButton
+                            tooltip={text('refreshUsage')}
+                            variant="neutral"
+                            disabled={panel.busy}
+                            onClick={() => void panel.refreshUsage()}>
+                            <RefreshIcon />
+                        </IconButton>
+                    </div>
                     <div className={styles.quotaList}>
-                        {account.usageLimits.map(limit => {
-                            const remainingPercent = Math.max(0, Math.min(100, Math.round(100 - limit.usedPercent)));
-                            const label =
-                                limit === weeklyLimit
-                                    ? text('weeklyLimit')
-                                    : limit.windowSeconds === 18_000
-                                      ? text('fiveHourLimit')
-                                      : limit.name;
-                            return (
-                                <div className={styles.quotaItem} key={`${limit.name}-${limit.windowSeconds}`}>
-                                    <div className={styles.quotaLabel}>
-                                        <span>{label}</span>
-                                        <span className={styles.linearUsageValue}>{percent.format(remainingPercent / 100)}</span>
-                                    </div>
-                                    <LinearProgress value={remainingPercent} size="standard" color="accent" />
-                                    {limit.resetAt > 0 ? (
-                                        <p className={styles.quotaReset}>
-                                            <Tooltip content={new Date(limit.resetAt).toLocaleString(locale)}>
-                                                {formatQuotaReset(limit.resetAt, text, locale)}
-                                            </Tooltip>
-                                        </p>
-                                    ) : undefined}
+                        {limits.map(limit => (
+                            <div className={styles.quotaItem} key={limit.key}>
+                                <div className={styles.quotaLabel}>
+                                    <span>{limit.label}</span>
+                                    <span className={styles.linearUsageValue}>{limit.value}</span>
                                 </div>
-                            );
-                        })}
-                        {!weeklyLimit ? (
+                                <LinearProgress value={limit.remaining} size="standard" color="accent" />
+                                {limit.resetAt > 0 ? (
+                                    <p className={styles.quotaReset}>
+                                        <Tooltip content={new Date(limit.resetAt).toLocaleString(locale)}>
+                                            {formatQuotaReset(limit.resetAt, text, locale)}
+                                        </Tooltip>
+                                    </p>
+                                ) : undefined}
+                            </div>
+                        ))}
+                        {limits.length === 0 ? (
                             <div className={styles.quotaItem}>
                                 <div className={styles.quotaLabel}>
                                     <span>{text('weeklyLimit')}</span>
@@ -100,9 +174,10 @@ export function CodexAccountCard({ account, controller, locale, text, title, onC
                             </div>
                         ) : undefined}
                     </div>
+                    {panel.usageFailed ? <p className={styles.usageError}>{text('usageError')}</p> : undefined}
                     {account.usageLimited ? <p>{text('usageLimited')}</p> : undefined}
                     {account.usageCreditsUnlimited || account.usageCredits !== '' ? (
-                        <p>
+                        <p className={styles.credits}>
                             {text('credits')}:{' '}
                             {account.usageCreditsUnlimited
                                 ? text('unlimited')
@@ -111,65 +186,67 @@ export function CodexAccountCard({ account, controller, locale, text, title, onC
                                   : account.usageCredits}
                         </p>
                     ) : undefined}
-                    <div className={styles.usageActions}>
-                        <Button disabled={panel.busy} onClick={() => void panel.refreshUsage()}>
-                            {text('refreshUsage')}
-                        </Button>
-                    </div>
                 </section>
-                <section className={styles.card}>
-                    <h3 id={`${panel.labelId}-reset-cards`}>{text('resetCards')}</h3>
-                    <p>
-                        {text('resetAvailable')}:{' '}
-                        {account.usageResetCredits === undefined ? text('usageUnavailable') : number.format(account.usageResetCredits)}
-                    </p>
-                    {account.resetCardsStatus === 'error' ? <p>{text('resetDetailsUnavailable')}</p> : undefined}
-                    {account.resetCards.map(card => (
-                        <div className={styles.usageRow} key={card.id}>
-                            <span>
-                                {text('resetCardLabel')} ·{' '}
-                                {card.expiresAt ? new Date(card.expiresAt).toLocaleString(locale) : text('expiresUnknown')}
+                <section className={`${styles.card} ${styles.resetRow}`}>
+                    <div>
+                        <h3>{text('resetCards')}</h3>
+                        <p>
+                            {text('resetAvailable')}:{' '}
+                            {account.usageResetCredits === undefined ? text('usageUnavailable') : number.format(account.usageResetCredits)}
+                        </p>
+                        {account.resetCardsStatus === 'error' ? <p>{text('resetDetailsUnavailable')}</p> : undefined}
+                        {panel.currentCard && <p>{expiry(account.resetCards.find(card => card.id === panel.currentCard)?.expiresAt)}</p>}
+                    </div>
+                    {panel.currentCard && (
+                        <div className={styles.resetActions}>
+                            {!panel.pendingReset && (
+                                <ThemedSelect
+                                    className={styles.resetSelect ?? ''}
+                                    disabled={panel.busy}
+                                    value={panel.currentCard}
+                                    options={account.resetCards.map((card, index) => ({
+                                        value: card.id,
+                                        label: `${index + 1}. ${card.expiresAt ? new Date(card.expiresAt).toLocaleDateString(locale) : text('expiresUnknown')}`
+                                    }))}
+                                    onChange={panel.setSelectedCard}
+                                />
+                            )}
+                            <span data-action="reset">
+                                <Button disabled={panel.busy} onClick={() => panel.setResetCard(panel.currentCard ?? '')}>
+                                    {text(panel.pendingReset ? 'resetRetry' : 'resetUse')}
+                                </Button>
                             </span>
-                            <Button
-                                disabled={panel.busy || Boolean(panel.pendingReset && panel.pendingReset.creditId !== card.id)}
-                                onClick={() => panel.setResetCard(card.id)}>
-                                {panel.pendingReset?.creditId === card.id ? text('resetRetry') : text('resetUse')}
-                            </Button>
                         </div>
-                    ))}
-                    {panel.pendingReset && !account.resetCards.some(card => card.id === panel.pendingReset?.creditId) ? (
-                        <div className={styles.usageRow}>
-                            <span>{text('resetCardLabel')}</span>
-                            <Button disabled={panel.busy} onClick={() => panel.setResetCard(panel.pendingReset?.creditId ?? '')}>
-                                {text('resetRetry')}
-                            </Button>
-                        </div>
-                    ) : undefined}
-                    {panel.resetResult ? <p>{panel.resetResult}</p> : undefined}
+                    )}
                 </section>
             </div>
             <footer className={styles.modalFooter} data-testid={TestId.OpenAIHub.ModalFooter}>
-                {panel.error ? <p>{panel.error}</p> : undefined}
                 <div className={styles.modalActionGroups}>
-                    <div className={styles.actionsLeft}>
+                    <div className={styles.actionsLeft} data-action="delete">
                         <Button variant="danger" disabled={panel.busy} onClick={() => panel.setDeleteModalOpen(true)}>
                             {text('deleteAccount')}
                         </Button>
-                        <Tooltip content={text('renameHint')} triggerElement="span" side="top">
-                            <Button disabled={panel.busy} onClick={panel.openRename}>
-                                {text('rename')}
-                            </Button>
-                        </Tooltip>
+                        <span data-action="rename">
+                            <Tooltip content={text('renameHint')} triggerElement="span" side="top">
+                                <Button disabled={panel.busy} onClick={panel.openRename}>
+                                    {text('rename')}
+                                </Button>
+                            </Tooltip>
+                        </span>
                     </div>
                     <div className={styles.actionsRight}>
-                        <Tooltip content={text('refreshCatalog')} triggerElement="span" side="top">
-                            <IconButton variant="neutral" disabled={panel.busy} onClick={() => void panel.refreshCatalog()}>
-                                <RefreshIcon />
-                            </IconButton>
-                        </Tooltip>
-                        <Button variant="primary" disabled={panel.busy} onClick={() => void panel.openModels()}>
-                            {text('editModels')}
-                        </Button>
+                        <IconButton
+                            tooltip={text('refreshCatalog')}
+                            variant="neutral"
+                            disabled={panel.busy}
+                            onClick={() => void panel.refreshCatalog()}>
+                            <RefreshIcon />
+                        </IconButton>
+                        <span data-action="models">
+                            <Button variant="primary" disabled={panel.busy} onClick={panel.openModels}>
+                                {text('editModels')}
+                            </Button>
+                        </span>
                     </div>
                 </div>
             </footer>
@@ -180,6 +257,8 @@ export function CodexAccountCard({ account, controller, locale, text, title, onC
             <Modal
                 key="models"
                 open
+                aria-label={`${text('models')} - ${name}`}
+                closeDisabled={panel.busy}
                 onClose={panel.closeModels}
                 title={`${text('models')} - ${accountName(account)}`}
                 closeLabel={text('close')}
@@ -188,7 +267,6 @@ export function CodexAccountCard({ account, controller, locale, text, title, onC
                 footerClassName={styles.editorFooter}
                 footer={
                     <div className={styles.actionsRight} data-testid={TestId.OpenAIHub.ModalFooter}>
-                        {panel.error ? <p>{panel.error}</p> : undefined}
                         <Button disabled={panel.busy} onClick={panel.closeModels}>
                             {text('cancel')}
                         </Button>
@@ -206,7 +284,7 @@ export function CodexAccountCard({ account, controller, locale, text, title, onC
                             <span className={`${styles.modelCell} ${styles.modelNameColumn}`}>{text('modelName')}</span>
                             <span className={`${styles.modelCell} ${styles.modelEnabledColumn}`}>{text('enabled')}</span>
                         </div>
-                        <ul className={styles.modelRows}>
+                        <ul ref={panel.modelListRef} className={styles.modelRows}>
                             {panel.draft.map((model, index) => (
                                 <li
                                     className={styles.modelRow}
@@ -221,26 +299,30 @@ export function CodexAccountCard({ account, controller, locale, text, title, onC
                                         );
                                     }}>
                                     <div className={`${styles.modelCell} ${styles.modelGripColumn}`}>
-                                        <button
-                                            type="button"
-                                            className={styles.modelGrip}
-                                            disabled={panel.busy}
-                                            draggable={!panel.busy}
-                                            onDragStart={event => {
-                                                event.dataTransfer.effectAllowed = 'move';
-                                                event.dataTransfer.setData('text/plain', model.id);
-                                            }}
-                                            onKeyDown={event => {
-                                                if (event.key === 'ArrowUp' && index > 0) {
-                                                    event.preventDefault();
-                                                    panel.moveModel(index, index - 1);
-                                                } else if (event.key === 'ArrowDown' && index < panel.draft.length - 1) {
-                                                    event.preventDefault();
-                                                    panel.moveModel(index, index + 1);
-                                                }
-                                            }}>
-                                            <span />
-                                        </button>
+                                        <Tooltip triggerElement="span" content={text('moveModel')}>
+                                            <button
+                                                type="button"
+                                                data-model={model.id}
+                                                aria-label={text('moveModel')}
+                                                className={styles.modelGrip}
+                                                disabled={panel.busy}
+                                                draggable={!panel.busy}
+                                                onDragStart={event => {
+                                                    event.dataTransfer.effectAllowed = 'move';
+                                                    event.dataTransfer.setData('text/plain', model.id);
+                                                }}
+                                                onKeyDown={event => {
+                                                    if (event.key === 'ArrowUp' && index > 0) {
+                                                        event.preventDefault();
+                                                        panel.moveModel(index, index - 1);
+                                                    } else if (event.key === 'ArrowDown' && index < panel.draft.length - 1) {
+                                                        event.preventDefault();
+                                                        panel.moveModel(index, index + 1);
+                                                    }
+                                                }}>
+                                                <span />
+                                            </button>
+                                        </Tooltip>
                                     </div>
                                     <label
                                         htmlFor={`model-name-${model.id}`}
@@ -281,50 +363,21 @@ export function CodexAccountCard({ account, controller, locale, text, title, onC
         );
     }
     return (
-        <Modal open onClose={onClose} title={title} closeLabel={text('close')} {...modalClasses}>
+        <Modal
+            open
+            aria-label={title}
+            closeDisabled={panel.busy}
+            onClose={onClose}
+            title={
+                <>
+                    {name}
+                    {distinctAccountId(account) ? <small className={styles.accountId}>{account.accountLabel}</small> : null}
+                </>
+            }
+            closeLabel={text('close')}
+            {...modalClasses}
+            cardClassName={`${styles.modalCard} ${styles.accountCard}`}>
             {settings}
-            <Modal
-                open={Boolean(panel.resetCard)}
-                onClose={() => panel.setResetCard('')}
-                title={text('resetConfirmTitle')}
-                closeLabel={text('close')}
-                {...modalClasses}>
-                <div className={styles.modalBody}>
-                    <p>{text('resetConfirm')}</p>
-                    {panel.error ? <p>{panel.error}</p> : undefined}
-                </div>
-                <div className={styles.modalFooter} data-core-modal-footer>
-                    <div className={styles.actionsRight}>
-                        <Button disabled={panel.busy} onClick={() => panel.setResetCard('')}>
-                            {text('cancel')}
-                        </Button>
-                        <Button variant="danger" disabled={panel.busy} onClick={() => void panel.confirmReset()}>
-                            {text('confirm')}
-                        </Button>
-                    </div>
-                </div>
-            </Modal>
-            <Modal
-                open={panel.deleteModalOpen}
-                onClose={() => panel.setDeleteModalOpen(false)}
-                title={text('deleteAccount')}
-                closeLabel={text('close')}
-                {...modalClasses}>
-                <div className={styles.modalBody}>
-                    <p>{text('deleteAccountConfirm')}</p>
-                    {panel.error ? <p>{panel.error}</p> : undefined}
-                </div>
-                <div className={styles.modalFooter} data-core-modal-footer>
-                    <div className={styles.actionsRight}>
-                        <Button disabled={panel.busy} onClick={() => panel.setDeleteModalOpen(false)}>
-                            {text('cancel')}
-                        </Button>
-                        <Button variant="danger" disabled={panel.busy} onClick={() => void panel.deleteAccount()}>
-                            {text('deleteAccount')}
-                        </Button>
-                    </div>
-                </div>
-            </Modal>
         </Modal>
     );
 }

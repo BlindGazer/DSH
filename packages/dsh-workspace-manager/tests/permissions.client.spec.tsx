@@ -161,14 +161,17 @@ describe('legacy folder ownership', () => {
             .mockResolvedValueOnce(reply({ revision: 'saved', folders: [main, { ...docs, readOnly: false }, src] }));
         open();
         const choice = await screen.findByRole('radio');
+        expect(choice.closest('fieldset')?.dataset.layout).toBeUndefined();
         expect(choice).toHaveProperty('checked', false);
         expect(screen.getByText(saved.workspaceId)).toBeTruthy();
         expect(button(en.permissionsConfirm)).toHaveProperty('disabled', true);
         expect(toggle(src.path)).toHaveProperty('disabled', true);
         fireEvent.click(choice);
         expect(fetch).toHaveBeenCalledOnce();
+        button(en.permissionsConfirm).focus();
         fireEvent.click(button(en.permissionsConfirm));
         await screen.findByRole('button', { name: en.save });
+        expect(document.activeElement).toBe(screen.getByRole('dialog', { name: en.permissions }));
         expect(bodies()[1]).toBe(JSON.stringify({ workspaceId: 'selected', revision: 'v1', confirmRoot: main.path }));
         expect(onClose).not.toHaveBeenCalled();
         expect(screen.queryByRole('radio')).toBeNull();

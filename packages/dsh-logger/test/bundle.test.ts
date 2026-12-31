@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { TYPERT_REMOTE } from '../src/shared/remote.ts';
 
 interface BundleManifest {
-    readonly dsh: { readonly bundle: { readonly patch: string } };
+    readonly dsh: { readonly bundle: { readonly patch: string }; readonly client: { readonly inject: readonly string[] } };
     readonly exports: Readonly<Record<'./host' | './remote' | './typert', { readonly default: string }>>;
     readonly files: readonly string[];
     readonly scripts: Readonly<Record<string, string>>;
@@ -18,7 +18,11 @@ describe('installable DSH bundle', () => {
         const client = readFileSync(new URL('lib/client.js', packageRoot), 'utf8');
         expect(client).toContain('window.__ModuleLoader__.load');
         expect(client).toContain('@kalex/dsh-logger');
-        expect(client).toContain('settings.section');
+        expect(client).toContain('plugins.bundle.config');
+        expect(client).toContain('shell.overlay');
+        expect(client).not.toContain('settings.section');
+        expect(manifest.dsh.client.inject).toContain('@deepseek-ai/dsh-client-ui-plugin-manager');
+        expect(manifest.dsh.client.inject).not.toContain('@deepseek-ai/dsh-client-ui-settings');
         expect(client).toContain('remote:loggerSettings');
     });
     it('imports the built Host entry without a TypeScript transform', async () => {

@@ -1,9 +1,10 @@
 import type { DshLocalizedSlotProps } from '@kalex/dsh-core';
-import { SettingsIcon, Spinner, ThemedSelect, Tooltip, useEffectiveTheme } from '@kalex/dsh-core';
+import { IconButton, OutlineSettingsIcon, Spinner, ThemedSelect, Tooltip, useEffectiveTheme } from '@kalex/dsh-core';
 
 import { ProxyTestId } from '../../../../shared/constants/testId.ts';
-import { proxyStore, useProxyStore } from '../../../app/proxyStore.ts';
+import { bindingProvider, hasCurrentSettings, proxyStore, useProxyStore } from '../../../app/proxyStore.ts';
 import { proxyClasses } from '../../../app/proxyStyles.ts';
+import { openModelSettings } from '../../settings-modal/hooks/useSettingsActions.ts';
 
 export interface ProviderCardProxyEntryProps extends DshLocalizedSlotProps {
     readonly provider: { readonly provider: string };
@@ -18,6 +19,13 @@ export function ProviderCardProxyEntry({ provider, t }: ProviderCardProxyEntryPr
     const effectiveTheme = useEffectiveTheme();
     const snap = useProxyStore();
     const providerId = provider.provider;
+    const settings = (
+        <div className={proxyClasses('cardRight')} data-proxy-settings-provider={providerId}>
+            <IconButton tooltip={t('Proxy settings')} onClick={() => openModelSettings(providerId)}>
+                <OutlineSettingsIcon />
+            </IconButton>
+        </div>
+    );
     if (snap.loading) {
         return (
             <div
@@ -29,13 +37,14 @@ export function ProviderCardProxyEntry({ provider, t }: ProviderCardProxyEntryPr
         );
     }
 
-    if (snap.error === 'proxyOwnerRequired') {
+    if (!hasCurrentSettings(snap)) {
         return (
             <div
                 className={`dsh-core-root ${proxyClasses('cardBar')}`}
                 data-theme={effectiveTheme}
                 data-testid={ProxyTestId.providerCard(providerId)}>
-                <span className={proxyClasses('alert', 'alertError')}>{t('proxyOwnerRequired')}</span>
+                <span className={proxyClasses('alert', 'alertError')}>{t(snap.error ?? 'Failed to load proxy settings')}</span>
+                {snap.error !== 'proxyOwnerRequired' && settings}
             </div>
         );
     }
@@ -61,34 +70,27 @@ export function ProviderCardProxyEntry({ provider, t }: ProviderCardProxyEntryPr
             data-testid={ProxyTestId.providerCard(providerId)}>
             <div className={proxyClasses('cardLeft')}>
                 <ThemedSelect
+                    fullWidth
+                    disabled={Boolean(snap.writing)}
                     value={activeProfile ? activeProfile.id : ''}
                     options={dropdownOptions}
                     onChange={nextVal => {
-                        proxyStore.bindProvider(providerId, nextVal || null).catch(() => {});
+                        proxyStore.bindProvider(providerId, nextVal || null, 'card').catch(() => {});
                     }}
                     showCheckmark={true}
                 />
                 {conflict ? (
                     <Tooltip
-                        content={t('cardConflictDetails', { host: conflict.host, profile: conflict.appliedProfileName })}
-                        triggerElement="span">
+                        className={proxyClasses('cardConflict')}
+                        content={t('cardConflictDetails', { host: conflict.host, profile: conflict.appliedProfileName })}>
                         <span className={proxyClasses('badge', 'badgeWarn')}>
                             {t('cardConflict', { host: conflict.host, profile: conflict.appliedProfileName })}
                         </span>
                     </Tooltip>
                 ) : undefined}
             </div>
-            <div className={proxyClasses('cardRight')}>
-                <Tooltip content={t('Proxy settings')} triggerElement="span">
-                    <button
-                        type="button"
-                        aria-label={t('Proxy settings')}
-                        className={proxyClasses('button', 'buttonIcon')}
-                        onClick={() => proxyStore.publish({ modalOpen: 'models' })}>
-                        <SettingsIcon />
-                    </button>
-                </Tooltip>
-            </div>
+            {bindingProvider(snap, 'card') === providerId && <Spinner size="small" />}
+            {settings}
         </div>
     );
 }

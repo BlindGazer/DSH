@@ -1,203 +1,83 @@
-import type { DshLocalizedSlotProps } from '@kalex/dsh-core';
-import { Checkbox, Tooltip } from '@kalex/dsh-core';
-import type { ProxyClientSnapshot } from '../../../app/proxyStore.ts';
+import { Button, Checkbox, type DshLocalizedSlotProps, Modal, Spinner, TextField } from '@kalex/dsh-core';
+import { useId } from 'react';
 import { proxyClasses } from '../../../app/proxyStyles.ts';
-
+import { ProxyHint } from '../../../components/common/ProxyHint.tsx';
 import type { ImportExportHandlersState } from '../hooks/useImportExportHandlers.ts';
 
-export interface ImportExportSectionProps extends Omit<ImportExportHandlersState, 'resetForOpen'>, DshLocalizedSlotProps {
-    readonly active?: string;
-    readonly placement: 'header' | 'body';
-    readonly snap?: ProxyClientSnapshot;
+export interface ImportExportSectionProps extends DshLocalizedSlotProps {
+    readonly io: ImportExportHandlersState;
+    readonly busy: boolean;
 }
 
-/**
- * Секция кнопок и форм парольного экспорта/импорта настроек прокси.
- */
-export function ImportExportSection(props: ImportExportSectionProps) {
-    const { t, active = 'en' } = props;
-    const {
-        placement,
-        fileInputRef,
-        exportWithCreds,
-        setExportWithCreds,
-        setExportPasswordPromptOpen,
-        handleExportClick,
-        snap,
-        ioNotice,
-        exportPasswordPromptOpen,
-        exportPassword,
-        setExportPassword,
-        handleConfirmEncryptedExport,
-        pendingImportPayload,
-        importPassword,
-        setImportPassword,
-        handleConfirmEncryptedImport,
-        setPendingImportPayload
-    } = props;
-
-    if (placement === 'header') {
-        return (
-            <>
-                <input
-                    ref={el => {
-                        fileInputRef.current = el;
-                    }}
-                    type="file"
-                    accept=".json,application/json"
-                    style={{ display: 'none' }}
-                    onChange={e => {
-                        props.handleImportFileChange(e).catch(() => {});
-                    }}
-                />
-                <div
-                    style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '10px',
-                        flexWrap: 'wrap'
-                    }}>
-                    <Tooltip
-                        content={t(
-                            'When checked, Export will ask for a password and include encrypted login & password for portable transfer to another computer'
-                        )}
-                        triggerElement="span">
-                        <span className={proxyClasses('checkboxRow')} style={{ fontSize: '12px', marginRight: '2px' }}>
-                            <Checkbox
-                                checked={exportWithCreds}
-                                onChange={checked => {
-                                    setExportWithCreds(checked);
-                                    if (!checked) setExportPasswordPromptOpen(false);
-                                }}
-                            />
-                            <span>{t('Include credentials')}</span>
-                        </span>
-                    </Tooltip>
-                    <Tooltip
-                        content={t(
-                            exportWithCreds
-                                ? 'Export proxy settings and password-encrypted credentials'
-                                : 'Export proxy settings without credentials'
-                        )}
-                        triggerElement="span">
-                        <button
-                            type="button"
-                            className={proxyClasses('button', 'buttonSmall')}
-                            onClick={() => {
-                                handleExportClick().catch(() => {});
-                            }}>
-                            {t('Export')}
-                        </button>
-                    </Tooltip>
-                    <Tooltip content={t('Import proxy profiles and routing from JSON file')} triggerElement="span">
-                        <button
-                            type="button"
-                            className={proxyClasses('button', 'buttonSmall')}
-                            onClick={() => fileInputRef.current?.click?.()}>
-                            {t('Import')}
-                        </button>
-                    </Tooltip>
-                </div>
-            </>
-        );
-    }
-
+export function ImportExportSection({ t, io, busy }: ImportExportSectionProps) {
+    const { importing, exportOpen, password, withCredentials, error, passwordError } = io;
+    const credentialsId = useId();
+    const passwordId = useId();
+    const title = t(importing ? 'Import settings' : 'Export settings');
     return (
-        <>
-            {snap?.error ? <div className={proxyClasses('alert', 'alertError')}>{t(snap.error)}</div> : undefined}
-            {ioNotice ? (
-                <div className={ioNotice.ok ? proxyClasses('alert', 'alertOk') : proxyClasses('alert', 'alertError')}>
-                    {t(
-                        ioNotice.text,
-                        typeof ioNotice.params?.count === 'number'
-                            ? { count: new Intl.NumberFormat(active).format(ioNotice.params.count) }
-                            : undefined
-                    )}
-                </div>
-            ) : undefined}
-            {exportPasswordPromptOpen ? (
-                <div className={proxyClasses('form')}>
-                    <div style={{ fontWeight: 600, fontSize: '13px' }}>{t('Encrypt Credentials for Portable Export')}</div>
-                    <div className={proxyClasses('hostSub')}>
-                        {t('Enter a password to encrypt login & password (AES-256-GCM) so they can be imported on another computer:')}
-                    </div>
-                    <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                        <input
-                            type="password"
-                            className={proxyClasses('input')}
-                            placeholder={t('Enter encryption password...')}
-                            value={exportPassword}
-                            onChange={event => setExportPassword(event.target.value)}
-                        />
-                        <button
-                            type="button"
-                            className={proxyClasses('button')}
-                            onClick={() => {
-                                setExportPasswordPromptOpen(false);
-                                setExportPassword('');
-                            }}>
-                            {t('Cancel')}
-                        </button>
-                        <button
-                            type="button"
-                            className={proxyClasses('button', 'buttonPrimary')}
-                            onClick={() => {
-                                handleConfirmEncryptedExport().catch(() => {});
-                            }}>
-                            {t('Download Export')}
-                        </button>
-                    </div>
-                </div>
-            ) : undefined}
-            {pendingImportPayload ? (
-                <div className={proxyClasses('form')}>
-                    <div style={{ fontWeight: 600, fontSize: '13px' }}>{t('Encrypted Credentials Detected in Import File')}</div>
-                    <div className={proxyClasses('hostSub')}>
-                        {t('Enter the password used when exporting this file to decrypt and restore login & password:')}
-                    </div>
-                    <div
-                        style={{
-                            display: 'flex',
-                            gap: '8px',
-                            alignItems: 'center',
-                            flexWrap: 'wrap'
-                        }}>
-                        <input
-                            type="password"
-                            className={proxyClasses('input')}
-                            style={{ flex: '1 1 200px' }}
-                            placeholder={t('Enter decryption password...')}
-                            value={importPassword}
-                            onChange={event => setImportPassword(event.target.value)}
-                        />
-                        <button
-                            type="button"
-                            className={proxyClasses('button')}
-                            onClick={() => {
-                                handleConfirmEncryptedImport(true).catch(() => {});
-                            }}>
+        <Modal
+            open={importing || exportOpen}
+            onClose={io.reset}
+            closeLabel={t('Close')}
+            closeDisabled={busy}
+            aria-label={title}
+            title={<h2 className={proxyClasses('title')}>{title}</h2>}
+            cardClassName={proxyClasses('confirm')}
+            headerClassName={proxyClasses('modalHeader')}
+            bodyClassName={proxyClasses('modalBody')}
+            footerClassName={proxyClasses('promptActions')}
+            footer={
+                <>
+                    {busy && <Spinner size="small" />}
+                    <Button disabled={busy} onClick={io.reset}>
+                        {t('Cancel')}
+                    </Button>
+                    {importing && (
+                        <Button disabled={busy} onClick={() => io.confirmImport(true)}>
                             {t('Import Without Credentials')}
-                        </button>
-                        <button
-                            type="button"
-                            className={proxyClasses('button')}
-                            onClick={() => {
-                                setPendingImportPayload(null);
-                                setImportPassword('');
-                            }}>
-                            {t('Cancel')}
-                        </button>
-                        <button
-                            type="button"
-                            className={proxyClasses('button', 'buttonPrimary')}
-                            onClick={() => {
-                                handleConfirmEncryptedImport(false).catch(() => {});
-                            }}>
-                            {t('Decrypt & Import')}
-                        </button>
-                    </div>
-                </div>
-            ) : undefined}
-        </>
+                        </Button>
+                    )}
+                    <Button disabled={busy} variant="primary" onClick={importing ? () => io.confirmImport(false) : io.confirmExport}>
+                        {t(importing ? 'Decrypt & Import' : 'Download Export')}
+                    </Button>
+                </>
+            }>
+            <div className={proxyClasses('section')}>
+                {importing ? (
+                    <>
+                        <ProxyHint>{t('Encrypted Credentials Detected in Import File')}</ProxyHint>
+                        {error && <div className={proxyClasses('alert', 'alertError')}>{t(error)}</div>}
+                    </>
+                ) : (
+                    <>
+                        <span>
+                            {t(
+                                withCredentials
+                                    ? 'Enter a password to encrypt login & password (AES-256-GCM) so they can be imported on another computer:'
+                                    : 'Profiles and routes without credentials.'
+                            )}
+                        </span>
+                        <label htmlFor={credentialsId} className={proxyClasses('tools')}>
+                            <Checkbox id={credentialsId} checked={withCredentials} onChange={io.setWithCredentials} disabled={busy} />
+                            {t('Include encrypted credentials')}
+                        </label>
+                    </>
+                )}
+                {(importing || withCredentials) && (
+                    <label htmlFor={passwordId} className={proxyClasses('field')}>
+                        {t(importing ? 'File password' : 'Encryption password')}
+                        <TextField
+                            id={passwordId}
+                            error={passwordError ? t(passwordError) : undefined}
+                            value={password}
+                            onChange={io.setPassword}
+                            type="password"
+                            autoComplete="new-password"
+                            disabled={busy}
+                        />
+                    </label>
+                )}
+            </div>
+        </Modal>
     );
 }

@@ -1,14 +1,16 @@
 // @vitest-environment jsdom
 import type * as Core from '@kalex/dsh-core';
+import { NotificationHost } from '@kalex/dsh-core';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TestId } from '../../dsh-core/src/constants/testId.ts';
 import type { LoggerManagementPanelProps } from '../src/client/LoggerManagementPanel.tsx';
+import { loggerDictionaries } from '../src/shared/constants/localizations/logger.ts';
 import type { LoggerConfig } from '../src/shared/index.ts';
-import { loggerDictionaries } from '../src/shared/localization.ts';
 import { BASE_KEYS } from '../src/shared/redaction.ts';
 import { LoggerConfigSchema, type LoggerSettingsRemote } from '../src/shared/remote.ts';
+import { dismissNotifications } from './dismissNotifications.ts';
 
 let root: Root | undefined;
 let theme: 'light' | 'dark' = 'dark';
@@ -18,6 +20,7 @@ beforeEach(() => {
     vi.doMock('@kalex/dsh-core', async importOriginal => ({ ...(await importOriginal<typeof Core>()), useEffectiveTheme: () => theme }));
 });
 afterEach(() => {
+    dismissNotifications();
     act(() => root?.unmount());
     root = undefined;
     document.body.innerHTML = '';
@@ -69,9 +72,7 @@ function scopeRoot(scope?: string): ParentNode {
     return article;
 }
 function field(label: string, scope: ParentNode): Element {
-    const element = [...scope.querySelectorAll('div')].find(row =>
-        [...row.childNodes].some(node => node.nodeType === Node.TEXT_NODE && node.textContent?.trim() === label)
-    );
+    const element = [...scope.querySelectorAll('label')].find(row => row.textContent === label)?.parentElement;
     if (!element) throw new Error(`Missing field: ${label}`);
     return element;
 }
@@ -99,12 +100,15 @@ function button(label: string): HTMLButtonElement {
         name === 'Enabled'
             ? scope.querySelector('button[data-checked]')
             : remove
-              ? [...(collection?.querySelectorAll('button') ?? [])].filter(row => row.getAttribute('aria-label') === 'Remove')[
-                    Number(remove[2]) - 1
-                ]
+              ? collection?.querySelector(`button[aria-label="Remove: ${remove[1] === 'keys' ? 'Key' : 'Path'} ${remove[2]}"]`)
               : name === 'Log level'
                 ? field(name, scope).querySelector('button')
-                : [...scope.querySelectorAll('button')].find(row => row.getAttribute('aria-label') === name || row.textContent === name);
+                : [...scope.querySelectorAll('button')].find(
+                      row =>
+                          row.getAttribute('aria-label') === name ||
+                          row.getAttribute('aria-label') === `${name} ${parts[0]}` ||
+                          row.textContent === name
+                  );
     if (!(element instanceof HTMLButtonElement)) throw new Error(`Missing button: ${label}`);
     return element;
 }
@@ -143,9 +147,11 @@ describe('approved LoggerManagementPanel integration', () => {
         await renderPanel({ enabled: true }, { packageNames: ['pkg'] });
         if (scope === 'pkg') click(button('pkg: Configure'));
         const disclosure = button(`${scope}: ${action}`).closest('details');
-        expect(disclosure?.open).toBe(false);
+        expect(disclosure?.open).toBe(true);
         const summary = disclosure?.querySelector('summary');
         if (!summary) throw new Error('Missing collection summary');
+        click(summary);
+        expect(disclosure?.open).toBe(false);
         click(summary);
         expect(disclosure?.open).toBe(true);
         click(button(`${scope}: ${action}`));
@@ -159,6 +165,8 @@ describe('approved LoggerManagementPanel integration', () => {
         expect(disclosure?.open).toBe(false);
         click(summary);
         expect(input(`${scope}: ${collection} 2`).value).toBe('example');
+        click(button(`${scope}: Remove ${collection.toLowerCase()} 2`));
+        expect(document.activeElement).toBe(button(`${scope}: ${action}`));
     });
     it('reloads clean settings immediately from the footer', async () => {
         const onReload = vi.fn();
@@ -167,6 +175,15 @@ describe('approved LoggerManagementPanel integration', () => {
         click(button('Reload'));
         expect(onReload).toHaveBeenCalledExactlyOnceWith();
         expect(document.querySelector(`[data-testid="${TestId.Common.ModalCard}"]`)).toBeNull();
+    });
+    it('returns focus to Add after deleting a row from a full list', async () => {
+        const keys = Array.from({ length: 256 }, (_, index) => `field${index}`);
+        await renderPanel({ enabled: true, sanitizer: { keys } });
+        const add = button('Global: Add key');
+        expect(add.disabled).toBe(true);
+        click(button('Global: Remove keys 256'));
+        expect(add.disabled).toBe(false);
+        expect(document.activeElement).toBe(add);
     });
     it.each(['config', 'path'] as const)('protects a dirty %s draft when reloading and allows explicit discard', async draft => {
         const onReload = vi.fn();
@@ -216,6 +233,46 @@ describe('approved LoggerManagementPanel integration', () => {
         expect(panel.config()).toEqual({ enabled: false, plugins: { pkg: { enabled: false } } });
         expect(button('other: Enabled').getAttribute('data-checked')).toBe('true');
     });
+    it.each(['ru', 'en'] as const)('links each visible %s heading only to its own switch', async locale => {
+        const text = loggerDictionaries[locale];
+        const name = '@example/long-connected-plugin-name';
+        const panel = await renderPanel(
+            { enabled: false, plugins: { [name]: { enabled: true }, other: { enabled: false } } },
+            { packageNames: [name, 'other'], text: key => text[key] }
+        );
+        const global = button('Global: Enabled');
+        const plugin = button(`${name}: Enabled`);
+        const other = button('other: Enabled');
+        for (const [control, title] of [
+            [global, text.globalSettings],
+            [plugin, name],
+            [other, 'other']
+        ] as const) {
+            expect(control.labels).toHaveLength(1);
+            expect(control.labels[0]?.textContent).toBe(title);
+            expect(control.labels[0]?.control).toBe(control);
+            expect(control.getAttribute('role')).toBe('switch');
+            expect(control.getAttribute('aria-label')).toBe(title);
+            expect(control.getAttribute('aria-checked')).toBe(control.dataset.checked);
+        }
+        const globalLabel = scopeRoot('Global').querySelector('h2 label');
+        const pluginName = scopeRoot(name).querySelector('header h3 label code');
+        if (!(globalLabel instanceof HTMLLabelElement) || !(pluginName instanceof HTMLElement)) throw new Error('Missing switch label');
+        click(globalLabel);
+        click(pluginName);
+        expect(global.dataset.checked).toBe('true');
+        expect(plugin.dataset.checked).toBe('false');
+        expect(other.dataset.checked).toBe('false');
+        click(button(`${name}: ${text.configure}`));
+        click(button(`${name}: ${text.collapse}`));
+        expect(panel.onChange).toHaveBeenCalledTimes(2);
+        click(pluginName);
+        click(globalLabel);
+        expect(global.dataset.checked).toBe('false');
+        expect(plugin.dataset.checked).toBe('true');
+        expect(other.dataset.checked).toBe('false');
+        expect(panel.onChange).toHaveBeenCalledTimes(4);
+    });
     it('opens and collapses only the selected plugin with the chevron', async () => {
         await renderPanel({ enabled: true }, { packageNames: ['pkg', 'other'] });
         const card = scopeRoot('pkg');
@@ -248,16 +305,16 @@ describe('approved LoggerManagementPanel integration', () => {
 
         expect(scopeRoot('inherited').querySelector('p')).toBeNull();
         expect(scopeRoot('defaults').querySelector('p')).toBeNull();
-        expect(scopeRoot('level').querySelector('p')?.textContent).toBe('Custom settings: Debug');
-        expect(scopeRoot('size').querySelector('p')?.textContent).toBe('Custom settings: 20 MiB');
-        expect(scopeRoot('rules').querySelector('p')?.textContent).toBe('Custom settings: Additional data masking');
-        expect(scopeRoot('combined').querySelector('p')?.textContent).toBe('Custom settings: Warn, 10 MiB');
+        expect(scopeRoot('level').querySelector('p')?.textContent).toBe('Overrides: Debug');
+        expect(scopeRoot('size').querySelector('p')?.textContent).toBe('Overrides: 20 MiB');
+        expect(scopeRoot('rules').querySelector('p')?.textContent).toBe('Overrides: Additional data masking');
+        expect(scopeRoot('combined').querySelector('p')?.textContent).toBe('Overrides: Warn, 10 MiB');
     });
     // Host объединяет выданные логгеры и сохранённые политики; этот тест не классифицирует неактивные плагины.
     it('uses supplied package list for search', async () => {
         await renderPanel({ enabled: true, plugins: { disconnected: { enabled: true } } }, { packageNames: ['alpha', 'beta'] });
         expect(document.body.textContent).not.toContain('disconnected');
-        change('Search plugins', 'ALP');
+        change('Search plugins', ' ALP ');
         expect(document.body.textContent).toContain('alpha');
         expect(document.body.textContent).not.toContain('beta');
         change('Search plugins', 'missing');
@@ -280,6 +337,26 @@ describe('approved LoggerManagementPanel integration', () => {
         expect(panel.config().plugins?.pkg?.sanitizer?.keys).toEqual([]);
         expect(panel.config().sanitizer?.keys).toEqual(['email']);
     });
+    it('does not create overrides or a dirty draft when returning to inherited settings', async () => {
+        const panel = await renderPanel(
+            { enabled: true, plugins: { saved: { enabled: true, level: 'debug', maxFileBytes: 1048576 } } },
+            { packageNames: ['pkg', 'saved'], onSave: vi.fn() }
+        );
+        click(button('pkg: Configure'));
+        click(button('pkg: Enabled'));
+        expect(button('Save').disabled).toBe(false);
+        click(button('pkg: Enabled'));
+        expect(button('Save').disabled).toBe(true);
+        change('pkg: File limit, MiB', '5');
+        click(button('Reset overrides'));
+        expect(panel.config().plugins?.pkg).toBeUndefined();
+        expect(button('Save').disabled).toBe(true);
+        click(button('saved: Configure'));
+        select('saved: Log level', 'Info');
+        select('saved: Log level', 'Debug');
+        expect(button('Save').disabled).toBe(true);
+        expect(document.querySelector('footer [role="status"]')?.textContent).toBe('');
+    });
     it('supports explicit inherit and resets overrides without changing enabled', async () => {
         const panel = await renderPanel(
             {
@@ -296,7 +373,7 @@ describe('approved LoggerManagementPanel integration', () => {
         expect(panel.config().plugins?.pkg?.level).toBeUndefined();
         change('pkg: File limit, MiB', '');
         expect(panel.config().plugins?.pkg?.maxFileBytes).toBeUndefined();
-        click(button('Reset to global settings'));
+        click(button('Reset overrides'));
         expect(panel.config().plugins?.pkg).toEqual({ enabled: false });
         expect(button('pkg: Enabled').getAttribute('data-checked')).toBe('false');
     });
@@ -356,6 +433,112 @@ describe('approved LoggerManagementPanel integration', () => {
         click(button('Save'));
         expect(onSave).toHaveBeenCalledOnce();
     });
+    it('validates empty keys and malformed paths before preview, revealing a hidden package and closed list', async () => {
+        const onSave = vi.fn();
+        const onPreviewPath = vi.fn();
+        await renderPanel({ enabled: true }, { packageNames: ['pkg', 'other'], onSave, onPreviewPath });
+        click(button('Global: Add key'));
+        click(button('pkg: Configure'));
+        click(button('pkg: Add path'));
+        change('pkg: Paths 1', 'user..email');
+        change('Log directory', 'C:/new');
+        click(button('Save'));
+        expect(document.activeElement).toBe(input('Global: Keys 1'));
+        expect(document.body.textContent).toContain(loggerDictionaries.en.sanitizerKeyError);
+        change('Global: Keys 1', 'email');
+        const details = input('pkg: Paths 1').closest('details');
+        if (!details) throw new Error('Missing path details');
+        details.open = false;
+        click(button('Save'));
+        expect(details.open).toBe(true);
+        expect(document.activeElement).toBe(input('pkg: Paths 1'));
+        click(button('pkg: Collapse'));
+        change('Search plugins', 'other');
+        click(button('Save'));
+        expect(document.activeElement).toBe(input('pkg: Paths 1'));
+        expect(document.body.textContent).toContain(loggerDictionaries.en.sanitizerPathError);
+        expect(onPreviewPath).not.toHaveBeenCalled();
+        expect(onSave).not.toHaveBeenCalled();
+        expect(document.querySelector('aside')).toBeNull();
+        change('pkg: Paths 1', 'user.email');
+        click(button('Save'));
+        expect(onPreviewPath).toHaveBeenCalledExactlyOnceWith('C:/new');
+    });
+    it('previews and confirms exactly the same trimmed directory and ignores surrounding whitespace on the saved path', async () => {
+        const onSave = vi.fn();
+        const onPreviewPath = vi.fn();
+        await renderPanel(
+            { enabled: true, path: 'C:/old' },
+            {
+                onSave,
+                onPreviewPath,
+                previewDraft: 'C:/new',
+                pathPreviewStatus: 'ready',
+                pathPreview: { path: 'C:/new', controlled: 0, unknown: 0, deleted: [], preserved: [] }
+            }
+        );
+        change('Log directory', 'C:/old ');
+        expect(button('Save').disabled).toBe(true);
+        change('Log directory', ' C:/new  ');
+        click(button('Save'));
+        expect(onPreviewPath).toHaveBeenCalledExactlyOnceWith('C:/new');
+        expect(input('Log directory').value).toBe('C:/new');
+        click(button('Change'));
+        expect(onSave).toHaveBeenCalledExactlyOnceWith({ enabled: true, path: 'C:/new' });
+    });
+    it.each([1024, 1025, 1153434, 10485761, Number.MAX_SAFE_INTEGER])('round-trips a stored limit of %i bytes', async bytes => {
+        await renderPanel({ enabled: true, maxFileBytes: bytes });
+        const shown = input('Maximum file size, MiB').value;
+        expect(Math.round(Number(shown) * 1048576)).toBe(bytes);
+        expect(button('Save').disabled).toBe(true);
+    });
+    it('keeps fractional input and reveals an invalid limit hidden by both search and collapse', async () => {
+        const onSave = vi.fn();
+        await renderPanel({ enabled: true }, { packageNames: ['pkg', 'other'], onSave });
+        change('Maximum file size, MiB', '1.1');
+        click(button('pkg: Configure'));
+        const label = 'pkg: File limit, MiB';
+        expect(input(label).placeholder).toBe('1.1');
+        change(label, '0.0005');
+        expect(input(label).value).toBe('0.0005');
+        click(button('pkg: Collapse'));
+        change('Search plugins', 'other');
+        click(button('Save'));
+        expect(onSave).not.toHaveBeenCalled();
+        expect(input('Search plugins').value).toBe('');
+        expect(document.activeElement).toBe(input(label));
+        expect(scopeRoot('pkg').textContent).toContain(loggerDictionaries.en.limitError);
+        change(label, '0.0009765625');
+        click(button('Save'));
+        expect(onSave).toHaveBeenCalledExactlyOnceWith({
+            enabled: true,
+            maxFileBytes: 1153434,
+            plugins: { pkg: { enabled: true, maxFileBytes: 1024 } }
+        });
+    });
+    it('does not reopen a stale preview if the path or a validated setting was edited during the check', async () => {
+        const options = { onSave: vi.fn(), onPreviewPath: vi.fn(), previewDraft: 'C:/new', pathPreviewStatus: 'loading' as const };
+        const panel = await renderPanel({ enabled: true }, options);
+        change('Log directory', 'C:/new');
+        click(button('Save'));
+        click(button('Save'));
+        expect(options.onPreviewPath).toHaveBeenCalledExactlyOnceWith('C:/new');
+        change('Log directory', 'C:/other');
+        change('Log directory', 'C:/new');
+        const ready = {
+            ...options,
+            pathPreviewStatus: 'ready' as const,
+            pathPreview: { path: 'C:/new', controlled: 0, unknown: 0, deleted: [], preserved: [] }
+        };
+        panel.rerender(ready);
+        expect(document.querySelector(`[data-testid="${TestId.Common.ModalCard}"]`)).toBeNull();
+        panel.rerender(options);
+        click(button('Save'));
+        change('Maximum file size, MiB', '0');
+        panel.rerender(ready);
+        expect(document.querySelector(`[data-testid="${TestId.Common.ModalCard}"]`)).toBeNull();
+        expect(options.onSave).not.toHaveBeenCalled();
+    });
     it('shows a rejected directory inline and focuses the field without opening a modal', async () => {
         const onSave = vi.fn();
         const message = loggerDictionaries.en.previewError;
@@ -391,6 +574,7 @@ describe('approved LoggerManagementPanel integration', () => {
         expect(onSave).not.toHaveBeenCalled();
         expect(panel.config().path).toBe('C:/old');
         expect(input('Log directory').value).toBe('C:/old');
+        expect(document.activeElement).toBe(input('Log directory'));
     });
     it.each(['config', 'path'] as const)('reloads the saved snapshot only after confirming a section %s draft', async draft => {
         const { LoggerSettingsSection } = await import('../src/client/LoggerSettingsSection.tsx');
@@ -406,13 +590,22 @@ describe('approved LoggerManagementPanel integration', () => {
         const host = document.createElement('div');
         document.body.append(host);
         root = createRoot(host);
-        await act(async () => root?.render(<LoggerSettingsSection remote={remote} text={key => loggerDictionaries.en[key]} />));
+        await act(async () =>
+            root?.render(
+                <>
+                    <LoggerSettingsSection remote={remote} text={key => loggerDictionaries.en[key]} />
+                    <NotificationHost locale="en" theme={theme} />
+                </>
+            )
+        );
         if (draft === 'config') click(button('Enabled'));
         else change('Log directory', 'C:/draft');
         click(button('Reload'));
         expect(remote.read).toHaveBeenCalledTimes(1);
         await act(async () => button(loggerDictionaries.en.confirmReload).click());
         expect(remote.read).toHaveBeenCalledTimes(2);
+        expect(document.querySelector('aside')).toBeNull();
+        expect(document.querySelector('form footer')?.textContent).toContain(loggerDictionaries.en.reloaded);
         expect(button('Enabled').getAttribute('data-checked')).toBe('true');
         expect(input('Log directory').value).toBe('C:/logs');
         expect(button('Save').disabled).toBe(true);
@@ -474,7 +667,14 @@ describe('approved LoggerManagementPanel integration', () => {
         const host = document.createElement('div');
         document.body.append(host);
         root = createRoot(host);
-        await act(async () => root?.render(<LoggerSettingsSection remote={remote} text={key => loggerDictionaries[locale][key]} />));
+        await act(async () =>
+            root?.render(
+                <>
+                    <LoggerSettingsSection remote={remote} text={key => loggerDictionaries[locale][key]} />
+                    <NotificationHost locale={locale} theme={theme} />
+                </>
+            )
+        );
         expect(document.querySelector('form')).toBeNull();
         expectNoInlineStyles();
         expect(document.querySelector('aside')?.textContent).toContain(loggerDictionaries[locale].errorRead);
@@ -482,7 +682,7 @@ describe('approved LoggerManagementPanel integration', () => {
         expect(document.querySelector('form')).not.toBeNull();
         expect(document.body.textContent).toContain(loggerDictionaries[locale].noPlugins);
     });
-    it('preserves failed save fields and shows the remote Error.message in a persistent Core Notification', async () => {
+    it('preserves failed save fields and shows safe persistent feedback outside the editor', async () => {
         const { LoggerSettingsSection } = await import('../src/client/LoggerSettingsSection.tsx');
         vi.spyOn(console, 'error').mockImplementation(() => undefined);
         const config = LoggerConfigSchema.parse({ enabled: true });
@@ -494,15 +694,24 @@ describe('approved LoggerManagementPanel integration', () => {
         const host = document.createElement('div');
         document.body.append(host);
         root = createRoot(host);
-        await act(async () => root?.render(<LoggerSettingsSection remote={remote} text={key => loggerDictionaries.en[key]} />));
+        await act(async () =>
+            root?.render(
+                <>
+                    <LoggerSettingsSection remote={remote} text={key => loggerDictionaries.en[key]} />
+                    <NotificationHost locale="en" theme={theme} />
+                </>
+            )
+        );
         change('Maximum file size, MiB', '23');
         await act(async () => button('Save').click());
         expect(input('Maximum file size, MiB').value).toBe('23');
         expect(button('Save').disabled).toBe(false);
-        expect(document.querySelector('aside')?.textContent).toContain('logger/save: directory access denied <diagnostic>');
+        expect(document.querySelector('aside')?.textContent).toContain(loggerDictionaries.en.errorSave);
+        expect(document.querySelector('aside')?.textContent).not.toContain('logger/save: directory access denied <diagnostic>');
+        expect(document.querySelector('section aside')).toBeNull();
         expect(document.querySelector('diagnostic')).toBeNull();
         expect(document.body.textContent).not.toContain('Logger settings saved.');
-        click(button('Close'));
+        click(button('Dismiss notification'));
         expect(document.querySelector('aside')).toBeNull();
         expect(input('Maximum file size, MiB').value).toBe('23');
     });
@@ -534,6 +743,8 @@ describe('approved LoggerManagementPanel integration', () => {
         expect(document.body.textContent).not.toContain(text.sanitizerInherited);
         click(button(`pkg: ${text.configure}`));
         expect(plugin?.textContent).toContain(text.sanitizerInherited);
+        expect(plugin?.textContent).toContain(text.pluginRules);
+        expect(scopeRoot('Global').textContent).not.toContain(text.pluginRules);
         expect(plugin?.textContent).not.toContain(text.sanitizerGlobal);
     });
     it.each([

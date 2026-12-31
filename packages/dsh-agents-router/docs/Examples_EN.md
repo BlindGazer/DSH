@@ -2,7 +2,7 @@
 
 ## Project settings
 
-In the session, open **Router** > **Log and Project**. The options are under **Current project settings**. The **Plugin settings** button in the Router header opens global settings, not project settings.
+In the session, open **Router** > **Log and Project**. The options are under **Current project settings**. The **Plugin settings** gear in the Router header opens [global settings](Features_EN.md#global-settings), not project settings.
 
 ## Active rules in a session
 

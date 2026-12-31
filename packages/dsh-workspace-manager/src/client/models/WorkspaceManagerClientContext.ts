@@ -38,7 +38,9 @@ export interface WorkspaceManagerClientContext extends DshLocalizedClientContext
             observe(
                 target: MenuWorkspaceTarget
             ): readonly { getSnapshot(): DshLocaleSnapshot | boolean; subscribe(listener: () => void): () => void }[];
-            resolve(target: MenuWorkspaceTarget): readonly { id: string; label: string; icon: { key: string }; run: () => void }[];
+            resolve(
+                target: MenuWorkspaceTarget
+            ): readonly { id: string; label: string; icon: { key: string }; danger?: boolean; run: () => void }[];
         }): () => void;
     };
     readonly remoteAccess: {

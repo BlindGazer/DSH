@@ -1,7 +1,6 @@
 .page {
     /* В автономном окне нет переменных оболочки DSH. Используем соответствия из макета. */
     --dsw-font-family: "Segoe UI", system-ui, sans-serif;
-    --dsw-radius-sm: 6px;
     --dsw-radius-lg: 12px;
     --dsw-alias-label-primary: var(--dsh-ui-text);
     --dsw-alias-label-secondary: color-mix(in srgb, var(--dsh-ui-text) 72%, var(--dsh-ui-muted));
@@ -12,19 +11,18 @@
     --dsw-alias-button-info-fill: var(--dsh-ui-info);
     --dsw-alias-brand-primary: var(--dsh-ui-accent);
     --dsw-alias-state-error-primary: var(--dsh-ui-danger);
-    --dsw-alias-tooltip-bg: black;
-    --dsw-alias-tooltip-label: white;
     position: fixed;
     inset: 0;
     display: grid;
     grid-template: auto 1fr / minmax(0, 1fr);
     overflow: auto;
+    scroll-padding-bottom: var(--dsh-notice-space, 0px);
     color: var(--dsh-ui-text);
     background: var(--dsh-ui-elevated);
     font: 14px / 1.45 var(--dsw-font-family);
     color-scheme: light;
 
-    &[data-theme="dark"] {
+    &:not([data-theme="light"]) {
         color-scheme: dark;
     }
 
@@ -44,6 +42,7 @@
     padding: 16px clamp(12px, 3vw, 40px);
     background: var(--dsh-ui-surface);
     border-bottom: 1px solid var(--dsh-ui-border-strong);
+    overflow-wrap: anywhere;
 
     h1 {
         margin: 0;
@@ -56,10 +55,35 @@
 }
 
 .options {
+    min-width: 0;
     display: flex;
     align-items: center;
     flex-wrap: wrap;
     gap: 8px;
+}
+
+.clipboard {
+    width: 100%;
+    summary {
+        cursor: pointer;
+        padding-block: 6px;
+    }
+}
+
+.composer {
+    display: grid;
+    width: 100%;
+    gap: 8px;
+}
+
+.chat {
+    display: flex;
+    padding-bottom: var(--dsh-notice-space, 0px);
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    overflow-wrap: anywhere;
 }
 
 .stage {
@@ -70,9 +94,23 @@
     background: radial-gradient(var(--dsh-ui-border) 0.8px, transparent 1px) center / 20px 20px;
 }
 
+.models {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 21px;
+}
+
+/* Интервал оболочки между соседними слотами, а не часть отступов Hub или Proxy. */
+@container (max-width: 520px) {
+    .models {
+        gap: 18px;
+    }
+}
+
 .stage .frame {
     /* Ширина в переключателе относится к содержимому окна, а не к рамке. */
     box-sizing: content-box;
+    container-type: inline-size;
     width: 760px;
     min-width: 0;
     max-width: calc(100% - 34px);
@@ -82,6 +120,13 @@
     background: var(--dsh-ui-bg-modal);
     box-shadow: var(--dsh-ui-shadow-elevated);
 
+    &[data-page="true"] {
+        background: var(--dsh-ui-elevated);
+    }
+
+    &[data-width="780"] {
+        width: 780px;
+    }
     &[data-width="540"] {
         width: 540px;
     }
@@ -91,7 +136,24 @@
     &[data-width="390"] {
         width: 390px;
     }
+    &[data-width="360"] {
+        width: 360px;
+    }
     &[data-width="320"] {
         width: 320px;
+    }
+}
+
+@media (max-width: 425px) {
+    .stage {
+        padding-inline: 0;
+        background: var(--dsh-ui-bg-modal);
+    }
+
+    .stage .frame {
+        padding: 0;
+        max-width: 100%;
+        border: none;
+        box-shadow: none;
     }
 }

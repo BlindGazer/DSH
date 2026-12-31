@@ -779,6 +779,11 @@
 .form .grid label {
     min-width: 0;
 }
+.form .projectStatus {
+    min-height: 2lh;
+    margin: 0;
+    overflow-wrap: anywhere;
+}
 .form .check,
 .categories label {
     display: flex;
@@ -830,25 +835,29 @@
     border-radius: 7px;
     padding: 10px;
 }
+.logLoading {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    margin: 1em 0;
+    font-family: inherit;
+    color: var(--ar-muted);
+}
 .root button.dangerButton {
     color: var(--ar-red);
     border-color: color-mix(in srgb, var(--ar-red) 45%, transparent);
-}
-.modal {
-    position: fixed;
-    inset: 0;
-    background: var(--dsh-ui-backdrop);
-    z-index: 9999;
-    display: grid;
-    place-items: center;
-    padding: 20px;
 }
 @keyframes pulse {
     50% {
         opacity: 0.35;
     }
 }
-@media (max-width: 900px) {
+// Запросы учитывают ширину слота DSH. Диалог остаётся вне контейнера панели.
+.viewport {
+    container-type: inline-size;
+}
+@container (max-width: 900px) {
     .auditGrid,
     .gridWide,
     .gridWorkset {
@@ -856,6 +865,11 @@
     }
 }
 @media (max-width: 640px) {
+    .root {
+        padding: 12px;
+    }
+}
+@container (max-width: 640px) {
     .ruleHeader {
         flex-wrap: wrap;
         gap: 7px 10px;
@@ -879,9 +893,6 @@
     .ruleFooter,
     .ruleContent {
         margin-left: 17px;
-    }
-    .root {
-        padding: 12px;
     }
     .kpis {
         grid-template-columns: repeat(2, minmax(0, 1fr));

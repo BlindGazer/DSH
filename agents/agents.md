@@ -20,6 +20,7 @@ The agent's base role is defined by the active profile and system instructions; 
 - Do not add secrets, keys, tokens, or real connection strings to the repository.
 - Keep agent-created scratch files under the repository's `.temp/` and all test data under `.temp/tests/`, including test profiles, caches, logs and subprocess output. Never redirect them outside the repository through tools or links. Resolve paths independently of the working directory, isolate parallel runs and clean up only each run's own files, even on failure.
 - This rule does not apply to normal build tools' own outputs, caches or temporary files. Do not change the build pipeline or Vite config loader to isolate agent or test data.
+- Make every UI scenario, including settings entry points, transitions and failure states, reproducible on the corresponding standard demo page using real components and synthetic data. A mockup, test or separate environment cannot replace demo coverage. If a required check cannot run in the demo, tell the owner exactly what is missing and why, propose a method and wait for explicit confirmation before proceeding with that check. Never create or run a separate integration environment, even temporarily, without the owner's explicit permission for it.
 - For OpenAI Hub model updates, check the account catalog refresh and dynamic `client_version` first. Distinguish bundled metadata from DSH transport support before changing dependencies. See [model updates](/packages/dsh-openai-hub/docs/Features_EN.md#when-a-new-model-is-released).
 - Commit, amend, or push only at the user's explicit request (exception: when closing a completed item in OpenSpec `tasks.md`, the agent commits the stage through the [commit](/agents/skills/commit/SKILL.md) skill). Do not bypass Git hooks or force-push to `main` or `master`.
 - For local testing, install plugins directly from their repository directories as documented. Do not create archives for automated or manual checks, including handoffs to the owner. Only package a release when explicitly requested or when the task specifically tests the release archive itself.
@@ -33,14 +34,19 @@ The agent's base role is defined by the active profile and system instructions; 
 
 ## Release automation
 
+- Follow the [versioning rule](/agents/rules/versioning.md) when creating a branch, integrating `main` or updating package versions.
 - Change release automation in a separate OpenSpec change from current `main`, without plugin changes or a release. The separate branch and PR require the permissions above. After the human owner merges the automation without a release, dependent branches can be updated from `main`. Only internal `feature/*` and `bugfix/*` can publish, so use `release:skip` from opening for automation on those branches. Other branches such as `pipeline/*` need no label.
-- Use trusted `main` tools. Run proposed code only in isolation without credentials or write access. Never grant extra permissions to publish a change to workflow definitions. CI must not create or modify commits. See the [project lifecycle](/docs/Lifecycle_EN.md).
-- The owner selects the root version manually. Never infer a bump from labels, a merge or task completion. Use `pnpm version:sync --sync-only` to propagate the selected version and `pnpm version:sync --check` to verify it. An unchanged stable number warns but allows preview updates. Use a version-only change to release accumulated notes.
+- Use trusted `main` tools. Run proposed code only in isolation without credentials or write access. Never grant extra permissions to publish a change to workflow definitions. CI verifies and publishes packages without bumping the source version or creating or modifying commits. See the [project lifecycle](/docs/Lifecycle_EN.md).
 - In GitHub Actions, skip tests and builds only when the entire PR changes scripts or documentation alone or together. Keep full checks for project changes even with `release:skip`. This does not waive local verification of changed automation.
+
+## Documentation and backlog
+
+- Follow the [documentation standard](/docs/DOCUMENTATION_SPEC.md). Keep `docs/` and READMEs independent of individual changes. Only `docs/changes/` holds release notes. Keep change-specific plans, mockups and reviews in `openspec/changes/<change-id>/`.
+- Use the [project backlog](/openspec/backlog/BACKLOG.md) for unplanned work and `openspec/backlog/files/` for its attachments. Follow [backlog-add](/agents/skills/backlog-add/SKILL.md) to record items and [backlog-plan](/agents/skills/backlog-plan/SKILL.md) to plan them.
 
 ## Changelog
 
-- After verification, use [changelog-update](/agents/skills/changelog-update/SKILL.md) for one bilingual `docs/changes/<change-id>.md` per independent OpenSpec change. Never reset a shared changelog or edit, rename or delete notes already in `main`.
+- After verification, use [changelog-update](/agents/skills/changelog-update/SKILL.md) for one bilingual `docs/changes/<change-id>.md` per independent OpenSpec change. Never edit, rename or delete notes already in `main`.
 - Combine PRs only at the owner's explicit request. Keep their files separate. Review the [combined notes](/docs/Versioning_EN.md#changelog) from the previous confirmed stable tag through the exact releasing merge. The preview and request description use only current notes. `release:skip` suppresses both publications, not the applicable checks.
 
 ## Language and reports

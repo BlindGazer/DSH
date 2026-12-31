@@ -171,9 +171,11 @@ export function buildThemeCssVariables(tokens: DshThemeTokens, overrides?: Parti
 /** Сборка плагинов и автономная галерея используют одинаковые селекторы и палитры. */
 export function buildThemeRules(rootSelectors: readonly string[] = ['.dsh-core-root', '.ar-root', '.ar-settings-root']): string {
     return listDshThemes()
-        .map(({ id, tokens }) => {
+        .map(({ id, tokens, baseMode }) => {
             const selectors = rootSelectors.map(root => (id === 'dark' ? root : `${root}[data-theme="${id}"]`));
-            return `${selectors.join(',')}{${buildThemeCssVariables(tokens)}}`;
+            // Вне оболочки используем цвета DSH для базового режима, а не инверсию текста и фона.
+            const tooltip = baseMode === 'dark' ? '#43454a' : '#2c2c2e';
+            return `${selectors.join(',')}{${buildThemeCssVariables(tokens)};--dsh-ui-tooltip-bg:${tooltip};--dsh-ui-tooltip-label:#fff}`;
         })
         .join('\n');
 }

@@ -5,30 +5,30 @@ import {
     type DshTranslate,
     IconButton,
     Modal,
-    SettingsIcon,
+    OutlineSettingsIcon,
     SwitchControl,
     Tooltip
 } from '@kalex/dsh-core';
-import { accountName } from '../../../shared/accountIdentity.ts';
+import { accountCaption, accountName, distinctAccountId } from '../../../shared/accountIdentity.ts';
 import type { OpenAICodexText } from '../../../shared/constants/localizations/OpenAICodexLocalization.ts';
 import { TestId } from '../../../shared/constants/testId.ts';
 import type { AccountSnapshot } from '../../../shared/remote.ts';
 import { CodexAccountCard } from './CodexAccountCard.tsx';
 import styles from './codexFooterStyles.module.scss';
+import { useQuotaToggle } from './hooks/useCodexAccountPolling.ts';
 import type { OpenAICodexController } from './openAICodexRuntime.ts';
+import { quotaWindows } from './quotaWindows.ts';
 export interface CodexModelsAccountEntryProps {
     readonly account: AccountSnapshot;
+    readonly accounts: readonly AccountSnapshot[];
     readonly controller: OpenAICodexController;
     readonly locale: DshActiveLocale;
     readonly text: DshTranslate<OpenAICodexText>;
     readonly open: boolean;
-    readonly autoRefreshBusy: boolean;
-    readonly autoRefreshError: boolean;
+    readonly quotaPending: boolean;
     readonly accountActionPending: boolean;
-    readonly accountActionError: boolean;
     readonly deleteConfirmOpen: boolean;
     readonly reauthenticationPending: boolean;
-    readonly onAutoRefreshChange: (enabled: boolean) => void;
     readonly onSignIn: () => void;
     readonly onDelete: () => void;
     readonly onCancelDelete: () => void;
@@ -39,17 +39,15 @@ export interface CodexModelsAccountEntryProps {
 }
 export function CodexModelsAccountEntry({
     account,
+    accounts,
     controller,
     locale,
     text,
     open,
-    autoRefreshBusy,
-    autoRefreshError,
+    quotaPending,
     accountActionPending,
-    accountActionError,
     deleteConfirmOpen,
     reauthenticationPending,
-    onAutoRefreshChange,
     onSignIn,
     onDelete,
     onCancelDelete,
@@ -58,25 +56,24 @@ export function CodexModelsAccountEntry({
     onOpen,
     onClose
 }: CodexModelsAccountEntryProps) {
+    const quota = useQuotaToggle(account, controller, quotaPending);
     const name = accountName(account);
+    const settings = `${text('settingsAction')}: ${name}`;
     const enabled = account.models.filter(model => model.enabled).length;
     const number = new Intl.NumberFormat(locale);
-    const percent = new Intl.NumberFormat(locale, { style: 'percent' });
     const summary = text('modelsEnabledSummary', { enabled: number.format(enabled), total: number.format(account.models.length) });
     const needsAttention = !account.loggedIn;
-    const fiveHour = account.usageLimits.find(limit => limit.windowSeconds === 18_000);
-    const weekly = account.usageLimits.find(limit => limit.windowSeconds === 604_800);
-    const chartLimits = [
-        ...(fiveHour ? [{ id: 'five-hour', name: text('fiveHourLimit'), usedPercent: fiveHour.usedPercent }] : []),
-        { id: 'weekly', name: text('weeklyLimit'), usedPercent: weekly?.usedPercent }
-    ];
+    const limits = quotaWindows(account.usageLimits, locale, text);
     return (
         <>
-            <section className={styles.container} data-testid={`${TestId.OpenAIHub.ModelsFooter}-${account.accountLabel}`}>
+            <section
+                className={styles.container}
+                data-account={account.accountLabel}
+                data-testid={`${TestId.OpenAIHub.ModelsFooter}-${account.accountLabel}`}>
                 <div className={styles.row}>
                     <div className={styles.accountName}>
                         <strong>{name}</strong>
-                        {name !== account.accountLabel ? <small>{account.accountLabel}</small> : null}
+                        {distinctAccountId(account) ? <small>{account.accountLabel}</small> : null}
                     </div>
                     <div className={styles.quotaCharts}>
                         <div className={styles.modelsUsageGroup}>
@@ -88,50 +85,41 @@ export function CodexModelsAccountEntry({
                             </span>
                         </div>
                         <div className={styles.modelsUsageIndicators}>
-                            {chartLimits.map(limit => {
-                                const remainingPercent =
-                                    limit.usedPercent === undefined
-                                        ? undefined
-                                        : Math.max(0, Math.min(100, Math.round(100 - limit.usedPercent)));
-                                const value = remainingPercent === undefined ? text('quotaNoData') : percent.format(remainingPercent / 100);
-                                const label = `${limit.name}: ${value}`;
-                                return (
-                                    <Tooltip key={limit.id} content={label} side="top">
-                                        <span className={styles.quotaIndicator}>
-                                            {remainingPercent !== undefined && (
-                                                <CircularProgress value={remainingPercent} size="standard" />
-                                            )}
-                                            <span>{value}</span>
-                                        </span>
-                                    </Tooltip>
-                                );
-                            })}
+                            {limits.length === 0 && <span className={styles.quotaIndicator}>{text('quotaNoData')}</span>}
+                            {limits.map(({ key, label, remaining, value }) => (
+                                <Tooltip key={key} content={`${label}: ${value}`} side="top">
+                                    <span className={styles.quotaIndicator}>
+                                        <CircularProgress value={remaining} size="standard" color="var(--dsh-ui-info)" />
+                                        <span>{value}</span>
+                                    </span>
+                                </Tooltip>
+                            ))}
                         </div>
                     </div>
                     <span className={styles.modelsUsageActions}>
                         {!needsAttention ? (
                             <Tooltip content={text('autoRefreshTooltip')} triggerElement="span" side="top">
                                 <SwitchControl
+                                    aria-label={`${text('autoRefreshLimits')}: ${name}`}
                                     checked={account.autoRefreshLimits}
-                                    disabled={autoRefreshBusy}
-                                    onChange={onAutoRefreshChange}
+                                    disabled={quota.busy}
+                                    onChange={checked => void quota.change(checked)}
                                 />
                             </Tooltip>
                         ) : undefined}
-                        <Button variant="secondary" size="sm" tooltip={`${text('settingsAction')}: ${name}`} onClick={onOpen}>
-                            <SettingsIcon />
-                        </Button>
+                        <span data-settings>
+                            <Button className={styles.settings ?? ''} tooltip={settings} disabled={quota.busy} onClick={onOpen}>
+                                <span className={styles.icon} role="img" aria-label={settings}>
+                                    <OutlineSettingsIcon />
+                                </span>
+                            </Button>
+                        </span>
                     </span>
                     {needsAttention ? (
                         <div className={styles.accountError}>
                             <p>{text('signInRequired')}</p>
-                            {accountActionError ? <p>{text('actionFailed')}</p> : undefined}
-                            <div className={styles.accountErrorActions}>
-                                <Button
-                                    variant="primary"
-                                    size="sm"
-                                    disabled={accountActionPending || reauthenticationPending}
-                                    onClick={onSignIn}>
+                            <div className={styles.accountErrorActions} data-row-sign-in>
+                                <Button variant="primary" disabled={accountActionPending || reauthenticationPending} onClick={onSignIn}>
                                     {text('signIn')}
                                 </Button>
                                 <IconButton
@@ -147,18 +135,20 @@ export function CodexModelsAccountEntry({
                         </div>
                     ) : undefined}
                 </div>
-                {autoRefreshError ? <span>{text('actionFailed')}</span> : undefined}
                 {account.catalogStatus === 'fallback' ? <span>{text('catalogLoading')}</span> : undefined}
             </section>
             <Modal
                 open={deleteConfirmOpen}
+                aria-label={text('deleteAccount')}
+                initialFocus="dialog"
+                closeDisabled={accountActionPending}
                 onClose={onCancelDelete}
                 title={text('deleteAccount')}
                 closeLabel={text('close')}
                 {...(styles.modalCard ? { cardClassName: styles.modalCard } : {})}>
                 <div className={styles.confirmationBody}>
+                    <p>{text('confirmAccount', { name: accountCaption(account) })}</p>
                     <p>{text('deleteAccountConfirm')}</p>
-                    {accountActionError ? <p>{text('actionFailed')}</p> : undefined}
                 </div>
                 <div className={styles.confirmationActions}>
                     <Button disabled={accountActionPending} onClick={onCancelDelete}>
@@ -172,10 +162,12 @@ export function CodexModelsAccountEntry({
             {open ? (
                 <CodexAccountCard
                     account={account}
+                    accounts={accounts}
                     controller={controller}
                     locale={locale}
                     text={text}
                     title={`${text('title')}: ${name}`}
+                    onSignIn={onSignIn}
                     onClose={onClose}
                     onRenamed={onRenamed}
                 />

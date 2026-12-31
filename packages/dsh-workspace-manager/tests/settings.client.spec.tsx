@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
+import { NotificationHost } from '@kalex/dsh-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import styles from '../src/client/features/manage-workspaces/WorkspaceManager.module.scss';
-import { ru } from '../src/shared/constants/localizations/WorkspaceManagerLocalization.ts';
+import { en, ru } from '../src/shared/constants/localizations/WorkspaceManagerLocalization.ts';
+import { mountNotifications } from './utils/tests/mocks/notifications.tsx';
 
 const api = '../src/client/features/manage-workspaces/services/addirApi.ts';
 afterEach(() => {
@@ -26,6 +28,7 @@ describe('workspace settings', () => {
     });
 
     it('saves all global options without presenting a second editor or folder permission controls', async () => {
+        mountNotifications();
         vi.resetModules();
         const saveGlobalConfig = vi.fn(async () => undefined);
         vi.doMock(api, () => ({
@@ -45,8 +48,48 @@ describe('workspace settings', () => {
             if (!toggle) throw new Error(`Missing setting: ${label}`);
             fireEvent.click(toggle);
         }
-        fireEvent.click(screen.getByRole('button', { name: ru.save }));
+        await act(async () => { fireEvent.click(screen.getByRole('button', { name: ru.save })); });
         await waitFor(() => expect(saveGlobalConfig).toHaveBeenCalledExactlyOnceWith({ enableTools: true, enableContextInjection: false, enforceReadOnly: false }));
-        expect(await screen.findByText(ru.saved)).toBeTruthy();
+        expect(screen.queryByRole('complementary')).toBeNull();
+        expect(screen.queryByText(ru.globalTitle)).toBeNull();
+    });
+
+    it('retries reads, locks all controls during save and preserves the draft on rejection without exposing the response', async () => {
+        const host = mountNotifications();
+        const pending = Promise.withResolvers<void>();
+        const fetchGlobalConfig = vi.fn(async () => ({ enableTools: true, enableContextInjection: true, enforceReadOnly: true }))
+            .mockRejectedValueOnce(new Error('private detail'));
+        const saveGlobalConfig = vi.fn(() => pending.promise);
+        vi.doMock(api, () => ({ fetchGlobalConfig, saveGlobalConfig }));
+        const { AddirSettingsSection } = await import('../src/client/features/manage-workspaces/components/SettingsSection.tsx');
+        render(<AddirSettingsSection t={key => en[key]} />);
+        await screen.findByText(en.globalLoadFailed);
+        expect(screen.queryByText('private detail')).toBeNull();
+        const retry = screen.getByText(en.retry);
+        retry.focus();
+        fireEvent.click(retry);
+        const guard = (await screen.findByText(en.guard)).closest(`.${styles.setting}`)?.querySelector('button');
+        if (!guard) throw new Error('Missing guard switch');
+        expect(document.activeElement).toBe(screen.getByRole('switch', { name: en.tools }));
+        fireEvent.click(guard);
+        const save = screen.getByRole('button', { name: en.save });
+        save.focus();
+        fireEvent.click(save);
+        save.blur();
+        expect(save).toHaveProperty('disabled', true);
+        for (const name of [en.tools, en.context, en.guard]) expect(screen.getByRole('switch', { name })).toHaveProperty('disabled', true);
+        await act(async () => pending.reject(new Error('private detail')));
+        expect(document.activeElement).toBe(save);
+        expect(screen.getByText(en.globalSaveFailed).closest('aside')?.dataset.severity).toBe('error');
+        expect(screen.queryByText(en.featuresSaveFailed)).toBeNull();
+        host.rerender(<NotificationHost locale="ru" theme="light" />);
+        expect(screen.getByRole('alert').textContent).toBe(ru.globalSaveFailed);
+        expect(screen.queryByText('private detail')).toBeNull();
+        expect(guard.getAttribute('data-checked')).toBe('false');
+        expect(guard.disabled).toBe(false);
+        expect(fetchGlobalConfig).toHaveBeenCalledTimes(2);
+        // Очередь документа переживает размонтирование. Один отказ должен закрываться одним нажатием.
+        fireEvent.click(screen.getByRole('button', { name: 'Закрыть уведомление' }));
+        expect(screen.queryByRole('complementary')).toBeNull();
     });
 });

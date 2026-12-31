@@ -1,186 +1,196 @@
-import { Button, Checkbox, type DshLocalizedSlotProps, TextField, ThemedSelect } from '@kalex/dsh-core';
+import { Button, type DshLocalizedSlotProps, Spinner, SwitchControl, TextField, ThemedSelect } from '@kalex/dsh-core';
 import { useId } from 'react';
-
 import { DEFAULT_TEST_URL } from '../../../../shared/constants/endpoints.ts';
-import type { ProfileDraft, ProxyProtocol, TestConnectionResult } from '../../../../shared/models/ProxyModels.ts';
+import { ProxyTestId } from '../../../../shared/constants/testId.ts';
+import type { ProfileDraft, ProxyProtocol } from '../../../../shared/models/ProxyModels.ts';
 import { sanitizeHostInput } from '../../../../shared/utils/hostUtils.ts';
 import { proxyClasses } from '../../../app/proxyStyles.ts';
+import { ProxyHint } from '../../../components/common/ProxyHint.tsx';
+import type { ProfileActionsState } from '../hooks/useProfileActions.ts';
 import { ProfileCredentialsFields } from './ProfileCredentialsFields.tsx';
 
 export interface ProfileEditorProps extends DshLocalizedSlotProps {
     readonly active: string;
     readonly editingDraft: ProfileDraft;
-    readonly isNewDraft: boolean;
-    readonly formError: string | null;
-    readonly setEditingDraft: (next: ProfileDraft) => void;
-    readonly showPassword: boolean;
-    readonly setShowPassword: (next: boolean) => void;
-    readonly testUrl: string;
-    readonly setTestUrl: (next: string) => void;
-    readonly testing: boolean;
-    readonly handleRunTest: () => Promise<void>;
-    readonly testResult: TestConnectionResult | null;
-    readonly cancelEditProfile: () => void;
-    readonly handleSaveDraft: () => Promise<void>;
-    readonly saving: boolean;
+    readonly actions: ProfileActionsState;
 }
 
-/**
- * Форма создания и редактирования профиля прокси-сервера с двухэтапной проверкой соединения.
- */
-export function ProfileEditor({
-    t,
-    active,
-    editingDraft,
-    isNewDraft,
-    formError,
-    setEditingDraft,
-    showPassword,
-    setShowPassword,
-    testUrl,
-    setTestUrl,
-    testing,
-    handleRunTest,
-    testResult,
-    cancelEditProfile,
-    handleSaveDraft,
-    saving
-}: ProfileEditorProps) {
-    const editorId = useId();
-    const nameId = `${editorId}-name`;
-    const hostId = `${editorId}-host`;
-    const authId = `${editorId}-auth`;
-    const sslId = `${editorId}-ssl`;
-    const testUrlId = `${editorId}-test-url`;
+export function ProfileEditor({ t, active, editingDraft, actions }: ProfileEditorProps) {
+    const {
+        isNewDraft,
+        dirty,
+        formError,
+        setEditingDraft,
+        showPassword,
+        setShowPassword,
+        testUrl,
+        setTestUrl,
+        testing,
+        handleRunTest,
+        testResult,
+        cancelEditProfile,
+        save,
+        saving,
+        busy
+    } = actions;
+    const protocolId = useId();
+    const nameId = useId();
+    const hostId = useId();
+    const portId = useId();
+    const tlsId = useId();
+    const authId = useId();
+    const testUrlId = useId();
     const numberFormat = new Intl.NumberFormat(active);
+    const urlError = formError === 'url' ? t('testInvalidUrl') : undefined;
     return (
-        <div className={proxyClasses('form')}>
-            <div className={proxyClasses('profileEditorTitle')}>
-                {isNewDraft ? t('Create Proxy Profile') : t('editProfile', { name: editingDraft.name })}
+        <div className={proxyClasses('form')} data-testid={ProxyTestId.Editor}>
+            <div className={proxyClasses('sectionHead')} ref={actions.editorHead}>
+                <h3 className={proxyClasses('sectionTitle')}>{t(isNewDraft ? 'New profile' : 'Edit profile')}</h3>
+                {dirty && <span className={proxyClasses('badge')}>{t('Unsaved')}</span>}
             </div>
-            {formError ? <div className={proxyClasses('alert', 'alertError')}>{t(formError)}</div> : undefined}
+            {(actions.missingProfile || actions.deleteBlocked) && (
+                <div className={proxyClasses('alert', 'alertWarn')}>
+                    {t(actions.missingProfile ? 'This profile no longer exists.' : 'Save or cancel edits before deleting.')}
+                </div>
+            )}
             <div className={proxyClasses('grid')}>
                 <label htmlFor={nameId} className={proxyClasses('field')}>
-                    <span className={proxyClasses('label')}>{t('Profile Name')}</span>
+                    {t('Profile name')}
                     <TextField
                         id={nameId}
-                        placeholder={t('e.g. Corporate Proxy')}
+                        error={formError === 'name' ? t('Profile Name is required.') : undefined}
+                        disabled={busy}
                         value={editingDraft.name}
+                        placeholder={t('e.g. Corporate Proxy')}
                         onChange={name => setEditingDraft({ ...editingDraft, name })}
                     />
                 </label>
                 <div className={proxyClasses('field')}>
-                    <span className={proxyClasses('label')}>{t('Protocol')}</span>
+                    <label htmlFor={protocolId}>{t('Protocol')}</label>
                     <ThemedSelect<ProxyProtocol>
-                        fullWidth={true}
+                        id={protocolId}
+                        fullWidth
+                        disabled={busy}
                         value={editingDraft.protocol}
                         options={[
                             { value: 'http', label: 'HTTP' },
                             { value: 'https', label: 'HTTPS' },
                             { value: 'socks5', label: 'SOCKS5' }
                         ]}
-                        onChange={nextProto => setEditingDraft({ ...editingDraft, protocol: nextProto })}
-                        showCheckmark={true}
+                        onChange={protocol => setEditingDraft({ ...editingDraft, protocol })}
+                        showCheckmark
                     />
                 </div>
-                <label className={proxyClasses('field')}>
-                    <span className={proxyClasses('label')}>{t('Port (1–65535)')}</span>
-                    <input
+                <label htmlFor={hostId} className={proxyClasses('field')}>
+                    {t('Proxy host')}
+                    <TextField
+                        id={hostId}
+                        error={formError === 'host' ? t('Valid proxy Host (IP or domain without scheme) is required.') : undefined}
+                        disabled={busy}
+                        placeholder={t('proxy.corp.local or 127.0.0.1')}
+                        value={editingDraft.host}
+                        onChange={host => setEditingDraft({ ...editingDraft, host: sanitizeHostInput(host) })}
+                    />
+                </label>
+                <label htmlFor={portId} className={proxyClasses('field')}>
+                    {t('Port (1–65535)')}
+                    <TextField
+                        id={portId}
+                        error={formError === 'port' ? t('Port must be an integer between 1 and 65535.') : undefined}
+                        disabled={busy}
                         type="number"
                         min={1}
                         max={65535}
-                        className={proxyClasses('input')}
                         placeholder="8080"
                         value={editingDraft.port}
-                        onChange={e => setEditingDraft({ ...editingDraft, port: e.target.value })}
+                        onChange={port => setEditingDraft({ ...editingDraft, port })}
                     />
                 </label>
             </div>
-            <label htmlFor={hostId} className={proxyClasses('field')}>
-                <span className={proxyClasses('label')}>{t('Host (IP or domain, scheme stripped automatically)')}</span>
-                <TextField
-                    id={hostId}
-                    placeholder={t('proxy.corp.local or 127.0.0.1')}
-                    value={editingDraft.host}
-                    onChange={host => setEditingDraft({ ...editingDraft, host: sanitizeHostInput(host) })}
-                />
-            </label>
-            <label htmlFor={authId} className={proxyClasses('checkboxRow')}>
-                <Checkbox
-                    id={authId}
-                    checked={editingDraft.authEnabled}
-                    onChange={authEnabled => setEditingDraft({ ...editingDraft, authEnabled })}
-                />
-                <span>{t('Requires authentication (Basic / SOCKS5 Username & Password)')}</span>
-            </label>
-            {editingDraft.authEnabled ? (
+            <div className={proxyClasses('list')}>
+                <div className={proxyClasses('row', 'switchRow')}>
+                    <label htmlFor={tlsId}>{t('Verify TLS certificates')}</label>
+                    <SwitchControl
+                        id={tlsId}
+                        disabled={busy}
+                        checked={!editingDraft.ignoreSslErrors}
+                        onChange={verify => setEditingDraft({ ...editingDraft, ignoreSslErrors: !verify })}
+                    />
+                </div>
+                <div className={proxyClasses('row', 'switchRow')}>
+                    <label htmlFor={authId}>{t('Authentication')}</label>
+                    <SwitchControl
+                        id={authId}
+                        disabled={busy}
+                        checked={editingDraft.authEnabled}
+                        onChange={authEnabled => setEditingDraft({ ...editingDraft, authEnabled })}
+                    />
+                </div>
+            </div>
+            {editingDraft.authEnabled && (
                 <ProfileCredentialsFields
                     t={t}
+                    disabled={busy}
                     editingDraft={editingDraft}
                     setEditingDraft={setEditingDraft}
                     showPassword={showPassword}
                     setShowPassword={setShowPassword}
                 />
-            ) : undefined}
-            <label htmlFor={sslId} className={proxyClasses('checkboxRow')}>
-                <Checkbox
-                    id={sslId}
-                    checked={editingDraft.ignoreSslErrors}
-                    onChange={ignoreSslErrors => setEditingDraft({ ...editingDraft, ignoreSslErrors })}
-                />
-                <span>{t('Ignore SSL / TLS certificate errors (rejectUnauthorized: false)')}</span>
-            </label>
-            <div className={proxyClasses('profileTest')}>
-                <span className={proxyClasses('label')}>{t('Test Connection (5000ms TCP + HTTP check)')}</span>
-                <div className={proxyClasses('profileTestRow')}>
-                    <label htmlFor={testUrlId} className={proxyClasses('label')}>
-                        {t('testUrl')}
-                    </label>
+            )}
+            <div className={proxyClasses('section')}>
+                <label htmlFor={testUrlId} className={proxyClasses('field')}>
+                    {t('testUrl')}
                     <TextField
                         id={testUrlId}
+                        error={
+                            urlError && testResult?.tcpOk
+                                ? t('testHttpFailure', { error: urlError, tcp: numberFormat.format(testResult.tcpLatencyMs ?? 0) })
+                                : urlError
+                        }
+                        disabled={busy}
                         type="url"
-                        className={proxyClasses('profileTestInput')}
                         placeholder={DEFAULT_TEST_URL}
                         value={testUrl}
                         onChange={setTestUrl}
                     />
-                    <Button
-                        disabled={testing}
-                        onClick={() => {
-                            handleRunTest().catch(() => {});
-                        }}>
-                        {t(testing ? 'Testing...' : 'Test')}
+                </label>
+                <div className={proxyClasses('sectionHead')}>
+                    <Button disabled={busy} onClick={() => void handleRunTest()}>
+                        {testing && <Spinner />}
+                        {t(testing ? 'Testing connection' : 'Test connection')}
                     </Button>
+                    <span className={proxyClasses('hostSub')}>{t('Shared by all profiles. Testing does not change routes.')}</span>
                 </div>
-                {testResult ? (
-                    <div className={proxyClasses('alert', testResult.ok ? 'alertOk' : 'alertError')}>
-                        {testResult.ok
-                            ? t('testSuccess', {
-                                  tcp: numberFormat.format(testResult.tcpLatencyMs ?? 0),
-                                  status: testResult.status ?? 'OK',
-                                  http: numberFormat.format(testResult.latencyMs ?? 0)
-                              })
-                            : t(testResult.tcpOk ? 'testHttpFailure' : 'testFailure', {
-                                  error: t(testResult.failureReason ?? 'testRequestFailed', {
-                                      ...(testResult.status === undefined ? {} : { status: testResult.status }),
-                                      ...(testResult.tcpTimeoutMs === undefined
-                                          ? {}
-                                          : { timeout: numberFormat.format(testResult.tcpTimeoutMs) })
-                                  }),
-                                  tcp: numberFormat.format(testResult.tcpLatencyMs ?? 0)
-                              })}
-                    </div>
-                ) : undefined}
+                {testResult &&
+                    !formError &&
+                    (testResult.ok ? (
+                        <div className={proxyClasses('alert', 'alertOk')}>
+                            {t('testSuccess', {
+                                tcp: numberFormat.format(testResult.tcpLatencyMs ?? 0),
+                                status: testResult.status ?? 'OK',
+                                http: numberFormat.format(testResult.latencyMs ?? 0)
+                            })}
+                        </div>
+                    ) : (
+                        <ProxyHint warning>
+                            {t(testResult.tcpOk ? 'testHttpFailure' : 'testFailure', {
+                                error: t(testResult.failureReason ?? 'testRequestFailed', {
+                                    ...(testResult.status === undefined ? {} : { status: testResult.status }),
+                                    ...(testResult.tcpTimeoutMs === undefined
+                                        ? {}
+                                        : { timeout: numberFormat.format(testResult.tcpTimeoutMs) })
+                                }),
+                                tcp: numberFormat.format(testResult.tcpLatencyMs ?? 0)
+                            })}
+                        </ProxyHint>
+                    ))}
             </div>
-            <div className={proxyClasses('profileEditorActions')}>
-                <Button onClick={cancelEditProfile}>{t('Cancel')}</Button>
-                <Button
-                    variant="primary"
-                    disabled={saving}
-                    onClick={() => {
-                        handleSaveDraft().catch(() => {});
-                    }}>
-                    {t(saving ? 'Saving...' : 'Save Profile')}
+            <div className={proxyClasses('toolsEnd')}>
+                <Button disabled={busy} onClick={cancelEditProfile}>
+                    {t('Cancel')}
+                </Button>
+                <Button variant="primary" disabled={busy || !dirty || actions.missingProfile} onClick={() => void save()}>
+                    {t(saving ? 'Saving' : 'Save')}
                 </Button>
             </div>
         </div>

@@ -1,4 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest';
+import { reportProjectFailure } from '../src/client/app/routerLogger.ts';
 import { globalSettingsApi } from '../src/client/features/global-settings/globalSettingsApi.ts';
 import { routerApi } from '../src/client/features/router/services/routerApi.ts';
 import type { GlobalSettings, RouterStateResponse } from '../src/shared/models/RouterModels.ts';
@@ -38,7 +39,30 @@ function jsonResponse(body: object, status = 200): Response {
 }
 
 afterEach(() => {
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
+});
+
+test.each([
+    ['open-file', 404, 'rule file is not available in this session', 'ruleFileMissing'],
+    ['open-file', 503, 'workspace file opening is unavailable', 'fileOpeningUnavailable'],
+    ['workset', 409, 'workset can only be changed from the UI while the session is truly idle', 'worksetBusy'],
+    ['reset', 409, 'workset can only be reset while the session is truly idle', 'resetBusy'],
+    ['open-file', 404, 'rule file is not available in this session: private-path', 'routerRequestFailed'],
+    ['open-file', 500, 'HTTP 404 private-path', 'routerRequestFailed']
+] as const)('maps the exact JSON refusal for %s (%i, %s) without disclosing response data', async (route, status, error, expected) => {
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValueOnce(jsonResponse({ error }, status)));
+    const diagnostic = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const operation = route === 'open-file' ? 'open_file' : 'project_action';
+    const result = await routerApi
+        .post('session-1', route)
+        .catch(cause => reportProjectFailure(operation, cause instanceof Error ? cause : undefined));
+    expect(result).toBe(expected);
+    expect(diagnostic).toHaveBeenCalledExactlyOnceWith('Agents Router project operation failed', {
+        event: 'router_project',
+        operation,
+        errorCode: 'request_failed'
+    });
 });
 
 test('retries state loading after a request error', async () => {
@@ -75,6 +99,27 @@ test('passes cancellation through to the state request', async () => {
 
     await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
     expect(fetchMock).toHaveBeenCalledTimes(1);
+});
+
+test.each([
+    {},
+    { ok: true },
+    { settings: null },
+    { ok: false, settings: globalSettings },
+    { settings: { theme: 'auto', pollingIntervalMs: 5000 } },
+    { settings: { theme: 'dark', globalLogging: true } },
+    { settings: { pollingIntervalMs: 3000, globalLogging: false } },
+    { settings: { ...globalSettings, pollingIntervalMs: 4000 } },
+    { settings: { ...globalSettings, theme: 'invalid' } },
+    { settings: { ...globalSettings, globalLogging: 'true' } }
+])('rejects malformed global settings on both load and save: %j', async reply => {
+    vi.stubGlobal(
+        'fetch',
+        vi.fn<typeof fetch>(async () => jsonResponse(reply))
+    );
+    const signal = new AbortController().signal;
+    await expect(globalSettingsApi.load(signal)).rejects.toThrow('Invalid global settings response');
+    await expect(globalSettingsApi.save(globalSettings, signal)).rejects.toThrow('Invalid global settings response');
 });
 
 test('saves and returns the global settings response', async () => {

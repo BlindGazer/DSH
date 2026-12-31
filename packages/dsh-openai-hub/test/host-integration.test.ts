@@ -18,7 +18,7 @@ import type { AssistantMessage, AuthInteraction, Provider } from '@earendil-work
 import { createAssistantMessageEventStream } from '@earendil-works/pi-ai';
 import { estimateTextAndImageContentTokens } from '@earendil-works/pi-ai/utils/estimate';
 import type { DshLogRecord } from '@kalex/dsh-logger-core';
-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { currentNetworkProvider } from '../../dsh-proxy-provider/src/host/services/providerNetwork.ts';
 import { testTempDir } from '../../test-temp.ts';
 import { BrowserLoginError } from '../src/host/browser-login-error.ts';
@@ -33,12 +33,15 @@ import { credentialRefForAccount, PackageId, ProviderRoute, ServiceKey } from '.
 import type { OpenAIHubLogEvent } from '../src/shared/logging.ts';
 import type { OpenAIHubRemote } from '../src/shared/remote.ts';
 
+// В общем воркере соседние проверки используют настоящий каталог и транспорт pi-ai.
+vi.hoisted(() => vi.resetModules());
 const mocks = vi.hoisted(() => ({
     oauthLogin: vi.fn(),
     hostLog: vi.fn<(event: OpenAIHubLogEvent) => void>(),
     oauthRefresh: vi.fn(),
     usage: vi.fn(),
     resetCards: vi.fn(),
+    createRedeemer: vi.fn<typeof ResetModule.createResetRedeemer>(),
     catalog: vi.fn<typeof CatalogModule.requestCatalog>(),
     providerStream: vi.fn<Provider<'openai-codex-responses'>['stream']>(),
     remote: { current: undefined as OpenAIHubRemote | undefined }
@@ -73,7 +76,7 @@ vi.mock('@earendil-works/pi-ai/providers/openai-codex', () => ({
 vi.mock('../src/host/browser-login.ts', () => ({ loginBrowser: mocks.oauthLogin }));
 vi.mock(import('../src/host/usage.ts'), async original => ({ ...(await original()), requestCodexUsage: mocks.usage }));
 vi.mock('../src/host/reset-credits.ts', () => ({
-    createResetRedeemer: () => vi.fn(async () => 'reset'),
+    createResetRedeemer: mocks.createRedeemer,
     requestResetCredits: mocks.resetCards
 }));
 vi.mock('../src/host/catalog.ts', async importOriginal => {
@@ -324,12 +327,25 @@ beforeEach(() => {
     });
     mocks.usage.mockResolvedValue({ limited: false, limits: [], credits: { hasCredits: false, unlimited: false, balance: '' } });
     mocks.resetCards.mockResolvedValue({ availableCount: 0, cards: [] });
+    mocks.createRedeemer.mockImplementation(() => async () => 'reset' as const);
     mocks.catalog.mockResolvedValue([model('gpt-alpha'), model('gpt-beta')]);
 });
 
 afterEach(() => {
     vi.unstubAllEnvs();
     rmSync(testHome, { recursive: true, force: true });
+});
+
+afterAll(() => {
+    vi.doUnmock('@earendil-works/pi-ai/providers/openai-codex.models');
+    vi.doUnmock('@earendil-works/pi-ai/providers/openai-codex');
+    vi.doUnmock('../src/host/browser-login.ts');
+    vi.doUnmock('../src/host/usage.ts');
+    vi.doUnmock('../src/host/reset-credits.ts');
+    vi.doUnmock('../src/host/catalog.ts');
+    vi.doUnmock('../src/host/logging.ts');
+    vi.doUnmock('../src/host/remote-service.ts');
+    vi.resetModules();
 });
 
 describe('OpenAI Hub host integration', () => {
@@ -1008,9 +1024,10 @@ describe('OpenAI Hub host integration', () => {
         await tick();
         const signIn = remote().startLogin({ accountLabel: 'work', authMethod: 'device-code', reauthenticate: true });
         await vi.waitFor(() => expect(host.updates).toHaveLength(1));
-        await remote().cancelLogin();
+        const cancellation = remote().cancelLogin();
         persistGate.resolve();
         const cancelled = await signIn;
+        expect((await cancellation).status).toBe('idle');
 
         expect(cancelled.status).toBe('idle');
         expect(host.updates).toHaveLength(2);
@@ -1046,10 +1063,11 @@ describe('OpenAI Hub host integration', () => {
 
         const signIn = remote().startLogin({ accountLabel: 'work', authMethod: 'device-code', reauthenticate: true });
         await vi.waitFor(() => expect(host.updates).toHaveLength(1));
-        await remote().cancelLogin();
+        const cancellation = remote().cancelLogin();
         host.rejectNextConfigEdit();
         persistGate.resolve();
         const cancelled = await signIn;
+        expect(await cancellation).toMatchObject({ status: 'error', error: cancelled.error });
 
         expect(cancelled.status).toBe('error');
         expect(cancelled.error).toContain('could not be cancelled completely');
@@ -1088,6 +1106,171 @@ describe('OpenAI Hub host integration', () => {
         expect((await remote().snapshot()).accounts[0]?.models).toContainEqual(choice('gpt-6.3-astra'));
     });
 
+    it.each(['before remount', 'after remount', 'saved catalog'] as const)(
+        'keeps one Home catalog while saving Work (%s)',
+        async timing => {
+            const home = { ...config('home', 'home'), catalogLoaded: timing === 'saved catalog' };
+            const work = config('work', 'work');
+            const host = harness({ [home.credentialKey]: oauth('home'), [work.credentialKey]: oauth('work') });
+            const first = deferred<CodexModel[]>();
+            const models = [model('gpt-home')];
+            mocks.catalog.mockReturnValueOnce(first.promise).mockResolvedValue(models);
+            const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+            void new OpenAICodexAuthService(host.ctx, { accounts: [home, work] });
+            const pending = remote().refreshCatalog({ accountLabel: 'home', ...(home.catalogLoaded ? {} : { afterLogin: true as const }) });
+            await vi.waitFor(() => expect(mocks.catalog).toHaveBeenCalledOnce());
+            host.remountAfterConfigEdit(async next => {
+                if (timing === 'before remount' && host.updates.length === 1) {
+                    first.resolve(models);
+                    await tick();
+                }
+                host.dispose();
+                void new OpenAICodexAuthService(host.ctx, next);
+            });
+            await remote().updateAccount({ accountLabel: 'work', newLabel: 'work', autoRefreshLimits: true });
+            await tick();
+            const joined = remote().refreshCatalog({ accountLabel: 'home', afterLogin: true });
+            if (timing !== 'before remount') first.resolve(models);
+            for (const result of await Promise.all([pending, joined])) {
+                expect(result.accounts[0]).toMatchObject({
+                    catalogStatus: 'ready',
+                    catalogError: '',
+                    models: expect.arrayContaining([choice('gpt-home')])
+                });
+                expect(result.accounts[1]?.autoRefreshLimits).toBe(true);
+            }
+            expect(mocks.catalog).toHaveBeenCalledOnce();
+            expect(host.updates).toHaveLength(2);
+            expect(host.updates[1]?.accounts[1]?.autoRefreshLimits).toBe(true);
+        }
+    );
+
+    it('returns the catalog write failure to both callers after a remount and rollback', async () => {
+        const work = config('work', 'work');
+        const host = harness({ [work.credentialKey]: oauth('work') });
+        const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+        void new OpenAICodexAuthService(host.ctx, { accounts: [work] });
+        const previous = await remote().snapshot();
+        host.remountAfterConfigEdit(next => {
+            host.dispose();
+            void new OpenAICodexAuthService(host.ctx, next);
+            host.dispose();
+            void new OpenAICodexAuthService(host.ctx, { accounts: [work] });
+            throw new Error('Synthetic configuration write failure');
+        });
+        mocks.catalog.mockResolvedValue([model('gpt-new')]);
+        const refresh = () => remote().refreshCatalog({ accountLabel: 'work' });
+        const results = await Promise.all([refresh(), refresh()]);
+        expect(mocks.catalog).toHaveBeenCalledOnce();
+        for (const result of [...results, await remote().snapshot()])
+            expect(result.accounts[0]).toMatchObject({
+                catalogStatus: 'error',
+                catalogError: expect.stringContaining('storage failed'),
+                models: previous.accounts[0]?.models
+            });
+        expect(mocks.hostLog).toHaveBeenCalledWith(
+            expect.objectContaining({ event: 'catalog_refresh', phase: 'failed', errorCode: 'storage_failed' })
+        );
+        host.remountAfterConfigEdit(next => {
+            host.dispose();
+            void new OpenAICodexAuthService(host.ctx, next);
+        });
+        expect((await refresh()).accounts[0]).toMatchObject({
+            catalogStatus: 'ready',
+            catalogError: '',
+            models: expect.arrayContaining([choice('gpt-new')])
+        });
+        expect(mocks.catalog).toHaveBeenCalledTimes(2);
+    });
+
+    it.each(['work', 'replacement'])('requests the first catalog after remounted sign-in with a saved list (%s)', async accountId => {
+        const work = config('work', 'work', 'device-code', [choice('gpt-alpha', 'Preferred'), choice('gpt-saved')]);
+        const host = harness({ [work.credentialKey]: oauth('work') });
+        const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+        void new OpenAICodexAuthService(host.ctx, { accounts: [work] });
+        host.remountAfterConfigEdit(next => {
+            host.dispose();
+            void new OpenAICodexAuthService(host.ctx, next);
+        });
+        const catalog = deferred<CodexModel[]>();
+        mocks.catalog.mockReturnValueOnce(catalog.promise);
+        mocks.oauthLogin.mockResolvedValueOnce(JSON.parse(oauth(accountId)));
+        const result = await remote().startLogin({ accountLabel: 'work', authMethod: 'device-code', reauthenticate: true });
+        expect(result.status).toBe('done');
+        expect(result.accounts[0]?.catalogStatus).toBe('fallback');
+        await vi.waitFor(() => expect(mocks.catalog).toHaveBeenCalledOnce());
+        const joined = remote().refreshCatalog({ accountLabel: 'work', afterLogin: true });
+        catalog.reject(new Error('Synthetic failure'));
+        expect((await joined).accounts[0]).toMatchObject({ catalogStatus: 'error', models: expect.arrayContaining(work.models) });
+        expect((await remote().snapshot()).accounts[0]?.catalogStatus).toBe('error');
+        expect(mocks.catalog).toHaveBeenCalledOnce();
+        expect(host.updates).toHaveLength(1);
+    });
+
+    it.each(['before', 'after'] as const)('retains the first Work catalog error when Home finishes %s the login poll', async order => {
+        const home = { ...config('home', 'home'), catalogLoaded: false };
+        const work = config('work', 'work', 'device-code', [choice('gpt-saved', 'Preferred')]);
+        const host = harness({ [home.credentialKey]: oauth('home'), [work.credentialKey]: oauth('work') });
+        const first = deferred<CodexModel[]>();
+        mocks.catalog.mockReturnValueOnce(first.promise).mockRejectedValueOnce(new Error('Synthetic catalog failure'));
+        const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+        void new OpenAICodexAuthService(host.ctx, { accounts: [home, work] });
+        const pending = remote().refreshCatalog({ accountLabel: 'home', afterLogin: true });
+        await vi.waitFor(() => expect(mocks.catalog).toHaveBeenCalledOnce());
+        host.remountAfterConfigEdit(next => {
+            host.dispose();
+            void new OpenAICodexAuthService(host.ctx, next);
+        });
+        mocks.oauthLogin.mockResolvedValueOnce(JSON.parse(oauth('work')));
+        await remote().startLogin({ accountLabel: 'work', authMethod: 'device-code', reauthenticate: true });
+        await vi.waitFor(() =>
+            expect(mocks.hostLog).toHaveBeenCalledWith(
+                expect.objectContaining({ event: 'catalog_refresh', phase: 'failed', accountLabel: 'work' })
+            )
+        );
+        const failed = {
+            catalogStatus: 'error',
+            catalogError: expect.stringContaining('retained previous models'),
+            models: expect.arrayContaining(work.models)
+        };
+        if (order === 'after') expect((await remote().snapshot()).accounts[1]).toMatchObject(failed);
+        first.resolve([model('gpt-home')]);
+        await pending;
+        const result = await remote().snapshot();
+        expect(result.status).toBe('done');
+        expect(result.accounts[0]?.catalogStatus).toBe('ready');
+        expect(result.accounts[1]).toMatchObject(failed);
+        expect(mocks.catalog).toHaveBeenCalledTimes(2);
+        expect(host.updates).toHaveLength(2);
+        const retry = await remote().refreshCatalog({ accountLabel: 'work' });
+        expect(retry.accounts[1]).toMatchObject({ catalogStatus: 'ready', catalogError: '' });
+        expect(mocks.catalog).toHaveBeenCalledTimes(3);
+    });
+
+    it('starts a new catalog on confirmed reauthentication after a failed first load without saved models', async () => {
+        const work = { ...config('work', 'work'), catalogLoaded: false };
+        const host = harness({ [work.credentialKey]: oauth('work') });
+        mocks.catalog.mockRejectedValueOnce(new Error('Synthetic failure')).mockResolvedValueOnce([model('gpt-new')]);
+        const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+        void new OpenAICodexAuthService(host.ctx, { accounts: [work] });
+        expect((await remote().refreshCatalog({ accountLabel: 'work', afterLogin: true })).accounts[0]?.catalogStatus).toBe('error');
+        host.remountAfterConfigEdit(next => {
+            host.dispose();
+            void new OpenAICodexAuthService(host.ctx, next);
+        });
+        mocks.oauthLogin.mockResolvedValueOnce(JSON.parse(oauth('work')));
+        await remote().startLogin({ accountLabel: 'work', authMethod: 'device-code', reauthenticate: true });
+        await vi.waitFor(async () =>
+            expect((await remote().snapshot()).accounts[0]).toMatchObject({
+                catalogStatus: 'ready',
+                catalogError: '',
+                models: expect.arrayContaining([choice('gpt-new')])
+            })
+        );
+        expect(mocks.catalog).toHaveBeenCalledTimes(2);
+        expect(host.updates).toHaveLength(2);
+    });
+
     it('distinguishes a catalog storage failure and keeps the previous models', async () => {
         const account = config('work', 'work');
         const host = harness({ [account.credentialKey]: oauth('work') });
@@ -1097,7 +1280,11 @@ describe('OpenAI Hub host integration', () => {
         mocks.catalog.mockResolvedValueOnce([model('gpt-6.3-astra')]);
         const previous = await remote().snapshot();
         const result = await remote().refreshCatalog({ accountLabel: 'work' });
-        expect(result.accounts[0]).toMatchObject({ catalogStatus: 'error', models: previous.accounts[0]?.models });
+        expect(result.accounts[0]).toMatchObject({
+            catalogStatus: 'error',
+            catalogError: expect.stringContaining('storage failed'),
+            models: previous.accounts[0]?.models
+        });
         expect(mocks.hostLog).toHaveBeenCalledWith(
             expect.objectContaining({ event: 'catalog_refresh', phase: 'failed', errorCode: 'storage_failed' })
         );
@@ -1121,7 +1308,7 @@ describe('OpenAI Hub host integration', () => {
         const failed = await remote().refreshCatalog({ accountLabel: 'work' });
         expect(failed.accounts[0]).toMatchObject({
             catalogStatus: 'error',
-            catalogError: expect.stringContaining('retained previous models')
+            catalogError: expect.stringContaining('retained previous models from fallback')
         });
         expect(JSON.stringify(failed)).not.toContain('private catalog response secret');
         const joined = await remote().refreshCatalog({ accountLabel: 'work', afterLogin: true });
@@ -1268,6 +1455,175 @@ describe('OpenAI Hub host integration', () => {
         expect(empty.accounts).toEqual([]);
         expect(await registeredAdapter(host).listModels(ProviderRoute)).toEqual([]);
         await expect(registeredAdapter(host).resolveModel(ProviderRoute, 'last/gpt-alpha')).rejects.toThrow('Stale OpenAI Hub account');
+    });
+
+    it.each(['delete rollback', 'rename before failure', 'rename before success'])(
+        'releases a stale catalog request for retry after %s without remounting',
+        async operation => {
+            const account = config('work', 'account-work');
+            const host = harness({ [account.credentialKey]: oauth('account-work') });
+            const catalog = deferred<CodexModel[]>();
+            mocks.catalog.mockReturnValueOnce(catalog.promise).mockResolvedValue([model('gpt-fresh')]);
+            const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+            void new OpenAICodexAuthService(host.ctx, { accounts: [account] });
+            const previous = await remote().snapshot();
+            const loading = remote().refreshCatalog({ accountLabel: 'work' });
+            await vi.waitFor(() => expect(mocks.catalog).toHaveBeenCalledOnce());
+            const accountLabel = operation === 'delete rollback' ? 'work' : 'renamed';
+            if (operation === 'delete rollback') {
+                host.remountAfterConfigEdit(async next => {
+                    if (next.accounts.length) return;
+                    catalog.reject(new Error('Synthetic catalog failure'));
+                    await loading;
+                    throw new Error('Synthetic configuration write failure');
+                });
+                await expect(remote().deleteAccount({ accountLabel })).rejects.toThrow('OpenAI Hub operation failed');
+            } else {
+                await remote().updateAccount({ accountLabel: 'work', newLabel: accountLabel, autoRefreshLimits: false });
+                if (operation === 'rename before success') catalog.resolve([model('gpt-stale')]);
+                else catalog.reject(new Error('Synthetic catalog failure'));
+                await loading;
+            }
+            expect((await remote().snapshot()).accounts[0]).toMatchObject({
+                accountLabel,
+                loggedIn: true,
+                models: previous.accounts[0]?.models
+            });
+            const retry = () => remote().refreshCatalog({ accountLabel });
+            const results = await Promise.all([retry(), retry()]);
+            expect(mocks.catalog).toHaveBeenCalledTimes(2);
+            for (const result of results) {
+                expect(result.accounts[0]).toMatchObject({
+                    accountLabel,
+                    catalogStatus: 'ready',
+                    catalogError: '',
+                    models: expect.arrayContaining([choice('gpt-fresh')])
+                });
+            }
+        }
+    );
+
+    it.each([true, false])('starts a separate catalog for the new ID before the old reply (saved: %s)', async catalogLoaded => {
+        const account = { ...config('work', 'work'), catalogLoaded };
+        const host = harness({ [account.credentialKey]: oauth('work') });
+        const first = deferred<CodexModel[]>();
+        const second = deferred<CodexModel[]>();
+        mocks.catalog.mockReturnValueOnce(first.promise).mockReturnValue(second.promise);
+        const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+        void new OpenAICodexAuthService(host.ctx, { accounts: [account] });
+        const previous = remote().refreshCatalog({ accountLabel: 'work' });
+        await vi.waitFor(() => expect(mocks.catalog).toHaveBeenCalledOnce());
+        await remote().updateAccount({ accountLabel: 'work', newLabel: 'office', autoRefreshLimits: false });
+        const refresh = () => remote().refreshCatalog({ accountLabel: 'office' });
+        // Первый каталог должен загружаться без ручного запроса и после переименования.
+        const manual = catalogLoaded ? refresh() : undefined;
+        await tick();
+        expect(mocks.catalog).toHaveBeenCalledTimes(2);
+        first.resolve([model('gpt-stale')]);
+        await previous;
+        expect(host.updates).toHaveLength(1);
+        const joined = refresh();
+        second.resolve([model('gpt-fresh')]);
+        for (const result of await Promise.all(manual ? [manual, joined] : [joined])) {
+            expect(result.accounts[0]).toMatchObject({
+                accountLabel: 'office',
+                catalogStatus: 'ready',
+                models: expect.arrayContaining([choice('gpt-fresh')])
+            });
+        }
+        expect(mocks.catalog).toHaveBeenCalledTimes(2);
+        expect(host.updates).toHaveLength(2);
+    });
+
+    it.each([true, false])('resumes the first catalog after a remounted rename (rollback: %s)', async rollback => {
+        const account = { ...config('work', 'work'), catalogLoaded: false };
+        const host = harness({ [account.credentialKey]: oauth('work') });
+        const first = deferred<CodexModel[]>();
+        mocks.catalog.mockReturnValueOnce(first.promise).mockResolvedValue([model('gpt-fresh')]);
+        const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+        const original = { accounts: [account] };
+        void new OpenAICodexAuthService(host.ctx, original);
+        await vi.waitFor(() => expect(mocks.catalog).toHaveBeenCalledOnce());
+        host.remountAfterConfigEdit(next => {
+            if (host.updates.length !== 1) return;
+            host.dispose();
+            void new OpenAICodexAuthService(host.ctx, next);
+            if (!rollback) return;
+            host.dispose();
+            void new OpenAICodexAuthService(host.ctx, original);
+            throw new Error('Synthetic configuration write failure');
+        });
+        const rename = remote().updateAccount({ accountLabel: 'work', newLabel: 'office', autoRefreshLimits: false });
+        if (rollback) await expect(rename).rejects.toThrow('OpenAI Hub operation failed');
+        else await rename;
+        first.resolve([model('gpt-stale')]);
+        await vi.waitFor(async () =>
+            expect((await remote().snapshot()).accounts[0]).toMatchObject({
+                accountLabel: rollback ? 'work' : 'office',
+                catalogStatus: 'ready',
+                models: expect.arrayContaining([choice('gpt-fresh')])
+            })
+        );
+        expect(mocks.catalog).toHaveBeenCalledTimes(2);
+        expect(host.updates).toHaveLength(2);
+    });
+
+    it.each([true, false])('ends first catalog loading after failed deletion (remount: %s)', async remount => {
+        const account = { ...config('work', 'work'), catalogLoaded: false };
+        const host = harness({ [account.credentialKey]: oauth('work') });
+        const first = deferred<CodexModel[]>();
+        mocks.catalog.mockReturnValueOnce(first.promise).mockResolvedValue([model('gpt-fresh')]);
+        const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+        const mount = (next: PluginConfig) => {
+            host.dispose();
+            void new OpenAICodexAuthService(host.ctx, next);
+        };
+        const original = { accounts: [account] };
+        void new OpenAICodexAuthService(host.ctx, original);
+        const request = { accountLabel: 'work' };
+        const loading = remote().refreshCatalog(request);
+        await vi.waitFor(() => expect(mocks.catalog).toHaveBeenCalledOnce());
+        const previous = await remote().snapshot();
+        expect(previous.accounts[0]?.catalogStatus).toBe('fallback');
+        host.remountAfterConfigEdit(async next => {
+            if (next.accounts.length) return;
+            if (remount) mount(next);
+            first.reject(new Error('Synthetic catalog failure'));
+            await loading;
+            if (remount) mount(original);
+            throw new Error('Synthetic configuration write failure');
+        });
+        await expect(remote().deleteAccount(request)).rejects.toThrow('OpenAI Hub operation failed');
+        expect((await remote().snapshot()).accounts[0]).toMatchObject({
+            loggedIn: true,
+            catalogStatus: 'error',
+            catalogError: expect.stringMatching(/.+/),
+            models: previous.accounts[0]?.models
+        });
+        expect(mocks.catalog).toHaveBeenCalledOnce();
+        expect((await remote().refreshCatalog(request)).accounts[0]).toMatchObject({ catalogStatus: 'ready', catalogError: '' });
+        expect(mocks.catalog).toHaveBeenCalledTimes(2);
+    });
+
+    it.each(['success', 'failure'])('does not overlay a late catalog %s on the new owner of the same ID', async outcome => {
+        const home = config('home', 'home');
+        const work = config('work', 'work');
+        const host = harness({ [home.credentialKey]: oauth('home'), [work.credentialKey]: oauth('work') });
+        const first = deferred<CodexModel[]>();
+        mocks.catalog.mockReturnValueOnce(first.promise).mockResolvedValue([model('gpt-work')]);
+        const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+        void new OpenAICodexAuthService(host.ctx, { accounts: [home, work] });
+        const loading = remote().refreshCatalog({ accountLabel: 'home' });
+        await vi.waitFor(() => expect(mocks.catalog).toHaveBeenCalledOnce());
+        await remote().updateAccount({ accountLabel: 'home', newLabel: 'office', autoRefreshLimits: false });
+        await remote().updateAccount({ accountLabel: 'work', newLabel: 'home', autoRefreshLimits: false });
+        const fresh = await remote().refreshCatalog({ accountLabel: 'home' });
+        expect(fresh.accounts[1]?.models).toContainEqual(choice('gpt-work'));
+        if (outcome === 'success') first.resolve([model('gpt-stale')]);
+        else first.reject(new Error('Synthetic catalog failure'));
+        expect((await loading).accounts).toEqual(fresh.accounts);
+        expect((await remote().snapshot()).accounts).toEqual(fresh.accounts);
+        expect(host.updates).toHaveLength(3);
     });
 
     it('ignores an in-flight catalog result after its account is deleted', async () => {
@@ -2009,6 +2365,215 @@ describe('OpenAI Hub host integration', () => {
         });
     });
 
+    it.each([
+        'during verification',
+        'during POST',
+        'before retry',
+        'delete rollback',
+        'delete replacement',
+        'cancel reauthentication'
+    ] as const)('keeps the original reset POST retryable only for the same account across remounts (%s)', async timing => {
+        const work = config('work', 'work');
+        const host = harness({ [work.credentialKey]: oauth('work') });
+        const { createResetRedeemer } = await vi.importActual<typeof ResetModule>('../src/host/reset-credits.ts');
+        const verify = deferred<Response>();
+        const available = () =>
+            verify.resolve(
+                Response.json({ available_count: 1, credits: [{ id: 'card', status: 'available', reset_type: 'codex_rate_limits' }] })
+            );
+        const post = deferred<Response>();
+        const transport = vi
+            .fn<typeof fetch>()
+            .mockReturnValueOnce(verify.promise)
+            .mockReturnValueOnce(post.promise)
+            .mockResolvedValueOnce(Response.json({ code: 'reset' }));
+        mocks.createRedeemer.mockImplementation(() => {
+            const redeem = createResetRedeemer();
+            return (credential, input, _fetch, current) => redeem(credential, input, transport, current);
+        });
+        const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+        void new OpenAICodexAuthService(host.ctx, { accounts: [work] });
+        let requestsDuringHandoff = 0;
+        const persistGate = deferred<void>();
+        host.remountAfterConfigEdit(async next => {
+            host.dispose();
+            if (timing === 'during verification') {
+                available();
+                await tick();
+                requestsDuringHandoff = transport.mock.calls.length;
+            }
+            void new OpenAICodexAuthService(host.ctx, next);
+            if (timing === 'cancel reauthentication' && host.updates.length === 1) await persistGate.promise;
+            if (timing === 'delete rollback' || timing === 'delete replacement') {
+                host.dispose();
+                const restored = timing === 'delete rollback' ? work : config('work', 'replacement');
+                if (restored !== work) host.values.set(restored.credentialKey, oauth('replacement'));
+                void new OpenAICodexAuthService(host.ctx, { accounts: [restored] });
+                throw new Error('Synthetic configuration write failure');
+            }
+        });
+        const request = {
+            accountLabel: 'work',
+            resetScope: (await remote().snapshot()).accounts[0]?.resetScope,
+            creditId: 'card',
+            confirmed: true,
+            idempotencyKey: '00000000-0000-4000-8000-000000000001'
+        } as const;
+        const first = remote().consumeReset(request);
+        await vi.waitFor(() => expect(transport).toHaveBeenCalledOnce());
+        if (timing === 'during verification') await remote().refreshCatalog({ accountLabel: 'work' });
+        else available();
+        if (timing === 'during verification') expect(requestsDuringHandoff).toBe(1);
+        await vi.waitFor(() => expect(transport).toHaveBeenCalledTimes(2));
+        if (timing === 'during POST') await remote().refreshCatalog({ accountLabel: 'work' });
+        post.reject(new Error('Lost POST response'));
+        const result = await first;
+        expect(result).not.toHaveProperty('resetOutcome');
+        expect(result.accounts[0]?.resetResult).toBe('unknown');
+        expect(transport).toHaveBeenCalledTimes(2);
+        expect(transport.mock.calls[1]?.[1]?.body).toBe(
+            JSON.stringify({ redeem_request_id: request.idempotencyKey, credit_id: request.creditId })
+        );
+        const accountLabel = timing === 'before retry' ? 'office' : 'work';
+        if (timing === 'before retry')
+            await remote().updateAccount({ accountLabel: 'work', newLabel: accountLabel, autoRefreshLimits: false });
+        if (timing === 'cancel reauthentication') {
+            host.values.delete(work.credentialKey);
+            const grant = deferred<OAuthCredential>();
+            mocks.oauthLogin.mockImplementationOnce(async interaction => {
+                interaction.notify({ type: 'device_code', userCode: 'TEST-CODE', verificationUri: 'https://auth.openai.com/codex/device' });
+                return grant.promise;
+            });
+            const waiting = await remote().startLogin({ accountLabel, authMethod: 'device-code', reauthenticate: true });
+            expect(waiting.status).toBe('waiting');
+            expect(waiting.accounts[0]?.loggedIn).toBe(false);
+            grant.resolve(JSON.parse(oauth('replacement')));
+            await vi.waitFor(() => expect(host.updates).toHaveLength(1));
+            const cancellation = remote().cancelLogin();
+            const poll = remote().snapshot();
+            await tick();
+            persistGate.resolve();
+            await vi.waitFor(() => expect(host.updates).toHaveLength(2));
+            for (const snapshot of await Promise.all([cancellation, poll, remote().snapshot()])) {
+                expect(snapshot.status).toBe('idle');
+                expect(snapshot.accounts[0]).toMatchObject({ loggedIn: false, resetScope: request.resetScope, resetResult: 'unknown' });
+            }
+            expect(host.updates).toHaveLength(2);
+            expect(host.updates[1]?.accounts[0]?.credentialKey).toBe(work.credentialKey);
+            expect(transport).toHaveBeenCalledTimes(2);
+            host.values.set(work.credentialKey, oauth('work'));
+        }
+        if (timing === 'delete rollback' || timing === 'delete replacement') {
+            await expect(remote().deleteAccount({ accountLabel })).rejects.toThrow('OpenAI Hub operation failed');
+            expect(host.updates).toEqual([{ accounts: [] }]);
+            const restored = (await remote().snapshot()).accounts[0];
+            expect(restored?.loggedIn).toBe(true);
+            if (timing === 'delete replacement') {
+                expect(restored?.resetScope).not.toBe(request.resetScope);
+                expect(restored?.resetResult).toBeUndefined();
+                expect((await remote().consumeReset(request)).resetOutcome).toBe('account_changed');
+                expect(transport.mock.calls.map(([, init]) => init?.method)).toEqual(['GET', 'POST']);
+                return;
+            }
+            expect(restored).toMatchObject({ resetScope: request.resetScope, resetResult: 'unknown' });
+            expect(transport).toHaveBeenCalledTimes(2);
+        }
+        const retry = await remote().consumeReset({ ...request, accountLabel });
+        expect(retry.accounts[0]?.resetResult).toBe('reset');
+        expect(transport.mock.calls.map(([, init]) => init?.method)).toEqual(['GET', 'POST', 'POST']);
+        expect(transport.mock.calls[2]?.[1]?.body).toBe(transport.mock.calls[1]?.[1]?.body);
+    });
+
+    it.each([
+        { remount: false, same: false },
+        { remount: true, same: false },
+        { remount: false, same: true },
+        { remount: true, same: true }
+    ])('binds an uncertain reset to its original account after sign-in (remount=$remount, same=$same)', async ({ remount, same }) => {
+        const work = config('work', 'original');
+        const host = harness({ [work.credentialKey]: oauth('original') });
+        const { createResetRedeemer } = await vi.importActual<typeof ResetModule>('../src/host/reset-credits.ts');
+        let lost = true;
+        const transport = vi.fn<typeof fetch>(async (_url, init) => {
+            if (init?.method === 'GET')
+                return Response.json({
+                    available_count: 1,
+                    credits: [{ id: 'shared', status: 'available', reset_type: 'codex_rate_limits' }]
+                });
+            if (lost) {
+                lost = false;
+                throw new Error('Lost POST response');
+            }
+            return Response.json({ code: 'reset' });
+        });
+        mocks.createRedeemer.mockImplementation(() => {
+            const redeem = createResetRedeemer();
+            return (credential, input, _fetch, current) => redeem(credential, input, transport, current);
+        });
+        const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+        void new OpenAICodexAuthService(host.ctx, { accounts: [work] });
+        if (remount)
+            host.remountAfterConfigEdit(next => {
+                host.dispose();
+                void new OpenAICodexAuthService(host.ctx, next);
+            });
+        const scope = (await remote().snapshot()).accounts[0]?.resetScope;
+        expect(scope).toEqual(expect.any(String));
+        const request = {
+            accountLabel: 'work',
+            creditId: 'shared',
+            confirmed: true,
+            idempotencyKey: '00000000-0000-4000-8000-000000000001',
+            resetScope: scope
+        } as const;
+        expect((await remote().consumeReset(request)).accounts[0]?.resetResult).toBe('unknown');
+        mocks.oauthLogin.mockResolvedValueOnce(JSON.parse(oauth(same ? 'original' : 'replacement')));
+        await remote().startLogin({ accountLabel: 'work', authMethod: 'device-code', reauthenticate: true });
+        await remote().refreshCatalog({ accountLabel: 'work', afterLogin: true });
+        const retry = await remote().consumeReset(request);
+        if (same) {
+            expect(retry.accounts[0]?.resetResult).toBe('reset');
+            expect(transport.mock.calls.map(([, init]) => init?.method)).toEqual(['GET', 'POST', 'POST']);
+            expect(transport.mock.calls[2]?.[1]?.body).toBe(transport.mock.calls[1]?.[1]?.body);
+        } else {
+            expect(transport.mock.calls.map(([, init]) => init?.method)).toEqual(['GET', 'POST']);
+            expect(retry.resetOutcome).toBe('account_changed');
+            expect(retry.accounts[0]?.resetResult).toBeUndefined();
+            expect(retry.accounts[0]?.resetScope).not.toBe(scope);
+        }
+    });
+
+    it('reports a changed reset account without modifying the new account or spending its credit', async () => {
+        const work = config('work', 'old-account');
+        const host = harness({ [work.credentialKey]: oauth('old-account') });
+        const { createResetRedeemer } = await vi.importActual<typeof ResetModule>('../src/host/reset-credits.ts');
+        const verify = deferred<Response>();
+        const transport = vi.fn<typeof fetch>().mockReturnValue(verify.promise);
+        const redeem = createResetRedeemer();
+        mocks.createRedeemer.mockReturnValueOnce((credential, input, _fetch, current) => redeem(credential, input, transport, current));
+        const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+        void new OpenAICodexAuthService(host.ctx, { accounts: [work] });
+        const reset = remote().consumeReset({
+            accountLabel: 'work',
+            resetScope: (await remote().snapshot()).accounts[0]?.resetScope,
+            creditId: 'old-card',
+            confirmed: true,
+            idempotencyKey: '00000000-0000-4000-8000-000000000001'
+        });
+        await vi.waitFor(() => expect(transport).toHaveBeenCalledOnce());
+        mocks.oauthLogin.mockResolvedValueOnce(JSON.parse(oauth('new-account')));
+        await remote().startLogin({ accountLabel: 'work', authMethod: 'device-code', reauthenticate: true });
+        verify.resolve(
+            Response.json({ available_count: 1, credits: [{ id: 'old-card', status: 'available', reset_type: 'codex_rate_limits' }] })
+        );
+        expect(await reset).toMatchObject({ resetOutcome: 'account_changed' });
+        expect(transport).toHaveBeenCalledOnce();
+        expect(transport.mock.calls[0]?.[1]?.method).toBe('GET');
+        const current = await remote().snapshot();
+        expect(current).not.toHaveProperty('resetOutcome');
+        expect(current.accounts[0]?.resetResult).toBeUndefined();
+    });
+
     it('ignores late reset counts when signing in to a different account under the same label', async () => {
         const work = config('work', 'old-account');
         const host = harness({ [work.credentialKey]: oauth('old-account') });
@@ -2056,6 +2621,7 @@ describe('OpenAI Hub host integration', () => {
             mocks.resetCards.mockResolvedValueOnce({ availableCount: 0, cards: [] });
             const reset = remote().consumeReset({
                 ...request,
+                resetScope: before.accounts[0]?.resetScope,
                 creditId: 'test-card',
                 idempotencyKey: '00000000-0000-4000-8000-000000000001',
                 confirmed: true

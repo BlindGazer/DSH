@@ -1,246 +1,211 @@
-import { useState } from 'react';
-import { duplicateModelIds } from '../../../../shared/accounts.ts';
-import type { OpenAICodexText } from '../../../../shared/constants/localizations/OpenAICodexLocalization.ts';
+import { useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react';
+import { accountName } from '../../../../shared/accountIdentity.ts';
+import { duplicateModelIds, reconcileModels } from '../../../../shared/accounts.ts';
 import type { AccountSnapshot, ModelChoice, OpenAICodexSnapshot, ResetRequest } from '../../../../shared/remote.ts';
-import { type OpenAICodexController, useCodexState } from '../openAICodexRuntime.ts';
+import { notifyHub } from '../notifyHub.ts';
+import type { OpenAICodexController } from '../openAICodexRuntime.ts';
 import { useAccountIdentity } from './useAccountIdentity.ts';
-import { useCodexAccountPolling } from './useCodexAccountPolling.ts';
+import { useHubActionFocus } from './useHubActionFocus.ts';
 
-const RESET_PREFIX = '@kalex/dsh-openai-hub.pending-reset';
-const resetCreditKey = (label: string) => `${RESET_PREFIX}-credit:${label}`;
-const resetRequestKey = (label: string) => `${RESET_PREFIX}-request:${label}`;
-function readPendingReset(accountLabel: string): ResetRequest | undefined {
-    try {
-        const creditId = window.sessionStorage.getItem(resetCreditKey(accountLabel));
-        const idempotencyKey = window.sessionStorage.getItem(resetRequestKey(accountLabel));
-        if (
-            !creditId ||
-            !idempotencyKey ||
-            !/^[A-Za-z0-9_-]{1,200}$/.test(creditId) ||
-            !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(idempotencyKey)
-        )
-            return undefined;
-        return { accountLabel, creditId, idempotencyKey, confirmed: true };
-    } catch {
-        return undefined;
-    }
-}
-function savePendingReset(request: ResetRequest): void {
-    try {
-        window.sessionStorage.setItem(resetCreditKey(request.accountLabel), request.creditId);
-        window.sessionStorage.setItem(resetRequestKey(request.accountLabel), request.idempotencyKey);
-    } catch {
-        /* Storage may be unavailable. */
-    }
-}
-function clearPendingReset(accountLabel: string): void {
-    try {
-        window.sessionStorage.removeItem(resetCreditKey(accountLabel));
-        window.sessionStorage.removeItem(resetRequestKey(accountLabel));
-    } catch {
-        /* Storage may be unavailable. */
-    }
-}
-function clearPendingResetForLastAccount(): void {
-    try {
-        for (let index = window.sessionStorage.length - 1; index >= 0; index -= 1) {
-            const key = window.sessionStorage.key(index);
-            if (key?.startsWith(RESET_PREFIX)) window.sessionStorage.removeItem(key);
-        }
-    } catch {
-        /* Storage may be unavailable. */
-    }
-}
-export interface UseCodexAccountCardResult {
-    readonly labelId: string;
-    readonly modelModalOpen: boolean;
-    readonly deleteModalOpen: boolean;
-    readonly renameOpen: boolean;
-    readonly identity: ReturnType<typeof useAccountIdentity>;
-    readonly draft: readonly ModelChoice[];
-    readonly duplicateIds: ReadonlySet<string>;
-    readonly canSaveModels: boolean;
-    readonly error: string;
-    readonly busy: boolean;
-    readonly resetCard: string;
-    readonly pendingReset: ResetRequest | undefined;
-    readonly resetResult: string;
-    openRename(): void;
-    cancelRename(): void;
-    closeModels(): void;
-    readonly lastEnabledId: string | undefined;
-    setDeleteModalOpen(value: boolean): void;
-    setResetCard(value: string): void;
-    updateModel(index: number, patch: Partial<ModelChoice>): void;
-    moveModel(fromIndex: number, toIndex: number): void;
-    saveRename(): Promise<void>;
-    setAutoRefresh(value: boolean): void;
-    run(action: () => Promise<OpenAICodexSnapshot>): Promise<boolean>;
-    openModels(): void;
-    saveModels(): Promise<void>;
-    confirmReset(): Promise<void>;
-    deleteAccount(): Promise<void>;
-    refreshCatalog(): Promise<boolean>;
-    refreshUsage(): Promise<boolean>;
-}
+const resetMessages = {
+    reset: 'resetSuccess',
+    already_redeemed: 'resetAlreadyUsed',
+    no_credit: 'resetNoCredit',
+    nothing_to_reset: 'resetNothing',
+    unknown: 'resetPending',
+    pending: 'resetPending',
+    account_changed: 'resetAccountChanged',
+    unavailable: 'resetUnavailable'
+} as const;
 export function useCodexAccountCard(
     account: AccountSnapshot,
+    accounts: readonly AccountSnapshot[],
     controller: OpenAICodexController,
-    text: (key: OpenAICodexText) => string,
-    onRenamed: (previousLabel: string, newLabel: string) => void
-): UseCodexAccountCardResult {
-    const { snapshot } = useCodexState(controller);
-    const identity = useAccountIdentity(snapshot?.accounts ?? [], account);
-    const [modelModalOpen, setModelModalOpen] = useState(false),
-        [deleteModalOpen, setDeleteModalOpen] = useState(false);
-    const [renameOpen, setRenameOpen] = useState(false);
-    const [draft, setDraft] = useState<ModelChoice[]>(account.models.map(model => ({ ...model })));
-    const [error, setError] = useState<OpenAICodexText>(),
-        [busy, setBusy] = useState(false),
-        [resetCard, setResetCard] = useState('');
-    const [pendingReset, setPendingReset] = useState<ResetRequest | undefined>(() => readPendingReset(account.accountLabel));
-    useCodexAccountPolling(account, controller);
-    const run = async (action: () => Promise<OpenAICodexSnapshot>, showError = true): Promise<boolean> => {
-        setBusy(true);
-        setError(undefined);
+    onRenamed: (previousLabel: string, newLabel: string) => void,
+    onClose: () => void
+) {
+    const editor = controller.session.account;
+    const state = useSyncExternalStore(editor.subscribe, editor.getSnapshot, editor.getSnapshot);
+    const { deleteModalOpen, modelEdits, rejectedIds, busy, confirmation, selectedCard, usageFailed } = state;
+    const identity = useAccountIdentity(accounts, state.identity, editor.update, account);
+    const renameOpen = state.identity !== undefined;
+    const modelModalOpen = modelEdits !== undefined;
+    // Правки и порядок важнее снимка, но состав списка определяет последний ответ каталога.
+    const draft = useMemo(
+        () =>
+            modelEdits
+                ? reconcileModels(
+                      [...modelEdits, ...account.models],
+                      account.models.map(model => model.id)
+                  )
+                : [],
+        [modelEdits, account.models]
+    );
+    const pendingReset = state.storedReset?.resetScope === account.resetScope ? state.storedReset : undefined;
+    const resetCard = confirmation && confirmation.resetScope === account.resetScope ? confirmation.creditId : '';
+    const setResetCard = (creditId: string) =>
+        editor.update({ confirmation: creditId ? { creditId, resetScope: account.resetScope } : undefined });
+    const currentCard =
+        pendingReset?.creditId ?? (account.resetCards.some(card => card.id === selectedCard) ? selectedCard : account.resetCards[0]?.id);
+    const rememberAction = useHubActionFocus(busy);
+    const settingsRef = useRef<HTMLElement>(null);
+    const modelListRef = useRef<HTMLUListElement>(null);
+    const movedModel = useRef<string>('');
+    const opener = useRef('');
+    // Вложенные действия заменяют содержимое окна, поэтому прежней кнопки уже нет в DOM.
+    useLayoutEffect(() => {
+        const action = renameOpen ? 'rename' : modelModalOpen ? 'models' : deleteModalOpen ? 'delete' : resetCard ? 'reset' : '';
+        if (action) opener.current = action;
+        else if (opener.current && !busy) {
+            const target = [...(settingsRef.current?.querySelectorAll<HTMLElement>('[data-action]') ?? [])].find(
+                item => item.dataset.action === opener.current
+            );
+            const button = target?.querySelector<HTMLButtonElement>('button:not(:disabled)');
+            const next = button ?? settingsRef.current?.querySelector<HTMLButtonElement>('[data-action="quota"] button');
+            next?.focus();
+            // При повторной установке эффектов StrictMode окно заново получает начальный фокус.
+            if (next)
+                queueMicrotask(() => {
+                    if (next.isConnected && next.closest('[role="dialog"]') === document.activeElement) next.focus();
+                });
+            opener.current = '';
+        }
+    }, [renameOpen, modelModalOpen, deleteModalOpen, resetCard, busy]);
+    useLayoutEffect(() => {
+        if (!movedModel.current) return;
+        const index = draft.findIndex(model => model.id === movedModel.current);
+        modelListRef.current?.children[index]?.querySelector<HTMLButtonElement>('button[data-model]')?.focus();
+        movedModel.current = '';
+    }, [draft]);
+    const run = async (action: () => Promise<OpenAICodexSnapshot>): Promise<boolean> => {
+        if (editor.getSnapshot().busy) return false;
+        rememberAction();
+        editor.update({ busy: true });
         try {
             await action();
             return true;
         } catch {
-            if (showError) setError('actionFailed');
             return false;
         } finally {
-            setBusy(false);
+            editor.update({ busy: false });
         }
-    };
-    const openRename = () => {
-        identity.reset();
-        setError(undefined);
-        setRenameOpen(true);
     };
     const cancelRename = () => {
         if (busy) return;
-        setError(undefined);
-        setRenameOpen(false);
+        editor.update({ identity: undefined });
     };
     const saveRename = async () => {
         if (busy || identity.invalid) return;
         const { label, displayName } = identity;
+        let saved = false;
         await run(() =>
             controller.updateAccount(
                 account.accountLabel,
                 label,
                 account.autoRefreshLimits,
                 result => {
+                    if (editor !== controller.session.account) return;
                     if (result.accountErrors) return identity.reject(result.accountErrors);
-                    if (!result.accounts.some(candidate => candidate.accountLabel === label)) return;
+                    if (!result.accounts.some(candidate => candidate.accountLabel === label && candidate.resetScope === account.resetScope))
+                        return;
                     if (label !== account.accountLabel) {
                         // Переносим повтор сброса и выбор записи до монтирования карточки с новой меткой.
-                        clearPendingReset(label);
-                        if (pendingReset) savePendingReset({ ...pendingReset, accountLabel: label });
-                        clearPendingReset(account.accountLabel);
+                        const storedReset = pendingReset && controller.pendingResets.move(pendingReset, label);
+                        if (!storedReset) controller.pendingResets.clear(label);
+                        editor.update({ storedReset });
                         onRenamed(account.accountLabel, label);
                     }
-                    setRenameOpen(false);
+                    saved = true;
                 },
                 displayName
             )
         );
+        // После смены ID новая карточка должна увидеть открытый редактор до разблокировки кнопки.
+        if (saved) editor.update({ identity: undefined });
     };
-    const setAutoRefresh = (value: boolean) => {
-        void run(() => controller.updateAccount(account.accountLabel, account.accountLabel, value));
+    const refreshCatalog = () => run(() => controller.refreshCatalog(account.accountLabel, 'manual'));
+    const refreshUsage = async () => {
+        const completed = await run(async () => {
+            const result = await controller.refreshUsage(account.accountLabel);
+            editor.update({
+                usageFailed: !result.accounts.some(item => item.accountLabel === account.accountLabel && item.usageStatus === 'ready')
+            });
+            return result;
+        });
+        if (!completed) editor.update({ usageFailed: true });
     };
-    const refreshCatalog = () => run(() => controller.refreshCatalog(account.accountLabel, 'manual'), false);
-    const refreshUsage = () => run(() => controller.refreshUsage(account.accountLabel));
-    const [rejectedIds, setRejectedIds] = useState<readonly string[]>([]);
     const duplicateIds = duplicateModelIds(draft);
     for (const id of rejectedIds) duplicateIds.add(id);
     const enabled = draft.filter(model => model.enabled);
     const canSaveModels = !busy && !duplicateIds.size && enabled.length > 0;
     const openModels = () => {
-        setError(undefined);
-        setRejectedIds([]);
-        setDraft(account.models.map(model => ({ ...model })));
-        setModelModalOpen(true);
+        editor.update({ rejectedIds: [], modelEdits: [] });
     };
     const updateModel = (index: number, patch: Partial<ModelChoice>) => {
         const model = draft[index];
-        if (patch.name !== undefined && model && rejectedIds.includes(model.id)) setRejectedIds([]);
-        setDraft(rows => rows.map((row, rowIndex) => (rowIndex === index ? { ...row, ...patch } : row)));
-    };
-    const moveModel = (fromIndex: number, toIndex: number) =>
-        setDraft(rows => {
-            if (busy || fromIndex < 0 || fromIndex >= rows.length || toIndex < 0 || toIndex >= rows.length || fromIndex === toIndex)
-                return rows;
-            const next = [...rows];
-            const [model] = next.splice(fromIndex, 1);
-            if (!model) return rows;
-            next.splice(toIndex, 0, model);
-            return next;
+        if (busy || !model) return;
+        editor.update({
+            rejectedIds: patch.name !== undefined && rejectedIds.includes(model.id) ? [] : rejectedIds,
+            modelEdits: draft.map((row, rowIndex) => (rowIndex === index ? { ...row, ...patch } : row))
         });
+    };
+    const moveModel = (fromIndex: number, toIndex: number) => {
+        const model = draft[fromIndex];
+        if (busy || !model || !draft[toIndex] || fromIndex === toIndex) return;
+        movedModel.current = model.id;
+        editor.update({ modelEdits: draft.toSpliced(fromIndex, 1).toSpliced(toIndex, 0, model) });
+    };
     const saveModels = async () => {
         if (!canSaveModels) return;
         await run(async () => {
             const result = await controller.saveModels(account.accountLabel, draft);
-            if (result.duplicateModelIds?.length) setRejectedIds(result.duplicateModelIds);
-            else setModelModalOpen(false);
+            if (result.duplicateModelIds?.length) editor.update({ rejectedIds: result.duplicateModelIds });
+            else editor.update({ modelEdits: undefined });
             return result;
         });
     };
     const confirmReset = async () => {
-        if (!resetCard || (pendingReset && pendingReset.creditId !== resetCard)) return;
+        if (
+            editor.getSnapshot().busy ||
+            !resetCard ||
+            (pendingReset ? pendingReset.creditId !== resetCard : !account.resetCards.some(card => card.id === resetCard))
+        )
+            return;
         const request: ResetRequest = pendingReset ?? {
             accountLabel: account.accountLabel,
+            resetScope: account.resetScope,
             creditId: resetCard,
             idempotencyKey: crypto.randomUUID(),
             confirmed: true
         };
-        savePendingReset(request);
-        setPendingReset(request);
-        setBusy(true);
-        setError(undefined);
-        try {
+        controller.pendingResets.set(request);
+        editor.update({ storedReset: request });
+        await run(async () => {
             const resultSnapshot = await controller.consumeReset(request);
-            const result = resultSnapshot.accounts.find(candidate => candidate.accountLabel === account.accountLabel)?.resetResult;
-            if (result && result !== 'unknown' && result !== 'pending' && result !== 'account_changed') {
-                clearPendingReset(account.accountLabel);
-                setPendingReset(undefined);
+            const result =
+                resultSnapshot.resetOutcome ??
+                resultSnapshot.accounts.find(candidate => candidate.accountLabel === account.accountLabel)?.resetResult;
+            // Даже неопределённый ответ старой записи нельзя повторять для нового аккаунта под той же меткой.
+            if (resultSnapshot.resetOutcome || (result && result !== 'unknown' && result !== 'pending')) {
+                if (controller.pendingResets.get(account.accountLabel)?.idempotencyKey === request.idempotencyKey) {
+                    controller.pendingResets.clear(account.accountLabel);
+                    editor.update({ storedReset: undefined });
+                }
             }
+            const severity = result === 'reset' ? 'success' : result === 'nothing_to_reset' ? 'info' : 'warning';
+            const changedWithNoResult = resultSnapshot.resetOutcome === 'unknown' || resultSnapshot.resetOutcome === 'pending';
+            notifyHub(severity, changedWithNoResult ? 'resetUnknownChanged' : resetMessages[result ?? 'unknown'], accountName(account));
             setResetCard('');
-        } catch {
-            setError('resetError');
-        } finally {
-            setBusy(false);
-        }
+            return resultSnapshot;
+        });
     };
     const deleteAccount = async () => {
         if (!(await run(() => controller.deleteAccount(account.accountLabel)))) return;
-        clearPendingReset(account.accountLabel);
-        if ((controller.getSnapshot().snapshot?.accounts.length ?? 0) === 0) clearPendingResetForLastAccount();
-        setDeleteModalOpen(false);
+        if (editor === controller.session.account) onClose();
     };
-    const resetResult = (() => {
-        switch (account.resetResult) {
-            case 'reset':
-                return text('resetSuccess');
-            case 'already_redeemed':
-                return text('resetAlreadyUsed');
-            case 'no_credit':
-                return text('resetNoCredit');
-            case 'nothing_to_reset':
-                return text('resetNothing');
-            case 'unknown':
-            case 'pending':
-                return text('resetPending');
-            case 'account_changed':
-                return text('resetAccountChanged');
-            case 'unavailable':
-                return text('resetUnavailable');
-            default:
-                return '';
-        }
-    })();
     return {
+        settingsRef,
+        modelListRef,
         labelId: identity.labelId,
         modelModalOpen,
         deleteModalOpen,
@@ -249,26 +214,24 @@ export function useCodexAccountCard(
         draft,
         duplicateIds,
         canSaveModels,
-        error: error ? text(error) : '',
+        usageFailed,
         busy,
         resetCard,
+        currentCard,
+        setSelectedCard: (value: string) => editor.update({ selectedCard: value }),
         pendingReset,
-        resetResult,
-        openRename,
+        openRename: identity.reset,
         cancelRename,
         closeModels() {
             if (busy) return;
-            setError(undefined);
-            setModelModalOpen(false);
+            editor.update({ modelEdits: undefined });
         },
         lastEnabledId: enabled.length === 1 ? enabled[0]?.id : undefined,
-        setDeleteModalOpen,
+        setDeleteModalOpen: (value: boolean) => editor.update({ deleteModalOpen: value }),
         setResetCard,
         updateModel,
         moveModel,
         saveRename,
-        setAutoRefresh,
-        run,
         openModels,
         saveModels,
         confirmReset,

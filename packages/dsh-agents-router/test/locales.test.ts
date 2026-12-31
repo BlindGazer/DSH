@@ -18,5 +18,8 @@ test('Router global settings labels are translated in both supported locales', (
     assert.equal(locales.en.settingsAction, 'Settings');
     assert.equal(locales.en.theme, 'Theme');
     assert.equal(locales.ru.settingsAction, 'Настройки');
-    assert.equal(locales.ru.theme, 'Тема оформления');
+    assert.equal(locales.ru.theme, 'Тема');
+    assert.match(locales.en.loggingHint, /deletes logs for all projects/);
+    assert.match(locales.ru.loggingHint, /логи всех проектов удаляются/);
+    assert.deepEqual(Object.keys(locales.ru).toSorted(), Object.keys(locales.en).toSorted());
 });

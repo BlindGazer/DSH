@@ -4,5 +4,8 @@
         "noEmit": true,
         "types": ["node"]
     },
-    "include": ["../../../packages/dsh-workspace-manager/src/**/*", "../../../packages/dsh-core/src/scss.d.ts"]
+    "include": [
+        "../../../packages/dsh-workspace-manager/src/**/*",
+        "../../../packages/dsh-core/src/scss.d.ts"
+    ]
 }

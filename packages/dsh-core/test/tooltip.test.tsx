@@ -4,8 +4,10 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { compile } from 'sass';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { IconButton } from '../src/components/Button/IconButton.tsx';
 import { Tooltip } from '../src/components/Tooltip/Tooltip.tsx';
 import styles from '../src/theme/coreStyles.module.scss';
+import { buildThemeRules } from '../src/theme/palettes.ts';
 
 const longLabel =
     'Выключение остановит автоматическое обновление лимитов. При включении они обновляются каждые 5 минут или каждую минуту, если осталось меньше 25%.';
@@ -51,6 +53,27 @@ it('keeps v2 B padding inside the cap and permits unbroken labels to wrap', () =
     expect(rule?.style.maxWidth).toBe(expected.maxWidth);
     expect(rule?.style.padding).toBe('8px 12px');
     expect(rule?.style.overflowWrap).toBe('anywhere');
+    expect(rule?.style.borderRadius).toBe('var(--dsw-radius-sm, 8px)');
+    expect(rule?.style.background).toBe('var(--dsw-alias-tooltip-bg, var(--dsh-ui-tooltip-bg))');
+    expect(rule?.style.color).toBe('var(--dsw-alias-tooltip-label, var(--dsh-ui-tooltip-label))');
+});
+
+it('provides the DSH tooltip palette even without shell variables', () => {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(buildThemeRules(['.demo']));
+    const colors = Array.from(sheet.cssRules).flatMap(rule =>
+        rule instanceof CSSStyleRule
+            ? [
+                  [
+                      rule.selectorText,
+                      rule.style.getPropertyValue('--dsh-ui-tooltip-bg'),
+                      rule.style.getPropertyValue('--dsh-ui-tooltip-label')
+                  ]
+              ]
+            : []
+    );
+    expect(colors).toContainEqual(['.demo', '#43454a', '#fff']);
+    expect(colors).toContainEqual(['.demo[data-theme="light"]', '#2c2c2e', '#fff']);
 });
 
 it.each([
@@ -70,6 +93,29 @@ it.each([
     const tip = view.host.querySelector<HTMLElement>(`.${styles['dsh-tooltip-content']}`);
     expect(tip?.parentElement).toBe(view.host);
     expect(tip?.textContent).toBe(longLabel);
+    expect(tip?.style.left).toBe(`${left}px`);
+    expect(tip?.style.top).toBe(`${top}px`);
+});
+
+it.each([
+    { width: 1024, side: undefined, left: 312, top: 553 },
+    { width: 1024, side: 'right' as const, left: 374, top: 595 },
+    { width: 390, side: 'right' as const, left: 306, top: 637 }
+])('keeps the icon hint out of the action row at $width with side $side', ({ width, side, left, top }) => {
+    vi.stubGlobal('innerWidth', width);
+    vi.stubGlobal('innerHeight', 800);
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+        return this.matches(`.${styles['dsh-tooltip-content']}`) ? new DOMRect(0, 0, 72, 36) : new DOMRect(332, 597, 32, 32);
+    });
+    act(() =>
+        view.root.render(
+            <IconButton tooltip="Delete" {...(side ? { tooltipSide: side } : {})}>
+                ×
+            </IconButton>
+        )
+    );
+    act(() => view.host.querySelector('button')?.focus());
+    const tip = view.host.querySelector<HTMLElement>(`.${styles['dsh-tooltip-content']}`);
     expect(tip?.style.left).toBe(`${left}px`);
     expect(tip?.style.top).toBe(`${top}px`);
 });

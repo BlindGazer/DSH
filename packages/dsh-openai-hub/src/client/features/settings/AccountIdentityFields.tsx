@@ -17,7 +17,9 @@ export function AccountIdentityFields({ identity, text, disabled = false, requir
                 <div className={styles.fieldCaption}>
                     <label htmlFor={identity.nameId}>{text('accountName')}</label>
                     <Tooltip content={text('accountNameHint')} side="top" triggerClassName={styles.fieldHelp ?? ''}>
-                        <InfoIcon />
+                        <span role="img" aria-label={text('accountNameHint')}>
+                            <InfoIcon />
+                        </span>
                     </Tooltip>
                 </div>
                 <TextField
@@ -34,7 +36,9 @@ export function AccountIdentityFields({ identity, text, disabled = false, requir
                     <label htmlFor={identity.labelId}>{text('accountLabel')}</label>
                     {requireProviderId ? <span className={styles.requiredMark}>*</span> : null}
                     <Tooltip content={text('accountLabelHint')} side="top" triggerClassName={styles.fieldHelp ?? ''}>
-                        <InfoIcon />
+                        <span role="img" aria-label={text('accountLabelHint')}>
+                            <InfoIcon />
+                        </span>
                     </Tooltip>
                 </div>
                 <TextField

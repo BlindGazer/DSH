@@ -1,0 +1,14 @@
+{
+    "extends": "./tsconfig.json",
+    "exclude": [
+        "**/node_modules",
+        "packages/*/lib",
+        "**/dist",
+        "packages/*/demo",
+        "packages/dsh-agents-router/examples/demo-*",
+        "packages/dsh-core/scripts/demo.ts",
+        "packages/dsh-core/scripts/sync-demo-styles.ts",
+        "configs/demo.ts",
+        "configs/packages/*/vite.*demo*.ts"
+    ]
+}

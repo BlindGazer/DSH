@@ -27,22 +27,37 @@ it('keeps assigned providers first and updates their dots when a filtered route 
         ],
         bindings: { first: null, legacy: 'p', third: 'removed', fourth: 'p' },
         conflicts: [],
+        usedOnly: false,
+        setUsedOnly: vi.fn(),
+        routableProviders: new Set(),
+        disabled: false,
         providerSearch: '',
         setProviderSearch: vi.fn()
     };
     const host = document.createElement('div');
     const root = createRoot(host);
     const names = () => Array.from(host.querySelectorAll('strong'), node => node.textContent);
+    const indicator = '[role="img"][aria-label="Proxy profile assigned"]';
     const marked = () =>
-        Array.from(
-            host.querySelectorAll('[title="Proxy profile assigned"]'),
-            dot => dot.parentElement?.querySelector('strong')?.textContent
-        );
+        Array.from(host.querySelectorAll('strong'))
+            .filter(name => name.parentElement?.querySelector(indicator))
+            .map(name => name.textContent);
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     try {
         await act(() => root.render(<RoutingSection {...props} />));
         expect(names()).toEqual(['Second', 'Fourth', 'First', 'Third']);
         expect(marked()).toEqual(['Second', 'Fourth']);
+        expect(host.querySelector('[title]')).toBeNull();
+        const dot = host.querySelector(indicator)?.closest('button');
+        if (!dot) throw new Error('Missing route indicator');
+        await act(() => {
+            dot.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }));
+        });
+        expect(document.body.textContent).toContain('Proxy profile assigned');
+        await act(() => {
+            dot.dispatchEvent(new MouseEvent('pointerout', { bubbles: true }));
+        });
+        expect(document.body.textContent).not.toContain('Proxy profile assigned');
 
         await act(() => root.render(<RoutingSection {...props} providerSearch=" API.TEST " bindings={{ legacy: null, fourth: 'p' }} />));
         expect(names()).toEqual(['Fourth', 'First', 'Second']);

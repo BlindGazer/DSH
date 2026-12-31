@@ -12,6 +12,7 @@ import type {
     WorktreeRepository,
     WorktreeSelection
 } from '../../shared/models/Worktree.ts';
+import { validFolder } from '../../shared/utils/worktreeDestination.ts';
 
 const BRANCH_PREFIX = 'refs/heads/';
 const REMOTE_PREFIX = 'refs/remotes/';
@@ -207,15 +208,17 @@ async function inspectRepository(workspacePath: string): Promise<RepositoryState
 
     const currentBranch = branchName(line(head.stdout));
     const registrations = parseRegistrations(listed.stdout);
-    const checkouts = (
+    const available = (
         await Promise.all(
-            registrations.map(async (registration): Promise<WorktreeCheckout | null> => {
+            registrations.map(async registration => {
                 if (registration.bare || registration.prunable) return null;
                 const path = await canonicalDirectory(registration.path);
-                return path === null ? null : { path, branch: registration.branch };
+                return path === null ? null : { checkout: { path, branch: registration.branch }, locked: registration.locked };
             })
         )
-    ).filter(checkout => checkout !== null);
+    ).filter(item => item !== null);
+    // Блокировка Git запрещает удаление дерева, но не открытие сессии в нём.
+    const checkouts = available.map(item => item.checkout);
     return {
         root,
         workspace,
@@ -227,7 +230,11 @@ async function inspectRepository(workspacePath: string): Promise<RepositoryState
                 checkouts.some(checkout => relative(checkout.path, root) === '') &&
                 relative(await gitDirectory(root, '--absolute-git-dir'), await gitDirectory(root, '--git-common-dir')) !== '',
             ...(relative(workspace, root) === '' && registrations[0] && relative(registrations[0].path, root) === ''
-                ? { deletableCheckouts: checkouts.filter(checkout => relative(checkout.path, root) !== '') }
+                ? {
+                      deletableCheckouts: available.flatMap(({ checkout, locked }) =>
+                          !locked && relative(checkout.path, root) !== '' ? [checkout] : []
+                      )
+                  }
                 : {}),
             defaultBasePath: join(workspace, DEFAULT_WORKTREE_DIRECTORY),
             branches,
@@ -313,15 +320,6 @@ async function resolveBranch(state: RepositoryState, selection: Exclude<Worktree
     const commit = await git(root, ['show-ref', '--hash', '--verify', '--', ref], [0, 128]);
     if (commit.status !== 0) throw new WorktreeError('sourceMissing');
     return line(commit.stdout);
-}
-
-function validFolder(name: string): boolean {
-    return (
-        name.length > 0 &&
-        !/[<>:"/\\|?*\p{Cc}]/u.test(name) &&
-        !/[. ]$/.test(name) &&
-        !/^(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(?:COM|LPT)[1-9¹²³]) *(?:\.|$)/i.test(name)
-    );
 }
 
 async function baseDirectory(path: string): Promise<string> {

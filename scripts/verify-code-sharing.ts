@@ -14,6 +14,13 @@ function buildOutput(result: Awaited<ReturnType<typeof build>>) {
     return result.output;
 }
 
+function checkNotificationModules(name: string, modules: string[]) {
+    for (const source of ['NotificationHost.tsx', 'notificationQueue.ts']) {
+        const path = `/packages/dsh-core/src/components/Notification/${source}`;
+        assert.equal(modules.filter(id => id.endsWith(path)).length, 1, `${name}: expected one shared ${source}`);
+    }
+}
+
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const consumers = ['dsh-agents-router', 'dsh-proxy-provider', 'dsh-openai-hub', 'dsh-workspace-manager'];
 const targets = consumers.flatMap(name => [
@@ -69,6 +76,7 @@ for (const target of targets) {
                         }
                     }
                     for (const id of modules) {
+                        assert.ok(!/\/packages\/dsh-[^/]+\/demo\//.test(id), `${target.name}: demo code in ${target.side} ${id}`);
                         if (id.includes('/packages/dsh-logger-core/')) {
                             assert.match(
                                 id,
@@ -103,6 +111,7 @@ for (const target of targets) {
                             );
                         }
                         if (target.name !== 'dsh-core') {
+                            checkNotificationModules(target.name, modules);
                             assert.ok(
                                 modules.some(id => id.endsWith('/react/cjs/react-compiler-runtime.production.js')),
                                 `${target.name}: missing compiler helper`

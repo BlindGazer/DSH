@@ -136,7 +136,11 @@ it('updates only the active config entry and applies the VS Code switch only aft
     const switches = { enableTools: false, enableContextInjection: true, enforceReadOnly: false };
     expect(await (await send('config')).json()).toMatchObject({ config: { enableTools: true } });
     expect((await send('config', switches)).status).toBe(409);
-    expect((await send('config', { enableTools: 'yes' })).status).toBe(400);
+    for (const field of [...Object.keys(switches), 'vscodeEnabled']) {
+        const invalid = await send('config', { ...switches, [field]: 'yes' });
+        expect(invalid.status).toBe(400);
+        expect(await invalid.json()).toMatchObject({ ok: false, field });
+    }
     const current = { defaultDirectories: [{ path: extDir }], enableTools: true };
     let updated: object | undefined;
     const edit = vi.fn(async (target: ConfigEntry, change: ConfigChange) => {

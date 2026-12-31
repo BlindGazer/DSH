@@ -17,6 +17,15 @@ export function accountName(account: AccountIdentity): string {
     return account.displayName?.trim() || account.accountLabel;
 }
 
+export function distinctAccountId(account: AccountIdentity): string {
+    return accountName(account).toLowerCase() === account.accountLabel.toLowerCase() ? '' : account.accountLabel;
+}
+
+export function accountCaption(account: AccountIdentity): string {
+    const id = distinctAccountId(account);
+    return id ? `${accountName(account)} (${id})` : accountName(account);
+}
+
 export function accountErrors(
     candidate: AccountIdentity,
     accounts: readonly AccountIdentity[],

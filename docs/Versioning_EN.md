@@ -2,11 +2,22 @@
 
 [Русский](Versioning.md) | [Project lifecycle and GitHub Actions mockups](Lifecycle_EN.md)
 
-> Both workflows are implemented on this branch. GitHub Actions validation after deployment to `main` is still pending.
+## Branch versions
+
+On [branches intended for release](Lifecycle_EN.md#choose-a-branch), the agent bumps the version automatically without a separate request. This applies to internal `feature/*` and `bugfix/*` branches, including releases of accumulated changes. The agent skips non-publishing work, including `release:skip`, and changes limited to documentation or scripts.
+
+1. **When creating the branch**, the agent immediately increments the patch component of the current `origin/main` version. For example, `1.1.3` becomes `1.1.4`. If the branch already has a higher version, the agent keeps it.
+2. **After merging `main` into the working branch**, the agent checks for new [stable releases](https://github.com/BlindGazer/DSH/releases/latest) since branch creation or the previous merge from `main`, even if Git reported no conflict. If the latest release brought in by the merge equals or exceeds the branch version, the agent uses the next patch of that release. Without a new release, or if the branch version is higher, the agent keeps the branch version.
+
+For example, a branch at `1.1.4` stays at `1.1.4` after merging fixes without a release. If another branch released `1.1.4`, the agent sets `1.1.5` after the merge. If the owner already selected `1.2.0`, the agent keeps `1.2.0`.
+
+The agent verifies the stable release and its tagged commit against `origin/main` history. A draft, a preview or a manifest change alone does not prove publication. If the baseline cannot be confirmed, the agent reports the problem instead of guessing. The owner can explicitly override the version or defer publication. Completing a task, opening a pull request and rerunning checks do not change the version.
+
+The agent never edits manifest versions by hand. When a bump is due, the agent runs `pnpm version patch --no-git-tag-version` from the repository root. The command calculates the next patch and updates the [root manifest](../package.json) without creating a commit or tag. If the root version is below the confirmed base, the agent first runs `pnpm version <base> --no-git-tag-version`, where `<base>` is the base version from step 1 or 2.
 
 ## Prepare packages
 
-All packages share the version from the [root manifest](../package.json). Before releasing, compare it with current `origin/main` and the [latest stable release](https://github.com/BlindGazer/DSH/releases/latest). Do not bump an already correct version. To select a new number, edit the root `version` field manually and run `pnpm version:sync --sync-only`. This copies the selected version into the package manifests without another bump.
+After a bump, an owner override or conflict resolution, the agent runs `pnpm version:sync --sync-only` to copy the root version to every package. Do not repeat the bump when retrying a sync. The agent checks that versions match after branch creation and after merging `main`. Running the command without arguments, just like `--check`, only checks the manifests and does not compare them with GitHub releases.
 
 In a clean checkout run `pnpm install --frozen-lockfile`, `pnpm version:sync --check`, `pnpm check`, `pnpm build`, `pnpm test` and `pnpm verify` in order. The version check is read-only. Tests and content checks need fresh build output in `lib/`. Do not commit it.
 
@@ -32,7 +43,7 @@ If an unchanged version prevented publication, rerunning the same commit cannot 
 
 ## Changelog
 
-For each independent OpenSpec change with release notes, add one regular UTF-8 file named `docs/changes/<change-id>.md` using the example below. Use lowercase ASCII letters, digits and hyphens before the extension. Edit that file until merge. After merge, keep it unchanged and use a unique suffix on a new file for follow-up work. The shared changelog is no longer used. Do not reset it.
+For each independent OpenSpec change with release notes, add one regular UTF-8 file named `docs/changes/<change-id>.md` using the example below. Use lowercase ASCII letters, digits and hyphens before the extension. Edit that file until merge. After merge, keep it unchanged and use a unique suffix on a new file for follow-up work.
 
 Each file needs both sections in the order shown below, at least one `### ` heading per section and at least one non-empty single-line `- ` bullet per heading. Blank lines are allowed. Do not include other lines or reserved markers. With `release:skip`, the file is optional but any supplied notes still undergo validation. A version-only change that releases accumulated notes needs no new note.
 

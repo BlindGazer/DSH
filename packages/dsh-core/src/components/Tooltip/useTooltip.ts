@@ -2,7 +2,15 @@ import { type PointerEvent, useEffect, useLayoutEffect, useRef, useState } from 
 import { pointerModality } from './input-modality.ts';
 import { placeTooltip, type TooltipPlacement, type TooltipSide } from './tooltip-placement.ts';
 
-export function useTooltip(triggerMode: 'hover' | 'click', delayMs: number, side: TooltipSide | undefined, align: 'center' | 'end') {
+export function useTooltip(
+    triggerMode: 'hover' | 'click',
+    delayMs: number,
+    side: TooltipSide | undefined,
+    align: 'center' | 'end',
+    keepOpenOnClick = false,
+    anchored = false,
+    canShow?: () => boolean
+) {
     const anchor = useRef<HTMLSpanElement>(null);
     const bubble = useRef<HTMLSpanElement>(null);
     const [portalTarget, setPortalTarget] = useState<Element>();
@@ -13,6 +21,7 @@ export function useTooltip(triggerMode: 'hover' | 'click', delayMs: number, side
         timer.current = undefined;
     };
     const show = (): void => {
+        if (canShow && !canShow()) return;
         if (anchor.current) setPortalTarget(anchor.current.closest('[data-theme]:not(html)') ?? document.body);
     };
     const hide = (): void => {
@@ -36,6 +45,11 @@ export function useTooltip(triggerMode: 'hover' | 'click', delayMs: number, side
         const panel = bubble.current;
         if (!portalTarget || !element || !panel) return;
         const update = (): void => {
+            if (canShow && !canShow()) {
+                setPortalTarget(undefined);
+                setPositioned(undefined);
+                return;
+            }
             const { width, height } = panel.getBoundingClientRect();
             if (!width) return;
             // Одна строка занимает 20 px плюс два поля по 8 px. Длинная подсказка не должна закрывать соседние кнопки ряда.
@@ -63,19 +77,31 @@ export function useTooltip(triggerMode: 'hover' | 'click', delayMs: number, side
             window.removeEventListener('resize', update);
             window.removeEventListener('scroll', update, true);
         };
-    }, [portalTarget, side, align]);
+    }, [portalTarget, side, align, canShow]);
+    const hover = (event: PointerEvent) => {
+        if (triggerMode === 'hover' && event.pointerType !== 'touch') delayedShow();
+    };
+    const click = () => {
+        if (triggerMode === 'click') return portalTarget ? hide() : show();
+        if (keepOpenOnClick) return show();
+        // В очереди одна и та же кнопка остаётся под указателем или в фокусе при смене записи.
+        if (!anchored) hide();
+    };
     const triggerProps = {
-        onPointerEnter: (event: PointerEvent) => {
-            if (triggerMode === 'hover' && event.pointerType !== 'touch') delayedShow();
-        },
+        onPointerEnter: hover,
+        // После Shift+Tab указатель может остаться внутри кнопки, без повторного pointerenter.
+        onPointerMove: anchored && !portalTarget && !delayMs ? hover : undefined,
         onPointerLeave: () => {
+            if (anchored && anchor.current?.querySelector(':focus-visible')) return;
             if (triggerMode === 'hover') hide();
         },
         onFocus: () => {
             if (triggerMode === 'hover' && !pointerModality()) delayedShow();
         },
+        // После щелчка и ухода указателя клавиатура возвращает видимый фокус без нового focus.
+        onKeyDown: anchored && triggerMode === 'hover' && !portalTarget ? delayedShow : undefined,
         onBlur: hide,
-        onClick: triggerMode === 'click' && !portalTarget ? show : hide
+        onClick: click
     };
     return { anchor, bubble, portalTarget, positioned, triggerProps };
 }

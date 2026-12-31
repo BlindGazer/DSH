@@ -4,7 +4,7 @@
 
 > [GitHub BlindGazer/DSH](https://github.com/BlindGazer/DSH)
 
-A DeepSeek Harness (DSH) plugin for connecting model providers through proxies. In model settings, you can create HTTP, HTTPS, or SOCKS5 profiles, test the connection, and assign a profile to a provider.
+A DeepSeek Harness (DSH) plugin for connecting model providers through proxies. On the plugin's **Settings** tab, you can create HTTP, HTTPS, or SOCKS5 profiles, test the connection, and assign a profile to a provider. **Models** opens the same editor.
 
 For an ordinary request, the plugin looks for an exact destination route (host and port) first, then falls back to the hostname. Different ports on the same host can use different routes. A conflict occurs when providers have the same address key but different connection settings.
 

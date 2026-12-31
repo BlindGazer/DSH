@@ -1,0 +1,101 @@
+import { type DshLocaleCode, IconButton, Tooltip, TrashIcon } from '@kalex/dsh-core';
+import { WorkspaceFolderIcon } from '../../src/client/features/WorkspaceFolderIcon.tsx';
+import { demoLabels, type NativeCommand } from './constants/localizations/demo.ts';
+import type { useWorkspaceDemo } from './hooks/useWorkspaceDemo.ts';
+import styles from './WorkspaceDemo.module.scss';
+
+interface WorkspaceMenuProps {
+    readonly locale: DshLocaleCode;
+    readonly demo: ReturnType<typeof useWorkspaceDemo>;
+    readonly renderIcon: (key: string) => React.ReactNode;
+}
+
+export function WorkspaceMenu({ demo, locale, renderIcon }: WorkspaceMenuProps) {
+    const labels = demoLabels[locale];
+    const native = (id: NativeCommand, order: number, icon: React.ReactNode, danger = false) => ({
+        id,
+        order,
+        icon,
+        danger,
+        label: labels[id],
+        run: () => demo.runNative(id)
+    });
+    // DSH 0.4: разделитель и удаление пространства (300) идут перед удалением worktree (1000).
+    const items = [
+        native(
+            'edit',
+            100,
+            <svg viewBox="0 0 16 16">
+                <path d="M2 14l1-4 9-9 3 3-9 9zM10 3l3 3" />
+            </svg>
+        ),
+        native('reveal', 200, <WorkspaceFolderIcon />),
+        native(
+            'archive',
+            250,
+            <svg viewBox="0 0 16 16">
+                <path d="M1 2h14v3H1zM2 5v9h12V5M6 8h4" />
+            </svg>
+        ),
+        native('delete', 300, <TrashIcon size={16} />, true),
+        ...demo.actions.map(action => ({ ...action, icon: renderIcon(action.icon.key) }))
+    ].toSorted((a, b) => a.order - b.order);
+    return (
+        <div className={styles.workspace}>
+            <div className={styles.header}>
+                <button
+                    type="button"
+                    className={styles.title}
+                    onClick={() => demo.toggle(!demo.expanded)}
+                    onContextMenu={event => {
+                        event.preventDefault();
+                        demo.toggle(true);
+                    }}>
+                    <WorkspaceFolderIcon />
+                    <strong>{demo.title}</strong>
+                </button>
+                <Tooltip content={labels.menu} triggerElement="span" side="top">
+                    <button
+                        type="button"
+                        ref={demo.trigger}
+                        className={styles.trigger}
+                        aria-label={labels.menu}
+                        aria-expanded={demo.expanded}
+                        onClick={() => demo.toggle(!demo.expanded)}>
+                        <svg viewBox="0 0 16 16">
+                            <path d="M2 8h.1M8 8h.1M14 8h.1" strokeWidth="3.5" />
+                        </svg>
+                    </button>
+                </Tooltip>
+                <IconButton
+                    tooltip={labels.session}
+                    variant="neutral"
+                    disabled={demo.scenario === 'restricted'}
+                    onClick={() => demo.runNative('session')}>
+                    <svg viewBox="0 0 16 16">
+                        <path d="M2 8h12M8 2v12" />
+                    </svg>
+                </IconButton>
+            </div>
+            {demo.expanded && (
+                <div ref={demo.list} className={styles.menu}>
+                    {items.map(item => (
+                        <button
+                            type="button"
+                            key={item.id}
+                            onKeyDown={demo.navigate}
+                            data-command={item.id}
+                            data-danger={item.danger}
+                            onClick={() => {
+                                demo.toggle(false);
+                                item.run();
+                            }}>
+                            {item.icon}
+                            {item.label}
+                        </button>
+                    ))}
+                </div>
+            )}
+        </div>
+    );
+}
