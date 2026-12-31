@@ -10,6 +10,8 @@ const root = 'D:\\Git\\DSH\\plugins';
 const main = { branch: 'main', path: 'D:\\Git\\worktrees\\main' };
 const search = { branch: 'feature/search', path: 'D:\\Git\\worktrees\\search' };
 const original = [main, { branch: null, path: 'D:\\Git\\worktrees\\detached' }];
+const loadingDelay = Delay.AnimationShort * 3;
+export const vscodeDelay = 4_000;
 
 function failure(code: string, status = 409) {
     return Response.json({ ok: false, code }, { status });
@@ -29,6 +31,7 @@ function validBasePath(path: string): boolean {
 export function createDemoApi() {
     const canCreate = createSnapshotStore(true);
     const canEdit = createSnapshotStore(true);
+    const vscodeRequests = createSnapshotStore({ searches: 0, launches: 0, lastExample: '' });
     let scenario: Scenario = 'normal';
     let config = { enableTools: true, enableContextInjection: true, enforceReadOnly: true, vscodeEnabled: true };
     let rejectOnce = false;
@@ -141,12 +144,44 @@ export function createDemoApi() {
         return Response.json({ ok: true, result: { worktreeRemoved: true, warnings } });
     }
 
+    async function vscode(route: 'vscode/discover' | 'vscode/launch', signal?: AbortSignal | null) {
+        const example = scenario;
+        const searchFiles = route === 'vscode/discover';
+        const counter = searchFiles ? 'searches' : 'launches';
+        const counts = vscodeRequests.getSnapshot();
+        vscodeRequests.set({ ...counts, [counter]: counts[counter] + 1, lastExample: example });
+
+        // Фиксируем исход запроса до задержки: пользователь может отменить поиск и сменить пример.
+        const reject = rejectOnce && example === (searchFiles ? 'vscodeLateSearch' : 'vscodeLateLaunch');
+        if (reject) rejectOnce = false;
+        const slow = searchFiles
+            ? example === 'vscodeSlowSearch'
+            : example === 'vscodeSlowFolder' || example === 'vscodeSlowFile' || example === 'vscodeSlowChoice';
+        const delay = slow || reject ? vscodeDelay : example === 'loading' ? loadingDelay : 0;
+        if (delay) await new Promise(resolve => setTimeout(resolve, delay));
+        signal?.throwIfAborted();
+        if (reject) return failure('vscodeFailed', 500);
+        if (searchFiles) {
+            if (example === 'vscodeSearch') return failure('vscodeFailed', 500);
+            if (example === 'vscodeDenied') return failure('accessDenied', 404);
+            const files = [`${root}\\plugins.code-workspace`, `${root}\\tests.workspace`];
+            const folder = example === 'vscode' || example === 'vscodeFolder' || example === 'vscodeSlowFolder';
+            const single = example === 'vscodeFile' || example === 'vscodeSlowFile' || example === 'vscodeLateLaunch';
+            return Response.json({ ok: true, targetToken: 'demo', workspaceFiles: files.slice(0, folder ? 0 : single ? 1 : 2) });
+        }
+        if (example === 'changed') return failure('workspaceFileMissing');
+        if (example === 'vscodeDisabled') return failure('vscodeDisabled', 403);
+        if (example === 'vscodeLaunch') return failure('vscodeFailed', 500);
+        return example === 'vscode' ? failure('vscodeUnavailable') : Response.json({ ok: true });
+    }
+
     // Автономная страница: запросы клиента DSH обслуживаются только в памяти, без перехода к сети при ошибке.
     const request: typeof fetch = async (url, init) => {
         if (!(url instanceof URL)) throw new Error('Unexpected demo request');
         const route = url.pathname.split('/api/dsh-workspace-').at(1);
+        if (route === 'vscode/discover' || route === 'vscode/launch') return vscode(route, init?.signal);
         const body = typeof init?.body === 'string' ? init.body : '{}';
-        if (scenario === 'loading') await new Promise(resolve => setTimeout(resolve, Delay.AnimationShort * 3));
+        if (scenario === 'loading') await new Promise(resolve => setTimeout(resolve, loadingDelay));
         init?.signal?.throwIfAborted();
         switch (route) {
             case 'manager/config': {
@@ -173,18 +208,6 @@ export function createDemoApi() {
                 return prepare(JSON.parse(body).selection);
             case 'worktree/delete':
                 return remove(JSON.parse(body));
-            case 'vscode/discover': {
-                if (scenario === 'vscodeSearch') return failure('vscodeFailed', 500);
-                if (scenario === 'vscodeDenied') return failure('accessDenied', 404);
-                const files = [`${root}\\plugins.code-workspace`, `${root}\\tests.workspace`];
-                const count = scenario === 'vscode' || scenario === 'vscodeFolder' ? 0 : scenario === 'vscodeFile' ? 1 : 2;
-                return Response.json({ ok: true, targetToken: 'demo', workspaceFiles: files.slice(0, count) });
-            }
-            case 'vscode/launch':
-                if (scenario === 'changed') return failure('workspaceFileMissing');
-                if (scenario === 'vscodeDisabled') return failure('vscodeDisabled', 403);
-                if (scenario === 'vscodeLaunch') return failure('vscodeFailed', 500);
-                return scenario === 'vscode' ? failure('vscodeUnavailable') : Response.json({ ok: true });
             default:
                 throw new Error('Unexpected demo route');
         }
@@ -197,5 +220,5 @@ export function createDemoApi() {
         }
     }
 
-    return { choose, target, request, openSession, canCreate, canEdit };
+    return { choose, target, request, openSession, canCreate, canEdit, vscodeRequests };
 }

@@ -19,7 +19,7 @@
 
 ## Workspace Manager
 
-Проверка: `pnpm demo-workspace-manager`, задачи 5.7 и 4.2. [Права](../../../packages/dsh-workspace-manager/src/client/features/manage-workspaces/hooks/useWorkspacePermissions.ts#L62-L90), [VS Code](../../../packages/dsh-workspace-manager/src/client/features/vscode/hooks/useVscodeWorkflow.ts#L29-L74), [сессия](../../../packages/dsh-workspace-manager/src/client/features/worktree/hooks/useWorktreeDialog.ts#L161-L201), [удаление](../../../packages/dsh-workspace-manager/src/client/index.tsx#L145-L150).
+Проверка: `pnpm demo-workspace-manager`, задачи 5.7 и 4.2. [Права](../../../packages/dsh-workspace-manager/src/client/features/manage-workspaces/hooks/useWorkspacePermissions.ts#L62-L90), [VS Code](../../../packages/dsh-workspace-manager/src/client/features/vscode/services/vscodeWorkflow.ts), [сессия](../../../packages/dsh-workspace-manager/src/client/features/worktree/hooks/useWorktreeDialog.ts#L161-L201), [удаление](../../../packages/dsh-workspace-manager/src/client/index.tsx#L143-L148).
 
 | Сценарий | Одна карточка | Без карточки |
 | --- | --- | --- |

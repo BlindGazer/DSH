@@ -11,6 +11,7 @@ import { fetchGlobalConfig, vscodeEnabled } from './features/manage-workspaces/s
 import { createDirectoryPicker } from './features/manage-workspaces/services/directoryPicker.ts';
 import { createSnapshotStore } from './features/manage-workspaces/services/snapshotStore.ts';
 import { installWorkspaceMenu, permissionsId } from './features/manage-workspaces/services/workspaceMenuAdapter.ts';
+import { createVscodeWorkflow } from './features/vscode/services/vscodeWorkflow.ts';
 import { VscodeMenuIcon } from './features/vscode/VscodeMenuIcon.tsx';
 import { VscodeOverlay } from './features/vscode/VscodeOverlay.tsx';
 import { WorkspaceFeaturesSettings } from './features/vscode/WorkspaceFeaturesSettings.tsx';
@@ -36,8 +37,11 @@ export function apply(context: WorkspaceManagerClientContext): void {
     const permissionsRequest = createSnapshotStore<PermissionsRequest | undefined>(undefined);
     const worktreeRequest = createSnapshotStore<WorktreeRequest | undefined>(undefined);
     const deleteRequest = createSnapshotStore<Omit<DeleteWorktreeModalProps, 't' | 'onClose'> | undefined>(undefined);
-    const vscodeRequest = createSnapshotStore<WorkspaceEditTarget | undefined>(undefined);
     const canCreate = (workspaceId: string) => context.remoteAccess.source('workspace', workspaceId, 'session/create');
+    const vscode = createVscodeWorkflow(workspaceId => {
+        if (!vscodeEnabled.getSnapshot()) return 'vscodeDisabled';
+        return canCreate(workspaceId).getSnapshot() ? undefined : 'vscodeAccessDenied';
+    });
     const worktreeSources = new WeakMap<WorkspaceEditTarget, ReturnType<typeof createWorktreeMenuSource>>();
     const worktreeSource = (target: WorkspaceEditTarget) => {
         const source = worktreeSources.get(target) ?? createWorktreeMenuSource(target.workspaceId, canCreate(target.workspaceId));
@@ -59,6 +63,7 @@ export function apply(context: WorkspaceManagerClientContext): void {
         'workspace-manager: access permissions'
     );
     context.effect(() => picker.dispose, 'workspace-manager: directory picker');
+    context.effect(() => vscode.dispose, 'workspace-manager: VS Code command');
     const { pick } = picker;
 
     context.effect(
@@ -97,14 +102,7 @@ export function apply(context: WorkspaceManagerClientContext): void {
                                             id: 'vscode',
                                             label: translateLabel('vscodeTitle'),
                                             icon: { key: vscodeIconKey },
-                                            run: () => {
-                                                if (
-                                                    vscodeEnabled.getSnapshot() &&
-                                                    canCreate(target.workspaceId).getSnapshot() &&
-                                                    !vscodeRequest.getSnapshot()
-                                                )
-                                                    vscodeRequest.set(target);
-                                            }
+                                            run: () => vscode.start(target)
                                         }
                                     ]
                                   : [])
@@ -199,7 +197,7 @@ export function apply(context: WorkspaceManagerClientContext): void {
     context.slots.inject('shell.overlay', () =>
         context.slots.register(
             { name: 'shell.overlay', id: '@kalex/dsh-workspace-manager.vscode', locale: namespace },
-            withDshTheme<DshLocalizedSlotProps>(({ t }) => <VscodeOverlay request={vscodeRequest} t={t} />)
+            withDshTheme<DshLocalizedSlotProps>(({ t }) => <VscodeOverlay workflow={vscode} t={t} />)
         )
     );
 

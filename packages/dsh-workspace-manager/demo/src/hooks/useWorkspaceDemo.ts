@@ -1,5 +1,13 @@
 import { type DshLocaleCode, publishNotification } from '@kalex/dsh-core';
-import { type KeyboardEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import {
+    type KeyboardEvent as ReactKeyboardEvent,
+    useEffect,
+    useLayoutEffect,
+    useMemo,
+    useRef,
+    useState,
+    useSyncExternalStore
+} from 'react';
 import { createSnapshotStore } from '../../../src/client/features/manage-workspaces/services/snapshotStore.ts';
 import { demoLabels, type NativeCommand, type Scenario, type Tab } from '../constants/localizations/demo.ts';
 import type { DemoRuntime } from '../runtime.ts';
@@ -17,6 +25,10 @@ export function useWorkspaceDemo(runtime: DemoRuntime, locale: DshLocaleCode) {
     const [scenario, setScenario] = useState<Scenario>('normal');
     const [tab, setTab] = useState<Tab>('menu');
     const [loadKey, setLoadKey] = useState(0);
+    const [vscodeRevision, reconnectVscode] = useState(0);
+    const { vscodeRequests } = runtime.api;
+    const counts = useSyncExternalStore(vscodeRequests.subscribe, vscodeRequests.getSnapshot);
+    const showVscode = scenario.startsWith('vscode') || counts.lastExample === scenario;
     const [title, setTitle] = useState('Plugins');
     const [draft, setDraft] = useState(title);
     const [target, setTarget] = useState(() => runtime.api.target(title));
@@ -25,6 +37,16 @@ export function useWorkspaceDemo(runtime: DemoRuntime, locale: DshLocaleCode) {
     const trigger = useRef<HTMLButtonElement>(null);
     const list = useRef<HTMLDivElement>(null);
     useLayoutEffect(() => runtime.setLocale(locale), [locale, runtime]);
+    useEffect(() => {
+        if (!showVscode) return;
+        function reconnect(event: KeyboardEvent) {
+            if (event.key !== 'F8' || !event.shiftKey || event.ctrlKey || event.altKey || event.metaKey || event.repeat) return;
+            event.preventDefault();
+            reconnectVscode(current => current + 1);
+        }
+        window.addEventListener('keydown', reconnect);
+        return () => window.removeEventListener('keydown', reconnect);
+    }, [showVscode]);
     const menuStore = useMemo(() => {
         const resolve = () => runtime.menus.flatMap(menu => menu.resolve(target).map(action => ({ ...action, order: menu.order })));
         const store = createSnapshotStore<ReturnType<typeof resolve>>([]);
@@ -77,7 +99,7 @@ export function useWorkspaceDemo(runtime: DemoRuntime, locale: DshLocaleCode) {
         else trigger.current?.focus();
     }
 
-    function navigate(event: KeyboardEvent<HTMLButtonElement>) {
+    function navigate(event: ReactKeyboardEvent<HTMLButtonElement>) {
         if (event.key === 'Escape') return toggle(false);
         const items = Array.from(list.current?.querySelectorAll('button') ?? []);
         const index = items.indexOf(event.currentTarget);
@@ -92,6 +114,8 @@ export function useWorkspaceDemo(runtime: DemoRuntime, locale: DshLocaleCode) {
         scenario,
         choose,
         loadKey,
+        vscodeRevision,
+        vscodeCounts: showVscode ? counts : undefined,
         tab,
         setTab,
         title: target.displayTitle,

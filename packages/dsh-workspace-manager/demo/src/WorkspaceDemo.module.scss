@@ -34,13 +34,27 @@
     font-weight: 600;
 }
 
+.examples {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 16px;
+    font-size: 13px;
+    color: var(--dsh-ui-muted);
+}
+
+.counts {
+    overflow-wrap: anywhere;
+    font-variant-numeric: tabular-nums;
+    line-height: 16px;
+}
+
 .scenario {
     display: flex;
     gap: 12px;
     align-items: center;
-    max-width: 356px;
-    font-size: 13px;
-    color: var(--dsh-ui-muted);
+    width: min(100%, 356px);
+    min-width: 0;
 }
 
 .workspace {

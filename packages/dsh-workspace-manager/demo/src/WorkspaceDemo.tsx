@@ -39,7 +39,12 @@ export function WorkspaceDemo({ locale, theme, runtime }: WorkspaceDemoProps) {
         )
     };
     const render = (name: string, revision = 0) =>
-        runtime.slots.filter(slot => slot.name === name).map(({ id, Component }) => <Component key={`${id}:${revision}`} {...slotProps} />);
+        runtime.slots
+            .filter(slot => slot.name === name)
+            .map(({ id, Component }) => {
+                const version = name === 'shell.overlay' && id === '@kalex/dsh-workspace-manager.vscode' ? demo.vscodeRevision : revision;
+                return <Component key={`${id}:${version}`} {...slotProps} />;
+            });
     const renderIcon = (key: string) => {
         const Icon = runtime.slots.find(slot => slot.name === 'contextMenu.icon' && slot.key === key)?.Component;
         return Icon ? <Icon {...slotProps} /> : null;
@@ -57,16 +62,28 @@ export function WorkspaceDemo({ locale, theme, runtime }: WorkspaceDemoProps) {
                 activeValue={demo.tab}
                 onChange={demo.setTab}
             />
-            <div className={styles.scenario}>
-                <label htmlFor="workspace-example">{labels.scenario}</label>
-                <ThemedSelect<Scenario>
-                    id="workspace-example"
-                    fullWidth
-                    value={demo.scenario}
-                    onChange={demo.choose}
-                    search={{ placeholder: labels.search, emptyText: labels.noMatches }}
-                    options={(Object.keys(labels.examples) as Scenario[]).map(value => ({ value, label: labels.examples[value] }))}
-                />
+            <div className={styles.examples}>
+                <div className={styles.scenario}>
+                    <label htmlFor="workspace-example">{labels.scenario}</label>
+                    <ThemedSelect<Scenario>
+                        id="workspace-example"
+                        fullWidth
+                        value={demo.scenario}
+                        onChange={demo.choose}
+                        search={{ placeholder: labels.search, emptyText: labels.noMatches }}
+                        options={(Object.keys(labels.examples) as Scenario[]).map(value => ({ value, label: labels.examples[value] }))}
+                    />
+                </div>
+                {demo.vscodeCounts && (
+                    <div className={styles.counts}>
+                        <div>
+                            {labels.searches}: {demo.vscodeCounts.searches}, {labels.launches}: {demo.vscodeCounts.launches}
+                        </div>
+                        <div>
+                            {labels.reconnect} ({demo.vscodeRevision})
+                        </div>
+                    </div>
+                )}
             </div>
             {demo.tab === 'page' ? (
                 <div className={styles.panel}>

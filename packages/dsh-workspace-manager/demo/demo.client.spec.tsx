@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
-import { TestId, TrashIcon } from '@kalex/dsh-core';
+import { Delay, TestId, TrashIcon } from '@kalex/dsh-core';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { focusWhilePressed, mockNoticeOverlap } from '../../dsh-core/test/utils/tests/mocks/noticeOverlap.ts';
 import { en, ru } from '../src/shared/constants/localizations/WorkspaceManagerLocalization.ts';
 import { mountNotifications } from '../tests/utils/tests/mocks/notifications.tsx';
 import { demoLabels } from './src/constants/localizations/demo.ts';
-import { createDemoApi } from './src/demoApi.ts';
+import { createDemoApi, vscodeDelay } from './src/demoApi.ts';
 import { WorkspaceDemo } from './src/WorkspaceDemo.tsx';
 
 const labels = demoLabels.en;
@@ -39,6 +39,7 @@ async function setup() {
 
 afterEach(() => {
     cleanup();
+    vi.useRealTimers();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
     vi.resetModules();
@@ -48,6 +49,43 @@ async function click(name: string) {
     const control = await screen.findByRole('button', { name });
     await act(async () => {
         fireEvent.click(control);
+    });
+}
+
+async function vscodeExample(example: string) {
+    const demo = await setup();
+    const requests = vi.spyOn(demo.runtime.api, 'request');
+    await click(labels.scenario);
+    await click(example);
+    const menu = screen.getByRole('button', { expanded: true });
+    function checkRequests(searches: number, launches: number, locale: 'en' | 'ru' = 'en') {
+        const copy = demoLabels[locale];
+        expect(requests.mock.calls.filter(([url]) => String(url).endsWith('vscode/discover'))).toHaveLength(searches);
+        expect(requests.mock.calls.filter(([url]) => String(url).endsWith('vscode/launch'))).toHaveLength(launches);
+        expect(screen.getByText(`${copy.searches}: ${searches}, ${copy.launches}: ${launches}`)).toBeTruthy();
+    }
+    function checkLaunch(workspaceFile?: string) {
+        const body = requests.mock.calls.find(([url]) => String(url).endsWith('vscode/launch'))?.[1]?.body;
+        expect(typeof body === 'string' && JSON.parse(body)).toEqual({ workspaceId: 'demo', targetToken: 'demo', workspaceFile });
+    }
+    return { ...demo, menu, checkLaunch, checkRequests };
+}
+
+function reconnect() {
+    fireEvent.keyDown(document, { key: 'F8', shiftKey: true });
+}
+
+function reconnectDialog() {
+    const previous = screen.getByRole('dialog');
+    reconnect();
+    const current = screen.getByRole('dialog');
+    expect(current).not.toBe(previous);
+    expect(document.activeElement).toBe(current);
+}
+
+async function advance(ms: number) {
+    await act(async () => {
+        await vi.advanceTimersByTimeAsync(ms);
     });
 }
 
@@ -611,49 +649,154 @@ describe('Workspace Manager demo using client registrations', () => {
     });
 
     it('cancels a VS Code selection without a launch or notification', async () => {
-        const { runtime, publish } = await setup();
-        const menu = screen.getByRole('button', { expanded: true });
-        const requests = vi.spyOn(runtime.api, 'request');
+        const { checkRequests, menu, publish } = await vscodeExample(labels.examples.vscodeSlowChoice);
         await click(en.vscodeTitle);
         expect(screen.getByRole('dialog', { name: en.vscodeTitle })).toBe(document.activeElement);
         fireEvent.click(screen.getByRole('radio', { name: /plugins\.code-workspace/ }));
         await click(en.cancel);
         expect(document.activeElement).toBe(menu);
-        expect(requests.mock.calls.filter(([url]) => String(url).endsWith('vscode/discover'))).toHaveLength(1);
-        expect(requests.mock.calls.filter(([url]) => String(url).endsWith('vscode/launch'))).toHaveLength(0);
+        checkRequests(1, 0);
         expect(publish).not.toHaveBeenCalled();
     });
 
     it.each([
-        [labels.examples.vscodeFile, en.vscodeOpened],
-        [labels.examples.vscodeFolder, en.vscodeOpened],
-        [labels.examples.vscodeSearch, en.vscodeDiscoverFailed]
-    ])('handles %s without a file chooser', async (example, message) => {
-        mountNotifications();
-        const { publish } = await setup();
-        vi.spyOn(console, 'error').mockImplementation(() => undefined);
-        await click(labels.scenario);
-        await click(example);
+        [labels.examples.vscodeFile, 'D:\\Git\\DSH\\plugins\\plugins.code-workspace'],
+        [labels.examples.vscodeFolder, undefined]
+    ] as const)('silently launches %s once per explicit command', async (example, workspaceFile) => {
+        const { checkLaunch, checkRequests, publish, menu } = await vscodeExample(example);
         await click(en.vscodeTitle);
-        expect(await screen.findByText(message, { exact: false })).toBeTruthy();
+        reconnect();
+        checkRequests(1, 1);
+        checkLaunch(workspaceFile);
+        fireEvent.click(menu);
+        await click(en.vscodeTitle);
+        checkRequests(2, 2);
         expect(screen.queryByRole('dialog')).toBeNull();
-        if (example === labels.examples.vscodeSearch)
-            expect(publish).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ severity: 'error' }));
+        expect(publish).not.toHaveBeenCalled();
+    });
+
+    it('reconnects only the VS Code overlay, not a permissions editor with unsaved changes', async () => {
+        const { checkRequests, publish } = await vscodeExample(labels.examples.vscodeSlowSearch);
+        await click(en.permissions);
+        const toggle = await screen.findByRole('switch', { checked: true });
+        fireEvent.click(toggle);
+        reconnect();
+        expect(screen.getByText(`${labels.reconnect} (1)`)).toBeTruthy();
+        expect(screen.getByRole('switch', { checked: false })).toBe(toggle);
+        checkRequests(0, 0);
+        expect(publish).not.toHaveBeenCalled();
+    });
+
+    it('keeps one slow search across reconnects and lets the user cancel a second search', async () => {
+        const { checkRequests, publish, menu } = await vscodeExample(labels.examples.vscodeSlowSearch);
+        vi.useFakeTimers();
+        fireEvent.click(screen.getByRole('button', { name: en.vscodeTitle }));
+        await advance(Delay.Animation);
+        reconnectDialog();
+        checkRequests(1, 0);
+        await advance(vscodeDelay - Delay.Animation);
+        fireEvent.click(screen.getByRole('radio', { name: /tests\.workspace/ }));
+        reconnectDialog();
+        expect(screen.getByRole('radio', { name: /tests\.workspace/, checked: true })).toBeTruthy();
+        fireEvent.keyDown(document, { key: 'Escape' });
+        expect(document.activeElement).toBe(menu);
+        checkRequests(1, 0);
+        fireEvent.click(menu);
+        fireEvent.click(screen.getByRole('button', { name: en.vscodeTitle }));
+        await advance(Delay.Animation);
+        fireEvent.keyDown(document, { key: 'Escape' });
+        await advance(vscodeDelay);
+        expect(screen.queryByRole('dialog')).toBeNull();
+        checkRequests(2, 0);
+        expect(publish).not.toHaveBeenCalled();
+    });
+
+    it.each([labels.examples.vscodeSlowFolder, labels.examples.vscodeSlowFile, labels.examples.vscodeSlowChoice])(
+        'does not replay %s on reconnect, Escape or navigation',
+        async example => {
+            const { runtime, page, publish, menu, checkLaunch, checkRequests } = await vscodeExample(example);
+            const choose = example === labels.examples.vscodeSlowChoice;
+            vi.useFakeTimers();
+            fireEvent.click(screen.getByRole('button', { name: en.vscodeTitle }));
+            await advance(Delay.Animation);
+            if (choose) {
+                checkRequests(1, 0);
+                fireEvent.click(screen.getByRole('radio', { name: /tests\.workspace/ }));
+                const open = screen.getByRole('button', { name: en.vscodeOpen });
+                open.focus();
+                fireEvent.click(open);
+                expect(document.activeElement).toBe(screen.getByRole('dialog'));
+            }
+            reconnectDialog();
+            if (choose) expect(screen.getByRole('button', { name: en.vscodeOpen })).toHaveProperty('disabled', true);
+            fireEvent.keyDown(document, { key: 'Escape' });
+            expect(screen.getByRole('dialog')).toBeTruthy();
+            checkRequests(1, 1);
+            if (choose) checkLaunch('D:\\Git\\DSH\\plugins\\tests.workspace');
+            await advance(vscodeDelay);
+            expect(document.activeElement).toBe(menu);
+            vi.useRealTimers();
+            reconnect();
+            await click(labels.page);
+            checkRequests(1, 1);
+            page.rerender(<WorkspaceDemo runtime={runtime} locale="ru" theme="dark" />);
+            expect(screen.getByText(`${demoLabels.ru.reconnect} (2)`)).toBeTruthy();
+            await click(demoLabels.ru.settings);
+            checkRequests(1, 1, 'ru');
+            await click(demoLabels.ru.menu);
+            checkRequests(1, 1, 'ru');
+            expect(screen.queryByRole('dialog')).toBeNull();
+            expect(publish).not.toHaveBeenCalled();
+        }
+    );
+
+    it.each([
+        [labels.examples.vscodeLateSearch, en.vscodeDiscoverFailed],
+        [labels.examples.vscodeLateLaunch, en.vscodeLaunchFailed]
+    ])('reports %s once, keeps dismissal across tabs and allows a silent retry', async (example, reason) => {
+        mountNotifications();
+        const { runtime, page, publish, checkRequests } = await vscodeExample(example);
+        vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        const search = example === labels.examples.vscodeLateSearch;
+        vi.useFakeTimers();
+        fireEvent.click(screen.getByRole('button', { name: en.vscodeTitle }));
+        await advance(vscodeDelay - 1);
+        reconnectDialog();
+        checkRequests(1, search ? 0 : 1);
+        expect(publish).not.toHaveBeenCalled();
+        await advance(1);
+        expect(screen.getByRole('alert').textContent).toBe(`${reason}\nD:\\Git\\DSH\\plugins${search ? '' : '\\plugins.code-workspace'}`);
+        fireEvent.click(screen.getByRole('button', { name: 'Dismiss notification' }));
+        vi.useRealTimers();
+        reconnect();
+        await click(labels.settings);
+        page.rerender(<WorkspaceDemo runtime={runtime} locale="ru" theme="dark" />);
+        await click(demoLabels.ru.page);
+        await click(demoLabels.ru.menu);
+        checkRequests(1, search ? 0 : 1, 'ru');
+        expect(screen.queryByRole('alert')).toBeNull();
+        fireEvent.click(screen.getByRole('button', { expanded: false }));
+        await click(ru.vscodeTitle);
+        if (search) {
+            fireEvent.click(screen.getByRole('radio', { name: /tests\.workspace/ }));
+            await click(ru.vscodeOpen);
+        }
+        checkRequests(2, search ? 1 : 2, 'ru');
+        expect(screen.queryByRole('dialog')).toBeNull();
+        expect(publish).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ severity: 'error' }));
     });
 
     it.each([
         [labels.examples.changed, en.vscodeTargetChanged],
         [labels.examples.vscodeDisabled, en.vscodeDisabled],
+        [labels.examples.vscodeSearch, en.vscodeDiscoverFailed],
         [labels.examples.vscodeDenied, en.vscodeAccessDenied],
         [labels.examples.vscodeLaunch, en.vscodeLaunchFailed]
     ])('reports the reason once with the affected VS Code path for %s', async (example, message) => {
         mountNotifications();
-        const { runtime, publish } = await setup();
+        const { checkRequests, publish } = await vscodeExample(example);
         vi.spyOn(console, 'error').mockImplementation(() => undefined);
-        await click(labels.scenario);
-        await click(example);
-        const requests = vi.spyOn(runtime.api, 'request');
-        const search = example === labels.examples.vscodeDenied;
+        const search = example === labels.examples.vscodeDenied || example === labels.examples.vscodeSearch;
         await click(en.vscodeTitle);
         if (!search) {
             expect(publish).not.toHaveBeenCalled();
@@ -664,8 +807,7 @@ describe('Workspace Manager demo using client registrations', () => {
         expect(screen.getByRole('alert').textContent).toBe(`${message}\n${path}`);
         expect(screen.queryByRole('dialog')).toBeNull();
         expect(publish).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ severity: 'error', source: 'Workspace Manager' }));
-        expect(requests.mock.calls.filter(([url]) => String(url).endsWith('vscode/discover'))).toHaveLength(1);
-        expect(requests.mock.calls.filter(([url]) => String(url).endsWith('vscode/launch'))).toHaveLength(search ? 0 : 1);
+        checkRequests(1, search ? 0 : 1);
     });
 
     it.each(['__proto__', 'worktreeChanged', 'unexpected server detail'])('keeps an unrelated VS Code failure private: %s', async code => {
@@ -681,21 +823,23 @@ describe('Workspace Manager demo using client registrations', () => {
 
     it('routes VS Code failures to the shared queue and releases the command for a new attempt', async () => {
         mountNotifications();
-        const { publish } = await setup();
+        const { publish, checkRequests } = await vscodeExample(labels.examples.vscode);
         const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-        await click(labels.scenario);
-        await click(labels.examples.vscode);
         await click(en.vscodeTitle);
+        checkRequests(1, 1);
         expect(screen.getByRole('alert').textContent).toBe(`${en.vscodeUnavailable}\nD:\\Git\\DSH\\plugins`);
         expect(errors).toHaveBeenCalledWith('[workspace-manager] vscodeUnavailable');
         expect(publish).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ severity: 'error' }));
         await click('Dismiss notification');
         await click(labels.scenario);
         await click(labels.examples.normal);
+        expect(screen.queryByText(`${labels.reconnect} (0)`)).toBeNull();
         await click(en.vscodeTitle);
         expect(screen.getByRole('button', { name: en.vscodeOpen })).toHaveProperty('disabled', true);
         fireEvent.click(screen.getByRole('radio', { name: /plugins\.code-workspace/ }));
         await click(en.vscodeOpen);
-        expect(screen.getByText(en.vscodeOpened)).toBeTruthy();
+        checkRequests(2, 2);
+        expect(screen.queryByRole('dialog')).toBeNull();
+        expect(publish).toHaveBeenCalledTimes(1);
     });
 });

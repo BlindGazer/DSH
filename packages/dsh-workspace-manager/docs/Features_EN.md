@@ -57,7 +57,9 @@ The built-in DSH service follows different rules. When you archive the session t
 
 ## VS Code
 
-The **Open in VS Code** switch on the plugin page changes the workspace menu immediately. If several workspace files are available, choose one before opening. VS Code opens on the DSH Host, so install it on that machine.
+The **Open in VS Code** switch on the plugin page changes the workspace menu immediately. Install VS Code on the DSH Host. If there are no workspace files, the command opens the folder. A single file opens automatically. If there are several files, select one and click **Open**, or cancel the selection.
+
+A successful launch produces no notification. Switching tabs does not launch VS Code again. To reopen the project, select the command again in the workspace menu.
 
 If the folder or file changed after selection, reopen the menu and select the target again. If the action is disabled, check the switch on the plugin page. If access was denied, check your workspace permissions. You can copy the folder or selected file path with the error message.
 

@@ -27,10 +27,11 @@ Final accepted revisions only. The linked reviews contain paired measurements, c
 | [5.9](review.md#59-proxy-provider) | `21520b6` / `f0f80718` | Proxy P1-P4 in all three entries. Validate transfers, refresh deletion confirmation, distinguish unconfirmed writes and restore keyboard focus after access recovery. | 459 / 2221 | code59r5, design59r4 |
 | [5.10](review.md#510-agents-router) | `e86c9ee` / `69662886` | Router R1-R2: three entries, retry and draft handoff, local project feedback, log loading, focus, polling and recovery. No Host or storage changes. | 462 / 2317 | code510r10, design510r10 |
 | [5.11](review.md#511-logger) | `051c256` / `5f0ea5b6` | Logger L1-L2: local success, safe errors, failed drafts, directory checks and one cleanup warning after navigation. | 424 / 2421 | code511r4, design511r4 |
-| [4.1](review.md#41-шесть-групп-значков) | `bd807fca` fingerprint | Keyed Workspace icons, scoped settings gears and six Proxy hints. Original Core consumers unchanged. | 1546 / 2426 | code41r2, design41r2 |
+| [4.1](review.md#41-шесть-групп-значков) | `f1a8c17` / `bd807fca` | Keyed Workspace icons, scoped settings gears and six Proxy hints. Original Core consumers unchanged. | 1546 / 2426 | code41r2, design41r2 |
+| [4.2](review.md#42-запуск-vs-code) | `15e30539` fingerprint | One VS Code launch per explicit action. Silent success, safe retry and no replay on reconnect. | 448 / 2444 | code42, design42 |
 
 ## 4. Current State and Open Tasks
-- **Status:** in-progress. [Tasks](tasks.md): 24/29 complete. Branch `feature/dsh-13-ux`, last completed stage 4.1. Preserve unrelated edits.
+- **Status:** in-progress. [Tasks](tasks.md): 25/29 complete. Branch `feature/dsh-13-ux`, last completed stage 4.2. Preserve unrelated edits.
 
 ### Verification history
 - 5.9 accepted on `6b4065a` + `f0f80718dbec8584bd445ae4415a8a471980456a`, 53 package paths (8 new): Core demo width, dialog visibility, select and tooltip, Proxy registrations, guards, store, focus, layout, translations, synthetic demo, tests, release checks and RU/EN guides. Workspace test dismisses its last notice. No Host or storage changes. [Five reviews and corrections](review.md#59-proxy-provider): C59-1 to C59-8, D59-1 to D59-4. All checks below plus `pnpm --filter @kalex/dsh-proxy-provider verify`, `pnpm test packages/dsh-core packages/dsh-proxy-provider --silent --testTimeout=15000` (459/459), Workspace and Router shared worker 4/4, full 2221/2221 in 164 files. Proxy (5183): R4 and 32 modules matched. Three entries, 780/360 page and 760/360 dialog, both locales and themes. Reviewer confirmed 24 comparisons, 36 lost replies and 51 access revocations. Code reviewer passed 312 tests and 253 synthetic checks.
@@ -60,8 +61,9 @@ Final accepted revisions only. The linked reviews contain paired measurements, c
 
 - 4.1 accepted: `051c256` + `bd807fca5b702beeb5c62c10a9abc45ecebd192e`, 39 paths, 4 new. Repeated all checks, 54/54 in a shared worker, 1546/1546 in five packages, 2426/2426 overall. Rechecked R4, 23 modules, menu, keyboard transitions and hints. [Evidence](review.md#41-шесть-групп-значков). `code41r2` confirmed C41-1 closed and two clean registration cycles. `design41r2` confirmed all six groups, keyboard, focus and preserved drafts.
 
+- 4.2 accepted: `f1a8c17` + `15e30539a9cb80dcfb9e72e8fa50197d0ff605e6`, 17 Workspace paths, one new service and one deleted hook. The menu owns discovery and launch. No success notice. Reproduced focus loss while the Open button was disabled, reused Workspace dialog focus and added a regression. All checks below and package verification passed: 77/77 shared worker, 448/448 with Core, 2444/2444 overall. Verified R4, eight Vite modules and 72 W3 demo flows. [Evidence](review.md#42-запуск-vs-code). `code42` accepted 448 tests, 53 registration cycles and 100 cancellation and retry cycles. `design42` confirmed W3, focus, drafts and all measurements.
+
 ### Open tasks
-- `[ ] 4.2`: Verify one VS Code launch per explicit action, silent success, errors and no replay.
 - `[ ] 4.3-4.5`: Ship the Hub page and verify shared state, Hub and Proxy surfaces, and initial account loading, empty and retry states.
 - `[ ] 4.7`: Repeat 3.1 and all three independent reviews from 3.2. Complete the [scenario evidence](review.md#проверки-в-демо). No push, PR or merge authorized.
 
@@ -71,5 +73,5 @@ Final accepted revisions only. The linked reviews contain paired measurements, c
 - Package fingerprint before staging (PowerShell, excludes OpenSpec notes): `git ls-files -mo --exclude-standard -- packages | Sort-Object -Unique | ForEach-Object { if(Test-Path -LiteralPath $_ -PathType Leaf){"$_ $(git hash-object --no-filters -- $_)"}else{"$_ DELETED"} } | git hash-object --stdin`.
 
 ## 5. Next Step for Resuming Agent
-1. Continue with 4.2, Workspace Manager VS Code launch. Use the cached OpenSpec CLI if not on PATH.
+1. Continue with 4.3, OpenAI Hub package page. Use the cached OpenSpec CLI if not on PATH.
 2. Follow the [per-task review rules](tasks.md#обязательная-проверка-каждой-задачи-разработки): two independent clean code and design verdicts on the same revision after every fix. Record evidence before closing and committing each task. Continue in the order above.
