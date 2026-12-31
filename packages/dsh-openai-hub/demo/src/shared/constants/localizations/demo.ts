@@ -108,6 +108,7 @@ export const demoText = {
         double: 'Home: добавить второй лимит',
         dark: 'Темная тема',
         light: 'Светлая тема',
+        custom: 'Тема Океан',
         reset: 'Сбросить данные',
         measure: 'Измерить панель',
         width: 'Ширина панели'
@@ -221,6 +222,7 @@ export const demoText = {
         double: 'Home: show two limits',
         dark: 'Dark theme',
         light: 'Light theme',
+        custom: 'Ocean theme',
         reset: 'Reset data',
         measure: 'Measure panel',
         width: 'Panel width'

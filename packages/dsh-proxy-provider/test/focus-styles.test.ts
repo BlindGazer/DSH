@@ -3,6 +3,23 @@ import { resolve } from 'node:path';
 import { compile } from 'sass';
 import { expect, it } from 'vitest';
 
+it('keeps the tighter models footer padding out of editor rows', () => {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(compile(resolve(import.meta.dirname, '../src/client/app/proxyStyles.module.scss')).css);
+    const row = document.createElement('div');
+    for (const [name, padding] of [
+        ['footerRow', '10px 14px'],
+        ['row', '13px 15px']
+    ] as const) {
+        row.className = name;
+        expect(
+            Array.from(sheet.cssRules).flatMap(rule =>
+                rule instanceof CSSStyleRule && rule.style.padding && row.matches(rule.selectorText) ? [rule.style.padding] : []
+            )
+        ).toEqual([padding]);
+    }
+});
+
 it('scopes the themed keyboard outline to Proxy controls and leaves neighboring buttons alone', () => {
     const sheet = new CSSStyleSheet();
     sheet.replaceSync(compile(resolve(import.meta.dirname, '../src/client/app/proxyStyles.module.scss')).css);

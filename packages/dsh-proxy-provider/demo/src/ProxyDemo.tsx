@@ -1,12 +1,12 @@
-import { Button, type DshLocaleCode, type DshThemeMode, type DshThemeProps, type DshTranslate, ThemedSelect } from '@kalex/dsh-core';
+import { Button, type DshLocaleCode, type DshThemeMode, type DshThemeProps, ThemedSelect } from '@kalex/dsh-core';
 import { PluginPage } from '../../../dsh-core/demo/shared/PluginPage.tsx';
 import { useProxyStore } from '../../src/client/app/proxyStore.ts';
 import { openModelSettings } from '../../src/client/features/settings-modal/hooks/useSettingsActions.ts';
-import { proxyDictionaries } from '../../src/shared/constants/localizations/ProxyLocalization.ts';
 import { type createDemoBackend, failures, scenarios } from '../../test/fixtures/demoBackend.ts';
 import { available, providers } from '../../test/fixtures/providers.ts';
 import { demoLabels } from './constants/localizations/demo.ts';
 import { DemoFilePicker } from './DemoFilePicker.tsx';
+import { proxyTranslator } from './demoProxy.ts';
 import { cardFor, DemoForm, Footer, SettingsPage } from './demoSlots.ts';
 import styles from './ProxyDemo.module.scss';
 import { useDemoScenario } from './useDemoScenario.ts';
@@ -26,9 +26,7 @@ export function ProxyDemo({ locale, theme, backend }: ProxyDemoProps) {
     );
     const labels = demoLabels[locale];
     const useTheme: DshThemeProps['useTheme'] = selector => selector({ active: { colorScheme: theme } });
-    const dictionary: Readonly<Record<string, string>> = proxyDictionaries[locale];
-    const t: DshTranslate = (key, params) =>
-        (dictionary[key] ?? key).replace(/\{(\w+)\}/g, (part, k: string) => String(params?.[k] ?? part));
+    const t = proxyTranslator(locale);
     return (
         <div className={styles.demo} data-scheme={theme}>
             <div className={styles.tools}>

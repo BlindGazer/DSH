@@ -21,7 +21,7 @@ export function measurePanel(noData: string) {
         const aligned = narrow
             ? metrics.top >= Math.max(identity.bottom, actions.bottom) && Math.abs(group.left - metrics.left) < 1
             : centered && metrics.right < actions.left && identity.right < metrics.left && bar.top >= group.top + 20 && limits.height <= 22;
-        const gap = width <= 360 ? 8 : narrow ? 12 : width <= 605 ? 16 : 24;
+        const gap = width <= 360 ? 8 : narrow ? 12 : 16;
         const stacked = width <= 285 || (narrow && group.width + limits.width + gap > metrics.width + 0.1);
         const edge = stacked
             ? limits.top >= group.bottom && Math.abs(limits.left - metrics.left) < 1

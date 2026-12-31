@@ -13,6 +13,7 @@ import {
 import { PackageId, ProviderRoute } from '../../src/shared/constants/runtime.ts';
 import { demoLanguage, demoPanels } from './demoPanels.ts';
 import { callback, type DemoScene, demoRemote } from './demoRemote.ts';
+import { ocean } from './demoTheme.ts';
 import { measurePanel } from './measurePanel.ts';
 import { demoText } from './shared/constants/localizations/demo.ts';
 
@@ -41,7 +42,8 @@ function createClient(
 }
 
 export function useHubDemo() {
-    const theme = useEffectiveTheme();
+    const [custom, setCustom] = useState(false);
+    const theme = useEffectiveTheme(custom ? ocean.id : 'auto');
     const [results, setResults] = useState<string[]>([]);
     const [language] = useState(demoLanguage);
     const { active: locale } = useSyncExternalStore(language.subscribe, language.getSnapshot);
@@ -242,7 +244,12 @@ export function useHubDemo() {
             event.preventDefault();
             action();
         },
-        toggleTheme: () => document.documentElement.setAttribute('data-theme', theme === 'light' ? 'dark' : 'light'),
+        custom,
+        toggleCustom: () => setCustom(!custom),
+        toggleTheme: () => {
+            setCustom(false);
+            document.documentElement.setAttribute('data-theme', theme === 'light' ? 'dark' : 'light');
+        },
         twoLimits,
         toggleLimits: () => reset(!twoLimits, scene),
         reset: () => reset(twoLimits, scene)

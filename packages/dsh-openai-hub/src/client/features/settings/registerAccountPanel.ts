@@ -19,7 +19,7 @@ export function registerAccountPanels(
             context,
             slot,
             CodexModelsFooterEntry,
-            { controller },
+            { controller, models: slot.name === 'settings.models.footer' },
             error => remote.reportUiError(error),
             componentId => remote.reportUiReady(componentId)
         );

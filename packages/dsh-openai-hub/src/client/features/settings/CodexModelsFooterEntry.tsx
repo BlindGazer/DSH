@@ -7,17 +7,18 @@ import styles from './codexFooterStyles.module.scss';
 import { useCodexModelsFooterEntry } from './hooks/useCodexModelsFooterEntry.ts';
 import type { OpenAICodexController } from './openAICodexRuntime.ts';
 export interface CodexModelsFooterEntryProps {
+    readonly models?: boolean;
     readonly controller: OpenAICodexController;
     readonly locale: DshActiveLocale;
     readonly text: DshTranslate<OpenAICodexText>;
 }
-export function CodexModelsFooterEntry({ controller, locale, text }: CodexModelsFooterEntryProps) {
+export function CodexModelsFooterEntry({ controller, locale, text, models = true }: CodexModelsFooterEntryProps) {
     const theme = useEffectiveTheme();
     const panel = useCodexModelsFooterEntry(controller);
     return (
         <div
             ref={panel.footerRef}
-            className={`dsh-core-root ${styles.footer}`}
+            className={`dsh-core-root ${styles.footer}${models ? ` ${styles.models}` : ''}`}
             data-theme={theme}
             data-testid={TestId.OpenAIHub.ModelsFooter}>
             {panel.check === 'pending' ? (

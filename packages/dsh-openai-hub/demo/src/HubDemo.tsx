@@ -1,8 +1,20 @@
-import { Button, NotificationHost, publishNotification, TextField, ThemedSelect } from '@kalex/dsh-core';
+import {
+    Button,
+    type DshThemeProps,
+    getDshTheme,
+    NotificationHost,
+    publishNotification,
+    TextField,
+    ThemedSelect,
+    withDshTheme
+} from '@kalex/dsh-core';
 import { PluginPage } from '../../../dsh-core/demo/shared/PluginPage.tsx';
 import { DemoClipboard } from '../../../dsh-core/demo/src/DemoClipboard.tsx';
 import { demoCopy, fourTypes } from '../../../dsh-core/demo/src/notificationSamples.ts';
 import { useDemoClipboard } from '../../../dsh-core/demo/src/useDemoClipboard.ts';
+import { proxyTranslator } from '../../../dsh-proxy-provider/demo/src/demoProxy.ts';
+import { DemoForm, Footer as ProxyFooter } from '../../../dsh-proxy-provider/demo/src/demoSlots.ts';
+import { demoFiles } from '../../../dsh-proxy-provider/test/fixtures/demoBackend.ts';
 import { CodexQuotaDock } from '../../src/client/features/settings/CodexQuotaDock.tsx';
 import styles from './demo.module.scss';
 import { extraScenes, scenes } from './demoRemote.ts';
@@ -10,6 +22,7 @@ import { useHubDemo } from './useHubDemo.ts';
 
 const icon = new URL('../../assets/icon.svg', import.meta.url).href;
 const loggerIcon = new URL('../../../dsh-logger/assets/icon.svg', import.meta.url).href;
+const ChatQuota = withDshTheme(CodexQuotaDock);
 
 export function HubDemo() {
     const demo = useHubDemo();
@@ -17,13 +30,10 @@ export function HubDemo() {
     const copy = demoCopy[demo.locale];
     const back = demo.page ? demo.labels.backPage : demo.labels.models;
     const other = demo.view === 'other';
+    const useTheme: DshThemeProps['useTheme'] = select => select({ active: { colorScheme: getDshTheme(demo.theme).baseMode } });
     const panel = demo.panel && (
         <div data-slot={demo.panel.name}>
-            <demo.panel.Component
-                t={demo.text}
-                useTheme={select => select({ active: { colorScheme: demo.theme === 'light' ? 'light' : 'dark' } })}
-                {...(other || demo.page ? { view: 'page' as const } : {})}
-            />
+            <demo.panel.Component t={demo.text} useTheme={useTheme} {...(other || demo.page ? { view: 'page' as const } : {})} />
         </div>
     );
     return (
@@ -54,6 +64,9 @@ export function HubDemo() {
                     </Button>
                     <Button size="sm" onClick={demo.toggleTheme}>
                         {demo.theme === 'light' ? demo.labels.dark : demo.labels.light}
+                    </Button>
+                    <Button size="sm" variant={demo.custom ? 'primary' : 'secondary'} onClick={demo.toggleCustom}>
+                        {demo.labels.custom}
                     </Button>
                     <Button size="sm" onClick={demo.toggleLocale}>
                         {demo.locale === 'ru' ? 'EN' : 'RU'}
@@ -189,7 +202,7 @@ export function HubDemo() {
                 {demo.results.length > 0 && <output>{demo.results.join(' / ')}</output>}
             </header>
             <div className={styles.stage}>
-                <div className={styles.frame} data-width={demo.width}>
+                <div className={styles.frame} data-width={demo.width} data-page={other || (demo.view === 'settings' && demo.page)}>
                     {demo.chat ? (
                         <div className={styles.chat}>
                             <label className={styles.composer} htmlFor="hub-demo-message">
@@ -201,7 +214,8 @@ export function HubDemo() {
                             ) : (
                                 <span>{demo.labels.noModel}</span>
                             )}
-                            <CodexQuotaDock
+                            <ChatQuota
+                                useTheme={useTheme}
                                 directories={demo.directories}
                                 sessionId="demo"
                                 controller={demo.controller}
@@ -226,7 +240,14 @@ export function HubDemo() {
                             {panel}
                         </PluginPage>
                     ) : (
-                        panel
+                        <div className={styles.models}>
+                            {demo.scene === 'reference' && (
+                                <DemoForm.Provider value={{ active: demo.locale, files: demoFiles }}>
+                                    <ProxyFooter t={proxyTranslator(demo.locale)} useTheme={useTheme} />
+                                </DemoForm.Provider>
+                            )}
+                            {panel}
+                        </div>
                     )}
                 </div>
             </div>

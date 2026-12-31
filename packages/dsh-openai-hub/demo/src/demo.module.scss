@@ -22,7 +22,7 @@
     font: 14px / 1.45 var(--dsw-font-family);
     color-scheme: light;
 
-    &[data-theme="dark"] {
+    &:not([data-theme="light"]) {
         color-scheme: dark;
     }
 
@@ -94,9 +94,23 @@
     background: radial-gradient(var(--dsh-ui-border) 0.8px, transparent 1px) center / 20px 20px;
 }
 
+.models {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 21px;
+}
+
+/* Интервал оболочки между соседними слотами, а не часть отступов Hub или Proxy. */
+@container (max-width: 520px) {
+    .models {
+        gap: 18px;
+    }
+}
+
 .stage .frame {
     /* Ширина в переключателе относится к содержимому окна, а не к рамке. */
     box-sizing: content-box;
+    container-type: inline-size;
     width: 760px;
     min-width: 0;
     max-width: calc(100% - 34px);
@@ -105,6 +119,10 @@
     border-radius: 12px;
     background: var(--dsh-ui-bg-modal);
     box-shadow: var(--dsh-ui-shadow-elevated);
+
+    &[data-page="true"] {
+        background: var(--dsh-ui-elevated);
+    }
 
     &[data-width="780"] {
         width: 780px;

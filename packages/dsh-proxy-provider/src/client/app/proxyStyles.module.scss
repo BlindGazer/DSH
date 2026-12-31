@@ -125,8 +125,13 @@
 .row,
 .footerRow {
     min-height: 54px;
-    padding: 13px 15px;
     gap: 10px;
+}
+.row {
+    padding: 13px 15px;
+}
+.footerRow {
+    padding: 10px 14px;
 }
 .row + .row {
     border-top: 1px solid var(--dsh-ui-border);

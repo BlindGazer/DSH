@@ -7,6 +7,7 @@ import { translateOpenAICodex } from '../src/shared/constants/localizations/Open
 import { TestId } from '../src/shared/constants/testId.ts';
 import { isolateHubDocument } from '../test/isolateHubDocument.ts';
 import { callback } from './src/demoRemote.ts';
+import { ocean } from './src/demoTheme.ts';
 import { HubDemo } from './src/HubDemo.tsx';
 
 beforeEach(isolateHubDocument);
@@ -21,6 +22,38 @@ afterEach(() => {
     document.documentElement.removeAttribute('data-theme');
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+});
+
+it('shows the registered Proxy neighbor only above Hub in models', async () => {
+    render(<HubDemo />);
+    fireEvent.click(screen.getByText('Данные макета'));
+    const home = await screen.findByTestId(`${TestId.OpenAIHub.ModelsFooter}-home`);
+    const proxy = screen.getByTestId('proxy-footer-bar');
+    expect(proxy.compareDocumentPosition(home) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(proxy).getByText('Настройки прокси')).toBeTruthy();
+    expect(home.parentElement?.classList.contains(footerStyles.models ?? '')).toBe(true);
+    fireEvent.click(screen.getByText('Страница плагина'));
+    expect(screen.queryByTestId('proxy-footer-bar')).toBeNull();
+    expect(screen.getByTestId(TestId.OpenAIHub.ModelsFooter).classList.contains(footerStyles.models ?? '')).toBe(false);
+    fireEvent.click(screen.getByText('EN'));
+    fireEvent.click(screen.getByText('Back to models'));
+    expect(within(screen.getByTestId('proxy-footer-bar')).getByText('Proxy settings')).toBeTruthy();
+});
+
+it('keeps the chat quota on the active shell scheme across light and Ocean', async () => {
+    core.registerDshTheme(ocean);
+    document.documentElement.setAttribute('data-theme', 'light');
+    render(<HubDemo />);
+    await screen.findByText('Home');
+    fireEvent.click(screen.getByText('Квота в чате'));
+    const dock = await screen.findByTestId(TestId.OpenAIHub.QuotaDock);
+    expect(dock.dataset.theme).toBe('light');
+    for (const scheme of ['dark', 'light']) {
+        fireEvent.click(screen.getByText('Тема Океан'));
+        expect(dock.closest('main')?.dataset.theme).toBe(scheme === 'dark' ? ocean.id : 'light');
+        expect(dock.dataset.theme).toBe(scheme);
+        expect(dock.textContent).toBe('82%');
+    }
 });
 
 it('starts at the compact boundary and switches the Home limit without changing the selected width', async () => {

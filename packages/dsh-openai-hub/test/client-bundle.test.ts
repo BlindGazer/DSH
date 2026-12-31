@@ -400,15 +400,22 @@ it('ships the measured page clearance on the registered models footer without de
     const { apply, releaseEffects, view, css } = loadBundle();
     const dispose = await apply();
     try {
-        render(view());
+        const { rerender } = render(view());
         const footer = await screen.findByTestId('openai-hub-models-footer');
         const rules = new CSSStyleSheet();
         rules.replaceSync(css);
+        const divider = Array.from(rules.cssRules).filter(
+            (rule): rule is CSSStyleRule => rule instanceof CSSStyleRule && footer.matches(rule.selectorText) && !!rule.style.borderTop
+        );
+        expect(divider.map(rule => [rule.style.marginTop, rule.style.paddingTop])).toEqual([['4px', '20px']]);
         const reserved = Array.from(rules.cssRules).some(
             rule =>
                 rule instanceof CSSStyleRule && rule.style.paddingBottom.includes('--dsh-notice-space') && footer.matches(rule.selectorText)
         );
         expect(reserved).toBe(true);
+        rerender(view(manifest.name));
+        const page = await screen.findByTestId('openai-hub-models-footer');
+        expect(divider.some(rule => page.matches(rule.selectorText))).toBe(false);
     } finally {
         cleanup();
         releaseEffects();
@@ -534,8 +541,12 @@ it('relocalizes the built, open OpenAI Hub footer, quota and settings without fe
         expect(base?.height).toBe('4px');
         expect(base?.flex).toBe('0 0 auto');
         expect(style(rules, metrics)?.justifyContent).toBe('center');
+        expect(style(rules, metrics)?.gap).toBe('16px');
+        expect(style(rules, metrics.parentElement)?.gap).toBe('16px');
+        expect(style(rules, row)?.background).toBe('');
+        expect(style(rules, row)?.padding).toBe('16px 18px');
         const compact = container('(540px <= width <= 605px)');
-        expect(style(compact, metrics.parentElement)?.gridTemplateColumns).toBe('minmax(88px, 1fr) minmax(0px, 4fr) auto');
+        expect(style(compact, metrics.parentElement)?.gridTemplateColumns).toBe('minmax(86px, 1fr) minmax(0px, 4fr) minmax(86px, 1fr)');
         expect(style(compact, metrics)?.flexWrap).toBe('nowrap');
         const narrow = container('(width < 540px)');
         expect(style(narrow, bar)?.width).toBe('72px');

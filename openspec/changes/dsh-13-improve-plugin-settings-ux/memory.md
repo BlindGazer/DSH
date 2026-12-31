@@ -75,8 +75,14 @@ Final accepted revisions only. The linked reviews contain paired measurements, c
 
 - `[x] 4.3`: `code43r2` and `design43r2` accepted `964d788b` without findings. Repeated 622 and 163 tests and 16 paired measurements, C43-1..4, login and catalog polling and the 300 s chat timer. Real tab visibility did not change in MCP; navigation tests simulate it. See the [review](review.md#43-два-входа-в-openai-hub).
 
+- 4.4 candidate: `8d8d008` + `5fd3a1cd5427e161b933a6b300c979c99fa39b96`, 17 Hub and Proxy paths, including the new shared demo Proxy setup. Transparent frames, only Models has the divider, 16 px wide spacing, Proxy footer padding 10/14, real sibling slots and a registered Ocean shell in the Hub reference scene. All checks below plus `pnpm verify` passed. 147/147 with `--maxWorkers=1` (Hub client-bundle, Proxy focus-styles, both demo paths), Core + Hub + Proxy 955/955, all 2484/2484. [Measurements](review.md#44-фон-и-интервалы-hub-и-proxy): 32 R4 and 96 demo states, equal content widths, plus Proxy demo 5183 and keyboard checks.
+
+- `code44` and `ux44` rejected the light chat quota text scheme on the dark Ocean demo shell (C44-1); `code44` also flagged typography (C44-2). Second candidate `8d8d008` + `af09006cddb73416dee7732f5297d655b5fa39f7`, 18 paths. Use the Core theme wrapper for the chat dock and share the Ocean definition with the regression test. C44-2 fixed. Same checks passed: 148/148, 956/956, 2485/2485. R4 and 11 Vite maps matched. Repeated 96 combinations and chat theme transitions. `code44` accepted without findings.
+
+- `[x] 4.4`: `ux44` also accepted `af09006c` without findings after checking 32 mockup, 96 Hub and 12 Proxy states and chat theme changes in a fresh isolated context. Avoid the unrelated externally navigated tab.
+
 ### Open tasks
-- `[ ] 4.4-4.5`: Verify Hub and Proxy surfaces, and initial account loading, empty and retry states.
+- `[ ] 4.5`: Verify initial account loading, empty and retry states.
 - `[ ] 4.7`: Repeat 3.1 and all three independent reviews from 3.2. Complete the [scenario evidence](review.md#проверки-в-демо). No push, PR or merge authorized.
 
 ### Verification record
@@ -85,5 +91,5 @@ Final accepted revisions only. The linked reviews contain paired measurements, c
 - Package fingerprint before staging (PowerShell, excludes OpenSpec notes): `git ls-files -mo --exclude-standard -- packages | Sort-Object -Unique | ForEach-Object { if(Test-Path -LiteralPath $_ -PathType Leaf){"$_ $(git hash-object --no-filters -- $_)"}else{"$_ DELETED"} } | git hash-object --stdin`.
 
 ## 5. Next Step for Resuming Agent
-1. Continue with 4.4, Hub and Proxy surfaces. Use the cached OpenSpec CLI if not on PATH.
+1. Continue with 4.5, initial Hub account load. Use the cached OpenSpec CLI if not on PATH.
 2. Follow the [per-task review rules](tasks.md#обязательная-проверка-каждой-задачи-разработки): two independent clean code and design verdicts on the same revision after every fix. Record evidence before closing and committing each task. Continue in the order above.
