@@ -5,23 +5,23 @@ import { type CodexSlotContext, type OpenAICodexController, registerCodexSlot } 
 
 export const namespace = 'settings.openai-hub';
 
-export function registerAccountPanel(
+export function registerAccountPanels(
     context: CodexSlotContext,
     controller: OpenAICodexController,
     remote: OpenAIHubRemote,
-    surface: 'page' | 'models',
     label: () => string
 ) {
-    const slot =
-        surface === 'page'
-            ? { name: 'plugins.bundle.config', id: 'openai-hub-settings', key: PackageId }
-            : { name: 'settings.models.footer', id: 'openai-hub-models', order: 60, label };
-    registerCodexSlot(
-        context,
-        { ...slot, locale: namespace },
-        CodexModelsFooterEntry,
-        { controller },
-        error => remote.reportUiError(error),
-        componentId => remote.reportUiReady(componentId)
-    );
+    for (const slot of [
+        { name: 'plugins.bundle.config', key: PackageId, locale: namespace },
+        { name: 'settings.models.footer', id: 'openai-hub-models', order: 60, label, locale: namespace }
+    ]) {
+        registerCodexSlot(
+            context,
+            slot,
+            CodexModelsFooterEntry,
+            { controller },
+            error => remote.reportUiError(error),
+            componentId => remote.reportUiReady(componentId)
+        );
+    }
 }

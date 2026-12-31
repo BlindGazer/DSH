@@ -1,9 +1,8 @@
 import type { DshLocaleCode, DshLocalizedSlotProps, DshSlotRegistrationOptions, DshThemeProps } from '@kalex/dsh-core';
 import type { FunctionComponent } from 'react';
 import type { CodexSlotContext, OpenAICodexController } from '../../src/client/features/settings/openAICodexRuntime.ts';
-import { registerAccountPanel } from '../../src/client/features/settings/registerAccountPanel.ts';
+import { registerAccountPanels } from '../../src/client/features/settings/registerAccountPanel.ts';
 import { translateOpenAICodex } from '../../src/shared/constants/localizations/OpenAICodexLocalization.ts';
-import { PackageId } from '../../src/shared/constants/runtime.ts';
 import type { OpenAIHubRemote } from '../../src/shared/remote.ts';
 
 interface PanelProps extends DshLocalizedSlotProps, DshThemeProps {
@@ -29,7 +28,6 @@ export function demoLanguage() {
     };
 }
 
-// В демо обе поверхности используют регистрацию Hub и один контроллер. Слот страницы активируем здесь, а не в apply.
 export function demoPanels(controller: OpenAICodexController, remote: OpenAIHubRemote, locale: ReturnType<typeof demoLanguage>) {
     const panels = new Set<Panel>();
     const slots: CodexSlotContext['slots'] = {
@@ -41,14 +39,11 @@ export function demoPanels(controller: OpenAICodexController, remote: OpenAIHubR
         }
     };
     const label = () => translateOpenAICodex(locale.getSnapshot().active, 'title');
-    for (const surface of ['models', 'page'] as const) registerAccountPanel({ slots, locale }, controller, remote, surface, label);
-    return (page: boolean) => {
-        const panel = [...panels].find(slot =>
-            page
-                ? slot.name === 'plugins.bundle.config' && slot.key === PackageId
+    registerAccountPanels({ slots, locale }, controller, remote, label);
+    return (bundleKey?: string) =>
+        [...panels].find(slot =>
+            bundleKey !== undefined
+                ? slot.name === 'plugins.bundle.config' && slot.key === bundleKey
                 : slot.name === 'settings.models.footer' && slot.id === 'openai-hub-models'
         );
-        if (!panel) throw new Error('Missing Hub account panel');
-        return panel;
-    };
 }

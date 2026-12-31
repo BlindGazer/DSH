@@ -1,5 +1,5 @@
 import { useEffectiveTheme } from '@kalex/dsh-core';
-import { type KeyboardEvent, type MouseEvent, useMemo, useState, useSyncExternalStore } from 'react';
+import { type KeyboardEvent, type MouseEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { ModelDirectories } from '../../src/client/features/settings/modelSelectionSource.ts';
 import { notifyHub } from '../../src/client/features/settings/notifyHub.ts';
 import { OpenAICodexController, useCodexState } from '../../src/client/features/settings/openAICodexRuntime.ts';
@@ -10,19 +10,34 @@ import {
     openAICodexLocaleDictionaries,
     translateOpenAICodex
 } from '../../src/shared/constants/localizations/OpenAICodexLocalization.ts';
-import { ProviderRoute } from '../../src/shared/constants/runtime.ts';
+import { PackageId, ProviderRoute } from '../../src/shared/constants/runtime.ts';
 import { demoLanguage, demoPanels } from './demoPanels.ts';
 import { callback, type DemoScene, demoRemote } from './demoRemote.ts';
 import { measurePanel } from './measurePanel.ts';
 import { demoText } from './shared/constants/localizations/demo.ts';
 
-function createDemo(twoLimits: boolean, scene: DemoScene, language: ReturnType<typeof demoLanguage>, onCatalogRequest: () => void) {
-    const api = demoRemote(twoLimits, scene, onCatalogRequest);
-    const controller = new OpenAICodexController(api.remote, new PendingResets(false), url =>
-        url === callback ? { url } : { issue: 'invalid_url' }
-    );
+type DemoView = 'settings' | 'other' | 'chat' | 'closed';
+const emptyRequests = { snapshots: 0, writes: 0, quota: 0, catalog: 0 };
+
+function createClient(
+    api: ReturnType<typeof demoRemote>,
+    language: ReturnType<typeof demoLanguage>,
+    changeSubscriptions: (delta: number) => void,
+    resets = new PendingResets(false)
+) {
+    const controller = new OpenAICodexController(api.remote, resets, url => (url === callback ? { url } : { issue: 'invalid_url' }));
+    // Считаем и подписку оболочки демо, и подписки смонтированных компонентов, включая их снятие при смене клиента.
+    const subscribe = controller.subscribe;
+    controller.subscribe = listener => {
+        const unsubscribe = subscribe(listener);
+        changeSubscriptions(1);
+        return () => {
+            unsubscribe();
+            changeSubscriptions(-1);
+        };
+    };
     const panel = demoPanels(controller, api.remote, language);
-    return { controller, api, scene, twoLimits, panel };
+    return { controller, api, panel };
 }
 
 export function useHubDemo() {
@@ -31,18 +46,43 @@ export function useHubDemo() {
     const [language] = useState(demoLanguage);
     const { active: locale } = useSyncExternalStore(language.subscribe, language.getSnapshot);
     const [width, setWidth] = useState(540);
-    const [chat, setChat] = useState(false);
+    const [view, setView] = useState<DemoView>('settings');
+    const [replacement, setReplacement] = useState('');
+    const closedPanel = useRef<HTMLDivElement>(null);
+    useLayoutEffect(() => {
+        // При снятии панели вместе с диалогом исчезает и его исходная кнопка.
+        if (view === 'closed') closedPanel.current?.querySelector<HTMLButtonElement>(replacement ? 'button:last-child' : 'button')?.focus();
+    }, [view, replacement]);
+    const chat = view === 'chat';
     const [page, setPage] = useState(false);
+    const bundleKey = view === 'other' ? '@kalex/dsh-logger' : page ? PackageId : undefined;
     const [draft, setDraft] = useState('');
     const [selected, setSelected] = useState('');
-    const [requests, setRequests] = useState(0);
-    const countRequest = () => setRequests(count => count + 1);
-    const [demo, setDemo] = useState(() => createDemo(true, 'accounts', language, countRequest));
-    const { controller, scene, twoLimits, api } = demo;
+    const [requests, setRequests] = useState(emptyRequests);
+    const countRequest = (key: keyof typeof requests) => setRequests(current => ({ ...current, [key]: current[key] + 1 }));
+    const [subscriptions, setSubscriptions] = useState(0);
+    const changeSubscriptions = (delta: number) => setSubscriptions(current => current + delta);
+    const [demo, setDemo] = useState(() => createClient(demoRemote(true, 'accounts', countRequest), language, changeSubscriptions));
+    const { controller, api } = demo;
+    const { scene, twoLimits, replies } = api;
+    const held = useSyncExternalStore(replies.subscribe, replies.getSnapshot);
+    const responses = useRef<HTMLDivElement>(null);
+    useLayoutEffect(() => {
+        // Кнопка открытия исчезает, а до ответа в панели ещё нет доступных действий.
+        if (view !== 'settings' || !held.check) return;
+        if (held.change === 'waiting' || held.check === 'waiting') responses.current?.querySelector('button')?.focus();
+    }, [view, held.check, held.change]);
     const [background, setBackground] = useState<Promise<void>>();
     const delayed = scene === 'delayed' || scene === 'delayedFailure';
     const { snapshot } = useCodexState(controller);
     const labels = demoText[locale];
+    const replaceable =
+        view === 'closed' && !held.check && (scene === 'accounts' || scene === 'expired')
+            ? snapshot?.accounts.map(item => ({
+                  label: item.accountLabel,
+                  text: replacement === item.accountLabel ? 'Replacement' : labels.replaceAccount.replace('{name}', accountName(item))
+              }))
+            : undefined;
     const account =
         snapshot?.accounts.findLast(item => item.loggedIn && item.catalogStatus === 'error') ??
         snapshot?.accounts.find(item => item.loggedIn);
@@ -65,15 +105,35 @@ export function useHubDemo() {
         const source = { store: { getSnapshot: () => selection, subscribe: () => () => undefined }, load: async () => selection };
         return { directoryFor: () => source };
     }, [route]);
-    const reset = (next: boolean, nextScene: DemoScene) => {
+    const navigate = (next: DemoView) => {
         setResults([]);
+        setReplacement('');
+        setView(next);
+    };
+    const close = () => navigate('closed');
+    const reopenDelayed = () => {
+        replies.arm('check');
+        setPage(!page);
+        navigate('settings');
+    };
+    const togglePage = () => {
+        if (view === 'settings') setPage(!page);
+        navigate('settings');
+    };
+    const restart = () => {
+        navigate('settings');
+        controller.dispose();
+        setDemo(createClient(api, language, changeSubscriptions, controller.pendingResets));
+    };
+    const reset = (next: boolean, nextScene: DemoScene) => {
+        navigate('settings');
         setDraft('');
-        setChat(false);
         setSelected('');
-        api.finish();
+        controller.dispose();
+        replies.releaseAll();
         setBackground(undefined);
-        setRequests(0);
-        setDemo(createDemo(next, nextScene, language, countRequest));
+        setRequests(emptyRequests);
+        setDemo(createClient(demoRemote(next, nextScene, countRequest), language, changeSubscriptions));
     };
     const browser = snapshot?.callbackUrlRequested;
     const text = (key: string, params?: Readonly<Record<string, string | number>>) => {
@@ -125,11 +185,26 @@ export function useHubDemo() {
         setScene: (next: DemoScene) => reset(twoLimits, next),
         chat,
         page,
-        panel: demo.panel(page),
-        togglePage: () => {
-            setResults([]);
-            setPage(!page);
+        view,
+        panel: demo.panel(bundleKey),
+        togglePage,
+        showOther: () => navigate('other'),
+        close,
+        closedPanel,
+        replacement,
+        replace: (label: string) => {
+            api.replace(label);
+            setReplacement(label);
         },
+        replaceable,
+        reopenDelayed,
+        responses,
+        held,
+        holdChange: () => replies.arm('change'),
+        holdLogin: () => replies.arm('login'),
+        holdWrites: () => (scene === 'uncertain' ? replies.arm('work', 'rename') : replies.arm('models')),
+        finishReply: replies.finish,
+        restart,
         directories,
         options,
         route,
@@ -142,23 +217,30 @@ export function useHubDemo() {
         pending: Boolean(background),
         delayed,
         requests,
+        subscriptions,
         finish: api.finish,
         recover: () => {
             api.recover();
             refreshInBackground();
         },
-        toggleChat: () => setChat(!chat),
+        toggleChat: () => navigate(chat ? 'settings' : 'chat'),
         toggleLocale,
-        // Эмулируем смену языка оболочки, не переводя фокус из открытого диалога на панель демо.
+        // Меняем вход и язык оболочки без перевода фокуса из диалога на панель демо.
         handleShortcut: (event: KeyboardEvent) => {
-            if (event.altKey && !event.ctrlKey && !event.repeat && event.code === 'KeyL') {
-                event.preventDefault();
-                toggleLocale();
-            }
-            if (delayed && event.altKey && !event.ctrlKey && !event.repeat && event.code === 'KeyR') {
-                event.preventDefault();
-                api.finish();
-            }
+            if (!event.altKey || event.ctrlKey || event.repeat) return;
+            const actions: Record<string, (() => void) | undefined> = {
+                KeyL: toggleLocale,
+                KeyP: view === 'settings' ? togglePage : undefined,
+                KeyK: view === 'settings' ? close : undefined,
+                KeyD: held.change === 'waiting' ? () => replies.finish('change') : undefined,
+                KeyR: delayed ? api.finish : undefined,
+                KeyW: held.work === 'waiting' ? () => replies.finish('work') : undefined,
+                KeyH: held.rename === 'waiting' ? () => replies.finish('rename') : undefined
+            };
+            const action = actions[event.code];
+            if (!action) return;
+            event.preventDefault();
+            action();
         },
         toggleTheme: () => document.documentElement.setAttribute('data-theme', theme === 'light' ? 'dark' : 'light'),
         twoLimits,

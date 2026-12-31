@@ -1,6 +1,6 @@
-import { type ResetRequest, ResetRequestSchema } from '../../../shared/remote.ts';
+import { ResetStorageKey as prefix } from '../../../shared/constants/runtime.ts';
+import { type AccountSnapshot, type ResetRequest, ResetRequestSchema } from '../../../shared/remote.ts';
 
-const prefix = '@kalex/dsh-openai-hub.pending-reset';
 const creditKey = (label: string) => `${prefix}-credit:${label}`;
 const requestKey = (label: string) => `${prefix}-request:${label}`;
 const scopeKey = (label: string) => `${prefix}-scope:${label}`;
@@ -10,6 +10,39 @@ const scopeKey = (label: string) => `${prefix}-scope:${label}`;
 export class PendingResets {
     private readonly requests = new Map<string, ResetRequest>();
     constructor(private readonly persistent = true) {}
+
+    // При перезапуске до ответа о переименовании только серверная метка связывает прежний ID с новым.
+    restore({ accountLabel, resetScope }: AccountSnapshot) {
+        const direct = this.get(accountLabel);
+        if (direct?.resetScope === resetScope) return direct;
+        if (!resetScope) return;
+        const original = this.findByScope(resetScope);
+        return original && this.move(original, accountLabel);
+    }
+
+    private findByScope(scope: string) {
+        for (const request of this.requests.values()) if (request.resetScope === scope) return request;
+        if (!this.persistent) return;
+        try {
+            const start = scopeKey('');
+            for (let index = 0; index < window.sessionStorage.length; index++) {
+                const key = window.sessionStorage.key(index);
+                if (!key?.startsWith(start) || window.sessionStorage.getItem(key) !== scope) continue;
+                const request = this.get(key.slice(start.length));
+                if (request?.resetScope === scope) return request;
+            }
+        } catch {
+            // Если хранилище закрыто, доступны только запросы текущего клиента.
+        }
+        return undefined;
+    }
+
+    move(request: ResetRequest, accountLabel: string) {
+        const moved = { ...request, accountLabel };
+        this.set(moved);
+        this.clear(request.accountLabel);
+        return moved;
+    }
 
     get(accountLabel: string): ResetRequest | undefined {
         const existing = this.requests.get(accountLabel);

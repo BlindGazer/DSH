@@ -6,6 +6,8 @@ const en = {
     settings: 'OpenAI Codex settings',
     intro: 'Sign in with ChatGPT to use OpenAI models in DSH.',
     footerLoading: 'Loading account status...',
+    checkingAccounts: 'Checking accounts...',
+    checkAccountsFailed: 'Could not check accounts. Try again.',
     modelsEnabledSummary: 'Models: {enabled}/{total}',
     autoRefreshTooltip:
         'Refresh limits every 5 minutes while account settings or a chat using this account is open. If the selected model has less than 25% left, refresh every minute.',
@@ -176,6 +178,8 @@ const ru: Record<keyof typeof en, string> = {
     title: 'OpenAI Hub',
     intro: 'Войдите через ChatGPT, чтобы использовать модели OpenAI в DSH.',
     footerLoading: 'Загрузка статуса аккаунта...',
+    checkingAccounts: 'Проверяем аккаунты...',
+    checkAccountsFailed: 'Не удалось проверить аккаунты. Повторите попытку.',
     modelsEnabledSummary: 'Модели: {enabled}/{total}',
     compactTitle: 'OpenAI Codex',
     settings: 'Настройки OpenAI Codex',

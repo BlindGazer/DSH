@@ -2,7 +2,9 @@
 
 ## Accounts and sign-in
 
-In **Settings** > **Models**, the same two fields appear when you [add an account](Examples_EN.md#add-an-account) or [rename one](Examples_EN.md#rename-an-account). On a narrow screen, the second field moves below the first. Hover over the info icon beside a label or focus it with Tab to read the hint. Errors and the ID change warning remain visible below the field.
+Open **Plugins**, select **OpenAI Codex provider** (`@kalex/dsh-openai-hub`) and open the **Settings** tab. Above the component list, you can add your first account or manage existing accounts. The same controls are available in **Settings** > **Models**. If you switch between these sections in the same DSH tab, you can pick up where you left off. Saved changes appear in both sections.
+
+The same two fields appear when you [add an account](Examples_EN.md#add-an-account) or [rename one](Examples_EN.md#rename-an-account). On a narrow screen, the second field moves below the first. Hover over the info icon beside a label or focus it with Tab to read the hint. Errors and the ID change warning remain visible below the field.
 
 1. **Display name** is optional. If you leave it blank, Hub shows the ID instead. This also applies to existing accounts without a name. Visible names must be unique across Hub. Comparison is case-sensitive and ignores leading and trailing spaces.
 2. **Provider ID** is required and must be unique across Hub. Use 1 to 32 characters. Start with a lowercase letter `a-z`, then use only `a-z`, digits `0-9` and hyphens `-`.
@@ -48,7 +50,7 @@ Hub merges catalogs by ID. Unknown models inherit a Codex metadata template. The
 
 Each account has its own model list settings. Refresh preserves display names, order, and enabled state for models that remain in the merged catalog. New models are enabled by default, and models no longer in the merged catalog are removed from the list.
 
-Open the account gear in model settings and select **Edit models**. Drag a row by the dots on its left or focus that grip and press the up or down arrow key. Keep at least one model enabled. Correct any errors under the fields and select **Save**. Escape discards changes and returns to account settings.
+Select the gear next to the account and choose **Edit models**. Drag a row by the dots on its left or focus that grip and press the up or down arrow key. Keep at least one model enabled. Correct any errors under the fields and select **Save**. Escape discards changes and returns to account settings.
 
 With Logger enabled, look for `data.operation: saveModels` to trace model settings saves. `started` is followed by `completed` or `failed` even if DSH restarts Hub during the save. A `plugin` event with phase `stopped` is not by itself a failure. During catalog refresh, `response_received` marks the response, not the end of the refresh. New records store UTC time in the top-level `timestamp` field. Older Hub records used `data.timestamp`.
 

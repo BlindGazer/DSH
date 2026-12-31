@@ -33,7 +33,7 @@ dsh plugin --profile web add C:/git/DSH/packages/dsh-openai-hub
 
 ## Manual checks
 
-1. In **Settings** > **Models**, [add two accounts](Examples_EN.md#add-an-account): `home` with ID `openai-home` and `work` with ID `work`. Check that the button reads **Add account (2)**. The first panel shows the ID below the name; the second shows `work` only once. Each panel opens its own model list.
+1. Open **Plugins** > **OpenAI Codex provider** > **Settings**. Above Components, [add two accounts](Examples_EN.md#add-an-account): `home` with ID `openai-home` and `work` with ID `work`. Go to **Settings** > **Models**. Check that the button reads **Add account (2)**. The first panel shows the ID below the name; the second shows `work` only once. Each panel opens its own model list. Other plugins' pages should not show these settings.
 2. Use **Refresh models** in account settings. If refresh fails, the last available list stays in use; before the first successful fetch, the local catalog is used.
 3. Verify that automatic quota refresh is enabled for new accounts. Select an OpenAI Hub model in chat and expect the indicator once at least one limit window is available for its account. If needed, click **Refresh usage** in account settings. The indicator may be absent while there is no data: this does not mean zero remaining quota or a model selection error.
 4. Open the [rename dialog](Examples_EN.md#rename-an-account) for `home`. Change the ID and check for the warning. Click **Cancel**: the name and ID should stay the same. Then change only the name and save. Verify that the [model keys](Features_EN.md#combined-model-catalog) have not changed.
@@ -42,7 +42,11 @@ dsh plugin --profile web add C:/git/DSH/packages/dsh-openai-hub
 7. Restore the account name `home` and give the model `gpt-6.3-astra` the display name `Astra`. Check that the picker shows `home/Astra`. After you clear the name and save, expect `home/gpt-6.3-astra`. The selection key stays `openai-home/gpt-6.3-astra` in both cases.
 8. With test accounts only, remove one account and check that the other account's catalog remains available and the **Add account** button no longer shows a count. The button should still be available after you remove the last account.
 
-Use DSH manually to verify real sign-in. Automated tests do not require real tokens.
+Check that changes made in Models appear on the plugin page and vice versa, including after reopening and restarting. Use DSH manually to verify real sign-in. Automated tests do not require real tokens.
+
+To check without DSH, run `pnpm demo-openai-hub` from the repository root. In the [demo](../demo/README.md#openai-hub-demo), expand "Navigation and requests". Press Alt+P in the rename or model editor: the other section should retain your draft. After saving, select "Restart client". Unlike a data reset, this keeps the demo service's saved records.
+
+To check reopening, press Alt+K in the Home deletion dialog. Replace Home and open the other section with a delay. The old confirmation is unavailable while checking and after a rejected snapshot request. Select "Retry": Replacement should remain in the list with zero write attempts.
 
 ## Package commands
 

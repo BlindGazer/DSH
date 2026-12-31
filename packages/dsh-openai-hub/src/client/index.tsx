@@ -4,8 +4,7 @@ import { TYPERT_REMOTE } from '../shared/remote.ts';
 import { CodexQuotaDock } from './features/settings/CodexQuotaDock.tsx';
 import type { OpenAICodexClientContext } from './features/settings/openAICodexRuntime.ts';
 import { OpenAICodexController, registerCodexSlot } from './features/settings/openAICodexRuntime.ts';
-import { disposeQuotaPolling } from './features/settings/quotaPolling.ts';
-import { namespace, registerAccountPanel } from './features/settings/registerAccountPanel.ts';
+import { namespace, registerAccountPanels } from './features/settings/registerAccountPanel.ts';
 import { createOpenAIHubRemote } from './features/settings/remoteBoundary.ts';
 
 export const name = '@kalex/dsh-openai-hub';
@@ -15,7 +14,7 @@ export async function apply(context: OpenAICodexClientContext): Promise<() => Pr
     try {
         const controller = registerSettings(context);
         return async () => {
-            disposeQuotaPolling(controller);
+            controller.dispose();
             await disposeRemote();
         };
     } catch (error) {
@@ -33,7 +32,7 @@ function registerSettings(context: OpenAICodexClientContext): OpenAICodexControl
     }
     const label = context.locale.bind(namespace);
     const controller = new OpenAICodexController(remote);
-    registerAccountPanel(context, controller, remote, 'models', () => label('title'));
+    registerAccountPanels(context, controller, remote, () => label('title'));
     registerCodexSlot(
         context,
         { name: 'conversation.composer.dock', id: 'openai-hub-quota', order: 2, locale: namespace },

@@ -2,14 +2,18 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { runInNewContext } from 'node:vm';
-import type { DshThemeProps, DshTranslate } from '@kalex/dsh-core';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import type { DshLocalizedSlotProps, DshSlotRegistrationOptions, DshThemeProps, DshTranslate } from '@kalex/dsh-core';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import * as React from 'react';
 import * as jsxRuntime from 'react/jsx-runtime';
 import * as ReactDOM from 'react-dom';
-import { expect, it, vi } from 'vitest';
+import { beforeEach, expect, it, vi } from 'vitest';
+import manifest from '../package.json' with { type: 'json' };
 import type { OpenAIHubWireRemote } from '../src/client/features/settings/remoteBoundary.ts';
 import type { OpenAICodexSnapshot, TYPERT_REMOTE } from '../src/shared/remote.ts';
+import { isolateHubDocument } from './isolateHubDocument.ts';
+
+beforeEach(isolateHubDocument);
 
 const ok = <T>(value: T) => Promise.resolve({ ok: true as const, value });
 
@@ -20,20 +24,19 @@ function resolveRuntime(name: string) {
     throw new Error(`Unexpected runtime import: ${name}`);
 }
 
-interface SlotOptions {
-    readonly name: string;
-    readonly id?: string;
-    readonly order?: number;
+interface SlotOptions extends DshSlotRegistrationOptions {
     readonly locale: string;
+}
+
+interface SlotProps extends DshThemeProps, DshLocalizedSlotProps {
+    readonly sessionId?: string;
+    readonly view?: 'page';
 }
 
 const useTheme: DshThemeProps['useTheme'] = select => select({ active: { colorScheme: 'light' } });
 
-function loadBundle() {
-    const registrations = new Map<
-        string,
-        { options: SlotOptions; component: React.ComponentType<DshThemeProps & { t: DshTranslate; sessionId?: string }> }
-    >();
+function loadBundle({ autoRefreshLimits = false, loggedIn = true } = {}) {
+    const registrations = new Map<string, { options: SlotOptions; component: React.ComponentType<SlotProps> }>();
     const dictionaries = new Map<string, Readonly<Record<string, string>>>();
     const disposers: (() => void)[] = [];
     let active = 'en';
@@ -50,8 +53,9 @@ function loadBundle() {
             {
                 accountLabel: 'work',
                 authMethod: 'device-code',
-                autoRefreshLimits: false,
-                loggedIn: true,
+                autoRefreshLimits,
+                loggedIn,
+                resetScope: crypto.randomUUID(),
                 expiresAt: 0,
                 models: [{ id: 'model', name: 'Model', enabled: true }],
                 catalogStatus: 'ready',
@@ -127,10 +131,10 @@ function loadBundle() {
         effect: (callback: () => () => void) => disposers.push(callback()),
         slots: {
             inject: (_name: string, callback: () => () => void) => disposers.push(callback()),
-            register: (options: SlotOptions, component: React.ComponentType<DshThemeProps & { t: DshTranslate; sessionId?: string }>) => {
-                const key = `${options.name}:${options.id ?? ''}`;
+            register: (options: SlotOptions, component: React.ComponentType<SlotProps>) => {
+                const key = `${options.name}:${options.key ?? options.id ?? ''}`;
                 if (registrations.has(key)) throw new Error(`Duplicate slot: ${key}`);
-                registrations.set(key, { options, component });
+                registrations.set(key, { options: { ...options }, component });
                 return () => registrations.delete(key);
             }
         }
@@ -161,6 +165,7 @@ function loadBundle() {
     runInNewContext(readFileSync(resolve(import.meta.dirname, '../lib/client.js'), 'utf8'), {
         window: browser,
         console,
+        AbortController,
         setInterval,
         clearInterval,
         setTimeout,
@@ -172,21 +177,26 @@ function loadBundle() {
     });
     if (!plugin) throw new Error('OpenAI Hub bundle did not register');
     const client = plugin;
-    function view() {
+    function view(bundle?: string) {
         const footer = registrations.get('settings.models.footer:openai-hub-models');
         const quota = registrations.get('conversation.composer.dock:openai-hub-quota');
         const overlay = registrations.get('shell.overlay:openai-hub-usage-error');
         if (!footer || !quota || !overlay) throw new Error('OpenAI Hub slots did not register');
-        expect(footer.options.order).toBe(60);
+        const panel = bundle ? registrations.get(`plugins.bundle.config:${bundle}`) : footer;
         return React.createElement(
             React.Fragment,
             undefined,
             React.createElement(overlay.component, { useTheme, t: bind(overlay.options.locale) }),
-            React.createElement(footer.component, { useTheme, t: (key, params) => bind(footer.options.locale)(key, params) }),
+            panel &&
+                React.createElement(panel.component, {
+                    useTheme,
+                    t: bind(panel.options.locale),
+                    ...(bundle ? { view: 'page' as const } : {})
+                }),
             React.createElement(quota.component, {
                 useTheme,
                 sessionId: 'session',
-                t: (key, params) => bind(quota.options.locale)(key, params)
+                t: bind(quota.options.locale)
             })
         );
     }
@@ -204,6 +214,7 @@ function loadBundle() {
         dictionaries,
         releaseEffects,
         wire,
+        snapshot,
         view,
         setLocale,
         css,
@@ -230,6 +241,159 @@ it('releases the Hub contribution on lookup failure and never looks up a failed 
     expect(unmount).toHaveBeenCalledTimes(2);
     expect(registrations.size).toBe(0);
     expect(dictionaries.size).toBe(0);
+});
+
+it('offers the first account on the Hub page without a host form and not on another package page', async () => {
+    expect(manifest.dsh.client.inject).toContain('@deepseek-ai/dsh-client-ui-plugin-manager');
+    const { apply, releaseEffects, view, wire, snapshot, setLocale } = loadBundle();
+    wire.snapshot.mockImplementation(() => ok({ ...snapshot, accounts: [] }));
+    const dispose = await apply();
+    try {
+        const { rerender } = render(view(manifest.name));
+        const add = await screen.findByRole('button', { name: 'Add account' });
+        setLocale('ru');
+        rerender(view(manifest.name));
+        expect(screen.getByRole('button', { name: 'Добавить аккаунт' })).toBe(add);
+        fireEvent.click(add);
+        expect(screen.getByRole('dialog', { name: 'Добавление аккаунта' })).toBeTruthy();
+        rerender(view('@kalex/dsh-logger'));
+        expect(screen.queryByTestId('openai-hub-models-footer')).toBeNull();
+        expect(screen.queryByRole('dialog')).toBeNull();
+        expect(wire.snapshot).toHaveBeenCalledOnce();
+    } finally {
+        cleanup();
+        releaseEffects();
+        await dispose();
+    }
+});
+
+function expectBlocked() {
+    expect(screen.queryByTestId('openai-hub-models-footer-work')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Delete account|Sign in|Add account/ })).toBeNull();
+}
+
+it('blocks stale account actions until a fresh check and drops deletion on same-ID replacement', async () => {
+    const { apply, releaseEffects, view, wire, snapshot, setLocale } = loadBundle({ loggedIn: false });
+    const dispose = await apply();
+    try {
+        const { rerender } = render(view());
+        fireEvent.click(await screen.findByRole('button', { name: 'Delete account' }));
+        expect(screen.getByText('Delete this account and its settings?')).toBeTruthy();
+        rerender(view('@kalex/dsh-logger'));
+        await Promise.resolve();
+
+        const accounts = snapshot.accounts.map(account => ({ ...account, displayName: 'Replacement', resetScope: crypto.randomUUID() }));
+        const check = Promise.withResolvers<OpenAICodexSnapshot>();
+        wire.snapshot.mockImplementationOnce(() => check.promise.then(ok)).mockImplementation(() => ok({ ...snapshot, accounts }));
+        rerender(view(manifest.name));
+        await waitFor(() => expect(wire.snapshot).toHaveBeenCalledTimes(2));
+        expect(screen.getByRole('status').textContent).toContain('Checking accounts...');
+        expectBlocked();
+        setLocale('ru');
+        rerender(view(manifest.name));
+        expect(screen.getByRole('status').textContent).toContain('Проверяем аккаунты...');
+        await act(async () => check.reject(new Error('Offline')));
+        expect(screen.getByRole('alert').textContent).toContain('Не удалось проверить аккаунты. Повторите попытку.');
+        expect(screen.getByRole('button', { name: 'Повторить' })).toBeTruthy();
+        setLocale('en');
+        rerender(view(manifest.name));
+        expect(screen.getByRole('alert').textContent).toContain('Could not check accounts. Try again.');
+        expectBlocked();
+        fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+        expect(await screen.findByText('Replacement')).toBeTruthy();
+        expect(screen.queryByRole('dialog')).toBeNull();
+        expect(wire.snapshot).toHaveBeenCalledTimes(3);
+        expect(wire.deleteAccount).not.toHaveBeenCalled();
+    } finally {
+        cleanup();
+        releaseEffects();
+        await dispose();
+    }
+});
+
+it('does not read another snapshot when saving models fails after disposal', async () => {
+    const { apply, releaseEffects, view, wire } = loadBundle();
+    const save = Promise.withResolvers<OpenAICodexSnapshot>();
+    wire.saveModels.mockImplementationOnce(() => save.promise.then(ok));
+    const dispose = await apply();
+    try {
+        render(view(manifest.name));
+        const row = await screen.findByTestId('openai-hub-models-footer-work');
+        fireEvent.click(within(row).getByTestId('dsh-button'));
+        fireEvent.click(screen.getByRole('button', { name: 'Edit models' }));
+        fireEvent.change(screen.getByDisplayValue('Model'), { target: { value: 'Renamed' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+        expect(wire.saveModels).toHaveBeenCalledOnce();
+    } finally {
+        cleanup();
+        releaseEffects();
+        await dispose();
+    }
+    await act(async () => save.reject(new Error('Write failed')));
+    expect(wire.snapshot).toHaveBeenCalledOnce();
+});
+
+it('does not request a missing catalog when a login poll succeeds after disposal', async () => {
+    const { apply, releaseEffects, view, wire, snapshot } = loadBundle({ loggedIn: false });
+    const poll = Promise.withResolvers<OpenAICodexSnapshot>();
+    const dispose = await apply();
+    try {
+        render(view());
+        fireEvent.click(await screen.findByRole('button', { name: 'Sign in' }));
+        wire.startLogin.mockImplementationOnce(() => ok({ ...snapshot, status: 'starting' as const }));
+        wire.snapshot.mockImplementationOnce(() => poll.promise.then(ok));
+        fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Sign in' }));
+        await waitFor(() => expect(wire.snapshot).toHaveBeenCalledTimes(2));
+        expect(wire.startLogin).toHaveBeenCalledOnce();
+    } finally {
+        cleanup();
+        releaseEffects();
+        await dispose();
+    }
+    await act(async () => {
+        poll.resolve({
+            ...snapshot,
+            status: 'done',
+            accounts: snapshot.accounts.map(account => ({ ...account, loggedIn: true, catalogStatus: 'fallback' as const }))
+        });
+    });
+    expect(wire.refreshCatalog).not.toHaveBeenCalled();
+});
+
+it('shares an open editor and a single quota poll with chat when changing panels', async ({ onTestFinished }) => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+        vi.useRealTimers();
+    });
+    const { apply, releaseEffects, view, subscribe, wire } = loadBundle({ autoRefreshLimits: true });
+    const dispose = await apply();
+    try {
+        const { rerender } = render(view());
+        await act(() => vi.advanceTimersByTimeAsync(0));
+        const row = screen.getByTestId('openai-hub-models-footer-work');
+        fireEvent.click(within(row).getByTestId('dsh-button'));
+        fireEvent.click(screen.getByRole('button', { name: 'Edit models' }));
+        fireEvent.change(screen.getByDisplayValue('Model'), { target: { value: 'Draft' } });
+        const dock = screen.getByTestId('openai-hub-quota-dock');
+        for (const bundle of [manifest.name, undefined]) {
+            rerender(view(bundle));
+            expect(screen.getByDisplayValue('Draft')).toBeTruthy();
+            expect(screen.getByTestId('openai-hub-quota-dock')).toBe(dock);
+            expect(dock.textContent).toContain('90%');
+        }
+        expect(wire.refreshUsage).not.toHaveBeenCalled();
+        await act(() => vi.advanceTimersByTimeAsync(300_000));
+        expect(wire.refreshUsage).toHaveBeenCalledExactlyOnceWith({ accountLabel: 'work', automatic: true }, expect.any(AbortSignal));
+        expect(wire.snapshot).toHaveBeenCalledOnce();
+        expect(wire.saveModels).not.toHaveBeenCalled();
+        expect(subscribe).toHaveBeenCalledOnce();
+    } finally {
+        cleanup();
+        releaseEffects();
+        await dispose();
+    }
+    await vi.advanceTimersByTimeAsync(300_000);
+    expect(wire.refreshUsage).toHaveBeenCalledOnce();
 });
 
 it('ships the measured page clearance on the registered models footer without demo styles', async () => {
@@ -259,8 +423,16 @@ it('reads and saves models through the mounted Hub service with one subscription
         try {
             expect(get).toHaveBeenCalledTimes(activation);
             expect(get).toHaveBeenLastCalledWith('remote:openaiHub');
-            expect(registrations.size).toBe(3);
-            render(view());
+            expect(registrations.size).toBe(4);
+            expect(registrations.get(`plugins.bundle.config:${manifest.name}`)?.options).toStrictEqual({
+                name: 'plugins.bundle.config',
+                key: manifest.name,
+                locale: 'settings.openai-hub'
+            });
+            const footer = registrations.get('settings.models.footer:openai-hub-models')?.options;
+            expect(footer).toMatchObject({ order: 60, locale: 'settings.openai-hub' });
+            expect(typeof footer?.label === 'function' && footer.label()).toBe('OpenAI Hub');
+            render(view(activation === 1 ? undefined : manifest.name));
             const row = await screen.findByTestId('openai-hub-models-footer-work');
             expect(wire.snapshot).toHaveBeenCalledTimes(activation);
             expect(subscribe).toHaveBeenCalledTimes(activation);

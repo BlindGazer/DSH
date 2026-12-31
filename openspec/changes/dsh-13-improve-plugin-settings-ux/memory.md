@@ -28,7 +28,7 @@ Final accepted revisions only. The linked reviews contain paired measurements, c
 | [5.10](review.md#510-agents-router) | `e86c9ee` / `69662886` | Router R1-R2: three entries, retry and draft handoff, local project feedback, log loading, focus, polling and recovery. No Host or storage changes. | 462 / 2317 | code510r10, design510r10 |
 | [5.11](review.md#511-logger) | `051c256` / `5f0ea5b6` | Logger L1-L2: local success, safe errors, failed drafts, directory checks and one cleanup warning after navigation. | 424 / 2421 | code511r4, design511r4 |
 | [4.1](review.md#41-шесть-групп-значков) | `f1a8c17` / `bd807fca` | Keyed Workspace icons, scoped settings gears and six Proxy hints. Original Core consumers unchanged. | 1546 / 2426 | code41r2, design41r2 |
-| [4.2](review.md#42-запуск-vs-code) | `15e30539` fingerprint | One VS Code launch per explicit action. Silent success, safe retry and no replay on reconnect. | 448 / 2444 | code42, design42 |
+| [4.2](review.md#42-запуск-vs-code) | `91a52c7` / `15e30539` | One VS Code launch per explicit action. Silent success, safe retry and no replay on reconnect. | 448 / 2444 | code42, design42 |
 
 ## 4. Current State and Open Tasks
 - **Status:** in-progress. [Tasks](tasks.md): 25/29 complete. Branch `feature/dsh-13-ux`, last completed stage 4.2. Preserve unrelated edits.
@@ -63,8 +63,20 @@ Final accepted revisions only. The linked reviews contain paired measurements, c
 
 - 4.2 accepted: `f1a8c17` + `15e30539a9cb80dcfb9e72e8fa50197d0ff605e6`, 17 Workspace paths, one new service and one deleted hook. The menu owns discovery and launch. No success notice. Reproduced focus loss while the Open button was disabled, reused Workspace dialog focus and added a regression. All checks below and package verification passed: 77/77 shared worker, 448/448 with Core, 2444/2444 overall. Verified R4, eight Vite modules and 72 W3 demo flows. [Evidence](review.md#42-запуск-vs-code). `code42` accepted 448 tests, 53 registration cycles and 100 cancellation and retry cycles. `design42` confirmed W3, focus, drafts and all measurements.
 
+- First 4.3 candidate: `91a52c7` + `ea8fccb26b949a79e3738b49c7a1c11b26cd5033`, 27 Hub paths (3 new). Shared registrations, Plugin Manager dependency, one editor session per controller, polling, demo navigation, tests, RU/EN guides. No Host or storage change. Fixed focus after ID change and first account cancellation, confirmation after a removal snapshot, and remount during a write. All checks below plus `pnpm verify` passed, 141/141 shared worker, 600/600 with Core, 2460/2460 overall in 169 files. Verified R4, 18 Vite modules and 16 paired Hub measurements. [Evidence](review.md#43-два-входа-в-openai-hub). `code43` passed 600 tests but rejected stale destructive actions during re-entry and reauthentication after replacement (C43-1), lost reset retry after overlapping writes (C43-2) and requests after disposal (C43-3).
+
+- Second 4.3 candidate: `91a52c7` + `269b2399303497f9aaa1a75d3aca4962023bdb02`, 30 Hub paths (4 new). Preserved prepared tests and demo. Reproduced seven failures. Gate re-entry on a fresh read, reset replaced accounts, wait for ID changes before reconciliation and ignore disposed responses. All checks below plus `pnpm verify` passed: 154/154 shared worker, 613/613 Core and Hub, 2473/2473 overall. Matched R4 and 20 source maps. Repeated 16 transitions, four replacements, both reply orders and two late replies. [Evidence](review.md#43-два-входа-в-openai-hub). Independent reviews pending.
+
+- `code43r2` accepted disposal but found stale actions after a delayed delete failure or a stale save success, plus a lost retry when the client restarted before rename acknowledgement. `design43r2` confirmed 16 pairs and no issues in checked flows; the review ended early after the code rejection.
+- Third 4.3 candidate: `91a52c7` + `61e53d467115bcdb858765cdac5659d3951b0cc7`, 31 Hub paths (4 new). Wait for active writes before checking a returning panel. Recover pending reset by server scope after restart. All checks below plus `pnpm verify` passed: 160/160 shared worker, 619/619 with Core, 2479/2479 overall. Matched R4 and 21 Vite modules. Verified delayed deletions, stale name and model saves, restart before rename reply and both disposal paths. [Evidence](review.md#43-два-входа-в-openai-hub). Both independent reviews running.
+
+- Third review: `code43r2` confirmed C43-1..3 but found a false account read failure when a manual refresh triggered another snapshot (C43-4). `design43r2` checked 16 pairs and four delayed writes before the code rejection, and reported a missing Alt+D target.
+- Fourth 4.3 candidate: `91a52c7` + `964d788b01c1a6419fb63abb924c0bd4537bea1c`, 31 Hub paths (4 new). Wait for an already scheduled follow-up read. Added independent response delays, keyboard focus, instructions and three navigation tests. All checks below plus `pnpm verify` passed: 163/163 in 7 files with `--maxWorkers=1` (client-surfaces, client-bundle, client-selection and demo), 622/622 with Core in 42 files, 2482/2482 in 169 files. Matched R4 and 21 Vite modules. Checked both reply orders and actual failures for models and usage, Alt+D after replacing Home. [Evidence](review.md#43-два-входа-в-openai-hub).
+
+- `[x] 4.3`: `code43r2` and `design43r2` accepted `964d788b` without findings. Repeated 622 and 163 tests and 16 paired measurements, C43-1..4, login and catalog polling and the 300 s chat timer. Real tab visibility did not change in MCP; navigation tests simulate it. See the [review](review.md#43-два-входа-в-openai-hub).
+
 ### Open tasks
-- `[ ] 4.3-4.5`: Ship the Hub page and verify shared state, Hub and Proxy surfaces, and initial account loading, empty and retry states.
+- `[ ] 4.4-4.5`: Verify Hub and Proxy surfaces, and initial account loading, empty and retry states.
 - `[ ] 4.7`: Repeat 3.1 and all three independent reviews from 3.2. Complete the [scenario evidence](review.md#проверки-в-демо). No push, PR or merge authorized.
 
 ### Verification record
@@ -73,5 +85,5 @@ Final accepted revisions only. The linked reviews contain paired measurements, c
 - Package fingerprint before staging (PowerShell, excludes OpenSpec notes): `git ls-files -mo --exclude-standard -- packages | Sort-Object -Unique | ForEach-Object { if(Test-Path -LiteralPath $_ -PathType Leaf){"$_ $(git hash-object --no-filters -- $_)"}else{"$_ DELETED"} } | git hash-object --stdin`.
 
 ## 5. Next Step for Resuming Agent
-1. Continue with 4.3, OpenAI Hub package page. Use the cached OpenSpec CLI if not on PATH.
+1. Continue with 4.4, Hub and Proxy surfaces. Use the cached OpenSpec CLI if not on PATH.
 2. Follow the [per-task review rules](tasks.md#обязательная-проверка-каждой-задачи-разработки): two independent clean code and design verdicts on the same revision after every fix. Record evidence before closing and committing each task. Continue in the order above.

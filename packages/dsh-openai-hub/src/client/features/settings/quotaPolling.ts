@@ -1,3 +1,4 @@
+import type { AccountSnapshot } from '../../../shared/remote.ts';
 import type { OpenAICodexController } from './openAICodexRuntime.ts';
 
 interface PollingEntry {
@@ -44,7 +45,7 @@ export function disposeQuotaPolling(controller: OpenAICodexController): void {
     controllers.delete(controller);
 }
 // После явного включения в списке нужна одна загрузка, а не таймер. Открытый чат или окно уже запрашивают её.
-export function requestMissingQuota(controller: OpenAICodexController, accountLabel: string) {
+function requestMissingQuota(controller: OpenAICodexController, accountLabel: string) {
     const account = controller.getSnapshot().snapshot?.accounts.find(item => item.accountLabel === accountLabel);
     if (!account?.loggedIn || !account.autoRefreshLimits || account.usageLimits.length || document.visibilityState !== 'visible') return;
     if (controllers.get(controller)?.has(accountLabel)) return;
@@ -53,6 +54,71 @@ export function requestMissingQuota(controller: OpenAICodexController, accountLa
     if (request) void request.finally(release);
     else release();
     return release;
+}
+
+// Смена раздела не должна сдвигать следующий опрос или прерывать запрос открытой карточки.
+export class PanelPolling {
+    private mode: 'login' | 'catalog' | undefined;
+    private stopSnapshot: (() => void) | undefined;
+    private card: string | undefined;
+    private releaseCard: (() => void) | undefined;
+    private readonly requested = new Set<string>();
+    private readonly oneTime = new Map<string, () => void>();
+
+    constructor(private readonly controller: OpenAICodexController) {}
+
+    requestOnEnable(label: string) {
+        this.requested.add(label);
+    }
+
+    private syncSnapshot(accounts: readonly AccountSnapshot[], login: boolean) {
+        const mode = login ? 'login' : accounts.some(account => account.catalogStatus === 'fallback') ? 'catalog' : undefined;
+        if (mode !== this.mode) {
+            this.stopSnapshot?.();
+            this.stopSnapshot = undefined;
+            this.mode = mode;
+            if (mode) {
+                const refresh = () => {
+                    if (login || (document.visibilityState === 'visible' && !this.controller.session.writing))
+                        void this.controller.load(true);
+                };
+                const timer = window.setInterval(refresh, login ? 1000 : 2500);
+                const unsubscribe = login ? undefined : watchVisibility(refresh);
+                this.stopSnapshot = () => {
+                    window.clearInterval(timer);
+                    unsubscribe?.();
+                };
+                if (login) refresh();
+            }
+        }
+    }
+
+    sync(accounts: readonly AccountSnapshot[], openLabel: string, login: boolean) {
+        this.syncSnapshot(accounts, login);
+        const enabled = (label: string) => accounts.some(item => item.accountLabel === label && item.loggedIn && item.autoRefreshLimits);
+        const card = openLabel && enabled(openLabel) ? openLabel : undefined;
+        if (this.card !== card) {
+            this.releaseCard?.();
+            this.card = card;
+            this.releaseCard = card ? retainQuotaPolling(this.controller, card, 300000, this.requested.has(card)) : undefined;
+        }
+        for (const [label, release] of this.oneTime) {
+            if (enabled(label)) continue;
+            release();
+            this.oneTime.delete(label);
+        }
+        for (const label of this.requested) {
+            if (!enabled(label)) continue;
+            this.requested.delete(label);
+            const release = requestMissingQuota(this.controller, label);
+            if (release) this.oneTime.set(label, release);
+        }
+    }
+
+    stop() {
+        this.sync([], '', false);
+        this.requested.clear();
+    }
 }
 export function retainQuotaPolling(
     controller: OpenAICodexController,

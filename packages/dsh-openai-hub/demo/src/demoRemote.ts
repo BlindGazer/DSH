@@ -3,6 +3,7 @@ import { duplicateModelIds, modelName } from '../../src/shared/accounts.ts';
 import { catalogFallbackError, catalogStorageError } from '../../src/shared/constants/catalog-errors.ts';
 import { DuplicateAccountLoginError } from '../../src/shared/constants/oauth-errors.ts';
 import type { AccountSnapshot, LoginRequest, OpenAICodexSnapshot, OpenAIHubRemote, ResetRequest } from '../../src/shared/remote.ts';
+import { demoReplies } from './demoReplies.ts';
 
 export const scenes = [
     'accounts',
@@ -149,15 +150,17 @@ function sampleAccounts(twoLimits: boolean, scene: DemoScene): AccountSnapshot[]
 }
 
 // Вместо сетевой границы используем состояние одной страницы. Контроллер и формы остаются настоящими.
-export function demoRemote(twoLimits: boolean, scene: DemoScene, onCatalogRequest: () => void) {
+export function demoRemote(twoLimits: boolean, scene: DemoScene, count: (operation: 'catalog' | 'snapshots' | 'writes' | 'quota') => void) {
     let accounts = sampleAccounts(twoLimits, scene);
     let pending: LoginRequest | undefined;
     let retry = false;
     let rejected = false;
     let duplicate = false;
     let catalogFailed = scene === 'catalog' || scene === 'loginCatalog';
-    let release: (() => void) | undefined;
+    const replies = demoReplies();
+    if (scene === 'delayed' || scene === 'delayedFailure') replies.arm('catalog');
     const checkWrite = () => {
+        count('writes');
         if (scene !== 'writeFailure' || rejected) return;
         rejected = true;
         throw new Error('Synthetic write failure');
@@ -196,6 +199,7 @@ export function demoRemote(twoLimits: boolean, scene: DemoScene, onCatalogReques
             delete result.resetResult;
             uncertain = undefined;
         }
+        count('writes');
         accounts = connected ? accounts.map(item => (item === connected ? result : item)) : [...accounts, result];
         pending = undefined;
         retry = false;
@@ -205,8 +209,38 @@ export function demoRemote(twoLimits: boolean, scene: DemoScene, onCatalogReques
         accounts = accounts.map(item => (item.accountLabel === label ? { ...item, ...patch } : item));
         return snapshot();
     };
+    let holdRecheck = false;
+    const holdRefresh = async () => {
+        const held = replies.wait('change');
+        if (!held) return;
+        await held;
+        // Если снимок уже запрошен, даём отдельно вернуть и результат повторной сверки.
+        holdRecheck = replies.getSnapshot().check === 'waiting';
+    };
     const remote: OpenAIHubRemote = {
-        snapshot,
+        snapshot() {
+            count('snapshots');
+            if (holdRecheck) {
+                holdRecheck = false;
+                replies.arm('check');
+            }
+            if (pending?.accountLabel === 'openai-work' && scene === 'expired') {
+                const held = replies.wait('login');
+                if (held) {
+                    // Вход уже подтверждён в браузере, но старый клиент ещё не получил результат опроса.
+                    return finishLogin().then(async result => {
+                        await held;
+                        return {
+                            ...result,
+                            accounts: result.accounts.map(item =>
+                                item.accountLabel === 'openai-work' ? { ...item, catalogStatus: 'fallback' as const } : item
+                            )
+                        };
+                    });
+                }
+            }
+            return replies.wait('check')?.then(snapshot) ?? snapshot();
+        },
         async startLogin(input) {
             duplicate = false;
             const errors = !input.reauthenticate && accountErrors(input, accounts);
@@ -236,25 +270,34 @@ export function demoRemote(twoLimits: boolean, scene: DemoScene, onCatalogReques
                 return { ...(await snapshot()), accountErrors: { displayName: 'duplicateName' } };
             }
             if (uncertain?.accountLabel === accountLabel) uncertain = { ...uncertain, accountLabel: newLabel };
-            return update(accountLabel, {
+            // Снимок Work должен отражать состояние до переименования, даже если ответ придёт последним.
+            const result = update(accountLabel, {
                 accountLabel: newLabel,
                 autoRefreshLimits,
                 ...(displayName === undefined ? {} : { displayName: displayName || undefined })
             });
+            if (accountLabel === 'openai-work' && displayName === undefined) await replies.wait('work');
+            if (accountLabel === 'openai-home' && newLabel !== accountLabel) await replies.wait('rename');
+            if (displayName !== undefined) await replies.wait('change');
+            return result;
         },
         async deleteAccount({ accountLabel }) {
             checkWrite();
+            const held = replies.wait('change');
+            if (held) {
+                await held;
+                throw new Error('Synthetic delete failure');
+            }
             if (uncertain?.accountLabel === accountLabel) uncertain = undefined;
             accounts = accounts.filter(item => item.accountLabel !== accountLabel);
             return snapshot();
         },
-        async refreshCatalog({ accountLabel }) {
-            onCatalogRequest();
-            if (!rejected && (scene === 'delayed' || scene === 'delayedFailure')) {
-                rejected = true;
-                await new Promise<void>(resolve => {
-                    release = resolve;
-                });
+        async refreshCatalog({ accountLabel, afterLogin }) {
+            count('catalog');
+            if (!afterLogin) await holdRefresh();
+            const held = replies.wait('catalog');
+            if (held) {
+                await held;
                 if (scene === 'delayedFailure') throw new Error('Synthetic catalog failure');
             }
             if (!rejected && (scene === 'fallback' || scene === 'storage')) {
@@ -274,6 +317,8 @@ export function demoRemote(twoLimits: boolean, scene: DemoScene, onCatalogReques
             });
         },
         async refreshUsage({ accountLabel, automatic }) {
+            count('quota');
+            if (!automatic) await holdRefresh();
             const current = accounts.find(item => item.accountLabel === accountLabel);
             if (scene === 'usage' && current?.usageStatus === 'error') {
                 if (!automatic && !rejected) {
@@ -296,6 +341,13 @@ export function demoRemote(twoLimits: boolean, scene: DemoScene, onCatalogReques
             });
         },
         async saveModels({ accountLabel, models }) {
+            const held = replies.wait('models');
+            if (held) {
+                count('writes');
+                rejected = true;
+                await held;
+                throw new Error('Synthetic write failure');
+            }
             checkWrite();
             const duplicates = duplicateModelIds(models);
             if (scene === 'conflict' && !rejected && models[0]) {
@@ -304,7 +356,9 @@ export function demoRemote(twoLimits: boolean, scene: DemoScene, onCatalogReques
             }
             if (duplicates.size) return { ...(await snapshot()), duplicateModelIds: [...duplicates] };
             if (!models.some(model => model.enabled)) throw new Error('Expected an enabled model');
-            return update(accountLabel, { models: models.map(model => ({ ...model, name: modelName(model) })) });
+            const result = update(accountLabel, { models: models.map(model => ({ ...model, name: modelName(model) })) });
+            await replies.wait('change');
+            return result;
         },
         async consumeReset(request) {
             checkWrite();
@@ -344,14 +398,23 @@ export function demoRemote(twoLimits: boolean, scene: DemoScene, onCatalogReques
         reportUiReady: async () => true as const
     };
     return {
+        scene,
+        twoLimits,
         remote,
+        replies,
+        replace(label: string) {
+            accounts = accounts.map(item =>
+                item.accountLabel === label
+                    ? { ...account(label, 'Replacement', item.usageLimits.length === 1), loggedIn: item.loggedIn }
+                    : item
+            );
+            if (pending?.accountLabel === label) pending = undefined;
+            if (uncertain?.accountLabel === label) uncertain = undefined;
+        },
         approveDevice: () => (pending?.authMethod === 'device-code' ? finishLogin() : snapshot()),
         recover: () => {
             catalogFailed = false;
         },
-        finish: () => {
-            release?.();
-            release = undefined;
-        }
+        finish: () => replies.finish('catalog')
     };
 }

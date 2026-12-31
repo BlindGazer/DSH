@@ -1,31 +1,42 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import type { AccountSnapshot } from '../../../../shared/remote.ts';
 import type { OpenAICodexController } from '../openAICodexRuntime.ts';
-import { useCodexState } from '../openAICodexRuntime.ts';
+
 export function useCodexModelsFooterEntry(controller: OpenAICodexController) {
-    const [openAccountLabel, setOpenAccountLabel] = useState('');
-    const [accountActionPendingLabel, setAccountActionPendingLabel] = useState('');
-    const [deleteConfirmLabel, setDeleteConfirmLabel] = useState('');
-    const [reauthenticateAccount, setReauthenticateAccount] = useState<Pick<AccountSnapshot, 'accountLabel' | 'authMethod'> | undefined>();
-    const clearReauthenticate = useCallback(() => setReauthenticateAccount(undefined), []);
-    const state = useCodexState(controller);
-    // Пока идет вход, снимок уже запрашивает панель авторизации.
-    const initializing =
-        state.snapshot?.status !== 'waiting' &&
-        state.snapshot?.status !== 'starting' &&
-        state.snapshot?.accounts.some(account => account.catalogStatus === 'fallback') === true;
+    const { session } = controller;
+    const { panel } = session;
+    const id = useId();
+    const navigation = useSyncExternalStore(panel.subscribe, panel.getSnapshot, panel.getSnapshot);
+    const state = useSyncExternalStore(session.subscribe, controller.getSnapshot, controller.getSnapshot);
+    useLayoutEffect(() => session.attach(id), [session, id]);
+    const active = navigation.owner === id;
+    const { openAccountLabel, deleteConfirmLabel, accountActionPendingLabel, reauthenticateAccount, check } = navigation;
     const accounts: readonly AccountSnapshot[] = state.snapshot?.accounts ?? [];
     const footerRef = useRef<HTMLDivElement>(null);
     const previous = useRef({ label: '', signingIn: false });
     // После входа кнопка может исчезнуть вместе с предупреждением или появиться в заново открытом окне.
     useLayoutEffect(() => {
+        if (!active) {
+            previous.current = { label: '', signingIn: false };
+            return;
+        }
         const label = openAccountLabel || deleteConfirmLabel || reauthenticateAccount?.accountLabel || '';
         const { label: lastLabel, signingIn } = previous.current;
         const root = footerRef.current;
+        if (check) {
+            if (check === 'failed' && document.activeElement === document.body) root?.querySelector('button')?.focus();
+            if (label && !lastLabel) previous.current = { label, signingIn: Boolean(reauthenticateAccount) };
+            return;
+        }
         if (signingIn && !reauthenticateAccount && openAccountLabel) {
             root?.querySelector<HTMLButtonElement>('[data-panel-sign-in] button')?.focus();
         } else if (lastLabel && openAccountLabel && lastLabel !== openAccountLabel) {
-            root?.querySelector<HTMLButtonElement>('[data-action="rename"] button')?.focus();
+            // При восстановлении после сверки Modal ещё устанавливает начальный фокус.
+            const rename = root?.querySelector<HTMLButtonElement>('[data-action="rename"] button');
+            if (rename)
+                queueMicrotask(() => {
+                    if (rename.isConnected && rename.closest('[role="dialog"]')?.contains(document.activeElement)) rename.focus();
+                });
         } else if (lastLabel && !label) {
             const account = [...(root?.querySelectorAll<HTMLElement>('[data-account]') ?? [])].find(
                 item => item.dataset.account === lastLabel
@@ -37,60 +48,56 @@ export function useCodexModelsFooterEntry(controller: OpenAICodexController) {
             }
         }
         previous.current = { label, signingIn: Boolean(reauthenticateAccount) };
-    }, [openAccountLabel, deleteConfirmLabel, reauthenticateAccount]);
-    useEffect(() => {
-        if (document.visibilityState === 'visible' || controller.getSnapshot().status === 'loading') void controller.load(true);
-    }, [controller]);
-    useEffect(() => {
-        if (!initializing) return undefined;
-        const refresh = () => {
-            if (document.visibilityState === 'visible') void controller.load(true);
-        };
-        const timer = window.setInterval(refresh, 2500);
-        const visibility = () => {
-            if (document.visibilityState === 'visible') refresh();
-        };
-        document.addEventListener('visibilitychange', visibility);
-        return () => {
-            if (timer !== undefined) window.clearInterval(timer);
-            document.removeEventListener('visibilitychange', visibility);
-        };
-    }, [controller, initializing]);
+    }, [active, openAccountLabel, deleteConfirmLabel, reauthenticateAccount, check]);
     const onAccountRenamed = (previousLabel: string, newLabel: string) => {
-        setOpenAccountLabel(current => (current === previousLabel ? newLabel : current));
+        if (panel.getSnapshot().openAccountLabel === previousLabel) panel.update({ openAccountLabel: newLabel });
     };
     const reauthenticate = (account: AccountSnapshot) =>
-        setReauthenticateAccount({ accountLabel: account.accountLabel, authMethod: account.authMethod });
+        panel.update({ owner: id, reauthenticateAccount: { accountLabel: account.accountLabel, authMethod: account.authMethod } });
     const cancelDeleteAccount = () => {
-        if (!accountActionPendingLabel) setDeleteConfirmLabel('');
+        if (!panel.getSnapshot().accountActionPendingLabel) panel.update({ deleteConfirmLabel: '' });
     };
     const confirmDeleteAccount = async (accountLabel: string) => {
-        if (deleteConfirmLabel !== accountLabel) return;
-        setAccountActionPendingLabel(accountLabel);
+        const current = panel.getSnapshot();
+        if (current.deleteConfirmLabel !== accountLabel || current.accountActionPendingLabel) return;
+        panel.update({ accountActionPendingLabel: accountLabel });
         try {
             await controller.deleteAccount(accountLabel);
-            if (reauthenticateAccount?.accountLabel === accountLabel) setReauthenticateAccount(undefined);
-            setDeleteConfirmLabel('');
+            panel.update({ deleteConfirmLabel: '' });
         } catch {
             // Контроллер уже сообщил об отказе. Оставляем окно открытым для повтора.
         } finally {
-            setAccountActionPendingLabel('');
+            panel.update({ accountActionPendingLabel: '' });
         }
     };
     return {
         state,
+        check: navigation.check,
+        retry: session.checkAccounts,
         footerRef,
         accounts,
-        openAccountLabel,
-        setOpenAccountLabel,
+        toggles: navigation.toggles,
+        active,
+        activate: () => panel.update({ owner: id }),
+        openAccountLabel: active ? openAccountLabel : '',
+        openAccount: (account: AccountSnapshot) => {
+            if (session.account.getSnapshot().busy || panel.getSnapshot().openAccountLabel) return;
+            session.account.reset();
+            session.account.update({ storedReset: controller.pendingResets.restore(account) });
+            panel.update({ owner: id, openAccountLabel: account.accountLabel });
+        },
+        closeAccount: () => {
+            panel.update({ openAccountLabel: '' });
+            session.account.reset();
+        },
         onAccountRenamed,
         accountActionPendingLabel,
-        deleteConfirmLabel,
-        reauthenticateAccount,
+        deleteConfirmLabel: active ? deleteConfirmLabel : '',
+        reauthenticateAccount: active ? reauthenticateAccount : undefined,
         reauthenticate,
-        requestDeleteAccount: setDeleteConfirmLabel,
+        requestDeleteAccount: (label: string) => panel.update({ owner: id, deleteConfirmLabel: label }),
         cancelDeleteAccount,
         confirmDeleteAccount,
-        clearReauthenticate
+        clearReauthenticate: () => panel.update({ reauthenticateAccount: undefined })
     };
 }

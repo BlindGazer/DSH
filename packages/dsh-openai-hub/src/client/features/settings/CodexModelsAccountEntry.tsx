@@ -25,6 +25,7 @@ export interface CodexModelsAccountEntryProps {
     readonly locale: DshActiveLocale;
     readonly text: DshTranslate<OpenAICodexText>;
     readonly open: boolean;
+    readonly quotaPending: boolean;
     readonly accountActionPending: boolean;
     readonly deleteConfirmOpen: boolean;
     readonly reauthenticationPending: boolean;
@@ -43,6 +44,7 @@ export function CodexModelsAccountEntry({
     locale,
     text,
     open,
+    quotaPending,
     accountActionPending,
     deleteConfirmOpen,
     reauthenticationPending,
@@ -54,7 +56,7 @@ export function CodexModelsAccountEntry({
     onOpen,
     onClose
 }: CodexModelsAccountEntryProps) {
-    const quota = useQuotaToggle(account, controller);
+    const quota = useQuotaToggle(account, controller, quotaPending);
     const name = accountName(account);
     const settings = `${text('settingsAction')}: ${name}`;
     const enabled = account.models.filter(model => model.enabled).length;

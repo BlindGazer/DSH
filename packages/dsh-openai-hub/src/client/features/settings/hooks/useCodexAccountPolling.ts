@@ -1,37 +1,38 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { accountName } from '../../../../shared/accountIdentity.ts';
 import type { AccountSnapshot } from '../../../../shared/remote.ts';
 import { notifyHub } from '../notifyHub.ts';
 import type { OpenAICodexController } from '../openAICodexRuntime.ts';
-import { requestMissingQuota, retainQuotaPolling } from '../quotaPolling.ts';
+import { retainQuotaPolling } from '../quotaPolling.ts';
 import { useHubActionFocus } from './useHubActionFocus.ts';
 
-export function useQuotaToggle(account: AccountSnapshot, controller: OpenAICodexController) {
+export function useQuotaToggle(account: AccountSnapshot, controller: OpenAICodexController, busy: boolean) {
     // Отклик соседней записи не снимает блокировку этого переключателя.
-    const [busy, setBusy] = useState(false);
+    const { panel, polling } = controller.session;
     const rememberAction = useHubActionFocus(busy);
-    const requested = useRef(false);
-    const enabled = account.autoRefreshLimits && account.loggedIn;
-    useEffect(() => {
-        if (!enabled || !requested.current) return;
-        requested.current = false;
-        return requestMissingQuota(controller, account.accountLabel);
-    }, [enabled, controller, account.accountLabel]);
     const change = async (checked: boolean) => {
-        if (busy) return;
+        const label = account.accountLabel;
+        const { toggles } = panel.getSnapshot();
+        if (toggles.has(label)) return;
         rememberAction();
-        setBusy(true);
-        requested.current = checked && document.visibilityState === 'visible';
+        panel.update({ toggles: new Set(toggles).add(label) });
+        const request = checked && document.visibilityState === 'visible';
         try {
-            const result = await controller.updateAccount(account.accountLabel, account.accountLabel, checked);
-            if (result.accountErrors) {
-                requested.current = false;
-                notifyHub('error', 'autoRefreshFailed', accountName(account));
-            }
+            const result = await controller.updateAccount(label, label, checked, snapshot => {
+                if (
+                    request &&
+                    !snapshot.accountErrors &&
+                    snapshot.accounts.some(item => item.accountLabel === label && item.autoRefreshLimits)
+                )
+                    polling.requestOnEnable(label);
+            });
+            if (result.accountErrors) notifyHub('error', 'autoRefreshFailed', accountName(account));
         } catch {
-            requested.current = false;
+            // Об отказе транспорта уже сообщил контроллер.
         } finally {
-            setBusy(false);
+            const remaining = new Set(panel.getSnapshot().toggles);
+            remaining.delete(label);
+            panel.update({ toggles: remaining });
         }
     };
     return { busy, change };

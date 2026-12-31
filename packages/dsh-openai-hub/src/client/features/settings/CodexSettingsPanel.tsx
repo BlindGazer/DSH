@@ -12,12 +12,22 @@ import type { CodexClientState, OpenAICodexController } from './openAICodexRunti
 export interface CodexSettingsPanelProps {
     readonly controller: OpenAICodexController;
     readonly state: CodexClientState;
+    readonly active?: boolean;
+    readonly onActivate?: () => void;
     readonly text: DshTranslate<OpenAICodexText>;
     readonly reauthenticateAccount?: Pick<AccountSnapshot, 'accountLabel' | 'authMethod'>;
     readonly onReauthenticationClose?: () => void;
 }
-export function CodexSettingsPanel({ controller, state, text, reauthenticateAccount, onReauthenticationClose }: CodexSettingsPanelProps) {
-    const panel = useCodexSettingsPanel(controller, state, text, reauthenticateAccount, onReauthenticationClose);
+export function CodexSettingsPanel({
+    controller,
+    state,
+    text,
+    active = true,
+    onActivate,
+    reauthenticateAccount,
+    onReauthenticationClose
+}: CodexSettingsPanelProps) {
+    const panel = useCodexSettingsPanel(controller, state, text, active, reauthenticateAccount, onReauthenticationClose);
     const title = panel.isReauthentication ? `${text('signIn')}: ${panel.accountName}` : text('addAccountDialog');
     const uri = panel.snapshot?.verificationUri;
     const verification =
@@ -56,8 +66,12 @@ export function CodexSettingsPanel({ controller, state, text, reauthenticateAcco
                     <p>{panel.snapshotLoginError}</p>
                 </div>
             ) : undefined}
-            <div data-add-account>
-                <CollectionAddButton onClick={panel.openLogin}>
+            <div ref={panel.addRef} data-add-account>
+                <CollectionAddButton
+                    onClick={() => {
+                        onActivate?.();
+                        panel.openLogin();
+                    }}>
                     {panel.snapshot && panel.snapshot.accounts.length > 1
                         ? text('addAccountWithCount', { count: panel.snapshot.accounts.length })
                         : text('addAccount')}

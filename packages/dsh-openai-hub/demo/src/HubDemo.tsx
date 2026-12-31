@@ -9,18 +9,20 @@ import { extraScenes, scenes } from './demoRemote.ts';
 import { useHubDemo } from './useHubDemo.ts';
 
 const icon = new URL('../../assets/icon.svg', import.meta.url).href;
+const loggerIcon = new URL('../../../dsh-logger/assets/icon.svg', import.meta.url).href;
 
 export function HubDemo() {
     const demo = useHubDemo();
     const clipboard = useDemoClipboard();
     const copy = demoCopy[demo.locale];
-    const { Component, name } = demo.panel;
-    const panel = (
-        <div data-slot={name}>
-            <Component
+    const back = demo.page ? demo.labels.backPage : demo.labels.models;
+    const other = demo.view === 'other';
+    const panel = demo.panel && (
+        <div data-slot={demo.panel.name}>
+            <demo.panel.Component
                 t={demo.text}
                 useTheme={select => select({ active: { colorScheme: demo.theme === 'light' ? 'light' : 'dark' } })}
-                {...(demo.page ? { view: 'page' as const } : {})}
+                {...(other || demo.page ? { view: 'page' as const } : {})}
             />
         </div>
     );
@@ -56,7 +58,7 @@ export function HubDemo() {
                     <Button size="sm" onClick={demo.toggleLocale}>
                         {demo.locale === 'ru' ? 'EN' : 'RU'}
                     </Button>
-                    <Button size="sm" onClick={demo.measure} disabled={demo.chat}>
+                    <Button size="sm" onClick={demo.measure} disabled={demo.view !== 'settings'}>
                         {demo.labels.measure}
                     </Button>
                     <Button size="sm" onClick={demo.reset}>
@@ -64,15 +66,17 @@ export function HubDemo() {
                     </Button>
                 </div>
                 <div className={styles.options}>
-                    {!demo.chat && <Button onClick={demo.togglePage}>{demo.page ? demo.labels.models : demo.labels.page}</Button>}
+                    {!demo.chat && (
+                        <Button onClick={demo.togglePage}>
+                            {demo.view === 'settings' ? (demo.page ? demo.labels.models : demo.labels.page) : back}
+                        </Button>
+                    )}
                     {scenes.map(scene => (
                         <Button key={scene} variant={scene === demo.scene ? 'primary' : 'secondary'} onClick={() => demo.setScene(scene)}>
                             {demo.labels[scene]}
                         </Button>
                     ))}
-                    <Button onClick={demo.toggleChat}>
-                        {demo.chat ? (demo.page ? demo.labels.backPage : demo.labels.models) : demo.labels.chat}
-                    </Button>
+                    <Button onClick={demo.toggleChat}>{demo.chat ? back : demo.labels.chat}</Button>
                     <Button onClick={demo.showNotification}>{demo.labels.notification}</Button>
                     <Button onClick={() => fourTypes.forEach(publishNotification)}>{copy.types}</Button>
                     {demo.showCatalogAction && (
@@ -85,7 +89,7 @@ export function HubDemo() {
                         <>
                             <Button onClick={demo.finish}>{demo.labels.release}</Button>
                             <output>
-                                {demo.labels.requests}: {demo.requests}
+                                {demo.labels.requests}: {demo.requests.catalog}
                             </output>
                         </>
                     )}
@@ -104,13 +108,84 @@ export function HubDemo() {
                         ))}
                     </div>
                 </details>
-                <p>{demo.chat ? demo.labels.chatGuide : demo.labels.guide[demo.scene]}</p>
+                {demo.view === 'settings' && <p>{demo.labels.guide[demo.scene]}</p>}
+                {demo.chat && <p>{demo.labels.chatGuide}</p>}
                 <details className={styles.clipboard}>
                     <summary>
                         {copy.clipboard} / {demo.labels.languageShortcut}
                     </summary>
                     <DemoClipboard locale={demo.locale} state={clipboard} />
                 </details>
+                <details className={styles.clipboard}>
+                    <summary>{demo.labels.transitions}</summary>
+                    <div className={styles.options}>
+                        <Button onClick={demo.showOther} disabled={other}>
+                            {demo.labels.otherPage}
+                        </Button>
+                        <Button onClick={demo.close} disabled={demo.view === 'closed'}>
+                            {demo.labels.close}
+                        </Button>
+                        <Button onClick={demo.restart} disabled={demo.pending}>
+                            {demo.labels.restart}
+                        </Button>
+                        {(demo.scene === 'accounts' || demo.scene === 'expired') && (
+                            <Button onClick={demo.holdChange} disabled={Boolean(demo.held.change)}>
+                                {demo.labels.holdChange}
+                            </Button>
+                        )}
+                        {demo.scene === 'expired' && (
+                            <Button onClick={demo.holdLogin} disabled={Boolean(demo.held.login)}>
+                                {demo.labels.holdLogin}
+                            </Button>
+                        )}
+                        {demo.scene === 'uncertain' && (
+                            <Button onClick={demo.holdWrites} disabled={Boolean(demo.held.work || demo.held.rename)}>
+                                {demo.labels.holdWrites}
+                            </Button>
+                        )}
+                        {demo.scene === 'writeFailure' && (
+                            <Button onClick={demo.holdWrites} disabled={Boolean(demo.held.models)}>
+                                {demo.labels.holdModels}
+                            </Button>
+                        )}
+                        <output>
+                            {demo.labels.snapshots}: {demo.requests.snapshots}
+                        </output>
+                        <output>
+                            {demo.labels.writes}: {demo.requests.writes}
+                        </output>
+                        <output>
+                            {demo.labels.quota}: {demo.requests.quota}
+                        </output>
+                        <output>
+                            {demo.labels.subscriptions}: {demo.subscriptions}
+                        </output>
+                    </div>
+                    {demo.scene === 'uncertain' && <p>{demo.labels.writesGuide}</p>}
+                    {demo.scene === 'writeFailure' && <p>{demo.labels.modelsGuide}</p>}
+                </details>
+                {(demo.held.change === 'waiting' || demo.held.check === 'waiting') && (
+                    <div className={styles.options} ref={demo.responses}>
+                        {demo.held.change === 'waiting' && (
+                            <Button onClick={() => demo.finishReply('change')}>{demo.labels.releaseChange}</Button>
+                        )}
+                        {demo.held.check === 'waiting' && (
+                            <>
+                                <Button onClick={() => demo.finishReply('check')}>{demo.labels.completeCheck}</Button>
+                                <Button onClick={() => demo.finishReply('check', true)}>{demo.labels.failCheck}</Button>
+                            </>
+                        )}
+                    </div>
+                )}
+                {demo.held.work === 'waiting' && <Button onClick={() => demo.finishReply('work')}>{demo.labels.releaseWork}</Button>}
+                {demo.held.rename === 'waiting' && <Button onClick={() => demo.finishReply('rename')}>{demo.labels.releaseHome}</Button>}
+                {demo.held.models === 'waiting' && <Button onClick={() => demo.finishReply('models')}>{demo.labels.releaseModels}</Button>}
+                {demo.scene === 'expired' && (
+                    <output>
+                        {demo.labels.requests}: {demo.requests.catalog}
+                    </output>
+                )}
+                {demo.held.login === 'waiting' && <Button onClick={() => demo.finishReply('login')}>{demo.labels.releaseLogin}</Button>}
                 {demo.results.length > 0 && <output>{demo.results.join(' / ')}</output>}
             </header>
             <div className={styles.stage}>
@@ -134,8 +209,20 @@ export function HubDemo() {
                                 text={demo.text}
                             />
                         </div>
-                    ) : demo.page ? (
-                        <PluginPage title="OpenAI Hub" icon={icon} locale={demo.locale}>
+                    ) : demo.view === 'closed' ? (
+                        <div className={styles.options} ref={demo.closedPanel}>
+                            <Button onClick={demo.togglePage}>{demo.labels.reopen}</Button>
+                            {demo.replaceable?.map(item => (
+                                <Button key={item.label} disabled={Boolean(demo.replacement)} onClick={() => demo.replace(item.label)}>
+                                    {item.text}
+                                </Button>
+                            ))}
+                            {demo.replaceable && (
+                                <Button onClick={demo.reopenDelayed}>{demo.page ? demo.labels.checkModels : demo.labels.checkPage}</Button>
+                            )}
+                        </div>
+                    ) : other || demo.page ? (
+                        <PluginPage title={other ? 'Logger' : 'OpenAI Hub'} icon={other ? loggerIcon : icon} locale={demo.locale}>
                             {panel}
                         </PluginPage>
                     ) : (

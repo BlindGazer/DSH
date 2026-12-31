@@ -1,4 +1,4 @@
-import { type DshActiveLocale, type DshTranslate, useEffectiveTheme } from '@kalex/dsh-core';
+import { Button, type DshActiveLocale, type DshTranslate, Spinner, useEffectiveTheme } from '@kalex/dsh-core';
 import type { OpenAICodexText } from '../../../shared/constants/localizations/OpenAICodexLocalization.ts';
 import { TestId } from '../../../shared/constants/testId.ts';
 import { CodexModelsAccountEntry } from './CodexModelsAccountEntry.tsx';
@@ -20,34 +20,51 @@ export function CodexModelsFooterEntry({ controller, locale, text }: CodexModels
             className={`dsh-core-root ${styles.footer}`}
             data-theme={theme}
             data-testid={TestId.OpenAIHub.ModelsFooter}>
-            {panel.accounts.map(account => (
-                <CodexModelsAccountEntry
-                    key={account.accountLabel}
-                    account={account}
-                    accounts={panel.accounts}
-                    controller={controller}
-                    locale={locale}
-                    text={text}
-                    open={panel.openAccountLabel === account.accountLabel && !panel.reauthenticateAccount}
-                    accountActionPending={panel.accountActionPendingLabel === account.accountLabel}
-                    deleteConfirmOpen={panel.deleteConfirmLabel === account.accountLabel}
-                    reauthenticationPending={panel.reauthenticateAccount?.accountLabel === account.accountLabel}
-                    onSignIn={() => panel.reauthenticate(account)}
-                    onDelete={() => panel.requestDeleteAccount(account.accountLabel)}
-                    onCancelDelete={panel.cancelDeleteAccount}
-                    onConfirmDelete={() => void panel.confirmDeleteAccount(account.accountLabel)}
-                    onRenamed={panel.onAccountRenamed}
-                    onOpen={() => panel.setOpenAccountLabel(account.accountLabel)}
-                    onClose={() => panel.setOpenAccountLabel('')}
-                />
-            ))}
-            <CodexSettingsPanel
-                controller={controller}
-                state={panel.state}
-                text={text}
-                {...(panel.reauthenticateAccount ? { reauthenticateAccount: panel.reauthenticateAccount } : {})}
-                onReauthenticationClose={panel.clearReauthenticate}
-            />
+            {panel.check === 'pending' ? (
+                <div className={styles.check} role="status" data-testid={TestId.OpenAIHub.Loading}>
+                    <Spinner />
+                    <span>{text('checkingAccounts')}</span>
+                </div>
+            ) : panel.check === 'failed' ? (
+                <div className={styles.check} role="alert">
+                    <span>{text('checkAccountsFailed')}</span>
+                    <Button onClick={() => void panel.retry()}>{text('retry')}</Button>
+                </div>
+            ) : (
+                <>
+                    {panel.accounts.map(account => (
+                        <CodexModelsAccountEntry
+                            key={account.accountLabel}
+                            account={account}
+                            accounts={panel.accounts}
+                            controller={controller}
+                            locale={locale}
+                            text={text}
+                            open={panel.openAccountLabel === account.accountLabel && !panel.reauthenticateAccount}
+                            quotaPending={panel.toggles.has(account.accountLabel)}
+                            accountActionPending={panel.accountActionPendingLabel === account.accountLabel}
+                            deleteConfirmOpen={panel.deleteConfirmLabel === account.accountLabel}
+                            reauthenticationPending={panel.reauthenticateAccount?.accountLabel === account.accountLabel}
+                            onSignIn={() => panel.reauthenticate(account)}
+                            onDelete={() => panel.requestDeleteAccount(account.accountLabel)}
+                            onCancelDelete={panel.cancelDeleteAccount}
+                            onConfirmDelete={() => void panel.confirmDeleteAccount(account.accountLabel)}
+                            onRenamed={panel.onAccountRenamed}
+                            onOpen={() => panel.openAccount(account)}
+                            onClose={panel.closeAccount}
+                        />
+                    ))}
+                    <CodexSettingsPanel
+                        controller={controller}
+                        state={panel.state}
+                        active={panel.active}
+                        onActivate={panel.activate}
+                        text={text}
+                        {...(panel.reauthenticateAccount ? { reauthenticateAccount: panel.reauthenticateAccount } : {})}
+                        onReauthenticationClose={panel.clearReauthenticate}
+                    />
+                </>
+            )}
         </div>
     );
 }

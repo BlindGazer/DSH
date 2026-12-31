@@ -14,6 +14,18 @@
     line-height: 20px;
 }
 
+.check {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    min-height: 44px;
+}
+
+.check[role="alert"] span {
+    color: var(--dsh-ui-danger);
+}
+
 .footer button:focus-visible,
 .modalCard button:focus-visible,
 .quotaDockTrigger:focus-visible {
