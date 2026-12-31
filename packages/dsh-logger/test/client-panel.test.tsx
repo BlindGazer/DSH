@@ -486,6 +486,12 @@ describe('approved LoggerManagementPanel integration', () => {
         click(button('Change'));
         expect(onSave).toHaveBeenCalledExactlyOnceWith({ enabled: true, path: 'C:/new' });
     });
+    it.each([1024, 1025, 1153434, 10485761, Number.MAX_SAFE_INTEGER])('round-trips a stored limit of %i bytes', async bytes => {
+        await renderPanel({ enabled: true, maxFileBytes: bytes });
+        const shown = input('Maximum file size, MiB').value;
+        expect(Math.round(Number(shown) * 1048576)).toBe(bytes);
+        expect(button('Save').disabled).toBe(true);
+    });
     it('keeps fractional input and reveals an invalid limit hidden by both search and collapse', async () => {
         const onSave = vi.fn();
         await renderPanel({ enabled: true }, { packageNames: ['pkg', 'other'], onSave });

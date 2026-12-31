@@ -157,6 +157,16 @@ function catalogDiagnostic(code: CatalogFailure, loaded?: boolean) {
     return loaded ? 'OpenAI Hub catalog refresh failed; retained previous models' : catalogFallbackError;
 }
 
+// При откате редактор может восстановить запись в другом Host. Не переносим ожидание без запроса.
+function interruptAccountRequests(account: AccountRuntime): void {
+    cancelUsage(account);
+    account.catalogFlight = undefined;
+    if (account.view.catalogStatus === 'fallback') {
+        account.view.catalogStatus = 'error';
+        account.view.catalogError = catalogDiagnostic('catalog_failed', account.config.catalogLoaded);
+    }
+}
+
 function profileDirectory(ctx: Context): string | undefined {
     if (!('profileContext' in ctx)) return undefined;
     const profile = ctx.profileContext;
@@ -263,9 +273,9 @@ export class AccountsRuntime {
             edit.previousAccounts.clear();
             edit.current.finishHandoff();
             finished.resolve();
+            // После смены ID или её отката первый каталог может остаться без запроса в новом Host.
+            if (edit.current !== this && !loginAttempts.get(this.ctx)?.committing) edit.current.refreshMissingCatalogs();
         }
-        // Только продолжение исходного вызова находится вне HMR, включая его асинхронный контекст.
-        if (edit.current !== this && !loginAttempts.get(this.ctx)?.committing) edit.current.refreshMissingCatalogs();
         return edit.current;
     }
     // Передача состояния при HMR обращается к экземпляру предыдущей версии класса.
@@ -314,7 +324,7 @@ export class AccountsRuntime {
     private refreshMissingCatalogs(): void {
         if (this.disposed) return;
         for (const account of this.accounts) {
-            if (!account.config.catalogLoaded && !account.catalogFlight)
+            if (account.view.catalogStatus === 'fallback' && !account.catalogFlight)
                 void this.refreshCatalog({ accountLabel: account.config.accountLabel, afterLogin: true }).catch(() => undefined);
         }
     }
@@ -578,10 +588,7 @@ export class AccountsRuntime {
                         Boolean(existingAccount && previousConfig?.credentialKey === config.credentialKey)
                     );
                     // Новая авторизация может сохранить прежний ключ, но ответ старого запроса уже неактуален.
-                    if (existingAccount) {
-                        cancelUsage(existingAccount);
-                        existingAccount.catalogFlight = undefined;
-                    }
+                    if (existingAccount) interruptAccountRequests(existingAccount);
                     const previousAccounts = this.accounts.map(account => account.config);
                     attempt.committing = Promise.withResolvers<void>();
                     accountStage = 'account_config';
@@ -810,8 +817,12 @@ export class AccountsRuntime {
             const owner = await this.persist(this.accounts.map(other => (other === account ? next : other.config)));
             account.config = next;
             const flight = owner.activeAccount(request.accountLabel)?.usageFlight;
-            if (request.newLabel !== request.accountLabel) cancelUsage(account);
-            else if (!next.autoRefreshLimits && flight) {
+            if (request.newLabel !== request.accountLabel) {
+                cancelUsage(account);
+                // Ответ для старого ID нельзя ни записать, ни выдать за обновление нового ID.
+                account.catalogFlight = undefined;
+                if (owner === this) this.refreshMissingCatalogs();
+            } else if (!next.autoRefreshLimits && flight) {
                 for (const [release, automatic] of flight.consumers) {
                     if (automatic) release();
                 }
@@ -859,7 +870,7 @@ export class AccountsRuntime {
             try {
                 credential = await this.credentials.take(account.config, () => {
                     account.active = false;
-                    cancelUsage(account);
+                    interruptAccountRequests(account);
                 });
                 await this.persist(this.accounts.filter(other => other !== account).map(other => other.config));
                 this.accounts = this.accounts.filter(other => other !== account);
@@ -881,6 +892,7 @@ export class AccountsRuntime {
     async refreshCatalog(input: CatalogRequest): Promise<OpenAICodexSnapshot> {
         const { accountLabel, afterLogin } = CatalogRequestSchema.parse(input);
         const account = this.find(accountLabel);
+        const scope = account.view.resetScope;
         if (!account.catalogFlight) {
             // Первый запрос мог завершиться между получением снимка входа и подключением клиента.
             if (afterLogin && account.view.catalogStatus !== 'fallback') return this.snapshot();
@@ -961,7 +973,9 @@ export class AccountsRuntime {
         return {
             ...snapshot,
             accounts: snapshot.accounts.map(item =>
-                item.accountLabel === accountLabel ? { ...item, catalogStatus: 'error', catalogError: failure } : item
+                item.accountLabel === accountLabel && item.resetScope === scope
+                    ? { ...item, catalogStatus: 'error', catalogError: failure }
+                    : item
             )
         };
     }

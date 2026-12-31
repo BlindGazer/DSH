@@ -288,6 +288,8 @@ export function demoRemote(twoLimits: boolean, scene: DemoScene, count: (operati
             const held = replies.wait('change');
             if (held) {
                 await held;
+                if (accounts.some(item => item.accountLabel === accountLabel && item.catalogStatus === 'fallback'))
+                    await update(accountLabel, { catalogStatus: 'error', catalogError: catalogFallbackError });
                 throw new Error('Synthetic delete failure');
             }
             if (uncertain?.accountLabel === accountLabel) uncertain = undefined;
@@ -296,12 +298,14 @@ export function demoRemote(twoLimits: boolean, scene: DemoScene, count: (operati
         },
         async refreshCatalog({ accountLabel, afterLogin }) {
             count('catalog');
+            const scope = accounts.find(item => item.accountLabel === accountLabel)?.resetScope;
             if (!afterLogin) await holdRefresh();
             const held = replies.wait('catalog');
             if (held) {
                 await held;
                 if (scene === 'delayedFailure') throw new Error('Synthetic catalog failure');
             }
+            if (!accounts.some(item => item.accountLabel === accountLabel && item.resetScope === scope)) return snapshot();
             if (!rejected && (scene === 'fallback' || scene === 'storage')) {
                 rejected = true;
                 return update(accountLabel, {

@@ -24,6 +24,7 @@ const click = async (name: string) => {
 };
 const open = () => click('OpenAI Hub settings: Home');
 const dismiss = () => click('Dismiss notification');
+const release = (code: 'KeyR' | 'KeyD') => act(async () => fireEvent.keyDown(screen.getByRole('dialog'), { code, altKey: true }));
 
 describe.each(['settings.models.footer', 'plugins.bundle.config'])('Hub account events in %s', slot => {
     const page = slot === 'plugins.bundle.config';
@@ -53,7 +54,7 @@ describe.each(['settings.models.footer', 'plugins.bundle.config'])('Hub account 
         expect(document.activeElement).toBe(screen.getByRole('dialog'));
         expect(screen.getByText('Catalog requests: 1')).toBeTruthy();
         expect(publish).not.toHaveBeenCalled();
-        await act(async () => fireEvent.keyDown(screen.getByRole('dialog'), { code: 'KeyR', altKey: true }));
+        await release('KeyR');
         expect(document.activeElement).toBe(refresh);
         expect(publish).toHaveBeenCalledOnce();
         expect(screen.getByText('Catalog requests: 1')).toBeTruthy();
@@ -70,6 +71,68 @@ describe.each(['settings.models.footer', 'plugins.bundle.config'])('Hub account 
             expect(publish).toHaveBeenCalledTimes(2);
             expect(screen.getByText('Model list for Home updated.')).toBeTruthy();
         }
+    });
+
+    it.each([
+        ['delete rollback', false],
+        ['delete rollback', true],
+        ['rename', false],
+        ['rename', true]
+    ] as const)('retries a background request during %s (immediate: %s)', async (action, immediate) => {
+        const publish = await scene('delayedFailure');
+        await click(en.background);
+        expect(screen.getByText('Catalog requests: 1')).toBeTruthy();
+        const deleting = action === 'delete rollback';
+        if (deleting) await act(async () => screen.getByText(en.holdChange).click());
+        await open();
+        if (deleting) {
+            await click(t('deleteAccount'));
+            await click(t('deleteAccount'));
+        } else {
+            await click(t('rename'));
+            fireEvent.change(screen.getByLabelText('Provider ID'), { target: { value: 'office' } });
+            await click(t('save'));
+        }
+        if (!immediate) await release('KeyR');
+        expect(publish).not.toHaveBeenCalled();
+        if (deleting) {
+            await release('KeyD');
+            expect(screen.getByRole('alert').textContent).toBe(t('deleteFailed', { name: 'Home' }));
+            expect(publish).toHaveBeenCalledOnce();
+            await dismiss();
+            await click(t('cancel'));
+        }
+        const row = deleting ? home() : screen.getByTestId('openai-hub-models-footer-office');
+        expect(within(row).getByText('Models: 4/13')).toBeTruthy();
+        await click(t('refreshCatalog'));
+        expect(screen.getByText('Catalog requests: 2')).toBeTruthy();
+        if (immediate) await release('KeyR');
+        expect(within(row).getByText('Models: 5/14')).toBeTruthy();
+        expect(publish).toHaveBeenCalledTimes(deleting ? 2 : 1);
+        expect(screen.getByText('Model list for Home updated.')).toBeTruthy();
+    });
+
+    it('stops polling after deletion interrupts the first catalog and permits a manual retry', async () => {
+        vi.useFakeTimers();
+        const publish = await scene('loading');
+        expect(within(home()).getByText(t('catalogLoading'))).toBeTruthy();
+        await act(async () => screen.getByText(en.holdChange).click());
+        await open();
+        await click(t('deleteAccount'));
+        await click(t('deleteAccount'));
+        await release('KeyD');
+        expect(screen.getByRole('alert').textContent).toBe(t('deleteFailed', { name: 'Home' }));
+        await dismiss();
+        await click(t('cancel'));
+        await act(async () => vi.advanceTimersByTimeAsync(2500));
+        expect(within(home()).queryByText(t('catalogLoading'))).toBeNull();
+        const snapshots = screen.getByText(/Snapshot requests:/).textContent;
+        await act(async () => vi.advanceTimersByTimeAsync(5000));
+        expect(screen.getByText(/Snapshot requests:/).textContent).toBe(snapshots);
+        expect(publish).toHaveBeenCalledOnce();
+        await click(t('refreshCatalog'));
+        expect(within(home()).getByText('Models: 5/14')).toBeTruthy();
+        expect(publish).toHaveBeenCalledTimes(2);
     });
 
     it.each([
@@ -184,7 +247,7 @@ describe.each(['settings.models.footer', 'plugins.bundle.config'])('Hub account 
         fireEvent.change(screen.getByDisplayValue('Astra'), { target: { value: 'gpt-reserve' } });
         const save = screen.getByRole('button', { name: t('save') });
         expect(save).toHaveProperty('disabled', false);
-        await act(async () => fireEvent.keyDown(screen.getByRole('dialog'), { code: 'KeyR', altKey: true }));
+        await release('KeyR');
         expect(screen.getAllByText(t('duplicateModel'))).toHaveLength(2);
         expect(save).toHaveProperty('disabled', true);
         fireEvent.change(screen.getByLabelText('gpt-reserve'), { target: { value: 'Reserve' } });
@@ -319,6 +382,31 @@ describe.each(['settings.models.footer', 'plugins.bundle.config'])('Hub account 
         expect(second?.[0].idempotencyKey).not.toBe(first?.[0].idempotencyKey);
         expect(screen.getByText(t('resetSuccess', { name: 'Home' }))).toBeTruthy();
         expect(publish).toHaveBeenCalledTimes(3);
+    });
+
+    it.each(['delayed', 'delayedFailure'] as const)('separates Work from a %s Home catalog after reusing its ID', async id => {
+        const publish = await scene(id);
+        await click(en.background);
+        await open();
+        await click(t('rename'));
+        fireEvent.change(screen.getByLabelText('Provider ID'), { target: { value: 'office' } });
+        await click(t('save'));
+        fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+        await click('OpenAI Hub settings: Work');
+        await click(t('rename'));
+        fireEvent.change(screen.getByLabelText('Provider ID'), { target: { value: 'openai-home' } });
+        await click(t('save'));
+        if (id === 'delayed') {
+            await release('KeyR');
+            expect(within(home()).getByText('Models: 4/13')).toBeTruthy();
+        }
+        await click(t('refreshCatalog'));
+        expect(screen.getByText('Catalog requests: 2')).toBeTruthy();
+        if (id === 'delayedFailure') await release('KeyR');
+        expect(publish).toHaveBeenCalledOnce();
+        expect(screen.getByText('Model list for Work updated.')).toBeTruthy();
+        expect(within(home()).getByText('Models: 5/14')).toBeTruthy();
+        expect(within(screen.getByTestId('openai-hub-models-footer-office')).getByText('Models: 4/13')).toBeTruthy();
     });
 
     it('does not delete on cancel or replay a failed deletion on retry', async () => {

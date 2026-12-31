@@ -406,6 +406,23 @@ describe('Logger demo (real page with in-memory data)', () => {
         expect(publish).toHaveBeenCalledOnce();
     });
 
+    it('shows compact global and package limits after a successful reload', async () => {
+        const publish = vi.spyOn(core, 'publishNotification');
+        const limit = 'form input[type="number"]';
+        const plugin = 'form article input[type="number"]';
+        expand();
+        input(limit, '15.100');
+        input(plugin, '18.3');
+        await act(async () => button('Сохранить').click());
+        expect(document.querySelector<HTMLInputElement>(limit)?.value).toBe('15.100');
+        await act(async () => button('Перезагрузить').click());
+        expect(document.querySelector<HTMLInputElement>(limit)?.value).toBe('15.1');
+        expand();
+        expect(document.querySelector<HTMLInputElement>(plugin)?.value).toBe('18.3');
+        expect(button('Сохранить').disabled).toBe(true);
+        expect(publish).not.toHaveBeenCalled();
+    });
+
     it.each([true, false])(
         'keeps the exact global and package limits after a failed directory change (back first: %s)',
         async backFirst => {

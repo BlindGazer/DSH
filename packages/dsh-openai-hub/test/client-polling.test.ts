@@ -234,6 +234,33 @@ describe('OpenAI Hub catalog notifications', () => {
         render(createElement(NotificationHost, { locale: 'en' }));
         expect(screen.getByText('Office: signed in.')).toBeTruthy();
     });
+    it.each(['manual', 'login'] as const)('detaches the pending %s catalog when the same ID changes owner', async source => {
+        const publish = vi.spyOn(core, 'publishNotification');
+        const { api, controller } = makeController();
+        const home = { ...account('shared', 'fallback'), displayName: 'Home', resetScope: 'first' };
+        const work = { ...account('shared'), displayName: 'Work', resetScope: 'second' };
+        const first = Promise.withResolvers<OpenAICodexSnapshot>();
+        const second = Promise.withResolvers<OpenAICodexSnapshot>();
+        vi.mocked(api.refreshCatalog).mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+        vi.mocked(api.snapshot).mockResolvedValue({ ...snapshot, accounts: [home] });
+        vi.mocked(api.startLogin).mockResolvedValue({ ...snapshot, accounts: [home] });
+        await controller.load();
+        const old = source === 'login' ? controller.startLogin('shared', 'device-code', true) : controller.refreshCatalog('shared', source);
+        await vi.waitFor(() => expect(api.refreshCatalog).toHaveBeenCalledOnce());
+        vi.mocked(api.snapshot).mockResolvedValue({ ...snapshot, accounts: [work] });
+        await controller.load(true);
+        const fresh = controller.refreshCatalog('shared', 'manual');
+        expect(api.refreshCatalog).toHaveBeenCalledTimes(2);
+        first.resolve({ ...snapshot, accounts: [home] });
+        await old;
+        expect(publish).not.toHaveBeenCalled();
+        second.resolve({ ...snapshot, accounts: [work] });
+        await fresh;
+        expect(publish).toHaveBeenCalledOnce();
+        render(createElement(NotificationHost, { locale: 'en' }));
+        expect(screen.getByText('Model list for Work updated.')).toBeTruthy();
+    });
+
     it('keeps the first Home result and its joined request while Work signs in', async () => {
         const publish = vi.spyOn(core, 'publishNotification');
         const { api, controller } = makeController();

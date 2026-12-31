@@ -10,6 +10,17 @@ const validateLimit: FieldValidator<number | undefined> = value =>
     value !== undefined && (!Number.isSafeInteger(value) || value < 1024) ? 'limitError' : undefined;
 const MIB = 1048576;
 
+function formatLimit(bytes: number): string {
+    const value = bytes / MIB;
+    if (Number.isInteger(value)) return String(value);
+    // Миллионная доля МиБ чуть больше байта. Сокращаем запись только при точном обратном пересчёте.
+    for (const digits of [6, 7]) {
+        const compact = Number(value.toFixed(digits));
+        if (Math.round(compact * MIB) === bytes) return String(compact);
+    }
+    return String(value);
+}
+
 function focusField(id: string): boolean {
     const field = document.getElementById(id);
     if (!field) return false;
@@ -65,7 +76,7 @@ export function useLoggerPanel(props: LoggerManagementPanelProps) {
     const limitText = (id: string, bytes: number | undefined): string => {
         if (bytes === undefined) return '';
         const draft = limitDrafts[id];
-        return draft !== undefined && Math.round(Number(draft) * MIB) === bytes ? draft : String(bytes / MIB);
+        return draft !== undefined && Math.round(Number(draft) * MIB) === bytes ? draft : formatLimit(bytes);
     };
     const pendingFocus = useRef<string | HTMLElement | undefined>(undefined);
     const previewOpener = useRef<HTMLElement | undefined>(undefined);

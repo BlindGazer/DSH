@@ -87,8 +87,26 @@ Final accepted revisions only. The linked reviews contain paired measurements, c
 
 - `[x] 4.5`: `ux44` accepted `e72fc752` with no findings. Checked 16 combinations, 32 C45-1 cases, focus, quota and catalog failures. Both reviews clean. Proceed to 4.7.
 
-### Open tasks
-- `[ ] 4.7`: Repeat 3.1 and all three independent reviews from 3.2. Complete the [scenario evidence](review.md#проверки-в-демо). No push, PR or merge authorized.
+### Final acceptance
+- `[x] 4.7`: [Build, paired measurements and W1-L2](review.md#47-итоговая-проверка). Initial run on `e930744`: all 3.1 commands passed (2492 tests), build `a2e2ce16`, separate 261 tests plus Workspace and Proxy bundle checks. Verified R4 and all six Vite demos. Updated [bilingual note](../../../docs/changes/dsh-13-improve-plugin-settings-ux.md) `c5fdd129` (renderNotes passed). No push, PR or merge authorized.
+- C47-1: `logger47` found long fractional values on successful reread. Reproduced by a failing test. `e930744` + `7fa0923327c8dba8e7de1248fb94d4950efe84d5` (Logger hook and two tests) formats MiB only when byte counts round-trip. No storage changes. Confirmed in 8 combinations and matched the source map. 431/431 with Core, 2498/2498 overall. Only Logger changed in build `28f8740ed0139a5d2f8dc4fea8db6635d6c204ea`. `code43r2` ran out of context without a verdict.
+
+- `logger-code47` accepted C47-1 and 5.11 on `7fa09233` without findings. Developer reran 8 form and 16 message pairs, L1-L2, navigation and fractional limits. Repeated 3.1 with the same source and build fingerprints before and after: 2498/2498, 261/261, both separate bundle checks, strict OpenSpec passed.
+
+- `design43r2` accepted C47-1 and 5.11 without findings on the same revision, including L1-L2, 8 pairs and exact warning expiry. Proceed to the three 3.2 reviews.
+
+- First 3.2 on `7fa09233`: `final-spec` accepted 9 requirements, 44 scenarios and 18 event groups. `final-code` rejected C47-2 despite 2498 passing tests. Stopped `final-ux` after 33 pairs. Do not carry these verdicts over.
+- C47-2: three failing Hub Host cases. On `e930744` + `95f238fc53590985f61ce8e51532c677ab77d26e` (3 Logger paths above plus Hub Host runtime, integration test, demo, demo test and README), clear completed catalog requests by promise identity even after an ID change or during deletion rollback. Same Core and clients `28f8740e`, Hub Host `8fe94908a9f6ae920395016e9205cafabf39a3cd`. Four source maps and R4 matched. Verified 16 retry cases and 24 Proxy neighbor measurements. 638/638 Core and Hub, 197/197 with one worker, 2505/2505 overall, all 3.1 commands and separate Hub/Core checks passed.
+
+- `hub-code47` rejected `95f238fc`: refreshing under the new ID before the old reply still joined that request. Rollback during the first load could leave a permanent loading state. `hub-design47` stopped after partial measurements. Four additional failures reproduced. Superseded the cleanup-only approach on `e930744` + `ea11d21fbb6e2ab2ff5e65c34786db2c48d949c6` (same paths plus Hub demoRemote). Detach requests when interrupted, preserve the fallback list with an error on rollback, resume the first catalog after rename. Hub Host `49b5a547366a3950f2de1b3b70e7a555cacad3af`, clients `28f8740e`. All 3.1 commands passed: 2515/2515, plus 648/648 and 207/207, separate Hub and Core checks. Verified 32 demo races, 24 neighbor measurements and four source maps. Both reviews restarted.
+
+- `hub-code47` confirmed both Host fixes (517/517), but rejected `ea11d21f` for C47-3. `hub-design47` stopped at R4. Reproduced Home's failure reported for Work after ID reuse, plus eight failing cases across controller, Host and demo. `e930744` + `08994b2a1cda03a43533425bb53895b77b173aaf` adds Hub controller and polling test to the nine paths. Scope catalog results to the owner, detach requests at rename, deletion or replacement. Build `031d5a3d210f46c00f32edad88d1bf6764cf170c`, Hub client `a9db0f92`, Host `008e6c656ca13ea44dc4f3de3dc2c832fbba58a8`. All 3.1 commands passed, 2525/2525, 658/658, 236/236, separate checks of Hub and Core. Verified R4, four maps and 56 demo races. Both 5.8 reviews restarted.
+
+- `hub-code47` accepted 5.8, C47-2 and C47-3 on `08994b2a` without findings (527/527 plus 35 shuffled). Repeated 3.1 including 2525/2525, the separate 261/261 in nine files and Workspace/Proxy bundle checks. Code, build, Hub Host and note fingerprints unchanged before and after. Repeated 24 neighbor measurements.
+
+- `hub-design47` accepted 5.8, C47-2 and C47-3 without findings on the same revision. H1-H6 in both entries, matching R4 messages, 48 neighbor checks and 8 ID changes, keyboard, polling and errors confirmed. Both reviews clean.
+
+- Final 3.2 on `e930744` + `08994b2a`, build `031d5a3d`, Hub Host `008e6c65`: three independent acceptances without findings. `spec47r2` replaced `final-spec` after context exhaustion: 9 requirements, 44 scenarios, 18 groups, 1421 tests. `final-code` repeated fix/check/test/build (2525/2525, seven packages) without changing sources. `final-ux` verified 40 pairs across all five clients, queue, neighboring panels, transitions, keyboard and focus. Standard demos and synthetic data only. Own tabs closed and seven servers stopped.
 
 ### Verification record
 - Last tested candidates above: `pnpm fix`, `pnpm check`, `pnpm build`, `pnpm verify:code-sharing`, `pnpm verify:tree-shaking`, `pnpm --filter @kalex/dsh-core verify`, `pnpm version:sync --check` (seven packages at 1.1.4), `pnpm test --testTimeout=15000`, `git diff --check`, `openspec validate dsh-13-improve-plugin-settings-ux --strict`. For 5.7 and 5.8 also run package `verify` and targeted tests with Core. For Hub: `pnpm --filter @kalex/dsh-openai-hub verify` and `pnpm test packages/dsh-core packages/dsh-openai-hub --silent --testTimeout=15000`.
@@ -96,5 +114,4 @@ Final accepted revisions only. The linked reviews contain paired measurements, c
 - Package fingerprint before staging (PowerShell, excludes OpenSpec notes): `git ls-files -mo --exclude-standard -- packages | Sort-Object -Unique | ForEach-Object { if(Test-Path -LiteralPath $_ -PathType Leaf){"$_ $(git hash-object --no-filters -- $_)"}else{"$_ DELETED"} } | git hash-object --stdin`.
 
 ## 5. Next Step for Resuming Agent
-1. Continue with 4.7, final verification and three independent reviews. Use the cached OpenSpec CLI if not on PATH.
-2. Follow the [per-task review rules](tasks.md#обязательная-проверка-каждой-задачи-разработки): two independent clean code and design verdicts on the same revision after every fix. Record evidence before closing and committing each task. Continue in the order above.
+All 29 tasks are complete. No further development is pending. Wait for explicit owner instructions before publishing, archiving or changing a DSH profile.

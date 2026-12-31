@@ -8,6 +8,7 @@ import {
     ThemedSelect,
     withDshTheme
 } from '@kalex/dsh-core';
+import { useMemo } from 'react';
 import { PluginPage } from '../../../dsh-core/demo/shared/PluginPage.tsx';
 import { DemoClipboard } from '../../../dsh-core/demo/src/DemoClipboard.tsx';
 import { demoCopy, fourTypes } from '../../../dsh-core/demo/src/notificationSamples.ts';
@@ -26,6 +27,7 @@ const ChatQuota = withDshTheme(CodexQuotaDock);
 
 export function HubDemo() {
     const demo = useHubDemo();
+    const proxyForm = useMemo(() => ({ active: demo.locale, files: demoFiles }), [demo.locale]);
     const clipboard = useDemoClipboard();
     const copy = demoCopy[demo.locale];
     const back = demo.page ? demo.labels.backPage : demo.labels.models;
@@ -141,7 +143,10 @@ export function HubDemo() {
                         <Button onClick={demo.restart} disabled={demo.pending}>
                             {demo.labels.restart}
                         </Button>
-                        {(demo.scene === 'accounts' || demo.scene === 'expired') && (
+                        {(demo.scene === 'accounts' ||
+                            demo.scene === 'expired' ||
+                            demo.scene === 'loading' ||
+                            (demo.scene === 'delayedFailure' && demo.held.catalog === 'waiting')) && (
                             <Button onClick={demo.holdChange} disabled={Boolean(demo.held.change)}>
                                 {demo.labels.holdChange}
                             </Button>
@@ -242,7 +247,7 @@ export function HubDemo() {
                     ) : (
                         <div className={styles.models}>
                             {demo.scene === 'reference' && (
-                                <DemoForm.Provider value={{ active: demo.locale, files: demoFiles }}>
+                                <DemoForm.Provider value={proxyForm}>
                                     <ProxyFooter t={proxyTranslator(demo.locale)} useTheme={useTheme} />
                                 </DemoForm.Provider>
                             )}

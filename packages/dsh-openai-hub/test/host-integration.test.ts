@@ -1457,6 +1457,175 @@ describe('OpenAI Hub host integration', () => {
         await expect(registeredAdapter(host).resolveModel(ProviderRoute, 'last/gpt-alpha')).rejects.toThrow('Stale OpenAI Hub account');
     });
 
+    it.each(['delete rollback', 'rename before failure', 'rename before success'])(
+        'releases a stale catalog request for retry after %s without remounting',
+        async operation => {
+            const account = config('work', 'account-work');
+            const host = harness({ [account.credentialKey]: oauth('account-work') });
+            const catalog = deferred<CodexModel[]>();
+            mocks.catalog.mockReturnValueOnce(catalog.promise).mockResolvedValue([model('gpt-fresh')]);
+            const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+            void new OpenAICodexAuthService(host.ctx, { accounts: [account] });
+            const previous = await remote().snapshot();
+            const loading = remote().refreshCatalog({ accountLabel: 'work' });
+            await vi.waitFor(() => expect(mocks.catalog).toHaveBeenCalledOnce());
+            const accountLabel = operation === 'delete rollback' ? 'work' : 'renamed';
+            if (operation === 'delete rollback') {
+                host.remountAfterConfigEdit(async next => {
+                    if (next.accounts.length) return;
+                    catalog.reject(new Error('Synthetic catalog failure'));
+                    await loading;
+                    throw new Error('Synthetic configuration write failure');
+                });
+                await expect(remote().deleteAccount({ accountLabel })).rejects.toThrow('OpenAI Hub operation failed');
+            } else {
+                await remote().updateAccount({ accountLabel: 'work', newLabel: accountLabel, autoRefreshLimits: false });
+                if (operation === 'rename before success') catalog.resolve([model('gpt-stale')]);
+                else catalog.reject(new Error('Synthetic catalog failure'));
+                await loading;
+            }
+            expect((await remote().snapshot()).accounts[0]).toMatchObject({
+                accountLabel,
+                loggedIn: true,
+                models: previous.accounts[0]?.models
+            });
+            const retry = () => remote().refreshCatalog({ accountLabel });
+            const results = await Promise.all([retry(), retry()]);
+            expect(mocks.catalog).toHaveBeenCalledTimes(2);
+            for (const result of results) {
+                expect(result.accounts[0]).toMatchObject({
+                    accountLabel,
+                    catalogStatus: 'ready',
+                    catalogError: '',
+                    models: expect.arrayContaining([choice('gpt-fresh')])
+                });
+            }
+        }
+    );
+
+    it.each([true, false])('starts a separate catalog for the new ID before the old reply (saved: %s)', async catalogLoaded => {
+        const account = { ...config('work', 'work'), catalogLoaded };
+        const host = harness({ [account.credentialKey]: oauth('work') });
+        const first = deferred<CodexModel[]>();
+        const second = deferred<CodexModel[]>();
+        mocks.catalog.mockReturnValueOnce(first.promise).mockReturnValue(second.promise);
+        const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+        void new OpenAICodexAuthService(host.ctx, { accounts: [account] });
+        const previous = remote().refreshCatalog({ accountLabel: 'work' });
+        await vi.waitFor(() => expect(mocks.catalog).toHaveBeenCalledOnce());
+        await remote().updateAccount({ accountLabel: 'work', newLabel: 'office', autoRefreshLimits: false });
+        const refresh = () => remote().refreshCatalog({ accountLabel: 'office' });
+        // Первый каталог должен загружаться без ручного запроса и после переименования.
+        const manual = catalogLoaded ? refresh() : undefined;
+        await tick();
+        expect(mocks.catalog).toHaveBeenCalledTimes(2);
+        first.resolve([model('gpt-stale')]);
+        await previous;
+        expect(host.updates).toHaveLength(1);
+        const joined = refresh();
+        second.resolve([model('gpt-fresh')]);
+        for (const result of await Promise.all(manual ? [manual, joined] : [joined])) {
+            expect(result.accounts[0]).toMatchObject({
+                accountLabel: 'office',
+                catalogStatus: 'ready',
+                models: expect.arrayContaining([choice('gpt-fresh')])
+            });
+        }
+        expect(mocks.catalog).toHaveBeenCalledTimes(2);
+        expect(host.updates).toHaveLength(2);
+    });
+
+    it.each([true, false])('resumes the first catalog after a remounted rename (rollback: %s)', async rollback => {
+        const account = { ...config('work', 'work'), catalogLoaded: false };
+        const host = harness({ [account.credentialKey]: oauth('work') });
+        const first = deferred<CodexModel[]>();
+        mocks.catalog.mockReturnValueOnce(first.promise).mockResolvedValue([model('gpt-fresh')]);
+        const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+        const original = { accounts: [account] };
+        void new OpenAICodexAuthService(host.ctx, original);
+        await vi.waitFor(() => expect(mocks.catalog).toHaveBeenCalledOnce());
+        host.remountAfterConfigEdit(next => {
+            if (host.updates.length !== 1) return;
+            host.dispose();
+            void new OpenAICodexAuthService(host.ctx, next);
+            if (!rollback) return;
+            host.dispose();
+            void new OpenAICodexAuthService(host.ctx, original);
+            throw new Error('Synthetic configuration write failure');
+        });
+        const rename = remote().updateAccount({ accountLabel: 'work', newLabel: 'office', autoRefreshLimits: false });
+        if (rollback) await expect(rename).rejects.toThrow('OpenAI Hub operation failed');
+        else await rename;
+        first.resolve([model('gpt-stale')]);
+        await vi.waitFor(async () =>
+            expect((await remote().snapshot()).accounts[0]).toMatchObject({
+                accountLabel: rollback ? 'work' : 'office',
+                catalogStatus: 'ready',
+                models: expect.arrayContaining([choice('gpt-fresh')])
+            })
+        );
+        expect(mocks.catalog).toHaveBeenCalledTimes(2);
+        expect(host.updates).toHaveLength(2);
+    });
+
+    it.each([true, false])('ends first catalog loading after failed deletion (remount: %s)', async remount => {
+        const account = { ...config('work', 'work'), catalogLoaded: false };
+        const host = harness({ [account.credentialKey]: oauth('work') });
+        const first = deferred<CodexModel[]>();
+        mocks.catalog.mockReturnValueOnce(first.promise).mockResolvedValue([model('gpt-fresh')]);
+        const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+        const mount = (next: PluginConfig) => {
+            host.dispose();
+            void new OpenAICodexAuthService(host.ctx, next);
+        };
+        const original = { accounts: [account] };
+        void new OpenAICodexAuthService(host.ctx, original);
+        const request = { accountLabel: 'work' };
+        const loading = remote().refreshCatalog(request);
+        await vi.waitFor(() => expect(mocks.catalog).toHaveBeenCalledOnce());
+        const previous = await remote().snapshot();
+        expect(previous.accounts[0]?.catalogStatus).toBe('fallback');
+        host.remountAfterConfigEdit(async next => {
+            if (next.accounts.length) return;
+            if (remount) mount(next);
+            first.reject(new Error('Synthetic catalog failure'));
+            await loading;
+            if (remount) mount(original);
+            throw new Error('Synthetic configuration write failure');
+        });
+        await expect(remote().deleteAccount(request)).rejects.toThrow('OpenAI Hub operation failed');
+        expect((await remote().snapshot()).accounts[0]).toMatchObject({
+            loggedIn: true,
+            catalogStatus: 'error',
+            catalogError: expect.stringMatching(/.+/),
+            models: previous.accounts[0]?.models
+        });
+        expect(mocks.catalog).toHaveBeenCalledOnce();
+        expect((await remote().refreshCatalog(request)).accounts[0]).toMatchObject({ catalogStatus: 'ready', catalogError: '' });
+        expect(mocks.catalog).toHaveBeenCalledTimes(2);
+    });
+
+    it.each(['success', 'failure'])('does not overlay a late catalog %s on the new owner of the same ID', async outcome => {
+        const home = config('home', 'home');
+        const work = config('work', 'work');
+        const host = harness({ [home.credentialKey]: oauth('home'), [work.credentialKey]: oauth('work') });
+        const first = deferred<CodexModel[]>();
+        mocks.catalog.mockReturnValueOnce(first.promise).mockResolvedValue([model('gpt-work')]);
+        const { OpenAICodexAuthService } = await import('../src/host/index.ts');
+        void new OpenAICodexAuthService(host.ctx, { accounts: [home, work] });
+        const loading = remote().refreshCatalog({ accountLabel: 'home' });
+        await vi.waitFor(() => expect(mocks.catalog).toHaveBeenCalledOnce());
+        await remote().updateAccount({ accountLabel: 'home', newLabel: 'office', autoRefreshLimits: false });
+        await remote().updateAccount({ accountLabel: 'work', newLabel: 'home', autoRefreshLimits: false });
+        const fresh = await remote().refreshCatalog({ accountLabel: 'home' });
+        expect(fresh.accounts[1]?.models).toContainEqual(choice('gpt-work'));
+        if (outcome === 'success') first.resolve([model('gpt-stale')]);
+        else first.reject(new Error('Synthetic catalog failure'));
+        expect((await loading).accounts).toEqual(fresh.accounts);
+        expect((await remote().snapshot()).accounts).toEqual(fresh.accounts);
+        expect(host.updates).toHaveLength(3);
+    });
+
     it('ignores an in-flight catalog result after its account is deleted', async () => {
         const account = config('work', 'account-work');
         const neighbor = config('neighbor', 'neighbor-account');

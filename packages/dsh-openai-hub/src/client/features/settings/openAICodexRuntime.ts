@@ -135,6 +135,12 @@ export class OpenAICodexController {
         this.state = state;
         const { snapshot } = state;
         if (previous && snapshot) {
+            // Пока панель закрыта, тот же ID может перейти к другому аккаунту.
+            for (const label of this.catalogFlights.keys()) {
+                const before = previous.accounts.find(item => item.accountLabel === label);
+                const current = snapshot.accounts.find(item => item.accountLabel === label);
+                if (before?.resetScope !== current?.resetScope) this.catalogFlights.delete(label);
+            }
             const attempt = this.session.loginAttempt;
             this.session.reconcile(previous.accounts, snapshot.accounts);
             // На сервере ещё может идти вход для исчезнувшей записи. Не показываем его код новой.
@@ -365,6 +371,7 @@ export class OpenAICodexController {
                     autoRefreshLimits,
                     ...(displayName !== undefined ? { displayName } : {})
                 });
+                if (!snapshot.accountErrors && newLabel !== accountLabel) this.catalogFlights.delete(accountLabel);
                 if (snapshot.accountErrors || !previous || previous.autoRefreshLimits === autoRefreshLimits) return snapshot;
                 return {
                     ...snapshot,
@@ -399,6 +406,8 @@ export class OpenAICodexController {
     }
     async deleteAccount(accountLabel: string): Promise<OpenAICodexSnapshot> {
         const name = this.savedName(accountLabel);
+        // Host прерывает запросы и при последующем откате удаления.
+        this.catalogFlights.delete(accountLabel);
         const snapshot = await this.act(
             { event: 'account_delete', operation: 'deleteAccount', accountLabel, failure: 'deleteFailed' },
             () => this.remote.deleteAccount({ accountLabel }),
