@@ -273,9 +273,13 @@ it('reads and saves models through the mounted Hub service with one subscription
                 accountLabel: 'work',
                 models: [{ id: 'model', name: 'Renamed', enabled: true }]
             });
+            await screen.findByRole('button', { name: 'Edit models' });
+            expect(screen.queryByRole('complementary')).toBeNull();
+            fireEvent.click(screen.getByRole('button', { name: 'Refresh models' }));
             const notice = await screen.findByRole('complementary');
             expect(notice.dataset.queued).toBe('true');
-            expect(notice.textContent).toContain('Model settings saved.');
+            expect(wire.refreshCatalog).toHaveBeenCalledTimes(activation);
+            expect(notice.textContent).toContain('Model list for work updated.');
             fireEvent.click(within(notice).getByRole('button', { name: 'Dismiss notification' }));
         } finally {
             cleanup();
@@ -314,6 +318,11 @@ it('keeps the add-account spacing when the quota tooltip joins the footer', asyn
     }
 });
 
+function style(group: CSSRule[], element: Element | null) {
+    return group.find((rule): rule is CSSStyleRule => rule instanceof CSSStyleRule && rule.selectorText === `.${element?.className}`)
+        ?.style;
+}
+
 it('relocalizes the built, open OpenAI Hub footer, quota and settings without fetching again', async () => {
     const { apply, wire, css, view, setLocale, resetAt, expiresAt, dictionaries, releaseEffects } = loadBundle();
     const dispose = await apply();
@@ -342,27 +351,24 @@ it('relocalizes the built, open OpenAI Hub footer, quota and settings without fe
         if (!bar || !metrics) throw new Error('Missing model count or quota group');
         expect(document.querySelector('style[data-plugin-css]')).toBeNull();
         expect(css).toContain('--dsh-ui-text:');
-        const rules = css
-            .split(`.${bar.className}{`)
-            .slice(1)
-            .map(rule => rule.split('}')[0]);
-        expect(rules[0]).toContain('width:98px');
-        expect(rules[0]).toContain('height:4px');
-        expect(rules[0]).toContain('flex:none');
-        const narrowRules = css
-            .split('@container (width<540px)')
-            .slice(1)
-            .map(block => block.split('@container')[0]);
-        expect(narrowRules.some(rule => rule?.includes(`.${bar.className}{width:72px`))).toBe(true);
-        expect(css.split(`.${metrics.className}{`)[1]?.split('}')[0]).toContain('justify-content:center');
-        const compact = css.split('@container (540px<=width<=605px)')[1]?.split('@container')[0];
-        expect(compact).toContain(`.${metrics.parentElement?.className}{grid-template-columns:minmax(88px,1fr) minmax(0,4fr) auto`);
-        expect(compact).toContain(`.${metrics.className}`);
-        expect(compact).toContain('flex-wrap:nowrap');
-        const narrow = narrowRules.find(block => block?.includes(`.${metrics.className}{`));
-        expect(narrow).toContain(`.${metrics.className}{justify-content:space-between`);
-        expect(narrow).toContain('"name actions"');
-        expect(narrow).toContain('"usage usage"');
+        // В сборке несколько контейнеров с одинаковым условием. Не захватываем соседние базовые правила.
+        const sheet = new CSSStyleSheet();
+        sheet.replaceSync(css);
+        const rules = Array.from(sheet.cssRules);
+        const container = (condition: string) =>
+            rules.flatMap(rule => (rule instanceof CSSContainerRule && rule.conditionText === condition ? Array.from(rule.cssRules) : []));
+        const base = style(rules, bar);
+        expect(base?.width).toBe('98px');
+        expect(base?.height).toBe('4px');
+        expect(base?.flex).toBe('0 0 auto');
+        expect(style(rules, metrics)?.justifyContent).toBe('center');
+        const compact = container('(540px <= width <= 605px)');
+        expect(style(compact, metrics.parentElement)?.gridTemplateColumns).toBe('minmax(88px, 1fr) minmax(0px, 4fr) auto');
+        expect(style(compact, metrics)?.flexWrap).toBe('nowrap');
+        const narrow = container('(width < 540px)');
+        expect(style(narrow, bar)?.width).toBe('72px');
+        expect(style(narrow, metrics)?.justifyContent).toBe('space-between');
+        expect(style(narrow, metrics.parentElement)?.gridTemplateAreas).toBe('"name actions" "usage usage"');
         const gear = within(row).getByTestId('dsh-button');
         const gearRule = [...gear.classList]
             .map(name => css.split(` .${name}{`)[1]?.split('}')[0])

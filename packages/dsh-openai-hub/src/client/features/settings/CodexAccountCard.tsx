@@ -8,9 +8,10 @@ import {
     Modal,
     RefreshIcon,
     TextField,
+    ThemedSelect,
     Tooltip
 } from '@kalex/dsh-core';
-import { accountName } from '../../../shared/accountIdentity.ts';
+import { accountCaption, accountName, distinctAccountId } from '../../../shared/accountIdentity.ts';
 import type { OpenAICodexText } from '../../../shared/constants/localizations/OpenAICodexLocalization.ts';
 import { TestId } from '../../../shared/constants/testId.ts';
 import type { AccountSnapshot } from '../../../shared/remote.ts';
@@ -50,7 +51,7 @@ export function CodexAccountCard({
     onSignIn,
     onRenamed
 }: CodexAccountCardProps) {
-    const panel = useCodexAccountCard(account, accounts, controller, text, onRenamed, onClose);
+    const panel = useCodexAccountCard(account, accounts, controller, onRenamed, onClose);
     const name = accountName(account);
     const expiry = (expiresAt?: number) =>
         expiresAt ? text('expires', { date: new Date(expiresAt).toLocaleString(locale) }) : text('expiresUnknown');
@@ -69,13 +70,14 @@ export function CodexAccountCard({
                 closeLabel={text('close')}
                 {...modalClasses}
                 cardClassName={`${styles.modalCard} ${styles.confirmCard}`}
+                footerClassName={styles.confirmFooter}
                 footer={
                     <div className={styles.actionsRight}>
                         <Button disabled={panel.busy} onClick={cancel}>
                             {text('cancel')}
                         </Button>
                         <Button
-                            variant="danger"
+                            variant={deleting ? 'danger' : 'primary'}
                             disabled={panel.busy || (!deleting && !selected && !panel.pendingReset)}
                             onClick={() => void (deleting ? panel.deleteAccount() : panel.confirmReset())}>
                             {text(panel.busy ? 'working' : deleting ? 'deleteAccount' : 'confirm')}
@@ -84,9 +86,9 @@ export function CodexAccountCard({
                 }>
                 <div className={styles.modalBody}>
                     <p>
-                        {deleting ? text('confirmAccount', { name, id: account.accountLabel }) : `${name}: ${expiry(selected?.expiresAt)}`}
+                        {deleting ? text('confirmAccount', { name: accountCaption(account) }) : `${name}: ${expiry(selected?.expiresAt)}`}
                     </p>
-                    <p>{text(deleting ? 'deleteAccountConfirm' : 'resetConfirm')}</p>
+                    <p>{text(deleting ? 'deleteAccountConfirm' : panel.pendingReset ? 'resetRetryConfirm' : 'resetConfirm')}</p>
                 </div>
             </Modal>
         );
@@ -135,7 +137,7 @@ export function CodexAccountCard({
                     </div>
                 ) : null}
                 <section className={styles.usage} data-testid={`${TestId.OpenAIHub.Usage}-${account.accountLabel}`}>
-                    <div className={styles.header}>
+                    <div className={styles.header} data-action="quota">
                         <h3 id={`${panel.labelId}-usage`}>{text('usage')}</h3>
                         <IconButton
                             tooltip={text('refreshUsage')}
@@ -172,6 +174,7 @@ export function CodexAccountCard({
                             </div>
                         ) : undefined}
                     </div>
+                    {panel.usageFailed ? <p className={styles.usageError}>{text('usageError')}</p> : undefined}
                     {account.usageLimited ? <p>{text('usageLimited')}</p> : undefined}
                     {account.usageCreditsUnlimited || account.usageCredits !== '' ? (
                         <p className={styles.credits}>
@@ -184,36 +187,40 @@ export function CodexAccountCard({
                         </p>
                     ) : undefined}
                 </section>
-                <section className={styles.card}>
-                    <h3 id={`${panel.labelId}-reset-cards`}>{text('resetCards')}</h3>
-                    <p>
-                        {text('resetAvailable')}:{' '}
-                        {account.usageResetCredits === undefined ? text('usageUnavailable') : number.format(account.usageResetCredits)}
-                    </p>
-                    {account.resetCardsStatus === 'error' ? <p>{text('resetDetailsUnavailable')}</p> : undefined}
-                    {account.resetCards.map(card => (
-                        <div className={styles.usageRow} key={card.id} data-action={`reset-${card.id}`}>
-                            <span>{expiry(card.expiresAt)}</span>
-                            <Button
-                                disabled={panel.busy || Boolean(panel.pendingReset && panel.pendingReset.creditId !== card.id)}
-                                onClick={() => panel.setResetCard(card.id)}>
-                                {panel.pendingReset?.creditId === card.id ? text('resetRetry') : text('resetUse')}
-                            </Button>
+                <section className={`${styles.card} ${styles.resetRow}`}>
+                    <div>
+                        <h3>{text('resetCards')}</h3>
+                        <p>
+                            {text('resetAvailable')}:{' '}
+                            {account.usageResetCredits === undefined ? text('usageUnavailable') : number.format(account.usageResetCredits)}
+                        </p>
+                        {account.resetCardsStatus === 'error' ? <p>{text('resetDetailsUnavailable')}</p> : undefined}
+                        {panel.currentCard && <p>{expiry(account.resetCards.find(card => card.id === panel.currentCard)?.expiresAt)}</p>}
+                    </div>
+                    {panel.currentCard && (
+                        <div className={styles.resetActions}>
+                            {!panel.pendingReset && (
+                                <ThemedSelect
+                                    className={styles.resetSelect ?? ''}
+                                    disabled={panel.busy}
+                                    value={panel.currentCard}
+                                    options={account.resetCards.map((card, index) => ({
+                                        value: card.id,
+                                        label: `${index + 1}. ${card.expiresAt ? new Date(card.expiresAt).toLocaleDateString(locale) : text('expiresUnknown')}`
+                                    }))}
+                                    onChange={panel.setSelectedCard}
+                                />
+                            )}
+                            <span data-action="reset">
+                                <Button disabled={panel.busy} onClick={() => panel.setResetCard(panel.currentCard ?? '')}>
+                                    {text(panel.pendingReset ? 'resetRetry' : 'resetUse')}
+                                </Button>
+                            </span>
                         </div>
-                    ))}
-                    {panel.pendingReset && !account.resetCards.some(card => card.id === panel.pendingReset?.creditId) ? (
-                        <div className={styles.usageRow} data-action={`reset-${panel.pendingReset.creditId}`}>
-                            <span>{text('resetCardLabel')}</span>
-                            <Button disabled={panel.busy} onClick={() => panel.setResetCard(panel.pendingReset?.creditId ?? '')}>
-                                {text('resetRetry')}
-                            </Button>
-                        </div>
-                    ) : undefined}
-                    {panel.resetResult ? <p>{panel.resetResult}</p> : undefined}
+                    )}
                 </section>
             </div>
             <footer className={styles.modalFooter} data-testid={TestId.OpenAIHub.ModalFooter}>
-                {panel.usageFailed ? <p>{text('usageError')}</p> : undefined}
                 <div className={styles.modalActionGroups}>
                     <div className={styles.actionsLeft} data-action="delete">
                         <Button variant="danger" disabled={panel.busy} onClick={() => panel.setDeleteModalOpen(true)}>
@@ -363,12 +370,13 @@ export function CodexAccountCard({
             onClose={onClose}
             title={
                 <>
-                    {title}
-                    {name !== account.accountLabel ? <small className={styles.accountId}>{account.accountLabel}</small> : null}
+                    {name}
+                    {distinctAccountId(account) ? <small className={styles.accountId}>{account.accountLabel}</small> : null}
                 </>
             }
             closeLabel={text('close')}
-            {...modalClasses}>
+            {...modalClasses}
+            cardClassName={`${styles.modalCard} ${styles.accountCard}`}>
             {settings}
         </Modal>
     );

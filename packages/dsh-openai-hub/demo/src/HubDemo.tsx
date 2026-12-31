@@ -1,17 +1,29 @@
 import { Button, NotificationHost, publishNotification, TextField, ThemedSelect } from '@kalex/dsh-core';
+import { PluginPage } from '../../../dsh-core/demo/shared/PluginPage.tsx';
 import { DemoClipboard } from '../../../dsh-core/demo/src/DemoClipboard.tsx';
 import { demoCopy, fourTypes } from '../../../dsh-core/demo/src/notificationSamples.ts';
 import { useDemoClipboard } from '../../../dsh-core/demo/src/useDemoClipboard.ts';
-import { CodexModelsFooterEntry } from '../../src/client/features/settings/CodexModelsFooterEntry.tsx';
 import { CodexQuotaDock } from '../../src/client/features/settings/CodexQuotaDock.tsx';
 import styles from './demo.module.scss';
-import { scenes } from './demoRemote.ts';
+import { extraScenes, scenes } from './demoRemote.ts';
 import { useHubDemo } from './useHubDemo.ts';
+
+const icon = new URL('../../assets/icon.svg', import.meta.url).href;
 
 export function HubDemo() {
     const demo = useHubDemo();
     const clipboard = useDemoClipboard();
     const copy = demoCopy[demo.locale];
+    const { Component, name } = demo.panel;
+    const panel = (
+        <div data-slot={name}>
+            <Component
+                t={demo.text}
+                useTheme={select => select({ active: { colorScheme: demo.theme === 'light' ? 'light' : 'dark' } })}
+                {...(demo.page ? { view: 'page' as const } : {})}
+            />
+        </div>
+    );
     return (
         <main
             className={`dsh-core-root ${styles.page}`}
@@ -26,7 +38,7 @@ export function HubDemo() {
                 </div>
                 <div className={styles.options}>
                     <span>{demo.labels.width}</span>
-                    {[320, 360, 390, 539, 540, 760].map(width => (
+                    {[320, 360, 390, 539, 540, 760, 780].map(width => (
                         <Button
                             key={width}
                             size="sm"
@@ -52,21 +64,46 @@ export function HubDemo() {
                     </Button>
                 </div>
                 <div className={styles.options}>
+                    {!demo.chat && <Button onClick={demo.togglePage}>{demo.page ? demo.labels.models : demo.labels.page}</Button>}
                     {scenes.map(scene => (
                         <Button key={scene} variant={scene === demo.scene ? 'primary' : 'secondary'} onClick={() => demo.setScene(scene)}>
                             {demo.labels[scene]}
                         </Button>
                     ))}
-                    <Button onClick={demo.toggleChat}>{demo.chat ? demo.labels.models : demo.labels.chat}</Button>
+                    <Button onClick={demo.toggleChat}>
+                        {demo.chat ? (demo.page ? demo.labels.backPage : demo.labels.models) : demo.labels.chat}
+                    </Button>
                     <Button onClick={demo.showNotification}>{demo.labels.notification}</Button>
                     <Button onClick={() => fourTypes.forEach(publishNotification)}>{copy.types}</Button>
                     {demo.showCatalogAction && (
-                        <Button onClick={() => void demo.refreshInBackground()}>
+                        <Button disabled={demo.pending} onClick={demo.refreshInBackground}>
                             {demo.scene === 'loading' ? demo.labels.finish : demo.labels.background}
                         </Button>
                     )}
+                    {demo.catalogStatus && <Button onClick={demo.recover}>{demo.labels.recover}</Button>}
+                    {demo.delayed && (
+                        <>
+                            <Button onClick={demo.finish}>{demo.labels.release}</Button>
+                            <output>
+                                {demo.labels.requests}: {demo.requests}
+                            </output>
+                        </>
+                    )}
                     {demo.catalogStatus && <output>{demo.catalogStatus}</output>}
                 </div>
+                <details className={styles.clipboard}>
+                    <summary>{demo.labels.extra}</summary>
+                    <div className={styles.options}>
+                        {extraScenes.map(scene => (
+                            <Button
+                                key={scene}
+                                variant={scene === demo.scene ? 'primary' : 'secondary'}
+                                onClick={() => demo.setScene(scene)}>
+                                {demo.labels[scene]}
+                            </Button>
+                        ))}
+                    </div>
+                </details>
                 <p>{demo.chat ? demo.labels.chatGuide : demo.labels.guide[demo.scene]}</p>
                 <details className={styles.clipboard}>
                     <summary>
@@ -97,8 +134,12 @@ export function HubDemo() {
                                 text={demo.text}
                             />
                         </div>
+                    ) : demo.page ? (
+                        <PluginPage title="OpenAI Hub" icon={icon} locale={demo.locale}>
+                            {panel}
+                        </PluginPage>
                     ) : (
-                        <CodexModelsFooterEntry controller={demo.controller} locale={demo.locale} text={demo.text} />
+                        panel
                     )}
                 </div>
             </div>

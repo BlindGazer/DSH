@@ -650,7 +650,10 @@ describe('Modal (keyboard and queue)', () => {
         render(false);
         expect(document.activeElement).toBe(element('#opener'));
         expect(element(queued).closest('[data-theme]')?.getAttribute('data-theme')).toBe('light');
+        act(() => element(copy).focus());
+        act(() => element(dismiss).focus());
         act(() => element(dismiss).click());
+        expect(document.activeElement).toBe(element('#opener'));
     });
 
     it('only closes the upper dialog and blocks all three close paths while busy', () => {

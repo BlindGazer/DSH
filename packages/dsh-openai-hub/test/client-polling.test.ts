@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import * as core from '@kalex/dsh-core';
 import { NotificationHost } from '@kalex/dsh-core';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { createElement } from 'react';
@@ -87,7 +88,71 @@ function account(accountLabel: string, catalogStatus: AccountSnapshot['catalogSt
 const text = translateOpenAICodex.bind(undefined, 'en');
 
 describe('OpenAI Hub catalog notifications', () => {
+    it.each(['ready', 'fallback', 'error'] as const)(
+        'reports exactly one %s result when a click joins a background refresh',
+        async status => {
+            const publish = vi.spyOn(core, 'publishNotification');
+            const { api, controller } = makeController();
+            const home = { ...account('home'), displayName: 'Home $& {name}' };
+            const before = { ...snapshot, accounts: [home] };
+            vi.mocked(api.snapshot).mockResolvedValue(before);
+            const flight = Promise.withResolvers<OpenAICodexSnapshot>();
+            vi.mocked(api.refreshCatalog).mockReturnValueOnce(flight.promise).mockResolvedValue(before);
+            await controller.load();
+            const background = controller.refreshCatalog('home');
+            const manual = controller.refreshCatalog('home', 'manual');
+            expect(manual).toBe(background);
+            expect(publish).not.toHaveBeenCalled();
+            flight.resolve({ ...snapshot, accounts: [{ ...home, catalogStatus: status }] });
+            await manual;
+            expect(api.refreshCatalog).toHaveBeenCalledExactlyOnceWith({ accountLabel: 'home' });
+            expect(publish).toHaveBeenCalledOnce();
+            const { rerender } = render(createElement(NotificationHost, { locale: 'ru' }));
+            const notice = screen.getByRole('complementary');
+            expect(notice.dataset.severity).toBe(status === 'ready' ? 'success' : 'error');
+            expect(notice.textContent).toContain(
+                status === 'ready'
+                    ? 'Список моделей для аккаунта Home $& {name} обновлён.'
+                    : 'Home $& {name}: не удалось обновить список моделей.'
+            );
+            rerender(createElement(NotificationHost, { locale: 'en' }));
+            expect(notice.textContent).toContain(
+                status === 'ready' ? 'Model list for Home $& {name} updated.' : 'Home $& {name}: could not refresh models.'
+            );
+            fireEvent.click(screen.getByRole('button', { name: 'Dismiss notification' }));
+            await controller.refreshCatalog('home');
+            await controller.load(true);
+            expect(publish).toHaveBeenCalledOnce();
+            expect(screen.queryByRole('complementary')).toBeNull();
+        }
+    );
+    it.each(['ready', 'fallback', 'error'] as const)(
+        'combines sign-in and its first %s catalog response even with a manual join',
+        async status => {
+            const publish = vi.spyOn(core, 'publishNotification');
+            const { api, controller } = makeController();
+            const signedIn = { ...snapshot, accounts: [{ ...account('work', 'fallback'), displayName: 'Office' }] };
+            const flight = Promise.withResolvers<OpenAICodexSnapshot>();
+            vi.mocked(api.startLogin).mockResolvedValue(signedIn);
+            vi.mocked(api.refreshCatalog).mockReturnValueOnce(flight.promise);
+            const login = controller.startLogin('work', 'device-code');
+            await vi.waitFor(() => expect(api.refreshCatalog).toHaveBeenCalledOnce());
+            const manual = controller.refreshCatalog('work', 'manual');
+            expect(publish).not.toHaveBeenCalled();
+            flight.resolve({ ...snapshot, accounts: [{ ...account('work', status), displayName: 'Office' }] });
+            await Promise.all([manual, login]);
+            expect(api.refreshCatalog).toHaveBeenCalledExactlyOnceWith({ accountLabel: 'work', afterLogin: true });
+            expect(publish).toHaveBeenCalledOnce();
+            render(createElement(NotificationHost, { locale: 'en' }));
+            const notice = screen.getByRole('complementary');
+            expect(notice.dataset.severity).toBe(status === 'ready' ? 'success' : 'error');
+            expect(notice.textContent).toContain(
+                status === 'ready' ? 'Office: signed in.' : 'Office: signed in, but the model list could not be loaded:'
+            );
+        }
+    );
     it.each(['login', 'manual'] as const)('reports a rejected %s request once without exposing transport details', async source => {
+        const publish = vi.spyOn(core, 'publishNotification');
         const { api, controller } = makeController();
         const signedIn = { ...snapshot, accounts: [account('work', 'fallback')] };
         vi.mocked(api.snapshot).mockResolvedValue(signedIn);
@@ -100,13 +165,12 @@ describe('OpenAI Hub catalog notifications', () => {
         const input = { accountLabel: 'work', ...(source === 'login' ? { afterLogin: true } : {}) };
         expect(api.refreshCatalog).toHaveBeenCalledExactlyOnceWith(CatalogRequestSchema.parse(input));
         const { rerender } = render(createElement(NotificationHost, { locale: 'en' }));
-        expect(screen.getByText(`work: ${text('catalogError')}`)).toBeTruthy();
-        expect(screen.getByText(text('catalogRequestFailed'))).toBeTruthy();
-        expect(screen.queryByText('internal diagnostic')).toBeNull();
-        const ru = translateOpenAICodex.bind(undefined, 'ru');
+        expect(publish).toHaveBeenCalledOnce();
+        const key = source === 'login' ? 'loginCatalogRequestFailed' : 'catalogRequestFailed';
+        expect(screen.getByRole('alert').textContent).toBe(text(key, { name: 'work' }));
+        expect(document.body.textContent).not.toContain('internal diagnostic');
         rerender(createElement(NotificationHost, { locale: 'ru' }));
-        expect(screen.getByText(`work: ${ru('catalogError')}`)).toBeTruthy();
-        expect(screen.getByText(ru('catalogRequestFailed'))).toBeTruthy();
+        expect(screen.getByRole('alert').textContent).toBe(translateOpenAICodex('ru', key, { name: 'work' }));
         expect(api.refreshCatalog).toHaveBeenCalledOnce();
         await act(async () => {
             fireEvent.click(screen.getByRole('button', { name: 'Закрыть уведомление' }));
@@ -114,6 +178,7 @@ describe('OpenAI Hub catalog notifications', () => {
         expect(screen.queryByRole('complementary')).toBeNull();
     });
     it.each(['poll', 'callback', 'retry'] as const)('consumes a completed first catalog failure only once via %s', async path => {
+        const publish = vi.spyOn(core, 'publishNotification');
         const { api, controller } = makeController();
         const failed = { ...snapshot, accounts: [account('other', 'error'), account('work', 'error')] };
         vi.mocked(api.startLogin).mockResolvedValue({ ...snapshot, status: 'waiting' });
@@ -125,16 +190,77 @@ describe('OpenAI Hub catalog notifications', () => {
         else if (path === 'retry') await controller.retryLogin();
         else await controller.load(true);
         render(createElement(NotificationHost, { locale: 'en' }));
-        expect(screen.getByText(`work: ${text('catalogError')}`)).toBeTruthy();
-        expect(screen.getByText(text('catalogResponseFailed'))).toBeTruthy();
+        expect(screen.getByRole('alert').textContent).toBe('work: signed in, but the model list could not be loaded: service unavailable.');
         await act(async () => {
             fireEvent.click(screen.getByRole('button', { name: 'Dismiss notification' }));
             await controller.load(true);
         });
         expect(api.refreshCatalog).not.toHaveBeenCalled();
+        expect(publish).toHaveBeenCalledOnce();
         expect(screen.queryByRole('complementary')).toBeNull();
         expect(controller.getSnapshot().snapshot).toEqual(failed);
     });
+    it('reports only the sign-in outcome when a manual catalog response also completes sign-in', async () => {
+        const publish = vi.spyOn(core, 'publishNotification');
+        const { api, controller } = makeController();
+        const work = { ...account('work', 'error'), displayName: 'Office' };
+        vi.mocked(api.startLogin).mockResolvedValue({ ...snapshot, status: 'waiting' });
+        vi.mocked(api.refreshCatalog).mockResolvedValue({ ...snapshot, accounts: [work] });
+        await controller.startLogin('work', 'device-code');
+        await controller.refreshCatalog('work', 'manual');
+        expect(publish).toHaveBeenCalledOnce();
+        render(createElement(NotificationHost, { locale: 'en' }));
+        expect(screen.getByRole('alert').textContent).toBe(text('loginCatalogFailed', { name: 'Office' }));
+    });
+    it('never assigns a cancelled catalog response to a new attempt with the same label', async () => {
+        const publish = vi.spyOn(core, 'publishNotification');
+        const { api, controller } = makeController();
+        const work = { ...account('work', 'fallback'), displayName: 'Office' };
+        const first = Promise.withResolvers<OpenAICodexSnapshot>();
+        const second = Promise.withResolvers<OpenAICodexSnapshot>();
+        vi.mocked(api.startLogin).mockResolvedValue({ ...snapshot, accounts: [work] });
+        vi.mocked(api.refreshCatalog).mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+        const old = controller.startLogin('work', 'device-code');
+        await vi.waitFor(() => expect(api.refreshCatalog).toHaveBeenCalledOnce());
+        await controller.cancelLogin();
+        const current = controller.startLogin('work', 'device-code');
+        await vi.waitFor(() => expect(api.refreshCatalog).toHaveBeenCalledTimes(2));
+        first.resolve({ ...snapshot, accounts: [account('work', 'error')] });
+        await old;
+        expect(publish).not.toHaveBeenCalled();
+        second.resolve({ ...snapshot, accounts: [{ ...work, catalogStatus: 'ready' }] });
+        await current;
+        expect(publish).toHaveBeenCalledOnce();
+        render(createElement(NotificationHost, { locale: 'en' }));
+        expect(screen.getByText('Office: signed in.')).toBeTruthy();
+    });
+    it('keeps the first Home result and its joined request while Work signs in', async () => {
+        const publish = vi.spyOn(core, 'publishNotification');
+        const { api, controller } = makeController();
+        const home = { ...account('home', 'fallback'), displayName: 'Home' };
+        const pending = Promise.withResolvers<OpenAICodexSnapshot>();
+        vi.mocked(api.startLogin).mockResolvedValue({ ...snapshot, status: 'waiting' });
+        vi.mocked(api.snapshot).mockResolvedValue({ ...snapshot, accounts: [home] });
+        vi.mocked(api.refreshCatalog).mockReturnValue(pending.promise);
+        await controller.startLogin('home', 'device-code');
+        const poll = controller.load(true);
+        await vi.waitFor(() => expect(api.refreshCatalog).toHaveBeenCalledOnce());
+        await controller.startLogin('work', 'device-code');
+        const joined = controller.refreshCatalog('home', 'manual');
+        const failed = { ...home, catalogStatus: 'error' as const };
+        const work = { ...account('work'), displayName: 'Work' };
+        vi.mocked(api.snapshot).mockResolvedValue({ ...snapshot, accounts: [failed, work] });
+        pending.resolve({ ...snapshot, status: 'waiting', accounts: [failed] });
+        await Promise.all([poll, joined]);
+        await controller.load(true);
+        expect(api.refreshCatalog).toHaveBeenCalledOnce();
+        expect(publish).toHaveBeenCalledTimes(2);
+        render(createElement(NotificationHost, { locale: 'en' }));
+        expect(screen.getByRole('alert').textContent).toBe(text('loginCatalogFailed', { name: 'Home' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Dismiss notification' }));
+        expect(screen.getByText('Work: signed in.')).toBeTruthy();
+    });
+
     it('joins the first request during polling without repeating it after dismissal', async () => {
         const { api, controller } = makeController();
         vi.mocked(api.startLogin).mockResolvedValue({ ...snapshot, status: 'waiting' });
@@ -143,7 +269,7 @@ describe('OpenAI Hub catalog notifications', () => {
         await controller.startLogin('work', 'device-code');
         await controller.load(true);
         render(createElement(NotificationHost, { locale: 'en' }));
-        expect(screen.getByText(`work: ${text('catalogError')}`)).toBeTruthy();
+        expect(screen.getByRole('alert').textContent).toBe(text('loginCatalogFailed', { name: 'work' }));
         await act(async () => {
             fireEvent.click(screen.getByRole('button', { name: 'Dismiss notification' }));
             await controller.load(true);
@@ -152,6 +278,7 @@ describe('OpenAI Hub catalog notifications', () => {
         expect(screen.queryByRole('complementary')).toBeNull();
     });
     it('merges a manual refresh with a background request and keeps simultaneous failures separate', async () => {
+        const publish = vi.spyOn(core, 'publishNotification');
         const { api, controller } = makeController();
         const failed = { ...snapshot, accounts: [account('work', 'error'), account('home', 'error')] };
         vi.mocked(api.snapshot).mockResolvedValue(failed);
@@ -164,10 +291,10 @@ describe('OpenAI Hub catalog notifications', () => {
         first.resolve(failed);
         await Promise.all([background, manual]);
         expect(api.refreshCatalog).toHaveBeenCalledTimes(2);
+        expect(publish).toHaveBeenCalledTimes(2);
         render(createElement(NotificationHost, { locale: 'en' }));
         for (const label of ['work', 'home']) {
-            expect(screen.getByText(`${label}: ${text('catalogError')}`)).toBeTruthy();
-            expect(screen.getByText(text('catalogResponseFailed'))).toBeTruthy();
+            expect(screen.getByRole('alert').textContent).toBe(text('catalogResponseFailed', { name: label }));
             await act(async () => {
                 fireEvent.click(screen.getByRole('button', { name: 'Dismiss notification' }));
             });

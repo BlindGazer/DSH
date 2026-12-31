@@ -9,7 +9,7 @@ import {
     SwitchControl,
     Tooltip
 } from '@kalex/dsh-core';
-import { accountName } from '../../../shared/accountIdentity.ts';
+import { accountCaption, accountName, distinctAccountId } from '../../../shared/accountIdentity.ts';
 import type { OpenAICodexText } from '../../../shared/constants/localizations/OpenAICodexLocalization.ts';
 import { TestId } from '../../../shared/constants/testId.ts';
 import type { AccountSnapshot } from '../../../shared/remote.ts';
@@ -71,7 +71,7 @@ export function CodexModelsAccountEntry({
                 <div className={styles.row}>
                     <div className={styles.accountName}>
                         <strong>{name}</strong>
-                        {name !== account.accountLabel ? <small>{account.accountLabel}</small> : null}
+                        {distinctAccountId(account) ? <small>{account.accountLabel}</small> : null}
                     </div>
                     <div className={styles.quotaCharts}>
                         <div className={styles.modelsUsageGroup}>
@@ -145,7 +145,7 @@ export function CodexModelsAccountEntry({
                 closeLabel={text('close')}
                 {...(styles.modalCard ? { cardClassName: styles.modalCard } : {})}>
                 <div className={styles.confirmationBody}>
-                    <p>{text('confirmAccount', { name, id: account.accountLabel })}</p>
+                    <p>{text('confirmAccount', { name: accountCaption(account) })}</p>
                     <p>{text('deleteAccountConfirm')}</p>
                 </div>
                 <div className={styles.confirmationActions}>

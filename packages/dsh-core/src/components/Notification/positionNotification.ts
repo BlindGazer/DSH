@@ -2,6 +2,14 @@
 // между нажатием и отпусканием владелец может смениться или уведомления могут закончиться.
 const pendingSpace = 'data-dsh-notice-pending';
 
+// После закрытия диалога инициатор сообщения исчезает. Запоминаем доступный элемент уже на странице.
+const pageFocus = new WeakMap<Element, WeakRef<HTMLElement>>();
+
+export function notificationReturnTarget(notice: Element) {
+    const target = pageFocus.get(notice)?.deref();
+    return target?.isConnected && !target.matches(':disabled') ? target : undefined;
+}
+
 function holdSpace(root: HTMLElement, property: string, pointerId: number) {
     const view = root.ownerDocument.defaultView;
     if (!view || root.hasAttribute(pendingSpace)) return;
@@ -38,6 +46,7 @@ export function positionNotification(notice: HTMLElement | null) {
     const reveal = (event?: Event) => {
         const target = doc.activeElement;
         if (!target || target === doc.body || notice.contains(target)) return;
+        if (target instanceof HTMLElement) pageFocus.set(notice, new WeakRef(target));
         const field = target.getBoundingClientRect();
         const box = notice.getBoundingClientRect();
         // После переноса строк поле может оказаться даже ниже окна, а не только под карточкой.

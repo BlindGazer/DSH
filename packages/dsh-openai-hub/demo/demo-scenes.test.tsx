@@ -37,7 +37,7 @@ it('finishes a pending catalog and distinguishes silent background failures from
     expect(screen.queryByRole('complementary')).toBeNull();
     fireEvent.click(within(next).getByRole('button', { name: 'OpenAI Hub settings: Home' }));
     fireEvent.click(within(screen.getByTestId(TestId.OpenAIHub.ModalFooter)).getByTestId('dsh-icon-button'));
-    expect((await screen.findByRole('complementary')).textContent).toContain(t('catalogResponseFailed'));
+    expect((await screen.findByRole('complementary')).textContent).toContain(t('catalogResponseFailed', { name: 'Home' }));
     expect(within(next).getByText('Models: 4/13')).toBeTruthy();
 });
 
@@ -54,7 +54,8 @@ it('distinguishes missing quota and exhausted quota and lets Home recover on ret
     expect(await screen.findByText(t('usageError'))).toBeTruthy();
     fireEvent.click(refresh);
     expect(await within(panel).findByText('82%')).toBeTruthy();
-    expect(screen.getAllByText('Reset limit')).toHaveLength(2);
+    expect(screen.getByText('Reset limit')).toBeTruthy();
+    expect(screen.getByText('Available reset credits: 2')).toBeTruthy();
     expect(screen.queryByText(t('usageError'))).toBeNull();
     expect(screen.queryByRole('complementary')).toBeNull();
 });
@@ -67,7 +68,8 @@ it('loads missing quota when auto-refresh is enabled and restores reset card det
     expect(await within(panel).findByText('68%')).toBeTruthy();
     expect(within(panel).queryByText('82%')).toBeNull();
     fireEvent.click(within(panel).getByRole('button', { name: 'OpenAI Hub settings: Home' }));
-    expect(screen.getAllByText('Reset limit')).toHaveLength(2);
+    expect(screen.getByText('Reset limit')).toBeTruthy();
+    expect(screen.getByText('Available reset credits: 2')).toBeTruthy();
     expect(screen.queryByRole('complementary')).toBeNull();
 });
 
@@ -90,9 +92,9 @@ it('keeps the sample notification translated and available when opening account 
     render(<HubDemo />);
     const panel = await screen.findByTestId(home);
     fireEvent.click(screen.getByText('Показать уведомление'));
-    expect(screen.getByRole('complementary').textContent).toContain(translateOpenAICodex('ru', 'catalogResponseFailed'));
+    expect(screen.getByRole('complementary').textContent).toContain(translateOpenAICodex('ru', 'catalogResponseFailed', { name: 'Home' }));
     fireEvent.click(screen.getByText('EN'));
     fireEvent.click(within(panel).getByRole('button', { name: 'OpenAI Hub settings: Home' }));
-    expect(screen.getByRole('complementary').textContent).toContain(t('catalogResponseFailed'));
+    expect(screen.getByRole('complementary').textContent).toContain(t('catalogResponseFailed', { name: 'Home' }));
     expect(within(screen.getByRole('dialog')).getByText(t('editModels'))).toBeTruthy();
 });

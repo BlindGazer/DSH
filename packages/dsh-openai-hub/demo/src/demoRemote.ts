@@ -1,5 +1,6 @@
 import { accountErrors } from '../../src/shared/accountIdentity.ts';
 import { duplicateModelIds, modelName } from '../../src/shared/accounts.ts';
+import { catalogFallbackError, catalogStorageError } from '../../src/shared/constants/catalog-errors.ts';
 import { DuplicateAccountLoginError } from '../../src/shared/constants/oauth-errors.ts';
 import type { AccountSnapshot, LoginRequest, OpenAICodexSnapshot, OpenAIHubRemote, ResetRequest } from '../../src/shared/remote.ts';
 
@@ -17,7 +18,21 @@ export const scenes = [
     'duplicate',
     'empty'
 ] as const;
-export type DemoScene = (typeof scenes)[number];
+export const extraScenes = [
+    'reference',
+    'loginCatalog',
+    'storage',
+    'fallback',
+    'delayed',
+    'delayedFailure',
+    'unavailable',
+    'already_redeemed',
+    'no_credit',
+    'nothing_to_reset',
+    'account_changed',
+    'resetSignIn'
+] as const;
+export type DemoScene = (typeof scenes)[number] | (typeof extraScenes)[number];
 export const callback = 'https://example.invalid/callback';
 const deviceUri = 'https://example.invalid/device';
 
@@ -61,6 +76,7 @@ function account(accountLabel: string, displayName?: string, weeklyOnly = false,
         usageCredits: '24',
         usageCreditsUnlimited: false,
         usageResetCredits: weeklyOnly ? 0 : 2,
+        resetScope: crypto.randomUUID(),
         resetCards: weeklyOnly
             ? []
             : [
@@ -77,6 +93,35 @@ function sampleAccounts(twoLimits: boolean, scene: DemoScene): AccountSnapshot[]
     if (scene === 'empty') return [];
     const home = account('openai-home', 'Home', !twoLimits && scene !== 'periods');
     const work = account('openai-work', 'Work', true, scene === 'usage' ? 100 : 0);
+    if (scene === 'reference') {
+        const year = new Date().getFullYear();
+        const resetCards = [
+            { id: 'demo-reset', expiresAt: new Date(year, 11, 31, 23, 59, 59).getTime() },
+            { id: 'demo-next', expiresAt: new Date(year + 1, 0, 15, 23, 59, 59).getTime() }
+        ];
+        const catalog = [
+            'gpt-5.6-luna',
+            'gpt-5.6-sol',
+            'gpt-5.6-terra',
+            'gpt-6-astra',
+            'gpt-6-luna',
+            'gpt-6-sol',
+            'gpt-6.1-sol',
+            'gpt-6.2-astra',
+            'gpt-reserve',
+            'codex-auto-review',
+            'gpt-6.1-terra',
+            'gpt-6.2-sol',
+            'gpt-6.3-astra'
+        ];
+        const models = catalog.map((id, index) => ({ id, name: ['Terra', 'Sol', 'Astra'][index - 10] ?? id, enabled: index >= 10 }));
+        const sample = { models, resetCards, usageResetCredits: resetCards.length };
+        return [
+            { ...home, ...sample, accountLabel: 'home' },
+            { ...work, ...sample, accountLabel: 'work' }
+        ];
+    }
+    if (scene === 'loginCatalog') return [{ ...home, loggedIn: false }, work];
     if (scene === 'loading') return [{ ...home, catalogStatus: 'fallback' }, work];
     if (scene === 'usage') {
         return [
@@ -104,12 +149,14 @@ function sampleAccounts(twoLimits: boolean, scene: DemoScene): AccountSnapshot[]
 }
 
 // Вместо сетевой границы используем состояние одной страницы. Контроллер и формы остаются настоящими.
-export function demoRemote(twoLimits = true, scene: DemoScene = 'accounts') {
+export function demoRemote(twoLimits: boolean, scene: DemoScene, onCatalogRequest: () => void) {
     let accounts = sampleAccounts(twoLimits, scene);
     let pending: LoginRequest | undefined;
     let retry = false;
     let rejected = false;
     let duplicate = false;
+    let catalogFailed = scene === 'catalog' || scene === 'loginCatalog';
+    let release: (() => void) | undefined;
     const checkWrite = () => {
         if (scene !== 'writeFailure' || rejected) return;
         rejected = true;
@@ -141,8 +188,14 @@ export function demoRemote(twoLimits = true, scene: DemoScene = 'accounts') {
             ...(reauthenticate && connected ? connected : account(accountLabel, displayName)),
             authMethod,
             loggedIn: true,
-            catalogStatus: scene === 'catalog' ? 'error' : 'ready'
+            catalogStatus: catalogFailed ? 'error' : 'ready'
         };
+        if (scene === 'resetSignIn' && reauthenticate && uncertain?.accountLabel === accountLabel) {
+            // Другая учётная запись с теми же меткой и идентификаторами карт.
+            result.resetScope = crypto.randomUUID();
+            delete result.resetResult;
+            uncertain = undefined;
+        }
         accounts = connected ? accounts.map(item => (item === connected ? result : item)) : [...accounts, result];
         pending = undefined;
         retry = false;
@@ -195,12 +248,28 @@ export function demoRemote(twoLimits = true, scene: DemoScene = 'accounts') {
             accounts = accounts.filter(item => item.accountLabel !== accountLabel);
             return snapshot();
         },
-        refreshCatalog({ accountLabel }) {
+        async refreshCatalog({ accountLabel }) {
+            onCatalogRequest();
+            if (!rejected && (scene === 'delayed' || scene === 'delayedFailure')) {
+                rejected = true;
+                await new Promise<void>(resolve => {
+                    release = resolve;
+                });
+                if (scene === 'delayedFailure') throw new Error('Synthetic catalog failure');
+            }
+            if (!rejected && (scene === 'fallback' || scene === 'storage')) {
+                rejected = true;
+                return update(accountLabel, {
+                    catalogStatus: 'error',
+                    catalogError: scene === 'fallback' ? catalogFallbackError : catalogStorageError
+                });
+            }
             const models = accounts.find(item => item.accountLabel === accountLabel)?.models ?? [];
-            if (scene === 'catalog') return update(accountLabel, { catalogStatus: 'error' });
-            if (models.some(model => model.id === 'gpt-reserve')) return snapshot();
+            if (catalogFailed) return update(accountLabel, { catalogStatus: 'error' });
+            if (models.some(model => model.id === 'gpt-reserve')) return update(accountLabel, { catalogStatus: 'ready', catalogError: '' });
             return update(accountLabel, {
                 catalogStatus: 'ready',
+                catalogError: '',
                 models: [...models, { id: 'gpt-reserve', name: 'gpt-reserve', enabled: true }]
             });
         },
@@ -241,10 +310,21 @@ export function demoRemote(twoLimits = true, scene: DemoScene = 'accounts') {
             checkWrite();
             const { accountLabel, creditId, idempotencyKey } = request;
             const current = accounts.find(item => item.accountLabel === accountLabel);
+            if (current && current.resetScope !== request.resetScope) return { ...(await snapshot()), resetOutcome: 'account_changed' };
             if (!current?.resetCards.some(card => card.id === creditId) || !request.confirmed) throw new Error('Unknown card');
-            if (scene === 'uncertain' && !uncertain) {
+            if (scene === 'account_changed') {
+                const changed = await update(accountLabel, { resetCards: [], usageResetCredits: undefined });
+                return { ...changed, resetOutcome: 'account_changed' };
+            }
+            if (scene === 'unavailable' || scene === 'already_redeemed' || scene === 'no_credit' || scene === 'nothing_to_reset') {
+                const remaining =
+                    scene === 'no_credit' ? [] : current.resetCards.filter(card => scene !== 'already_redeemed' || card.id !== creditId);
+                return update(accountLabel, { resetResult: scene, resetCards: remaining, usageResetCredits: remaining.length });
+            }
+            if ((scene === 'uncertain' || (scene === 'resetSignIn' && !rejected)) && !uncertain) {
+                rejected = true;
                 uncertain = request;
-                return update(accountLabel, { resetResult: 'unknown' });
+                return update(accountLabel, { resetResult: 'unknown', loggedIn: scene !== 'resetSignIn' });
             }
             if (
                 uncertain &&
@@ -263,5 +343,15 @@ export function demoRemote(twoLimits = true, scene: DemoScene = 'accounts') {
         reportUiError: async () => true as const,
         reportUiReady: async () => true as const
     };
-    return { remote, approveDevice: () => (pending?.authMethod === 'device-code' ? finishLogin() : snapshot()) };
+    return {
+        remote,
+        approveDevice: () => (pending?.authMethod === 'device-code' ? finishLogin() : snapshot()),
+        recover: () => {
+            catalogFailed = false;
+        },
+        finish: () => {
+            release?.();
+            release = undefined;
+        }
+    };
 }

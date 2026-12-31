@@ -143,7 +143,7 @@ export function CodexSettingsPanel({ controller, state, text, reauthenticateAcco
                     ) : undefined}
                 </div>
                 <div className={styles.modalFooter}>
-                    <div className={styles.actionsRight} data-login-actions>
+                    <div ref={panel.actionsRef} className={styles.actionsRight} data-login-actions>
                         <Button onClick={panel.closeLogin}>
                             {text(panel.loginStarted && panel.snapshot?.status === 'done' && !panel.busy ? 'close' : 'cancel')}
                         </Button>

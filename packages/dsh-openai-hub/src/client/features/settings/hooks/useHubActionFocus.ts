@@ -7,7 +7,12 @@ export function useHubActionFocus(busy: boolean) {
     useLayoutEffect(() => {
         const root = dialog.current;
         const button = previous.current;
-        if (busy || !button) return;
+        if (!button) return;
+        if (busy) {
+            // При блокировке активной кнопки браузер иначе переводит фокус из окна на body.
+            if (button.matches(':disabled') && button.ownerDocument.activeElement === button) root?.focus({ preventScroll: true });
+            return;
+        }
         previous.current = null;
         dialog.current = null;
         const doc = button.ownerDocument;

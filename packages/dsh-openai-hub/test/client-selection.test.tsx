@@ -158,8 +158,9 @@ describe('selected OpenAI Hub account', () => {
             await act(async () => {
                 fireEvent.click(toggle);
             });
-            expect(within(row).queryByText(text('actionFailed'))).toBeNull();
-            expect(screen.getByRole('complementary').textContent).toContain(text('actionFailed'));
+            const message = translateOpenAICodex('en', 'autoRefreshFailed', { name: 'work' });
+            expect(within(row).queryByText(message)).toBeNull();
+            expect(screen.getByRole('alert').textContent).toBe(message);
             expect(toggle.getAttribute('data-checked')).toBe('false');
             const enabled = { ...h.snapshot, accounts: [{ ...work, autoRefreshLimits: true }] };
             h.remote.snapshot.mockResolvedValueOnce(enabled);
@@ -628,6 +629,27 @@ describe('selected OpenAI Hub account', () => {
         pending.resolve({ ...h.snapshot, accounts: [{ ...work, usageCredits: 'old' }] });
         await poll;
         expect(h.controller.getSnapshot().snapshot?.accounts).toEqual([renewed]);
+    });
+    it.each([true, false])('keeps cards with their account when a poll finishes before the new snapshot: %s', async pollFirst => {
+        const work = { ...account('work'), autoRefreshLimits: true, resetScope: crypto.randomUUID() };
+        const replacement = { ...work, resetScope: crypto.randomUUID(), resetCards: [{ id: 'replacement' }] };
+        const h = harness([work]);
+        await h.controller.load();
+        const pending = Promise.withResolvers<typeof h.snapshot>();
+        const reading = Promise.withResolvers<typeof h.snapshot>();
+        h.remote.refreshUsage.mockReturnValueOnce(pending.promise);
+        h.remote.snapshot.mockReturnValueOnce(reading.promise);
+        const poll = h.controller.pollUsage('work', new AbortController().signal);
+        const load = h.controller.load(true);
+        const finishPoll = async () => {
+            pending.resolve({ ...h.snapshot, accounts: [{ ...work, resetCards: [{ id: 'old' }] }] });
+            await poll;
+        };
+        if (pollFirst) await finishPoll();
+        reading.resolve({ ...h.snapshot, accounts: [replacement] });
+        await load;
+        if (!pollFirst) await finishPoll();
+        expect(h.controller.getSnapshot().snapshot?.accounts).toEqual([replacement]);
     });
     it('accepts current quota data when the rotated expiry was already published', async () => {
         const work = { ...account('work'), autoRefreshLimits: true };

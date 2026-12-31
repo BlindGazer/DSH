@@ -106,6 +106,9 @@
     background: var(--dsh-ui-bg-modal);
     box-shadow: var(--dsh-ui-shadow-elevated);
 
+    &[data-width="780"] {
+        width: 780px;
+    }
     &[data-width="540"] {
         width: 540px;
     }

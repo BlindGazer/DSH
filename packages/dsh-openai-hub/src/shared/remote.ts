@@ -19,6 +19,8 @@ const UiRenderErrorSchema = z
 export const ResetRequestSchema = z
     .object({
         accountLabel: AccountLabelSchema,
+        // Старый клиент может не передать метку. Host отклонит такой запрос до проверки карты.
+        resetScope: z.string().uuid().optional(),
         creditId: z.string().regex(/^[A-Za-z0-9_-]{1,200}$/),
         idempotencyKey: z.string().uuid(),
         confirmed: z.literal(true)
@@ -44,6 +46,7 @@ export const AccountSnapshotSchema = z
         usageCredits: z.string(),
         usageCreditsUnlimited: z.boolean(),
         usageResetCredits: z.number().optional(),
+        resetScope: ResetRequestSchema.shape.resetScope,
         resetCards: z.array(z.object({ id: z.string(), expiresAt: z.number().optional() })),
         resetCardsStatus: z.enum(['idle', 'loading', 'ready', 'error']),
         resetResult: z
@@ -56,6 +59,8 @@ export const AccountSnapshotSchema = z
 export const SnapshotSchema = z
     .object({
         accounts: z.array(AccountSnapshotSchema),
+        // Только в ответе consumeReset при смене записи. Этот результат не принадлежит новому аккаунту.
+        resetOutcome: AccountSnapshotSchema.shape.resetResult,
         accountErrors: AccountErrorsSchema.optional(),
         duplicateModelIds: z.array(z.string()).optional(),
         loginErrors: AccountErrorsSchema.optional(),

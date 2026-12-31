@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import * as core from '@kalex/dsh-core';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest';
 import footerStyles from '../src/client/features/settings/codexFooterStyles.module.scss';
@@ -19,6 +20,7 @@ afterEach(() => {
     cleanup();
     document.documentElement.removeAttribute('data-theme');
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
 });
 
 it('starts at the compact boundary and switches the Home limit without changing the selected width', async () => {
@@ -135,11 +137,13 @@ it('integrates the real Hub dialogs with local demo data, theme, locale and rese
     expect(await screen.findByText('DEMO-0000')).toBeTruthy();
     expect(screen.getByText(/Sample QR/).nextElementSibling?.tagName).toBe('svg');
     fireEvent.click(screen.getByRole('link'));
-    expect(await screen.findByText('north')).toBeTruthy();
+    const north = await screen.findByTestId(`${TestId.OpenAIHub.ModelsFooter}-north`);
+    expect(within(north).getByText('North')).toBeTruthy();
+    expect(within(north).queryByText('north')).toBeNull();
     await waitFor(() => expect(screen.queryByTestId('dsh-modal-card')).toBeNull());
-    expect(screen.getByRole('complementary').textContent).toContain(t('loginComplete'));
+    expect(screen.getByRole('complementary').textContent).toContain(t('loginComplete', { name: 'North' }));
     fireEvent.click(screen.getByText('Reset data'));
-    await waitFor(() => expect(screen.queryByText('north')).toBeNull());
+    await waitFor(() => expect(north.isConnected).toBe(false));
     const panel = await screen.findByTestId(`${TestId.OpenAIHub.ModelsFooter}-openai-home`);
     openSettings(panel);
     fireEvent.click(screen.getByText(t('rename')));
@@ -200,7 +204,8 @@ it('retries a synthetic browser sign-in without an extra callback, including aft
     await act(async () => {
         fireEvent.click(retry);
     });
-    expect(screen.getByText('browser')).toBeTruthy();
+    expect(screen.getByText('Browser')).toBeTruthy();
+    expect(screen.queryByText('browser')).toBeNull();
     expect(document.activeElement).toBe(add);
     vi.advanceTimersToNextFrame();
     expect(screen.getByRole('complementary').hasAttribute('data-top')).toBe(false);
@@ -231,11 +236,12 @@ it('shows a duplicate account exactly once across login, dismissal and reopening
 });
 
 it.each([
-    ['Edit models', 'Save', 'models'],
-    ['Rename', 'Save', 'renameTitle'],
-    ['Delete account', 'Delete account', 'deleteAccount'],
-    ['Reset limit', 'Confirm reset', 'resetResult']
-] as const)('queues a single safe failure for %s and allows another attempt', async (open, submit, title) => {
+    ['Edit models', 'Save', 'modelsSaveFailed', undefined],
+    ['Rename', 'Save', 'renameFailed', undefined],
+    ['Delete account', 'Delete account', 'deleteFailed', 'accountDeleted'],
+    ['Reset limit', 'Confirm reset', 'resetPending', 'resetSuccess']
+] as const)('queues a single safe failure for %s and allows another attempt', async (open, submit, failure, success) => {
+    const publish = vi.spyOn(core, 'publishNotification');
     render(<HubDemo />);
     fireEvent.click(screen.getByText('EN'));
     fireEvent.click(screen.getByText('Save failure'));
@@ -248,17 +254,36 @@ it.each([
     const action = screen.getByRole('button', { name: submit });
     fireEvent.click(action);
     const notice = await screen.findByRole('complementary');
-    expect(notice.textContent).toContain(`Home: ${translateOpenAICodex('en', title)}`);
+    expect(publish).toHaveBeenCalledOnce();
     expect(notice.textContent).not.toMatch(/Unpublished draft|Synthetic write failure/);
-    const message = translateOpenAICodex('en', title === 'resetResult' ? 'resetError' : 'actionFailed');
+    const message = translateOpenAICodex('en', failure, { name: 'Home' });
     expect(screen.getAllByText(message)).toHaveLength(1);
     expect(notice.textContent).toContain(message);
     if (draft) expect(screen.getByDisplayValue('Unpublished draft')).toBe(draft);
     fireEvent.click(within(notice).getByRole('button', { name: 'Dismiss notification' }));
     expect(screen.queryByRole('complementary')).toBeNull();
     expect(action).toHaveProperty('disabled', false);
-    fireEvent.click(action);
-    expect((await screen.findByRole('complementary')).dataset.severity).toBe('success');
+    await act(async () => action.click());
+    expect(action.isConnected).toBe(false);
+    if (success) {
+        const result = screen.getByRole('complementary');
+        expect(result.dataset.severity).toBe('success');
+        expect(result.textContent).toContain(translateOpenAICodex('en', success, { name: 'Home' }));
+        expect(publish).toHaveBeenCalledTimes(2);
+        if (success === 'accountDeleted') {
+            const add = screen.getByRole('button', { name: 'Add account' });
+            expect(document.activeElement).toBe(add);
+            const dismiss = within(result).getByRole('button', { name: 'Dismiss notification' });
+            act(() => dismiss.focus());
+            fireEvent.click(dismiss);
+            expect(document.activeElement).toBe(add);
+        }
+    } else {
+        expect(publish).toHaveBeenCalledOnce();
+        expect(screen.queryByRole('complementary')).toBeNull();
+        fireEvent.click(screen.getByRole('button', { name: open }));
+        expect(screen.getByDisplayValue('Unpublished draft')).toBeTruthy();
+    }
 });
 
 it('keeps the chat draft and a single queue across account, language and clipboard changes', async () => {
@@ -316,17 +341,21 @@ it('confirms the selected reset card and reuses its request after rename without
     fireEvent.click(screen.getByText('EN'));
     fireEvent.click(screen.getByText('Unknown reset result'));
     openSettings(await screen.findByTestId(`${TestId.OpenAIHub.ModelsFooter}-openai-home`));
-    const cards = screen.getAllByText('Reset limit');
+    const select = within(screen.getByRole('dialog')).getByTestId('dsh-select-trigger');
+    fireEvent.click(select);
+    const cards = within(screen.getByTestId('dsh-select-menu')).getAllByRole('button');
     expect(cards).toHaveLength(2);
     const second = cards.at(-1);
     if (!second) throw new Error('Missing second reset card');
-    const expiry = second.previousElementSibling?.textContent;
-    expect(expiry).toMatch(/^Expires /);
     fireEvent.click(second);
+    expect(select.textContent).toMatch(/^2\. /);
+    const expiry = screen.getByText(/^Expires /).textContent;
+    fireEvent.click(screen.getByText('Reset limit'));
     expect(screen.getByTestId('dsh-modal-card').textContent).toContain(expiry);
     fireEvent.click(screen.getByText('Confirm reset'));
     expect(await screen.findByText('Retry same reset')).toBeTruthy();
-    expect(screen.getByText('Reset limit')).toHaveProperty('disabled', true);
+    expect(screen.queryByText('Reset limit')).toBeNull();
+    expect(within(screen.getByRole('dialog')).queryByTestId('dsh-select-trigger')).toBeNull();
     expect(window.sessionStorage.length).toBe(0);
     fireEvent.click(screen.getByText('Rename'));
     fireEvent.change(screen.getByLabelText('Provider ID'), { target: { value: 'renamed' } });

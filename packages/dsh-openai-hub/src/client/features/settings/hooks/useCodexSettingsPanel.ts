@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { accountName } from '../../../../shared/accountIdentity.ts';
 import type { AuthMethod } from '../../../../shared/accounts.ts';
 import type { OpenAICodexText } from '../../../../shared/constants/localizations/OpenAICodexLocalization.ts';
 import { DuplicateAccountLoginError } from '../../../../shared/constants/oauth-errors.ts';
 import type { AccountSnapshot, OpenAICodexSnapshot } from '../../../../shared/remote.ts';
-import { notifyHub } from '../notifyHub.ts';
+import { notifyLoginFailure } from '../notifyHub.ts';
 import type { CodexClientState, OpenAICodexController } from '../openAICodexRuntime.ts';
 import { useAccountIdentity } from './useAccountIdentity.ts';
 import { useHubActionFocus } from './useHubActionFocus.ts';
@@ -43,6 +43,7 @@ export function useCodexSettingsPanel(
     const retryAvailable = snapshot?.retryAvailable && !snapshot.loginErrors;
     const labelId = useId();
     const attempt = useRef(0);
+    const actionsRef = useRef<HTMLDivElement>(null);
     const rememberAction = useHubActionFocus(busy);
     const copyVerificationLink = async () => {
         const verificationUri = snapshot?.verificationUri;
@@ -78,8 +79,8 @@ export function useCodexSettingsPanel(
                 finishLogin();
             } else if (result.status === 'error') {
                 setLoginPending(false);
-                // О совпадении аккаунтов контроллер сообщает один раз, даже если окно уже закрыто.
-                if (result.error !== DuplicateAccountLoginError) notifyHub('error', 'loginFailed', 'loginRetry');
+                // Окончательный результат принадлежит контроллеру, промежуточный отказ допускает повтор из формы.
+                if (result.retryAvailable) notifyLoginFailure('loginRetry');
                 setError(result.error && result.error !== DuplicateAccountLoginError ? result.error : null);
             } else if (result.status === 'waiting' || result.status === 'starting') {
                 setLoginStarted(true);
@@ -89,6 +90,11 @@ export function useCodexSettingsPanel(
         [finishLogin, reject]
     );
     const pollLogin = loginOpen ? loginPending : snapshot?.status === 'starting' || snapshot?.status === 'waiting';
+    useLayoutEffect(() => {
+        // Опрос может убрать ссылку подтверждения без нажатия кнопки. Не трогаем фокус на отмене или уведомлении.
+        if (!loginOpen || !loginPending || snapshot?.status !== 'error' || document.activeElement !== document.body) return;
+        actionsRef.current?.querySelector<HTMLButtonElement>('button:last-child:enabled')?.focus();
+    }, [loginOpen, loginPending, snapshot?.status]);
     useEffect(() => {
         if (!pollLogin) return;
         const poll = () => void controller.load(true);
@@ -133,7 +139,7 @@ export function useCodexSettingsPanel(
             setCallbackUrl('');
             handleLoginResult(result);
         } catch {
-            if (current === attempt.current) notifyHub('error', 'loginFailed', 'callbackRetry');
+            if (current === attempt.current) notifyLoginFailure('callbackRetry');
         } finally {
             if (current === attempt.current) {
                 setCallbackInFlight(false);
@@ -152,7 +158,7 @@ export function useCodexSettingsPanel(
             if (current === attempt.current) handleLoginResult(result);
         } catch {
             if (current === attempt.current) {
-                notifyHub('error', 'loginFailed', 'loginRetry');
+                notifyLoginFailure('loginRetry');
                 setError(null);
             }
         } finally {
@@ -172,7 +178,7 @@ export function useCodexSettingsPanel(
             if (current === attempt.current) handleLoginResult(result);
         } catch {
             if (current !== attempt.current) return;
-            notifyHub('error', 'loginFailed', 'loginRetry');
+            notifyLoginFailure('loginRetry');
             setLoginPending(false);
             setLoginStarted(false);
             setError(null);
@@ -183,6 +189,7 @@ export function useCodexSettingsPanel(
     const diagnostic = snapshot?.error !== DuplicateAccountLoginError ? snapshot?.error : undefined;
     const loginError = error === undefined && retryAvailable ? diagnostic : error;
     return {
+        actionsRef,
         snapshotLoginError: snapshot?.status === 'error' && !snapshot.loginErrors ? diagnostic : undefined,
         snapshot,
         loginOpen,

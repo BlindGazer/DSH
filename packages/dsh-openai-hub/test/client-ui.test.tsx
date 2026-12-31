@@ -385,10 +385,10 @@ describe('OpenAI Hub account settings', () => {
         await act(async () => first.reject(new Error('network')));
         expect(alpha).toHaveProperty('disabled', false);
         const notice = screen.getByRole('complementary');
-        expect(notice.textContent).toContain(`beta: ${text('autoRefreshLimits')}`);
-        expect(screen.getAllByText(text('actionFailed'))).toHaveLength(1);
+        expect(within(notice).getByRole('alert').textContent).toBe(text('autoRefreshFailed', { name: 'beta' }));
+        expect(screen.getAllByText(text('autoRefreshFailed', { name: 'beta' }))).toHaveLength(1);
         fireEvent.click(within(notice).getByRole('button', { name: 'Dismiss notification' }));
-        expect(screen.getByRole('complementary').textContent).toContain(`alpha: ${text('autoRefreshLimits')}`);
+        expect(screen.getByRole('alert').textContent).toBe(text('autoRefreshFailed', { name: 'alpha' }));
     });
     it('loads the full model catalog after first authorization', async () => {
         const fallback = { ...snapshot, status: 'done' as const, accounts: [{ ...account('alpha'), catalogStatus: 'fallback' as const }] };
@@ -663,12 +663,12 @@ describe('OpenAI Hub account settings', () => {
         expect(second.querySelectorAll(`.${footerStyles.quotaIndicator} > svg`)).toHaveLength(1);
         fireEvent.click(settingsButton(second));
         const dialog = await screen.findByTestId('dsh-modal-card');
-        expect(within(dialog).getByText('OpenAI Hub: work')).toBeTruthy();
+        expect(within(dialog).getAllByText('work')).toHaveLength(1);
         expect(within(dialog).queryByText(ru('fiveHourLimit'))).toBeNull();
         expect(within(dialog).getByText(ru('weeklyLimit'))).toBeTruthy();
         fireEvent.click(within(dialog).getByRole('button', { name: ru('close') }));
         fireEvent.click(settingsButton(first));
-        expect(screen.getByText('OpenAI Hub: home')).toBeTruthy();
+        expect(within(screen.getByRole('dialog')).getByText('home')).toBeTruthy();
         expect(screen.getByText(ru('fiveHourLimit'))).toBeTruthy();
         fireEvent.click(screen.getByRole('button', { name: ru('editModels') }));
         expect(screen.getByText(`${ru('models')} - home`)).toBeTruthy();
@@ -693,7 +693,7 @@ describe('OpenAI Hub account settings', () => {
         const alphaPanel = screen.getByTestId('openai-hub-models-footer-alpha');
         fireEvent.click(settingsButton(alphaPanel));
         const accountDialog = await screen.findByTestId('dsh-modal-card');
-        expect(within(accountDialog).getByText('OpenAI Hub: alpha')).toBeTruthy();
+        expect(within(accountDialog).getByText('alpha')).toBeTruthy();
         expect(within(accountDialog).getByTestId('openai-hub-account-alpha')).toBeTruthy();
         expect(within(accountDialog).queryByTestId('openai-hub-account-beta')).toBeNull();
         fireEvent.click(within(accountDialog).getByRole('button', { name: 'Edit models' }));
@@ -929,7 +929,7 @@ describe('OpenAI Hub account settings', () => {
                 expect(input.nextElementSibling?.textContent).toBe(message);
             }
             expect(save).toHaveProperty('disabled', fields.length > 0);
-            expect(screen.queryByText(text('actionFailed'))).toBeNull();
+            expect(screen.queryByText(text('modelsSaveFailed', { name: 'alpha' }))).toBeNull();
             expect(document.querySelector('aside')).toBeNull();
         };
         errors([first, second]);
@@ -1106,6 +1106,50 @@ describe('OpenAI Hub account settings', () => {
             expect.objectContaining({ accountLabel: 'alpha', creditId: 'credit-1', confirmed: true })
         );
     });
+    it('isolates stored retries when another account has the same label and card ID', async () => {
+        const original = {
+            ...account('alpha'),
+            resetScope: crypto.randomUUID(),
+            resetCards: [{ id: 'shared' }],
+            resetCardsStatus: 'ready' as const
+        };
+        const api = makeRemote({ ...snapshot, accounts: [original] });
+        vi.mocked(api.consumeReset).mockResolvedValueOnce({ ...snapshot, accounts: [{ ...original, resetResult: 'unknown' }] });
+        const open = async (controller: OpenAICodexController) => {
+            const view = render(<CodexModelsFooterEntry controller={controller} locale="en" text={text} />);
+            fireEvent.click(settingsButton(await screen.findByTestId('openai-hub-models-footer-alpha')));
+            return view;
+        };
+        const first = await open(new OpenAICodexController(api));
+        fireEvent.click(screen.getByText(text('resetUse')));
+        fireEvent.click(screen.getByText(text('confirm')));
+        await screen.findByText(text('resetRetry'));
+        first.unmount();
+        const restored = new OpenAICodexController(api);
+        await open(restored);
+        expect(screen.getByText(text('resetRetry'))).toBeTruthy();
+        const replacement = { ...original, resetScope: crypto.randomUUID() };
+        vi.mocked(api.snapshot).mockResolvedValue({ ...snapshot, accounts: [replacement] });
+        await act(async () => restored.load());
+        expect(screen.queryByText(text('resetRetry'))).toBeNull();
+        expect(screen.getByText(text('resetUse'))).toBeTruthy();
+        expect(api.consumeReset).toHaveBeenCalledOnce();
+    });
+    it('does not direct the user to retry a lost POST response on a different account', async () => {
+        const original = { ...account('alpha'), resetCards: [{ id: 'credit-1' }], resetCardsStatus: 'ready' as const };
+        const api = makeRemote({ ...snapshot, accounts: [original] });
+        const controller = new OpenAICodexController(api);
+        vi.mocked(api.consumeReset).mockResolvedValueOnce({ ...snapshot, accounts: [account('alpha')], resetOutcome: 'unknown' });
+        render(<NotificationHost locale="en" />);
+        render(<CodexModelsFooterEntry controller={controller} locale="en" text={text} />);
+        fireEvent.click(settingsButton(await screen.findByTestId('openai-hub-models-footer-alpha')));
+        fireEvent.click(screen.getByText(text('resetUse')));
+        fireEvent.click(screen.getByText(text('confirm')));
+        expect(await screen.findByText(text('resetUnknownChanged', { name: 'alpha' }))).toBeTruthy();
+        expect(screen.queryByText(text('resetRetry'))).toBeNull();
+        expect(controller.pendingResets.get('alpha')).toBeUndefined();
+        expect(api.consumeReset).toHaveBeenCalledOnce();
+    });
     it('does not replay an uncertain reset until the same card is confirmed again after an ID change', async () => {
         const original = { ...account('alpha'), resetCards: [{ id: 'credit-1' }, { id: 'credit-2' }], resetCardsStatus: 'ready' as const };
         const api = makeRemote({ ...snapshot, accounts: [original] });
@@ -1115,14 +1159,17 @@ describe('OpenAI Hub account settings', () => {
             .mockResolvedValueOnce({ ...snapshot, accounts: [{ ...original, resetResult: 'unknown' }] })
             .mockResolvedValueOnce({ ...snapshot, accounts: [{ ...renamed, resetResult: 'reset' }] });
         vi.mocked(api.updateAccount).mockResolvedValueOnce({ ...snapshot, accounts: [renamed] });
+        render(<NotificationHost locale="en" />);
         render(<CodexModelsFooterEntry controller={controller} locale="en" text={text} />);
         fireEvent.click(settingsButton(await screen.findByTestId('openai-hub-models-footer-alpha')));
-        const second = screen.getAllByText(text('resetUse')).at(-1);
-        if (!second) throw new Error('Missing card');
-        fireEvent.click(second);
+        fireEvent.click(screen.getByTestId('dsh-select-trigger'));
+        fireEvent.click(screen.getByText(`2. ${text('expiresUnknown')}`));
+        fireEvent.click(screen.getByText(text('resetUse')));
         expect(api.consumeReset).not.toHaveBeenCalled();
         fireEvent.click(screen.getByText(text('confirm')));
         expect(await screen.findByText(text('resetRetry'))).toBeTruthy();
+        expect(screen.getAllByText(text('resetPending', { name: 'alpha' }))).toHaveLength(1);
+        fireEvent.click(screen.getByRole('button', { name: 'Dismiss notification' }));
         const firstRequest = vi.mocked(api.consumeReset).mock.calls[0]?.[0];
         expect(firstRequest).toMatchObject({
             accountLabel: 'alpha',
@@ -1130,7 +1177,8 @@ describe('OpenAI Hub account settings', () => {
             confirmed: true,
             idempotencyKey: expect.any(String)
         });
-        expect(screen.getByText(text('resetUse'))).toHaveProperty('disabled', true);
+        expect(screen.queryByText(text('resetUse'))).toBeNull();
+        expect(screen.queryByTestId('dsh-select-trigger')).toBeNull();
         fireEvent.click(screen.getByText(text('rename')));
         fireEvent.change(screen.getByLabelText(text('accountLabel')), { target: { value: 'office' } });
         fireEvent.click(screen.getByText(text('save')));
@@ -1144,7 +1192,7 @@ describe('OpenAI Hub account settings', () => {
         expect(api.consumeReset).toHaveBeenCalledOnce();
         fireEvent.click(screen.getByText(text('resetRetry')));
         fireEvent.click(screen.getByText(text('confirm')));
-        expect(await screen.findByText(text('resetSuccess'))).toBeTruthy();
+        expect(await screen.findByText(text('resetSuccess', { name: 'office' }))).toBeTruthy();
         expect(api.consumeReset).toHaveBeenCalledTimes(2);
         expect(api.consumeReset).toHaveBeenLastCalledWith({ ...firstRequest, accountLabel: 'office' });
         expect(controller.pendingResets.get('office')).toBeUndefined();
@@ -1550,7 +1598,7 @@ describe('OpenAI Hub account settings', () => {
         expect(await screen.findByText(text('duplicateName'))).toBeTruthy();
         expect(screen.getByText(text('duplicateLabel'))).toBeTruthy();
         expect(screen.queryByText(text('loginFailed'))).toBeNull();
-        expect(screen.queryByText(text('actionFailed'))).toBeNull();
+        expect(screen.queryByText(text('renameFailed', { name: 'alpha' }))).toBeNull();
         expect(document.querySelector('aside')).toBeNull();
         const ru = translateOpenAICodex.bind(undefined, 'ru');
         view.rerender(<CodexModelsFooterEntry controller={controller} locale="ru" text={ru} />);

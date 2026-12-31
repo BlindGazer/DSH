@@ -1,5 +1,6 @@
 import type { DshLocaleCode } from '../../models/DshContext.ts';
 import type { NotificationProps } from './Notification.tsx';
+import { notificationReturnTarget } from './positionNotification.ts';
 
 type Translations = Readonly<Record<DshLocaleCode, string>>;
 type NotificationText = string | Translations | ((locale: DshLocaleCode) => string);
@@ -153,9 +154,10 @@ export function advanceNotification(current: Entry, action: 'next' | 'dismiss' |
     if (first !== current) return;
     if (action === 'dismiss' && !rest.length) {
         const dialog = queue.view.dialogs.at(-1);
+        const notice = document.activeElement?.closest('aside[data-queued]');
         if (dialog) dialog.card.focus({ preventScroll: true });
-        else if (document.activeElement?.closest('aside[data-queued]')) {
-            const target = current.opener?.deref();
+        else if (notice) {
+            const target = notificationReturnTarget(notice) ?? current.opener?.deref();
             if (target?.isConnected && !target.matches(':disabled')) target.focus();
         }
     }

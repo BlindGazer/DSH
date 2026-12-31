@@ -26,7 +26,7 @@ export function useQuotaToggle(account: AccountSnapshot, controller: OpenAICodex
             const result = await controller.updateAccount(account.accountLabel, account.accountLabel, checked);
             if (result.accountErrors) {
                 requested.current = false;
-                notifyHub('error', 'autoRefreshLimits', 'actionFailed', accountName(account));
+                notifyHub('error', 'autoRefreshFailed', accountName(account));
             }
         } catch {
             requested.current = false;

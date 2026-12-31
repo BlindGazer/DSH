@@ -13,7 +13,7 @@ When adding an account, errors appear below a field after you change it or try t
 
 ## Account panels
 
-Each panel shows the account name with the ID in muted text below it. If they match, the value appears only once. The account settings and **Available models** titles show the account name without the sign-in method.
+Each panel shows the account name with the ID in muted text below it. If they match or differ only in capitalization, the value appears only once. The account settings and **Available models** titles show the account name without the sign-in method.
 
 When the panel is at least 540 pixels wide, the enabled model count, quotas and controls share a row with the name. On a narrow panel, the figures move below the name while the auto-refresh switch and settings gear stay beside it.
 
@@ -72,7 +72,9 @@ Automatic quota refresh is configured per account and enabled by default. Hub ch
 
 If you enable auto-refresh in the list on a visible page and no limit windows are available, Hub requests them once immediately, even if the credit balance is already known. With the account dialog or a matching chat open, Hub normally polls every five minutes. For the account of the selected chat model, it runs every minute if less than 25% of the applicable quota remains. Window priority for choosing the interval is hourly, then five-hour, then daily. Polling pauses while the DSH page is hidden and runs once when it becomes visible again.
 
-If the first model list request after sign-in or a manual **Refresh models** request fails, Hub shows one notification for that account. Background retries, returning to the tab and quota refreshes do not trigger these notifications. Opening the panel does not replay earlier errors.
+When you select **Refresh models**, one notification names the account and confirms the update or explains the failure. If a background request is already running, the button waits for that result. Seeing the previous or fallback list after a failure does not mean the update succeeded. If sign-in succeeds but the first catalog request fails, one message reports both results.
+
+Background retries and returning to the tab do not trigger notifications. Quota refresh errors appear under **Remaining quota**. Saving the account name, models or auto-refresh setting triggers a notification only if the write fails. Validation errors appear below the fields.
 
 Notifications from Hub and other plugins appear one at a time. **More** cycles through them without deleting any. You can copy or dismiss a message without closing the dialog. The refresh button next to **Remaining quota** requests usage, while the one next to **Edit models** updates the catalog.
 
@@ -82,7 +84,7 @@ Hub stores its cache in the `openai-hub` folder under the DSH home directory (`~
 - **Credits** shows the ordinary balance. A failed request or missing credit information leaves it unchanged. An explicit response that there are no credits clears it.
 - **Reset cards** shows a separate count of available resets. It can update even when the quota request fails. If card details are unavailable, Hub keeps the last known count. Opening the section does not request cards. Using one requires the specific card details and your confirmation.
 
-Check the account and the selected card's expiry before confirming. If the result is uncertain, select **Retry same reset**. In the same tab, Hub keeps the selected card and request ID even after you change the account ID. Other cards remain disabled until the result is known.
+Choose a card from the list and check the account and expiry before confirming. A notification names the account and reports the result. If the result is uncertain, select **Retry same reset**. Hub never retries automatically. In the same tab, it keeps the selected card and request ID even after you rename the entry. You cannot select a different card until the result is known. If you sign in to a different account under the same name, the previous retry is unavailable. A new reset requires separate confirmation.
 
 See the [service outage example](Examples_EN.md#quotas).
 

@@ -5,11 +5,12 @@ import styles from './PluginPage.module.scss';
 
 interface PluginPageProps {
     readonly title: string;
+    readonly icon?: string;
     readonly locale: DshLocaleCode;
     readonly children: ReactNode;
 }
 
-export function PluginPage({ title, locale, children }: PluginPageProps) {
+export function PluginPage({ title, locale, children, icon = '/icon.svg' }: PluginPageProps) {
     const labels = shellLabels[locale];
     const packageName = `@kalex/dsh-${title.toLowerCase().replaceAll(' ', '-')}`;
     return (
@@ -17,7 +18,7 @@ export function PluginPage({ title, locale, children }: PluginPageProps) {
             <header className={styles.header}>
                 <span>{labels.installed}</span>
                 <div className={styles.identity}>
-                    <img src="/icon.svg" width="46" height="46" alt="" />
+                    <img src={icon} width="46" height="46" alt="" />
                     <div>
                         <h2>{title}</h2>
                         <code>{packageName}</code>

@@ -114,7 +114,7 @@
 }
 
 .requiredMark,
-.modalFooter p,
+.usage .usageError,
 .loginError p {
     color: var(--dsh-ui-danger);
 }
@@ -212,6 +212,38 @@
     min-width: 0;
 }
 
+.card.resetRow,
+.resetActions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    min-width: 0;
+}
+
+.card.resetRow {
+    justify-content: space-between;
+    padding: 13px 15px;
+}
+
+.resetRow > :first-child {
+    flex: 1 1 200px;
+    min-width: 0;
+}
+
+.resetActions > .resetSelect {
+    width: 180px;
+    flex: 1 1 180px;
+}
+
+.resetActions > span {
+    flex: 1 0 auto;
+
+    button {
+        width: 100%;
+    }
+}
+
 .quotaLabel,
 .usage .credits {
     color: var(--dsh-ui-text);
@@ -230,10 +262,13 @@
 }
 
 div.modalCard {
+    --hub-dialog-inset: 20px;
+    --hub-body-padding: 18px;
+    --hub-footer-padding: 12px;
     box-sizing: border-box;
     display: flex;
     flex-direction: column;
-    width: min(680px, 100%);
+    width: min(640px, 100%);
     min-width: 0;
     max-height: calc(100dvh - 32px);
     color: var(--dsh-ui-text);
@@ -244,17 +279,20 @@ div.modalCard {
     container-type: inline-size;
 }
 
-.modalCard.loginCard {
-    width: min(600px, 100%);
+.modalCard.accountCard {
+    --hub-dialog-inset: 24px;
+    --hub-body-padding: 22px;
+    --hub-footer-padding: 16px;
+    width: min(680px, 100%);
 }
 
 .modalCard.confirmCard {
-    width: min(480px, 100%);
+    width: min(485px, 100%);
 }
 
 .modalCard > .modalHeader {
     flex: none;
-    padding: 14px 24px;
+    padding: 12px var(--hub-dialog-inset);
 }
 
 .modalCard > .modalHeader > :first-child {
@@ -279,7 +317,7 @@ div.modalCard {
     box-sizing: border-box;
     flex: 1 1 auto;
     min-height: 0;
-    padding: 22px 24px;
+    padding: var(--hub-body-padding) var(--hub-dialog-inset);
     gap: 22px;
     overflow: auto;
     overscroll-behavior: contain;
@@ -289,7 +327,7 @@ div.modalCard {
 .modalFooter,
 .modelEditor > .editorFooter {
     flex: none;
-    padding: 16px 24px;
+    padding: var(--hub-footer-padding) var(--hub-dialog-inset);
     border-top: 1px solid var(--dsh-ui-border);
     background: var(--dsh-ui-bg-modal);
 }
@@ -474,11 +512,25 @@ div.modalCard {
 }
 
 @container (max-width: 520px) {
+    .card.resetRow {
+        padding: 12px;
+    }
+
+    .resetActions {
+        width: 100%;
+    }
+
     .modalCard > .modalHeader,
+    .modalCard > .confirmFooter,
     .modalBody,
     .modelScroll,
     .modalFooter,
     .modelEditor > .editorFooter {
+        padding: 14px 16px;
+    }
+
+    .accountCard .modalBody,
+    .accountCard .modalFooter {
         padding: 16px;
     }
 

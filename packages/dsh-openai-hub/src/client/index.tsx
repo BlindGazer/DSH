@@ -1,11 +1,11 @@
 import { NotificationHost } from '@kalex/dsh-core';
 import { openAICodexLocaleDictionaries } from '../shared/constants/localizations/OpenAICodexLocalization.ts';
 import { TYPERT_REMOTE } from '../shared/remote.ts';
-import { CodexModelsFooterEntry } from './features/settings/CodexModelsFooterEntry.tsx';
 import { CodexQuotaDock } from './features/settings/CodexQuotaDock.tsx';
 import type { OpenAICodexClientContext } from './features/settings/openAICodexRuntime.ts';
 import { OpenAICodexController, registerCodexSlot } from './features/settings/openAICodexRuntime.ts';
 import { disposeQuotaPolling } from './features/settings/quotaPolling.ts';
+import { namespace, registerAccountPanel } from './features/settings/registerAccountPanel.ts';
 import { createOpenAIHubRemote } from './features/settings/remoteBoundary.ts';
 
 export const name = '@kalex/dsh-openai-hub';
@@ -28,20 +28,12 @@ function registerSettings(context: OpenAICodexClientContext): OpenAICodexControl
     const wire = context.get('remote:openaiHub');
     if (!wire) throw new Error('OpenAI Hub Remote service did not mount');
     const remote = createOpenAIHubRemote(wire);
-    const namespace = 'settings.openai-hub';
     for (const [language, dictionary] of Object.entries(openAICodexLocaleDictionaries)) {
         context.effect(() => context.locale.register(namespace, language, dictionary), `openai-hub: locale ${language}`);
     }
     const label = context.locale.bind(namespace);
     const controller = new OpenAICodexController(remote);
-    registerCodexSlot(
-        context,
-        { name: 'settings.models.footer', id: 'openai-hub-models', order: 60, locale: namespace, label: () => label('title') },
-        CodexModelsFooterEntry,
-        { controller },
-        error => remote.reportUiError(error),
-        componentId => remote.reportUiReady(componentId)
-    );
+    registerAccountPanel(context, controller, remote, 'models', () => label('title'));
     registerCodexSlot(
         context,
         { name: 'conversation.composer.dock', id: 'openai-hub-quota', order: 2, locale: namespace },
