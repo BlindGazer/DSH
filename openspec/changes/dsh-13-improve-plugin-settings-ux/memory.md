@@ -81,8 +81,13 @@ Final accepted revisions only. The linked reviews contain paired measurements, c
 
 - `[x] 4.4`: `ux44` also accepted `af09006c` without findings after checking 32 mockup, 96 Hub and 12 Proxy states and chat theme changes in a fresh isolated context. Avoid the unrelated externally navigated tab.
 
+- 4.5 candidate: `3916d2c` + `26e0d8a37ca2e8c2aaa284c17819f92c62b2dc30`, 14 Hub paths. First read pending, failed, empty and successful retry use the existing controller, no sign-in. Updated RU/EN docs and the demo. Three regression tests failed first. Same checks as 4.3 passed: 169/169 shared worker, 628/628 with Core, 2489/2489 overall. Matched R4 and 7 source maps, checked 24 demo combinations, 16 R4 comparisons, background catalog and quota failures. [Evidence](review.md#45-первое-чтение-аккаунтов-hub).
+
+- `code44` found C45-1: rejoining a pending chat read after an initial failure kept the error visible. `ux44` checked 16 cases before the first review stopped. Two new failures reproduced. `ab0c78fe` passed 171 but changed subscriber behavior (629/630). Fixed on `3916d2c` + `e72fc7524dea03d9a30952629b980f55138f8160`, 17 paths. All checks passed: 174/174 shared worker (including client-runtime), 631/631, 2492/2492. Matched R4 and 9 maps, verified 8 chat cases. `code44` independently verified 8 controller cases and accepted.
+
+- `[x] 4.5`: `ux44` accepted `e72fc752` with no findings. Checked 16 combinations, 32 C45-1 cases, focus, quota and catalog failures. Both reviews clean. Proceed to 4.7.
+
 ### Open tasks
-- `[ ] 4.5`: Verify initial account loading, empty and retry states.
 - `[ ] 4.7`: Repeat 3.1 and all three independent reviews from 3.2. Complete the [scenario evidence](review.md#проверки-в-демо). No push, PR or merge authorized.
 
 ### Verification record
@@ -91,5 +96,5 @@ Final accepted revisions only. The linked reviews contain paired measurements, c
 - Package fingerprint before staging (PowerShell, excludes OpenSpec notes): `git ls-files -mo --exclude-standard -- packages | Sort-Object -Unique | ForEach-Object { if(Test-Path -LiteralPath $_ -PathType Leaf){"$_ $(git hash-object --no-filters -- $_)"}else{"$_ DELETED"} } | git hash-object --stdin`.
 
 ## 5. Next Step for Resuming Agent
-1. Continue with 4.5, initial Hub account load. Use the cached OpenSpec CLI if not on PATH.
+1. Continue with 4.7, final verification and three independent reviews. Use the cached OpenSpec CLI if not on PATH.
 2. Follow the [per-task review rules](tasks.md#обязательная-проверка-каждой-задачи-разработки): two independent clean code and design verdicts on the same revision after every fix. Record evidence before closing and committing each task. Continue in the order above.

@@ -272,6 +272,45 @@ function expectBlocked() {
     expect(screen.queryByRole('button', { name: /Delete account|Sign in|Add account/ })).toBeNull();
 }
 
+it('shares the first account read and explicit retry across registered slots and languages', async () => {
+    const { apply, releaseEffects, view, wire, snapshot, setLocale } = loadBundle();
+    const first = Promise.withResolvers<OpenAICodexSnapshot>();
+    const retry = Promise.withResolvers<OpenAICodexSnapshot>();
+    wire.snapshot.mockImplementationOnce(() => first.promise.then(ok)).mockImplementationOnce(() => retry.promise.then(ok));
+    const dispose = await apply();
+    try {
+        const { rerender } = render(view());
+        expect(screen.getByRole('status').textContent).toContain('Loading accounts...');
+        expectBlocked();
+        await waitFor(() => expect(wire.snapshot).toHaveBeenCalledOnce());
+        setLocale('ru');
+        rerender(view(manifest.name));
+        expect(screen.getByRole('status').textContent).toContain('Загружаем аккаунты...');
+        await act(async () => first.reject(new Error('Offline')));
+        expect(screen.getByRole('alert').textContent).toContain('Не удалось загрузить список аккаунтов.');
+        expect(screen.queryByRole('button', { name: 'Добавить аккаунт' })).toBeNull();
+        setLocale('en');
+        rerender(view());
+        expect(screen.getByRole('alert').textContent).toContain('Could not load accounts.');
+        expect(wire.snapshot).toHaveBeenCalledOnce();
+        fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+        rerender(view(manifest.name));
+        expect(screen.getByRole('status').textContent).toContain('Loading accounts...');
+        expectBlocked();
+        await act(async () => retry.resolve({ ...snapshot, accounts: [] }));
+        expect(screen.getByRole('button', { name: 'Add account' })).toBeTruthy();
+        expect(screen.queryByRole('alert')).toBeNull();
+        expect(wire.snapshot).toHaveBeenCalledTimes(2);
+        expect(wire.refreshUsage).not.toHaveBeenCalled();
+        expect(wire.refreshCatalog).not.toHaveBeenCalled();
+        expect(wire.startLogin).not.toHaveBeenCalled();
+    } finally {
+        cleanup();
+        releaseEffects();
+        await dispose();
+    }
+});
+
 it('blocks stale account actions until a fresh check and drops deletion on same-ID replacement', async () => {
     const { apply, releaseEffects, view, wire, snapshot, setLocale } = loadBundle({ loggedIn: false });
     const dispose = await apply();

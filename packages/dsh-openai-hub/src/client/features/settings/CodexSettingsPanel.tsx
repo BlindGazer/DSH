@@ -48,11 +48,6 @@ export function CodexSettingsPanel({
         ) : undefined;
     return (
         <section className={`${styles.panel} ${styles.addPanel}`} data-testid={TestId.OpenAIHub.Settings}>
-            {state.status === 'error' && !panel.snapshot ? (
-                <div className={styles.card}>
-                    <p>{text('usageError')}</p>
-                </div>
-            ) : undefined}
             {panel.signingIn && !panel.loginOpen ? <CodexLoginProgress text={text} /> : undefined}
             {panel.snapshot?.status === 'waiting' && !panel.signingIn && !panel.loginOpen ? (
                 <div className={styles.card}>

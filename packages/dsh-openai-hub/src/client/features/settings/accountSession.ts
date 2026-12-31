@@ -161,7 +161,7 @@ export class AccountSession {
         if (!this.connected) {
             this.connected = true;
             if (this.controller.getSnapshot().snapshot) void this.checkAccounts();
-            else void this.controller.load(true);
+            else void this.controller.load();
         }
         return () => {
             this.panels.delete(id);

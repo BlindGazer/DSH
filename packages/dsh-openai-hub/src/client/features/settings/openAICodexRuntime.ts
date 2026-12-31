@@ -192,46 +192,47 @@ export class OpenAICodexController {
         // Сверка от другой записи не должна увидеть новый ID раньше подтверждения его переноса.
         if (this.renaming) await this.renaming;
         if (this.disposed) return;
-        if (this.inFlight) return this.inFlight;
-        const generation = ++this.generation;
-        if (!background && !this.state.snapshot) this.publish({ status: 'loading' });
-        this.inFlight = (async () => {
-            try {
-                // Окно и чаты, открытые вместе, присоединяются до отправки общего запроса.
-                await Promise.resolve();
-                if (this.disposed) return;
-                this.snapshotStarted = true;
-                for (let attempt = 0; attempt < 2; attempt++) {
-                    const initial = this.state.snapshot;
-                    const result = await this.remote.snapshot();
-                    if (generation !== this.generation || this.reconcileAfterFlight) return;
-                    const snapshot = mergePolls(result, initial, this.state.snapshot);
-                    if (!snapshot) continue;
-                    this.lastRead = generation;
-                    this.appliedGeneration = generation;
-                    this.publish({ status: 'ready', snapshot });
-                    // Опрос снимка окончен. Первый каталог Home не должен блокировать опрос входа Work.
-                    return this.afterLogin(snapshot).then(() => undefined);
-                }
-            } catch {
-                if (this.disposed) return;
-                this.log({ event: 'snapshot', phase: 'failed', operation: 'snapshot', errorCode: 'request_failed' });
-                if (generation === this.generation)
-                    this.publish({
-                        status: 'error',
-                        error: 'OpenAI Hub request failed',
-                        ...(this.state.snapshot ? { snapshot: this.state.snapshot } : {})
-                    });
-            } finally {
-                this.snapshotStarted = false;
-                this.inFlight = undefined;
-                if (this.reconcileAfterFlight) {
-                    this.reconcileAfterFlight = false;
-                    this.reconcile();
-                }
-            }
-        })();
+        const pending = this.inFlight;
+        this.inFlight ??= this.readSnapshot(++this.generation);
+        // Панель может присоединиться к чтению чата после отказа. Убираем прежнюю ошибку и при общем запросе.
+        if (!background && !this.state.snapshot && (!pending || this.state.status === 'error')) this.publish({ status: 'loading' });
         return this.inFlight;
+    }
+    private async readSnapshot(generation: number): Promise<void> {
+        try {
+            // Окно и чаты, открытые вместе, присоединяются до отправки общего запроса.
+            await Promise.resolve();
+            if (this.disposed) return;
+            this.snapshotStarted = true;
+            for (let attempt = 0; attempt < 2; attempt++) {
+                const initial = this.state.snapshot;
+                const result = await this.remote.snapshot();
+                if (generation !== this.generation || this.reconcileAfterFlight) return;
+                const snapshot = mergePolls(result, initial, this.state.snapshot);
+                if (!snapshot) continue;
+                this.lastRead = generation;
+                this.appliedGeneration = generation;
+                this.publish({ status: 'ready', snapshot });
+                // Опрос снимка окончен. Первый каталог Home не должен блокировать опрос входа Work.
+                return this.afterLogin(snapshot).then(() => undefined);
+            }
+        } catch {
+            if (this.disposed) return;
+            this.log({ event: 'snapshot', phase: 'failed', operation: 'snapshot', errorCode: 'request_failed' });
+            if (generation === this.generation)
+                this.publish({
+                    status: 'error',
+                    error: 'OpenAI Hub request failed',
+                    ...(this.state.snapshot ? { snapshot: this.state.snapshot } : {})
+                });
+        } finally {
+            this.snapshotStarted = false;
+            this.inFlight = undefined;
+            if (this.reconcileAfterFlight) {
+                this.reconcileAfterFlight = false;
+                this.reconcile();
+            }
+        }
     }
     private reconcile(): void {
         if (this.session.panel.getSnapshot().check === 'pending' && this.changes.size) return;

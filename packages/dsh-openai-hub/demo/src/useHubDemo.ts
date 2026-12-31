@@ -99,6 +99,8 @@ export function useHubDemo() {
                 label: `${name} / ${model.name}`
             }));
     });
+    // Выбор сохранённого чата известен из каталога DSH и до первого ответа Hub.
+    if (chat && !snapshot && scene === 'firstRead') models.push({ value: 'openai-home/gpt-6.3-astra', label: 'Home / Astra' });
     const options = [...models, { value: 'other', label: labels.other }, { value: 'stale', label: labels.stale }];
     const route = selected ? (options.find(option => option.value === selected)?.value ?? 'stale') : (models[0]?.value ?? '');
     // Сохраняем ссылку на каталог между опросами, как в DSH.
@@ -225,7 +227,10 @@ export function useHubDemo() {
             api.recover();
             refreshInBackground();
         },
-        toggleChat: () => navigate(chat ? 'settings' : 'chat'),
+        toggleChat: () => {
+            if (!chat && scene === 'firstRead' && !snapshot) replies.arm('check');
+            navigate(chat ? 'settings' : 'chat');
+        },
         toggleLocale,
         // Меняем вход и язык оболочки без перевода фокуса из диалога на панель демо.
         handleShortcut: (event: KeyboardEvent) => {

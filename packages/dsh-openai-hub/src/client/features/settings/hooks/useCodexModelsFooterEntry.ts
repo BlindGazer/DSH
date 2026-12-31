@@ -10,13 +10,17 @@ export function useCodexModelsFooterEntry(controller: OpenAICodexController) {
     const state = useSyncExternalStore(session.subscribe, controller.getSnapshot, controller.getSnapshot);
     useLayoutEffect(() => session.attach(id), [session, id]);
     const active = navigation.owner === id;
-    const { openAccountLabel, deleteConfirmLabel, accountActionPendingLabel, reauthenticateAccount, check } = navigation;
+    const { openAccountLabel, deleteConfirmLabel, accountActionPendingLabel, reauthenticateAccount } = navigation;
+    // Пока нет первого снимка, отсутствие аккаунтов ещё не подтверждено. Фоновые ошибки не закрывают готовый список.
+    const check = state.snapshot ? navigation.check : state.status === 'error' ? 'failed' : 'pending';
     const accounts: readonly AccountSnapshot[] = state.snapshot?.accounts ?? [];
     const footerRef = useRef<HTMLDivElement>(null);
+    const retrying = useRef(false);
     const previous = useRef({ label: '', signingIn: false });
     // После входа кнопка может исчезнуть вместе с предупреждением или появиться в заново открытом окне.
     useLayoutEffect(() => {
         if (!active) {
+            retrying.current = false;
             previous.current = { label: '', signingIn: false };
             return;
         }
@@ -28,6 +32,10 @@ export function useCodexModelsFooterEntry(controller: OpenAICodexController) {
             if (label && !lastLabel) previous.current = { label, signingIn: Boolean(reauthenticateAccount) };
             return;
         }
+        if (retrying.current && !label && document.activeElement === document.body) {
+            root?.querySelector<HTMLButtonElement>('[data-settings] button, [data-row-sign-in] button, [data-add-account] button')?.focus();
+        }
+        retrying.current = false;
         if (signingIn && !reauthenticateAccount && openAccountLabel) {
             root?.querySelector<HTMLButtonElement>('[data-panel-sign-in] button')?.focus();
         } else if (lastLabel && openAccountLabel && lastLabel !== openAccountLabel) {
@@ -72,8 +80,12 @@ export function useCodexModelsFooterEntry(controller: OpenAICodexController) {
     };
     return {
         state,
-        check: navigation.check,
-        retry: session.checkAccounts,
+        check,
+        retry: () => {
+            if (state.snapshot) return session.checkAccounts();
+            retrying.current = true;
+            return controller.load();
+        },
         footerRef,
         accounts,
         toggles: navigation.toggles,

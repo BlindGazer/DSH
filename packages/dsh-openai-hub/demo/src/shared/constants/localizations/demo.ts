@@ -18,6 +18,7 @@ export const demoText = {
         conflict: 'Отказ при первой записи',
         writeFailure: 'Сбой сохранения',
         duplicate: 'Аккаунт уже подключён',
+        firstRead: 'Задержка списка аккаунтов',
         empty: 'Нет аккаунтов',
         chat: 'Квота в чате',
         page: 'Страница плагина',
@@ -102,6 +103,7 @@ export const demoText = {
             conflict: 'Добавьте или переименуйте аккаунт либо измените модели. После первого отказа исправьте отмеченное поле.',
             writeFailure: 'Измените настройки аккаунта. Первая запись завершится ошибкой, повторная сохранит изменения.',
             duplicate: 'Завершите вход в новый аккаунт, чтобы увидеть предупреждение о повторном подключении.',
+            firstRead: 'Верните снимок или отклоните чтение. После отказа нажмите "Повторить" в панели аккаунтов.',
             empty: 'Добавьте первый аккаунт по коду устройства или по ссылке.'
         },
         single: 'Home: оставить один лимит',
@@ -132,6 +134,7 @@ export const demoText = {
         conflict: 'First save rejected',
         writeFailure: 'Save failure',
         duplicate: 'Account already connected',
+        firstRead: 'Delayed account list',
         empty: 'No accounts',
         chat: 'Chat quota',
         page: 'Plugin page',
@@ -216,6 +219,7 @@ export const demoText = {
             conflict: 'Add or rename an account, or edit models. After the first rejection, correct the highlighted field.',
             writeFailure: 'Change account settings. The first save fails. Retry to keep your changes.',
             duplicate: 'Finish adding an account to see the duplicate sign-in warning.',
+            firstRead: 'Return the snapshot or reject the request. After a failure, select Retry in the account panel.',
             empty: 'Add the first account using a device code or a link.'
         },
         single: 'Home: show one limit',

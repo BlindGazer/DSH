@@ -17,6 +17,7 @@ export const scenes = [
     'conflict',
     'writeFailure',
     'duplicate',
+    'firstRead',
     'empty'
 ] as const;
 export const extraScenes = [
@@ -158,6 +159,7 @@ export function demoRemote(twoLimits: boolean, scene: DemoScene, count: (operati
     let duplicate = false;
     let catalogFailed = scene === 'catalog' || scene === 'loginCatalog';
     const replies = demoReplies();
+    if (scene === 'firstRead') replies.arm('check');
     if (scene === 'delayed' || scene === 'delayedFailure') replies.arm('catalog');
     const checkWrite = () => {
         count('writes');

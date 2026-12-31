@@ -14,6 +14,7 @@ afterEach(() => {
 
 const { en } = demoText;
 const footer = TestId.OpenAIHub.ModelsFooter;
+const panel = () => within(screen.getByTestId(footer));
 const home = () => screen.getByTestId(`${footer}-openai-home`);
 const workToggle = () => within(screen.getByTestId(`${footer}-openai-work`)).getByRole('switch');
 const dialog = () => screen.getByRole('dialog');
@@ -76,6 +77,57 @@ async function resumeTab() {
 }
 
 describe('Hub demo navigation', () => {
+    it.each([false, true])('distinguishes a pending, failed and empty first read without a login (page: %s)', async page => {
+        await start();
+        if (page) await click(en.page);
+        await click(en.firstRead);
+        expect(panel().getByRole('status').textContent).toContain('Loading accounts...');
+        expect(panel().queryByRole('button')).toBeNull();
+        expectCounts(1, 0, 0, 2);
+        await click(en.failCheck);
+        expect(panel().getByRole('alert').textContent).toContain('Could not load accounts.');
+        expect(document.activeElement).toBe(panel().getByRole('button', { name: 'Retry' }));
+        expectCounts(1, 0, 0, 2);
+        await click('Retry');
+        expect(panel().queryByRole('alert')).toBeNull();
+        expect(document.activeElement).toBe(within(home()).getByRole('button', { name: /OpenAI Hub settings/ }));
+        expect(screen.queryByRole('dialog')).toBeNull();
+        expect(screen.queryByRole('complementary')).toBeNull();
+        expectCounts(2, 0, 0, 2);
+        await click(en.firstRead);
+        await click(en.completeCheck);
+        expect(panel().getByText('Home')).toBeTruthy();
+        expectCounts(1, 0, 0, 2);
+        await click(en.empty);
+        expect(panel().getByRole('button', { name: 'Add account' })).toBeTruthy();
+        expect(panel().queryByRole('status')).toBeNull();
+        expect(panel().queryByRole('alert')).toBeNull();
+        expectCounts(1, 0, 0, 2);
+    });
+
+    it.each([false, true])('shows progress when joining a pending chat read after initial failure (page: %s)', async page => {
+        await start();
+        if (page) await click(en.page);
+        await click(en.firstRead);
+        await click(en.failCheck);
+        expect(panel().getByRole('alert')).toBeTruthy();
+        await click(en.chat);
+        expect(screen.queryByTestId(TestId.OpenAIHub.QuotaDock)).toBeNull();
+        expectCounts(2, 0, 0, 2);
+        await click(page ? en.backPage : en.models);
+        expect(panel().getByRole('status').textContent).toContain('Loading accounts...');
+        expect(panel().queryByRole('button')).toBeNull();
+        expectCounts(2, 0, 0, 2);
+        if (page) {
+            await click(en.failCheck);
+            expect(panel().getByRole('alert')).toBeTruthy();
+            await click('Retry');
+        } else await click(en.completeCheck);
+        expect(panel().getByText('Home')).toBeTruthy();
+        expect(screen.queryByRole('complementary')).toBeNull();
+        expectCounts(page ? 3 : 2, 0, 0, 2);
+    });
+
     it('offers the first account above components on the Hub page only', async () => {
         await start();
         await click(en.empty);

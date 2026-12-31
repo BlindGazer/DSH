@@ -73,6 +73,21 @@ async function setup(scene: DemoScene = 'accounts', both = false) {
 }
 
 describe('Hub settings on one client connection', () => {
+    it('keeps the open editor and draft after a background snapshot failure', async () => {
+        const h = await setup();
+        fireEvent.click(button(gear));
+        fireEvent.click(button('Rename'));
+        change('Display name', 'Draft');
+        const input = screen.getByDisplayValue('Draft');
+        h.snapshot.mockRejectedValueOnce(new Error('Offline'));
+        await act(async () => h.controller.load(true));
+        expect(screen.getByDisplayValue('Draft')).toBe(input);
+        expect(screen.queryByRole('alert')).toBeNull();
+        expect(screen.queryByText('Retry')).toBeNull();
+        expect(h.snapshot).toHaveBeenCalledTimes(2);
+        await h.close();
+    });
+
     it('transfers a single dialog and keeps the catalog deadline across overlapping slots', async () => {
         const add = vi.spyOn(document, 'addEventListener');
         const remove = vi.spyOn(document, 'removeEventListener');

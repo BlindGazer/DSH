@@ -32,6 +32,22 @@ describe('OpenAI Hub Client controller', () => {
         expect(api.snapshot).toHaveBeenCalledOnce();
         expect(listener).toHaveBeenCalledTimes(2);
     });
+    it('announces one loading state when joining an in-flight read after failure', async () => {
+        const api = remote(snapshot);
+        const controller = new OpenAICodexController(api);
+        const states: string[] = [];
+        controller.subscribe(() => states.push(controller.getSnapshot().status));
+        vi.mocked(api.snapshot).mockRejectedValueOnce(new Error('Offline'));
+        await controller.load();
+        const chat = controller.load(true);
+        await Promise.resolve();
+        const settings = controller.load();
+        const second = controller.load();
+        expect(states).toEqual(['loading', 'error', 'loading']);
+        await Promise.all([chat, settings, second]);
+        expect(states).toEqual(['loading', 'error', 'loading', 'ready']);
+        expect(api.snapshot).toHaveBeenCalledTimes(2);
+    });
     it('addresses actions by validated account label', async () => {
         const api = remote(snapshot),
             controller = new OpenAICodexController(api);

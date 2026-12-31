@@ -24,11 +24,11 @@ export function CodexModelsFooterEntry({ controller, locale, text, models = true
             {panel.check === 'pending' ? (
                 <div className={styles.check} role="status" data-testid={TestId.OpenAIHub.Loading}>
                     <Spinner />
-                    <span>{text('checkingAccounts')}</span>
+                    <span>{text(panel.state.snapshot ? 'checkingAccounts' : 'footerLoading')}</span>
                 </div>
             ) : panel.check === 'failed' ? (
                 <div className={styles.check} role="alert">
-                    <span>{text('checkAccountsFailed')}</span>
+                    <span>{text(panel.state.snapshot ? 'checkAccountsFailed' : 'loadAccountsFailed')}</span>
                     <Button onClick={() => void panel.retry()}>{text('retry')}</Button>
                 </div>
             ) : (
