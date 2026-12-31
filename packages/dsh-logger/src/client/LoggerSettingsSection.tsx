@@ -15,7 +15,7 @@ export function LoggerSettingsSection({ remote, text }: LoggerSettingsSectionPro
     return (
         <section ref={state.sectionRef} className={`dsh-core-root ${styles.section}`} data-theme={theme}>
             {state.status === 'loading' && !state.config ? (
-                <div>
+                <div role="status" tabIndex={-1}>
                     <Spinner />
                     <p>{text('loading')}</p>
                 </div>
@@ -31,12 +31,14 @@ export function LoggerSettingsSection({ remote, text }: LoggerSettingsSectionPro
                         key={`${state.snapshot?.config.path ?? ''}:${state.reloadVersion}`}
                         text={text}
                         config={state.config}
+                        limits={state.limits}
                         {...(state.snapshot ? { savedConfig: state.snapshot.config, resolvedPath: state.snapshot.resolvedPath } : {})}
                         packageNames={state.snapshot?.packageNames ?? []}
                         onChange={state.setConfig}
                         onReload={state.reload}
                         busy={state.busy}
                         loading={state.status === 'loading'}
+                        result={state.status === 'saved' || state.status === 'reloaded' ? state.status : undefined}
                         {...(state.preview ? { pathPreview: state.preview } : {})}
                         previewDraft={state.previewDraft}
                         pathPreviewStatus={state.previewStatus}

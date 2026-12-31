@@ -305,10 +305,10 @@ describe('approved LoggerManagementPanel integration', () => {
 
         expect(scopeRoot('inherited').querySelector('p')).toBeNull();
         expect(scopeRoot('defaults').querySelector('p')).toBeNull();
-        expect(scopeRoot('level').querySelector('p')?.textContent).toBe('Custom settings: Debug');
-        expect(scopeRoot('size').querySelector('p')?.textContent).toBe('Custom settings: 20 MiB');
-        expect(scopeRoot('rules').querySelector('p')?.textContent).toBe('Custom settings: Additional data masking');
-        expect(scopeRoot('combined').querySelector('p')?.textContent).toBe('Custom settings: Warn, 10 MiB');
+        expect(scopeRoot('level').querySelector('p')?.textContent).toBe('Overrides: Debug');
+        expect(scopeRoot('size').querySelector('p')?.textContent).toBe('Overrides: 20 MiB');
+        expect(scopeRoot('rules').querySelector('p')?.textContent).toBe('Overrides: Additional data masking');
+        expect(scopeRoot('combined').querySelector('p')?.textContent).toBe('Overrides: Warn, 10 MiB');
     });
     // Host объединяет выданные логгеры и сохранённые политики; этот тест не классифицирует неактивные плагины.
     it('uses supplied package list for search', async () => {
@@ -348,14 +348,14 @@ describe('approved LoggerManagementPanel integration', () => {
         click(button('pkg: Enabled'));
         expect(button('Save').disabled).toBe(true);
         change('pkg: File limit, MiB', '5');
-        click(button('Reset to global settings'));
+        click(button('Reset overrides'));
         expect(panel.config().plugins?.pkg).toBeUndefined();
         expect(button('Save').disabled).toBe(true);
         click(button('saved: Configure'));
         select('saved: Log level', 'Info');
         select('saved: Log level', 'Debug');
         expect(button('Save').disabled).toBe(true);
-        expect(document.querySelector('footer small')).toBeNull();
+        expect(document.querySelector('footer [role="status"]')?.textContent).toBe('');
     });
     it('supports explicit inherit and resets overrides without changing enabled', async () => {
         const panel = await renderPanel(
@@ -373,7 +373,7 @@ describe('approved LoggerManagementPanel integration', () => {
         expect(panel.config().plugins?.pkg?.level).toBeUndefined();
         change('pkg: File limit, MiB', '');
         expect(panel.config().plugins?.pkg?.maxFileBytes).toBeUndefined();
-        click(button('Reset to global settings'));
+        click(button('Reset overrides'));
         expect(panel.config().plugins?.pkg).toEqual({ enabled: false });
         expect(button('pkg: Enabled').getAttribute('data-checked')).toBe('false');
     });
@@ -598,7 +598,8 @@ describe('approved LoggerManagementPanel integration', () => {
         expect(remote.read).toHaveBeenCalledTimes(1);
         await act(async () => button(loggerDictionaries.en.confirmReload).click());
         expect(remote.read).toHaveBeenCalledTimes(2);
-        expect(document.querySelector('aside[data-severity="success"] p')?.textContent).toBe(loggerDictionaries.en.reloaded);
+        expect(document.querySelector('aside')).toBeNull();
+        expect(document.querySelector('form footer')?.textContent).toContain(loggerDictionaries.en.reloaded);
         expect(button('Enabled').getAttribute('data-checked')).toBe('true');
         expect(input('Log directory').value).toBe('C:/logs');
         expect(button('Save').disabled).toBe(true);
@@ -736,6 +737,8 @@ describe('approved LoggerManagementPanel integration', () => {
         expect(document.body.textContent).not.toContain(text.sanitizerInherited);
         click(button(`pkg: ${text.configure}`));
         expect(plugin?.textContent).toContain(text.sanitizerInherited);
+        expect(plugin?.textContent).toContain(text.pluginRules);
+        expect(scopeRoot('Global').textContent).not.toContain(text.pluginRules);
         expect(plugin?.textContent).not.toContain(text.sanitizerGlobal);
     });
     it.each([

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { resolve, win32 } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import type { DshThemeProps } from '@kalex/dsh-core';
 import * as React from 'react';
@@ -9,6 +9,7 @@ import * as ReactDOM from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { LoggerWireRemote } from '../src/client/remote.ts';
+import { LoggerConfigSchema } from '../src/shared/remote.ts';
 import { dismissNotifications } from './dismissNotifications.ts';
 
 function required<T>(value: T | null | undefined, message = 'Missing test fixture element'): T {
@@ -55,14 +56,17 @@ afterEach(async () => {
     for (const dispose of disposers.splice(0).toReversed()) await dispose();
 });
 
-async function mountBundle(locale = 'ru', readState: ReadState = 'ready') {
+async function mountBundle(locale = 'ru', readState: ReadState = 'ready', resolvedPath = 'C:/logs') {
     const registrations = new Map<string, { options: Registration; component: React.ComponentType<SlotProps> }>();
     const dictionaries = new Map<string, Readonly<Record<string, string>>>();
     let activeLocale = locale;
     const translator = (namespace: string, language: string) => (key: string) =>
         required(dictionaries.get(`${namespace}:${language}`)?.[key], `Missing locale key ${key}`);
     const wire = {
-        read: vi.fn(async () => ({ ok: true, value: { config: { enabled: true }, resolvedPath: 'C:/logs', packageNames: ['pkg'] } })),
+        read: vi.fn(async () => ({
+            ok: true,
+            value: { config: LoggerConfigSchema.parse({ enabled: true }), resolvedPath, packageNames: ['pkg'] }
+        })),
         save: vi.fn(),
         previewPath: vi.fn()
     };
@@ -186,18 +190,18 @@ async function mountBundle(locale = 'ru', readState: ReadState = 'ready') {
 it('matches literal Russian mockup labels and keeps global/plugin collections independent', async () => {
     await mountBundle();
     const labels = [
-        'Общие настройки',
+        'Логирование для всех плагинов',
         'Уровень по умолчанию',
         'Максимальный размер файла, МиБ',
         'Отдельный лимит для каждого файла плагина',
         'Каталог логов',
         'Фактический путь:',
         'Дополнительное скрытие данных',
-        'Общие коллекции для всех плагинов. Базовая защита всегда включена.',
+        'Применяются ко всем плагинам. Базовая защита всегда включена.',
         'Ключи',
         'Пути',
-        'Имя ключа на любой глубине, например email или token.',
-        'Точный путь через точку, например user.email или request.headers.authorization.',
+        'Имя ключа на любой глубине, например email.',
+        'Точный путь через точку, например user.email.',
         'Нет дополнительных правил',
         'Подключённые плагины',
         'Поиск плагина',
@@ -226,7 +230,8 @@ it('matches literal Russian mockup labels and keeps global/plugin collections in
         'Лимит файла, МиБ',
         'Общий: Info',
         'Пустое поле: общий лимит 10 МиБ',
-        'Коллекции плагина дополняют общие правила. Базовая защита всегда включена.',
+        'Правила скрытия для плагина',
+        'Эти правила дополняют общие.',
         'Сбросить к общим'
     ]) {
         expect(plugin.textContent).toContain(label);
@@ -257,30 +262,97 @@ it.each(['loading', 'error'] as const)('uses the loader stylesheet in the %s sta
     expect(document.body.textContent).toContain(state === 'loading' ? 'Loading logger settings...' : 'Could not load logger settings.');
 });
 
-it('requires the Core path confirmation before saving through the bundled client', async () => {
-    const { wire } = await mountBundle();
+it.each([
+    ['C:/logs', 'C:/new-logs', 'C:/new-logs'],
+    ...['/logs', '\\logs', '/old/../logs'].map(path => [
+        win32.resolve('//server/share/profile/dsh-logger'),
+        path,
+        win32.resolve('//server/share/work', path)
+    ])
+])('requires the Core path confirmation before saving through the bundled client (%s, %s, %s)', async (current, path, resolvedPath) => {
+    const { wire } = await mountBundle('ru', 'ready', current);
     expect(wire.read).toHaveBeenCalledOnce();
     wire.previewPath.mockResolvedValue({
         ok: true,
-        value: { path: 'C:/new-logs', controlled: 1, unknown: 1, deleted: ['pkg.jsonl'], preserved: ['notes.txt'] }
+        value: { path: resolvedPath, controlled: 1, unknown: 1, deleted: ['pkg.jsonl'], preserved: ['notes.txt'] }
     });
     wire.save.mockResolvedValue({
         ok: true,
-        value: { config: { enabled: true, path: 'C:/new-logs' }, resolvedPath: 'C:/new-logs', packageNames: ['pkg'] }
+        value: {
+            config: LoggerConfigSchema.parse({ enabled: true, path }),
+            resolvedPath,
+            packageNames: ['pkg']
+        }
     });
     const input = required(document.querySelector<HTMLInputElement>('form > div > section input[type="text"]'));
     React.act(() => {
-        required(Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set).call(input, 'C:/new-logs');
+        required(Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set).call(input, path);
         input.dispatchEvent(new Event('input', { bubbles: true }));
     });
     await React.act(async () => required(document.querySelector<HTMLButtonElement>('footer button[type="submit"]')).click());
     const dialog = required(document.querySelector('[data-testid="dsh-modal-card"]'));
-    expect(dialog.textContent).toContain('Сменить каталог логов?');
+    expect(dialog.textContent).toContain('Изменить каталог логов?');
+    expect(dialog.textContent).toContain(resolvedPath);
     expect(dialog.textContent).toContain('pkg.jsonl');
     expect(dialog.textContent).toContain('notes.txt');
     expect(wire.save).not.toHaveBeenCalled();
     await React.act(async () => clickText(dialog, 'Сменить'));
-    expect(wire.save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ confirmPathChange: true, cleanupPaths: ['pkg.jsonl'] }));
+    expect(wire.save).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ config: expect.objectContaining({ path }), confirmPathChange: true, cleanupPaths: ['pkg.jsonl'] })
+    );
+    expect(document.querySelector('form footer')?.textContent).toContain('Настройки логирования сохранены.');
+    expect(document.querySelector('aside')).toBeNull();
+});
+
+it.each([
+    ['C:/logs', 'D:/logs', 'C:/other'],
+    ['\\\\server\\share\\profile', '//server/share/logs', win32.resolve('//server/other/work', '/logs')],
+    ['\\\\server\\share\\profile', '/logs', win32.resolve('//server/share/work', '/other')],
+    ['/tmp/old', '/var/logs', 'D:\\var\\logs'],
+    ['C:/old', '//srv/share/logs', '/srv/share/logs']
+])('refuses to confirm a preview of another directory in the built client (%s, %s, %s)', async (current, path, returned) => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { wire } = await mountBundle('en', 'ready', current);
+    wire.previewPath.mockResolvedValue({ ok: true, value: { path: returned, controlled: 0, unknown: 0, deleted: [], preserved: [] } });
+    const input = required(document.querySelector<HTMLInputElement>('form input[type="text"]'));
+    React.act(() => {
+        required(Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set).call(input, path);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await React.act(async () => required(document.querySelector<HTMLButtonElement>('footer button[type="submit"]')).click());
+    expect(wire.previewPath).toHaveBeenCalledExactlyOnceWith({ path });
+    expect(document.querySelector('[data-testid="dsh-modal-card"]')).toBeNull();
+    expect(document.querySelectorAll('aside[data-severity="error"]')).toHaveLength(1);
+    expect(wire.save).not.toHaveBeenCalled();
+    expect(input.value).toBe(path);
+});
+
+function globalLimitInput() {
+    return required(document.querySelector<HTMLInputElement>('form input[type="number"]'));
+}
+
+it('marks a rejected current directory after a limit-only save and restores the exact failed draft', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { wire, setLocale } = await mountBundle('en');
+    wire.save.mockResolvedValue({ ok: false, error: new Error('dsh-logger: save failed (invalid)') });
+    React.act(() => {
+        required(Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set).call(globalLimitInput(), '15.1');
+        globalLimitInput().dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await React.act(async () => required(document.querySelector<HTMLButtonElement>('footer button[type="submit"]')).click());
+    const check = () => {
+        const path = required(document.querySelector<HTMLInputElement>('form input[type="text"]'));
+        expect(document.activeElement).toBe(path);
+        expect(path.dataset.invalid).toBe('true');
+        expect(globalLimitInput().value).toBe('15.1');
+        expect(document.querySelector('aside, [data-testid="dsh-modal-card"]')).toBeNull();
+        expect(wire.previewPath).not.toHaveBeenCalled();
+        expect(wire.save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ confirmPathChange: false }));
+    };
+    check();
+    await setLocale('en', 'page', '@example/other');
+    await setLocale('ru', 'page', '@kalex/dsh-logger');
+    check();
 });
 
 it('returns a rejected path to its field without a modal or notification', async () => {
@@ -308,7 +380,10 @@ it('does not save a stale preview after cancelling reload and only confirms the 
     const path = 'C:/pending';
     const preview = { path, controlled: 1, unknown: 0, deleted: ['fresh.jsonl'], preserved: [] };
     wire.previewPath.mockReturnValueOnce(pending.promise).mockResolvedValueOnce({ ok: true, value: preview });
-    wire.save.mockResolvedValueOnce({ ok: true, value: { config: { enabled: true, path }, resolvedPath: path, packageNames: ['pkg'] } });
+    wire.save.mockResolvedValueOnce({
+        ok: true,
+        value: { config: LoggerConfigSchema.parse({ enabled: true, path }), resolvedPath: path, packageNames: ['pkg'] }
+    });
     const input = required(document.querySelector<HTMLInputElement>('form > div > section input[type="text"]'));
     React.act(() => {
         required(Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set).call(input, path);
@@ -335,7 +410,7 @@ it('does not save a stale preview after cancelling reload and only confirms the 
 
 it('loads the English production settings renderer', async () => {
     await mountBundle('en');
-    for (const label of ['Global settings', 'Connected plugins', 'Keys', 'Paths', 'Save']) {
+    for (const label of ['Logging for all plugins', 'Connected plugins', 'Keys', 'Paths', 'Save']) {
         expect(document.body.textContent).toContain(label);
     }
 });
@@ -358,21 +433,23 @@ it('updates the mounted settings and queued feedback without refetching or expos
     await React.act(async () => required(form.querySelector<HTMLButtonElement>('button[type="submit"]')).click());
     const notice = required(document.querySelector('aside'));
 
-    expect(heading.textContent).toBe('Global settings');
+    expect(heading.textContent).toBe('Logging for all plugins');
     expect(notice.textContent).not.toContain(rawMessage);
     expect(notice.getAttribute('aria-label')).toBe('Logger / Error');
     expect(notice.textContent).not.toContain('Logger / Error');
     await React.act(async () => required(notice.querySelector<HTMLButtonElement>('button[aria-label="Copy"]')).click());
-    expect(writeText).toHaveBeenCalledExactlyOnceWith('Could not save logger settings.');
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(
+        'Could not save logging settings. The server could not complete the request. Try again.'
+    );
     await setLocale('ru');
-    expect(heading.textContent).toBe('Общие настройки');
+    expect(heading.textContent).toBe('Логирование для всех плагинов');
     expect(reload.getAttribute('aria-label')).toBe('Перезагрузить');
-    expect(notice.textContent).toContain('Не удалось сохранить настройки логирования.');
+    expect(notice.textContent).toContain('Не удалось сохранить настройки журналирования.');
     expect(notice.textContent).not.toContain(rawMessage);
     await setLocale('en');
-    expect(heading.textContent).toBe('Global settings');
+    expect(heading.textContent).toBe('Logging for all plugins');
     expect(reload.getAttribute('aria-label')).toBe('Reload');
-    expect(notice.textContent).toContain('Could not save logger settings.');
+    expect(notice.textContent).toContain('Could not save logging settings.');
     expect(notice.textContent).not.toContain(rawMessage);
     expect(document.querySelector('form')).toBe(form);
     expect(limit.value).toBe('23');
@@ -382,11 +459,22 @@ it('updates the mounted settings and queued feedback without refetching or expos
     await setLocale('ru', 'page', '@example/other');
     expect(document.querySelector('form')).toBeNull();
     expect(document.body.textContent).not.toContain('C:/logs');
-    expect(document.querySelector('aside')?.textContent).toContain('Не удалось сохранить настройки логирования.');
+    expect(document.querySelector('aside')?.textContent).toContain('Не удалось сохранить настройки журналирования.');
     await setLocale('en', 'page', '@kalex/dsh-logger');
     expect(document.querySelectorAll('form')).toHaveLength(1);
     expect(document.querySelectorAll('aside')).toHaveLength(1);
+    expect(wire.read).toHaveBeenCalledOnce();
+    expect(wire.save).toHaveBeenCalledOnce();
+    expect(required(document.querySelector<HTMLInputElement>('form input[type="number"]')).value).toBe('23');
+    expect(required(document.querySelector<HTMLButtonElement>('form button[type="submit"]')).disabled).toBe(false);
+    await React.act(async () => required(document.querySelector<HTMLButtonElement>('form button[aria-label="Reload"]')).click());
+    await React.act(async () => clickText(required(document.querySelector('[data-testid="dsh-modal-card"]')), 'Discard and reload'));
     expect(wire.read).toHaveBeenCalledTimes(2);
+    expect(required(document.querySelector<HTMLInputElement>('form input[type="number"]')).value).toBe('10');
+    await setLocale('en', 'page', '@example/other');
+    await setLocale('en', 'page', '@kalex/dsh-logger');
+    expect(required(document.querySelector<HTMLInputElement>('form input[type="number"]')).value).toBe('10');
+    expect(wire.save).toHaveBeenCalledOnce();
 });
 
 // Проверяет доставку CSS production bundle, не геометрию или скриншот браузера.
@@ -455,7 +543,7 @@ it('supplies feature CSS matching the compiled panel classes through the DSH loa
     expect(header.querySelector('button[role="switch"][aria-label="pkg"][aria-checked]')).toBe(
         header.querySelector('button[data-checked]')
     );
-    expect(panel.querySelector('button[role="switch"][aria-label="Общие настройки"][aria-checked]')).toBe(
+    expect(panel.querySelector('button[role="switch"][aria-label="Логирование для всех плагинов"][aria-checked]')).toBe(
         panel.querySelector('button[data-checked]')
     );
     const controls = required(header.querySelector('div'));
@@ -464,6 +552,9 @@ it('supplies feature CSS matching the compiled panel classes through the DSH loa
     const collections = [...required(sections[0]).querySelectorAll('section')];
     expect(collections).toHaveLength(2);
     for (const collection of collections) expect(declarations(collection)).toContain('border:1pxsolidvar(--dsh-ui-border)');
+    clickText(required(collections[0]), 'Добавить ключ');
+    const remove = required(panel.querySelector('button[aria-label="Удалить: Ключ 1"]'));
+    expect(declarations(required(remove.closest('div')), ' button')).toContain('color:var(--dsh-ui-danger)');
     expect(declarations(required(required(collections[0]).parentElement))).toContain('grid-template-columns:repeat(2,minmax(0,1fr))');
     expect(css).toMatch(/@container\s*\((?:max-width:\s*520px|width\s*<=\s*520px)\)/);
 });

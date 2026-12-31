@@ -13,11 +13,13 @@ export interface LoggerManagementPanelProps {
     readonly resolvedPath?: string;
     readonly text?: LoggerText;
     readonly packageNames?: readonly string[];
-    readonly onChange: (config: LoggerConfig) => void;
+    readonly limits?: Readonly<Record<string, string>>;
+    readonly onChange: (config: LoggerConfig, limits?: Readonly<Record<string, string>>) => void;
     readonly onSave?: (config: LoggerConfig) => void;
     readonly onReload?: () => void;
     readonly busy?: boolean;
     readonly loading?: boolean;
+    readonly result?: 'saved' | 'reloaded' | undefined;
     readonly onInvalidatePreview?: () => void;
     readonly onPreviewPath?: (path: string) => void;
     readonly pathPreview?: LoggerPathPreview;
@@ -74,7 +76,7 @@ export function LoggerManagementPanel(props: LoggerManagementPanelProps): React.
                                 id={state.limitId}
                                 error={state.invalidLimit(props.config.maxFileBytes) ? text('limitError') : undefined}
                                 value={limit}
-                                onChange={value => props.onChange({ ...props.config, maxFileBytes: state.editLimit(state.limitId, value) })}
+                                onChange={value => state.editLimit(value)}
                             />
                             <small>{text('fileLimitHelp')}</small>
                         </div>
@@ -189,13 +191,7 @@ export function LoggerManagementPanel(props: LoggerManagementPanelProps): React.
                                                 error={state.invalidLimit(policy.maxFileBytes) ? text('limitError') : undefined}
                                                 value={pluginLimit}
                                                 placeholder={limit}
-                                                onChange={value => {
-                                                    const { maxFileBytes: _removed, ...rest } = policy;
-                                                    setPlugin(
-                                                        name,
-                                                        value === '' ? rest : { ...rest, maxFileBytes: state.editLimit(limitId, value) }
-                                                    );
-                                                }}
+                                                onChange={value => state.editLimit(value, name)}
                                             />
                                             <small>
                                                 {text('emptyInherits')} {limit} {text('mib')}
@@ -225,11 +221,9 @@ export function LoggerManagementPanel(props: LoggerManagementPanelProps): React.
                 </section>
             </div>
             <footer ref={state.footerRef} className={styles.footer}>
-                {props.busy || props.loading || state.dirty ? (
-                    <small>
-                        {text(props.busy ? 'saving' : props.loading ? 'loading' : state.checkingPath ? 'previewLoading' : 'dirty')}
-                    </small>
-                ) : null}
+                <small role="status" tabIndex={props.busy || props.loading ? -1 : undefined}>
+                    {state.feedback ? text(state.feedback) : null}
+                </small>
                 <div className={styles.actions}>
                     {props.onReload ? (
                         <IconButton
@@ -299,29 +293,32 @@ export function LoggerManagementPanel(props: LoggerManagementPanelProps): React.
                 <p>
                     {text('newPath')}: <code>{props.pathPreview?.path ?? state.pathDraft}</code>
                 </p>
-                {state.previewReady ? (
+                {state.previewReady && props.pathPreview ? (
                     <>
                         <p>
-                            {text('controlled')}: {props.pathPreview?.controlled}; {text('unknown')}: {props.pathPreview?.unknown}
+                            {text('controlled')}: {props.pathPreview.controlled}. {text('unknown')}: {props.pathPreview.unknown}.
                         </p>
-                        <h3>{text('willDelete')}</h3>
-                        <ul>
-                            {props.pathPreview?.deleted.map(path => (
-                                <li key={path}>
-                                    <code>{path}</code>
-                                </li>
-                            ))}
-                        </ul>
-                        {!props.pathPreview?.deleted.length ? <p>{text('none')}</p> : null}
-                        <h3>{text('willKeep')}</h3>
-                        <ul>
-                            {props.pathPreview?.preserved.map(path => (
-                                <li key={path}>
-                                    <code>{path}</code>
-                                </li>
-                            ))}
-                        </ul>
-                        {!props.pathPreview?.preserved.length ? <p>{text('none')}</p> : null}
+                        {(
+                            [
+                                ['willDelete', props.pathPreview.deleted],
+                                ['willKeep', props.pathPreview.preserved]
+                            ] as const
+                        ).map(([label, paths]) => (
+                            <div key={label}>
+                                <h3>{text(label)}</h3>
+                                {paths.length ? (
+                                    <ul>
+                                        {paths.map(path => (
+                                            <li key={path}>
+                                                <code>{path}</code>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                ) : (
+                                    <p>{text('none')}</p>
+                                )}
+                            </div>
+                        ))}
                     </>
                 ) : null}
             </Modal>

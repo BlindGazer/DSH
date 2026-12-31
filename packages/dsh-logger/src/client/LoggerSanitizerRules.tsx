@@ -28,7 +28,7 @@ export function LoggerSanitizerRules(props: LoggerSanitizerRulesProps): React.JS
                     <small>{text('sanitizerRequiredHelp')}</small>
                 </div>
             ) : null}
-            <h3>{text('sanitizer')}</h3>
+            <h3>{text(isGlobal ? 'sanitizer' : 'pluginRules')}</h3>
             <p className={styles.muted}>{text(isGlobal ? 'sanitizerGlobal' : 'sanitizerInherited')}</p>
             <div className={styles.grid}>
                 {(['keys', 'paths'] as const).map(kind => (

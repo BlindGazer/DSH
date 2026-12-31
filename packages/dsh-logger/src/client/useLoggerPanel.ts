@@ -1,42 +1,14 @@
 import type { FieldValidator } from '@kalex/dsh-core';
 import { useEffect, useId, useRef, useState } from 'react';
-import { type LoggerText, loggerDictionaries } from '../shared/constants/localizations/logger.ts';
+import { type LoggerText, type LoggerTextKey, loggerDictionaries } from '../shared/constants/localizations/logger.ts';
 import { DEFAULT_LEVEL, DEFAULT_MAX_FILE_BYTES, type LoggerConfig, type LoggerPolicy } from '../shared/index.ts';
 import type { LoggerManagementPanelProps } from './LoggerManagementPanel.tsx';
 import { invalidRuleId } from './ruleFields.ts';
+import { samePolicy, sameSettings } from './settingsComparison.ts';
 
 const validateLimit: FieldValidator<number | undefined> = value =>
     value !== undefined && (!Number.isSafeInteger(value) || value < 1024) ? 'limitError' : undefined;
 const MIB = 1048576;
-
-function sameRules(left: readonly string[] = [], right: readonly string[] = []): boolean {
-    return left === right || (left.length === right.length && left.every((value, index) => value === right[index]));
-}
-
-function samePolicy(left: LoggerPolicy, right: LoggerPolicy): boolean {
-    return (
-        left === right ||
-        (left.enabled === right.enabled &&
-            left.level === right.level &&
-            left.maxFileBytes === right.maxFileBytes &&
-            sameRules(left.sanitizer?.keys, right.sanitizer?.keys) &&
-            sameRules(left.sanitizer?.paths, right.sanitizer?.paths))
-    );
-}
-
-function sameSettings(left: LoggerConfig, right: LoggerConfig): boolean {
-    if (!samePolicy(left, right)) return false;
-    if (left.plugins === right.plugins) return true;
-    const names = Object.keys(left.plugins ?? {});
-    return (
-        names.length === Object.keys(right.plugins ?? {}).length &&
-        names.every(name => {
-            const current = left.plugins?.[name];
-            const saved = right.plugins?.[name];
-            return current && saved && samePolicy(current, saved);
-        })
-    );
-}
 
 function focusField(id: string): boolean {
     const field = document.getElementById(id);
@@ -47,18 +19,30 @@ function focusField(id: string): boolean {
     return true;
 }
 
+function feedback(props: LoggerManagementPanelProps, checkingPath: boolean, dirty: boolean): LoggerTextKey | undefined {
+    if (props.busy) return 'saving';
+    if (props.loading) return 'loading';
+    if (checkingPath) return 'previewLoading';
+    return dirty ? 'dirty' : props.result;
+}
+
 export function useLoggerPanel(props: LoggerManagementPanelProps) {
     const [reloadConfirming, setReloadConfirming] = useState(false);
     const [original] = useState(props.config);
     const baseline = props.savedConfig ?? original;
-    const [pathDraft, setPathDraft] = useState(props.config.path ?? '');
+    const pathDraft = props.config.path ?? '';
     const [previewConfig, setPreviewConfig] = useState<LoggerConfig>();
     const confirming = previewConfig === props.config;
     const [search, setSearch] = useState('');
     const [expanded, setExpanded] = useState<readonly string[]>([]);
     const path = pathDraft.trim();
     const pathChanged = path !== (baseline.path ?? '');
-    const next: LoggerConfig = pathChanged ? { ...props.config, path } : props.config;
+    const withPath = (value: string): LoggerConfig => {
+        if (value === pathDraft) return props.config;
+        const { path: _previous, ...rest } = props.config;
+        return value || baseline.path ? { ...rest, path: value } : rest;
+    };
+    const next = withPath(path);
     const settingsChanged = !sameSettings(props.config, baseline);
     const dirty = pathChanged || settingsChanged;
     const pathId = useId();
@@ -66,12 +50,13 @@ export function useLoggerPanel(props: LoggerManagementPanelProps) {
     const previewReady = props.pathPreviewStatus === 'ready' && previewMatches && props.pathPreview !== undefined;
     const checkingPath = confirming && previewMatches && props.pathPreviewStatus === 'loading';
     const pathDialogOpen = confirming && previewReady;
-    const rejectedPath = !props.busy && pathChanged && previewMatches && props.pathPreviewStatus === 'error';
+    const rejectedPath = !props.busy && previewMatches && props.pathPreviewStatus === 'error';
     const pathError = rejectedPath ? props.pathError : undefined;
     useEffect(() => {
         if (rejectedPath || checkingPath) document.getElementById(pathId)?.focus();
     }, [rejectedPath, checkingPath, pathId]);
-    const [limitDrafts, setLimitDrafts] = useState<Readonly<Record<string, string>>>({});
+    const [localLimits, setLocalLimits] = useState<Readonly<Record<string, string>>>({});
+    const limitDrafts = props.limits ?? localLimits;
     const [validateRules, setValidateRules] = useState(false);
     const footerRef = useRef<HTMLElement>(null);
     const limitId = `${pathId}-limit`;
@@ -81,10 +66,6 @@ export function useLoggerPanel(props: LoggerManagementPanelProps) {
         if (bytes === undefined) return '';
         const draft = limitDrafts[id];
         return draft !== undefined && Math.round(Number(draft) * MIB) === bytes ? draft : String(bytes / MIB);
-    };
-    const editLimit = (id: string, value: string): number => {
-        setLimitDrafts(current => ({ ...current, [id]: value }));
-        return Math.round(Number(value) * MIB);
     };
     const pendingFocus = useRef<string | HTMLElement | undefined>(undefined);
     const previewOpener = useRef<HTMLElement | undefined>(undefined);
@@ -112,11 +93,11 @@ export function useLoggerPanel(props: LoggerManagementPanelProps) {
             pendingFocus.current = id;
             return;
         }
-        setPathDraft(path);
+        if (pathDraft !== path) props.onChange(next);
         if (pathChanged) {
             const active = footerRef.current?.ownerDocument.activeElement;
             previewOpener.current = active instanceof HTMLElement && active.closest('form') ? active : undefined;
-            setPreviewConfig(props.config);
+            setPreviewConfig(next);
             props.onPreviewPath?.(path);
         } else props.onSave?.(next);
     };
@@ -125,7 +106,7 @@ export function useLoggerPanel(props: LoggerManagementPanelProps) {
         setPreviewConfig(undefined);
         // Проверка временно блокирует инициатора. После отмены он доступен только при других правках.
         pendingFocus.current = settingsChanged && previewOpener.current?.isConnected ? previewOpener.current : pathId;
-        setPathDraft(baseline.path ?? '');
+        props.onChange(withPath(baseline.path ?? ''));
     };
     const confirmPath = (): void => {
         if (!confirming || !previewReady || props.busy || props.loading) return;
@@ -138,12 +119,27 @@ export function useLoggerPanel(props: LoggerManagementPanelProps) {
         value,
         label: text(value === 'error' ? 'levelError' : value)
     }));
-    const setPlugin = (name: string, policy: LoggerPolicy): void => {
+    const withPlugin = (name: string, policy: LoggerPolicy): LoggerConfig => {
         const plugins = { ...props.config.plugins };
         // Возврат к наследованию не создаёт запись для пакета без сохранённых настроек.
         if (!baseline.plugins?.[name] && samePolicy(policy, { enabled: true })) delete plugins[name];
         else plugins[name] = policy;
-        props.onChange({ ...props.config, plugins });
+        return { ...props.config, plugins };
+    };
+    const changeLimits = (config: LoggerConfig, limits: Readonly<Record<string, string>>) => {
+        if (props.limits) props.onChange(config, limits);
+        else {
+            setLocalLimits(limits);
+            props.onChange(config);
+        }
+    };
+    // Идентификаторы полей меняются при возврате. Для общего лимита используем пустой ключ, для остальных имя пакета.
+    const editLimit = (value: string, name = '') => {
+        const limits = { ...limitDrafts, [name]: value };
+        const maxFileBytes = Math.round(Number(value) * MIB);
+        if (!name) return changeLimits({ ...props.config, maxFileBytes }, limits);
+        const { maxFileBytes: _removed, ...rest } = props.config.plugins?.[name] ?? { enabled: true };
+        changeLimits(withPlugin(name, value === '' ? rest : { ...rest, maxFileBytes }), limits);
     };
     const names = props.packageNames ?? Object.keys(props.config.plugins ?? {});
     const query = search.trim().toLowerCase();
@@ -152,7 +148,7 @@ export function useLoggerPanel(props: LoggerManagementPanelProps) {
         .map(name => {
             const policy = props.config.plugins?.[name] ?? { enabled: true };
             const id = pluginLimitId(name);
-            const pluginLimit = limitText(id, policy.maxFileBytes);
+            const pluginLimit = limitText(name, policy.maxFileBytes);
             const overrides: string[] = [];
             if (policy.level !== undefined)
                 overrides.push(levelOptions.find(option => option.value === policy.level)?.label ?? policy.level);
@@ -165,8 +161,8 @@ export function useLoggerPanel(props: LoggerManagementPanelProps) {
         text,
         level,
         levelOptions,
-        limit: limitText(limitId, props.config.maxFileBytes ?? DEFAULT_MAX_FILE_BYTES),
-        setPlugin,
+        limit: limitText('', props.config.maxFileBytes ?? DEFAULT_MAX_FILE_BYTES),
+        setPlugin: (name: string, policy: LoggerPolicy) => props.onChange(withPlugin(name, policy)),
         visible,
         connectedCount: names.length,
         enabledCount: names.filter(name => props.config.plugins?.[name]?.enabled !== false).length,
@@ -196,16 +192,18 @@ export function useLoggerPanel(props: LoggerManagementPanelProps) {
         invalidLimit: validateLimit,
         pathError,
         pathDraft,
-        normalizePath: () => setPathDraft(path),
+        normalizePath: () => {
+            if (pathDraft !== path) props.onChange(next);
+        },
         setPathDraft: (value: string) => {
-            props.onInvalidatePreview?.();
             setPreviewConfig(undefined);
-            setPathDraft(value);
+            props.onChange(withPath(value));
         },
         checkingPath,
         confirming: pathDialogOpen,
         previewReady,
         dirty,
+        feedback: feedback(props, checkingPath, dirty),
         submit,
         cancelPath,
         confirmPath,
@@ -213,9 +211,7 @@ export function useLoggerPanel(props: LoggerManagementPanelProps) {
             if (props.onReload) footerRef.current?.querySelector('button')?.focus();
             if (rejectedPath) props.onInvalidatePreview?.();
             setValidateRules(false);
-            setLimitDrafts({});
-            props.onChange(baseline);
-            setPathDraft(baseline.path ?? '');
+            changeLimits(baseline, {});
             setPreviewConfig(undefined);
         }
     };

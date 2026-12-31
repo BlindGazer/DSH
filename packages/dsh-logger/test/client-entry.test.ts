@@ -40,6 +40,23 @@ describe('logger settings client', () => {
         expect((await remote.previewPath(request)).preserved).toEqual(['pkg.jsonl']);
         expect((await remote.previewPath(request)).deleted).toEqual(['pkg.jsonl', 'C:/old']);
     });
+    it.each([
+        { config: {} },
+        ...Object.keys(snapshot.config).map(field => ({ config: { ...snapshot.config, [field]: undefined } })),
+        { resolvedPath: ' ' },
+        { packageNames: ['pkg', 'pkg'] },
+        { config: { ...snapshot.config, plugins: { missing: { enabled: true } } } },
+        { cleanupWarning: '' }
+    ])('requires a complete response for both read and save: %j', async patch => {
+        const bad = vi.fn<LoggerWireRemote['read']>();
+        const value = Object.assign({}, snapshot, patch);
+        bad.mockResolvedValue({ ok: true, value });
+        const remote = createLoggerRemote({ ...wire, read: bad, save: bad });
+        await expect(remote.read()).rejects.toThrow('Incomplete logger settings');
+        await expect(remote.save({ config: snapshot.config, expectedConfig: snapshot.config, confirmPathChange: false })).rejects.toThrow(
+            'Incomplete logger settings'
+        );
+    });
     function client() {
         let mounted = false;
         const dispose = vi.fn(() => {

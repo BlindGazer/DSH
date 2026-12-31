@@ -6,6 +6,7 @@
     overflow-wrap: anywhere;
 
     button:focus-visible,
+    [role="status"]:focus-visible,
     summary:focus-visible {
         outline: 2px solid var(--dsh-ui-info);
         outline-offset: 2px;
@@ -17,7 +18,7 @@ body:has(aside[data-queued]:not([data-inline])) .section {
     --logger-notice-space: var(--dsh-notice-space, min(40dvh, 280px));
     padding-block-end: var(--logger-notice-space);
 
-    :is(input, button, summary) {
+    :is(input, button, summary, [role="status"]) {
         scroll-margin-block-end: var(--logger-notice-space);
     }
 }
@@ -36,7 +37,7 @@ body:has(aside[data-queued]:not([data-inline])) .section {
     margin: 0;
     font: inherit;
     font-size: 14px;
-    line-height: 1.5;
+    line-height: 1.45;
     color: var(--dsh-ui-text);
     overflow-wrap: anywhere;
 
@@ -52,6 +53,7 @@ body:has(aside[data-queued]:not([data-inline])) .section {
     }
     code {
         font-family: Consolas, monospace;
+        line-height: 1.5;
         overflow-wrap: anywhere;
         user-select: text;
     }
@@ -63,6 +65,11 @@ body:has(aside[data-queued]:not([data-inline])) .section {
         margin: 0;
         font-size: 12px;
         font-weight: 400;
+    }
+    .muted,
+    .summary,
+    .rules > .field > small {
+        line-height: 1.55;
     }
 }
 
@@ -116,7 +123,15 @@ body:has(aside[data-queued]:not([data-inline])) .section {
     font-weight: 500;
 }
 
-.input {
+.grid .field,
+.body > section > .field {
+    row-gap: 3px;
+    label {
+        margin-bottom: 3px;
+    }
+}
+
+.panel .input {
     min-width: 0;
     max-width: 100%;
     font-weight: 400;
@@ -140,15 +155,27 @@ body:has(aside[data-queued]:not([data-inline])) .section {
 
     summary {
         cursor: pointer;
+        font-size: 13px;
+        font-weight: 600;
     }
     summary h3 {
         display: inline;
+        font-size: inherit;
     }
     summary ~ * {
         margin-top: 9px;
     }
+    summary + small {
+        margin-top: 12px;
+    }
     small {
         display: block;
+    }
+}
+
+@container (width > 520px) {
+    .collection details[open] > summary + small {
+        min-height: 2lh;
     }
 }
 
@@ -159,9 +186,14 @@ body:has(aside[data-queued]:not([data-inline])) .section {
     gap: 8px;
 
     label {
-        grid-column: 1 / -1;
-        font-size: 12px;
-        color: var(--dsh-ui-muted);
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+    }
+    button {
+        color: var(--dsh-ui-danger);
     }
 }
 
@@ -184,6 +216,10 @@ body:has(aside[data-queued]:not([data-inline])) .section {
     padding: 12px 16px;
     border-radius: 10px;
     background: var(--dsh-ui-elevated);
+}
+
+.pluginBody {
+    gap: 10px;
 }
 
 .pluginHeader h3 {
@@ -231,6 +267,7 @@ body:has(aside[data-queued]:not([data-inline])) .section {
 
 .panel .reloadDialog,
 .panel .pathDialog {
+    container: loggerDialog / inline-size;
     box-sizing: border-box;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -247,6 +284,11 @@ body:has(aside[data-queued]:not([data-inline])) .section {
 
 .panel .dialogEdge {
     padding: 12px 20px;
+    gap: 8px;
+    &:has(h2) button {
+        width: 32px;
+        height: 32px;
+    }
 }
 
 .panel .dialogBody {
@@ -256,15 +298,21 @@ body:has(aside[data-queued]:not([data-inline])) .section {
     gap: 16px;
     padding: 18px 20px;
 
-    p,
-    ul {
+    p {
         margin: 0;
     }
     code {
         font-size: 13px;
     }
     ul {
-        padding-inline-start: 20px;
+        padding-inline-start: 40px;
+    }
+}
+
+@container loggerDialog (max-width: 520px) {
+    .panel .dialogEdge,
+    .panel .dialogBody {
+        padding: 14px 16px;
     }
 }
 

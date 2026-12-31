@@ -39,4 +39,9 @@ After `pnpm install`, run `pnpm demo-logger` from the checkout root and open the
 
 With a delayed response, edit the path before the check finishes. The new path requires a new preview. If the directory check is unavailable, return to normal mode and retry saving. To test initial loading, open the [read failure demo](http://127.0.0.1:5184/?readError), select the normal response and click **Reload**. In the [long name demo](http://127.0.0.1:5184/?longName), search for the package and expand it at 360 px.
 
+- In the [paused example](http://127.0.0.1:5184/?scenario=delayedCleanup), enter `D:/logs`, click **Save**, **Change**, then **Other plugin**. Click **Finish saving** before or after returning to Logger. The warning appears once and the form shows the new path. With `delayedFailure`, the actual directory stays unchanged. The form keeps your directory and limit without retrying automatically. With `delayedPathRejected`, the field error appears when you return.
+- In the [network working directory example](http://127.0.0.1:5184/?unc), enter `/logs` and click **Save**. The dialog shows `\\server\share\logs`. After confirmation, the same path appears as the resolved directory. The demo does not connect to a network share.
+- In `differentPreview`, save `D:/logs`. The server returns another path, so a preview error appears instead of a confirmation dialog. Select Normal and request a new preview.
+- Set `scenario` to `pathRejected` or select **Path rejected on save**. Change only the limit or enter a new directory. In both cases, saving shows an error below the directory field. For incomplete responses, use `incompleteRead`, `incompletePreview` and `incompleteSave`. After a server error, copy the message, select **Normal** and retry the action.
+
 [Settings](Examples_EN.md) | [Русский](Setup.md)

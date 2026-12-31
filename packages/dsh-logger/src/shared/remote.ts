@@ -19,14 +19,26 @@ export const LoggerConfigSchema = z
         plugins: z.record(z.string(), LoggerPolicySchema).default({})
     })
     .strict();
+// Хост уже применил значения по умолчанию. Не дополняем ими неполный ответ шлюза.
+const snapshotConfig = LoggerConfigSchema.extend({
+    enabled: policyFields.enabled,
+    level: policyFields.level.unwrap(),
+    maxFileBytes: policyFields.maxFileBytes.unwrap(),
+    plugins: LoggerConfigSchema.shape.plugins.removeDefault()
+});
+const nonBlank = z.string().refine(value => value.trim().length > 0 && value.isWellFormed());
 export const LoggerSettingsSnapshotSchema = z
     .object({
-        config: LoggerConfigSchema,
-        resolvedPath: z.string(),
-        packageNames: z.array(z.string()),
-        cleanupWarning: z.string().optional()
+        config: snapshotConfig,
+        resolvedPath: nonBlank,
+        packageNames: z.array(nonBlank),
+        cleanupWarning: nonBlank.optional()
     })
-    .strict();
+    .strict()
+    .refine(({ config, packageNames }) => {
+        const connected = new Set(packageNames);
+        return connected.size === packageNames.length && Object.keys(config.plugins).every(name => connected.has(name));
+    });
 export const LoggerSaveRequestSchema = z
     .object({
         config: LoggerConfigSchema,
@@ -38,17 +50,18 @@ export const LoggerSaveRequestSchema = z
 export const LoggerPathRequestSchema = z.object({ path: z.string() }).strict();
 export const LoggerPathPreviewSchema = z
     .object({
-        path: z.string().min(1),
+        path: nonBlank,
         controlled: z.number().int().nonnegative(),
         unknown: z.number().int().nonnegative(),
-        deleted: z.array(z.string().min(1)),
-        preserved: z.array(z.string().min(1))
+        deleted: z.array(nonBlank),
+        preserved: z.array(nonBlank)
     })
     .strict()
     .refine(({ controlled, unknown: other, deleted, preserved }) => {
         // В список удаления может дополнительно входить сам опустевший каталог.
         const total = controlled + other;
         const listed = deleted.length + preserved.length;
+        if (new Set([...deleted, ...preserved]).size !== listed) return false;
         return preserved.length >= other && (listed === total || (other === 0 && deleted.length === total + 1 && !preserved.length));
     });
 export type LoggerSettingsSnapshot = z.infer<typeof LoggerSettingsSnapshotSchema>;
