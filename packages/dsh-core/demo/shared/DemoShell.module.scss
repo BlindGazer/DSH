@@ -13,6 +13,10 @@
         color-scheme: dark;
     }
 
+    &[data-width="780"] {
+        --demo-panel-width: 780px;
+    }
+
     &[data-width="540"] {
         --demo-panel-width: 540px;
     }

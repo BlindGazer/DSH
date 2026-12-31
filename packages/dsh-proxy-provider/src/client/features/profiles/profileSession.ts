@@ -9,6 +9,7 @@ interface EditorState {
     readonly initialUrl: string;
     readonly testUrl: string;
     readonly isNew: boolean;
+    readonly deleteBlocked: boolean;
     readonly saving: false | 'profile' | 'transfer' | { readonly deleting: string };
     readonly testing: boolean;
     readonly result: TestConnectionResult | null;
@@ -22,6 +23,7 @@ const empty: EditorState = {
     initialUrl: '',
     testUrl: '',
     isNew: false,
+    deleteBlocked: false,
     saving: false,
     testing: false,
     result: null,

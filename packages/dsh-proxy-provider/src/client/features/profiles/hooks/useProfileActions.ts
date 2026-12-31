@@ -1,14 +1,14 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { DEFAULT_TEST_URL } from '../../../../shared/constants/endpoints.ts';
 import type { ProfileDraft, ProxyProfile, SanitizedProxyProfile, TestConnectionResult } from '../../../../shared/models/ProxyModels.ts';
 import { createEmptyDraft, draftFromProfile, profileFromDraft } from '../../../../shared/utils/hostUtils.ts';
 import { notifyProxy } from '../../../app/proxyNotifications.ts';
-import { type ProxyClientSnapshot, proxyStore, safeError } from '../../../app/proxyStore.ts';
+import { hasCurrentSettings, type ProxyClientSnapshot, proxyStore, UnconfirmedWriteError } from '../../../app/proxyStore.ts';
+import { type DeleteConfirmation, deleteConfirmation } from '../deleteConfirmation.ts';
 import { hasChanges, profileSession, useProfileSession } from '../profileSession.ts';
 
-export interface DeleteConfirmState {
-    readonly profile: SanitizedProxyProfile;
-    readonly affectedProviders: readonly string[];
+interface MissingSelection {
+    readonly missing: string;
 }
 
 function profileError({ name, host, port }: ProxyProfile) {
@@ -20,23 +20,36 @@ function profileError({ name, host, port }: ProxyProfile) {
 
 export function useProfileActions(snap: ProxyClientSnapshot, surface: 'page' | 'models') {
     const state = useProfileSession();
+    const editorHead = useRef<HTMLDivElement>(null);
     const [showPassword, setShowPassword] = useState(false);
-    const [deleteConfirmProfile, setDeleteConfirmProfile] = useState<DeleteConfirmState | null>(null);
+    const [selection, setRequested] = useState<DeleteConfirmation | MissingSelection | null>(null);
+    const requested = selection && 'identity' in selection ? selection : null;
+    const missingSelection = selection && 'missing' in selection ? selection.missing : null;
+    const deleteConfirmProfile = requested && deleteConfirmation(snap, requested.profileId);
     const profiles = snap.config.profiles;
-    const bindings = snap.config.providerBindings;
     const busy = Boolean(state.saving || state.testing || snap.writing);
     const dirty = hasChanges(state);
+    const missingProfile = Boolean(state.draft && !state.isNew && !profiles.some(p => p.id === state.draft?.id));
+
+    // При внешнем удалении оставляем только пояснение, чтобы возврат того же id не открыл старое подтверждение.
+    if (requested && !deleteConfirmProfile && !busy && hasCurrentSettings(snap)) {
+        setRequested(state.draft?.id === requested.profileId ? null : { missing: requested.profileId });
+    } else if (missingSelection && (state.saving === 'transfer' || profiles.some(p => p.id === missingSelection))) {
+        setRequested(null);
+    }
 
     function edit(profileId?: string) {
         const config = proxyStore.snapshot.config;
         const profile = config.profiles.find(row => row.id === profileId);
-        if (profileId && !profile) return notifyProxy('This profile no longer exists.', 'warning');
+        if (profileId && !profile) return setRequested({ missing: profileId });
+        setRequested(null);
         const draft = profile ? draftFromProfile(profile) : createEmptyDraft();
         setShowPassword(false);
         profileSession.update({
             draft,
             initial: draft,
             isNew: !profile,
+            deleteBlocked: false,
             surface,
             error: null,
             result: null,
@@ -49,68 +62,77 @@ export function useProfileActions(snap: ProxyClientSnapshot, surface: 'page' | '
         const { draft, testUrl, isNew, saving, testing } = profileSession.current;
         if (!draft || draft !== state.draft || saving || testing || proxyStore.snapshot.error === 'proxyOwnerRequired') return false;
         const config = proxyStore.snapshot.config;
+        const exists = config.profiles.some(p => p.id === draft.id);
+        if (!isNew && !exists) return false;
         const candidate = profileFromDraft(draft);
         const error = profileError(candidate);
         if (error) {
             profileSession.update({ error, result: null });
             return false;
         }
-        if (!isNew && !config.profiles.some(p => p.id === draft.id)) {
-            notifyProxy('This profile no longer exists.', 'warning');
-            return false;
-        }
         const owner = proxyStore.lifetime;
         profileSession.update({ saving: 'profile', error: null });
         try {
             // После потери ответа на создание тот же id уже может быть в перечитанном снимке.
-            const nextProfiles =
-                isNew && !config.profiles.some(p => p.id === candidate.id)
-                    ? [...config.profiles, candidate]
-                    : config.profiles.map(p => (p.id === candidate.id ? candidate : p));
+            const nextProfiles = exists
+                ? config.profiles.map(p => (p.id === candidate.id ? candidate : p))
+                : [...config.profiles, candidate];
             await proxyStore.saveConfig({ ...config, profiles: nextProfiles, defaultTestUrl: testUrl || DEFAULT_TEST_URL });
             if (owner !== proxyStore.lifetime) return false;
             profileSession.clear();
-            notifyProxy('Profile saved.');
             return true;
-        } catch (err) {
+        } catch (failure) {
             if (owner === proxyStore.lifetime) {
                 profileSession.update({ saving: false });
-                notifyProxy(safeError(err instanceof Error ? err.message : undefined, 'Failed to save profile'), 'error');
+                notifyProxy(failure instanceof UnconfirmedWriteError ? 'saveUnconfirmed' : 'Failed to save profile', 'error');
             }
             return false;
         }
     }
 
-    async function performDeleteProfile(profileId: string) {
-        if (profileSession.current.saving || profileSession.current.testing) return;
+    async function deleteProfile(target: DeleteConfirmation, step: 'request' | 'confirm') {
+        const { profileId, bindingIds } = target;
         const owner = proxyStore.lifetime;
-        const config = proxyStore.snapshot.config;
+        const current = proxyStore.snapshot;
+        if (profileSession.current.saving || profileSession.current.testing || current.writing || !hasCurrentSettings(current)) return;
+        if (profileSession.current.draft?.id === profileId && profileSession.dirty) {
+            setRequested(null);
+            profileSession.update({ deleteBlocked: true });
+            editorHead.current?.scrollIntoView?.({ block: 'center' });
+            return;
+        }
+        // Между отрисовкой и нажатием мог прийти новый снимок, в том числе для удаления без окна.
+        if ((step === 'request' && bindingIds.length > 0) || deleteConfirmation(current, profileId)?.identity !== target.identity) {
+            setRequested(target);
+            return;
+        }
+        const { config } = current;
         const providerBindings = { ...config.providerBindings };
-        for (const [key, value] of Object.entries(providerBindings)) if (value === profileId) providerBindings[key] = null;
+        for (const key of bindingIds) providerBindings[key] = null;
         profileSession.update({ saving: { deleting: profileId } });
         try {
             await proxyStore.saveConfig({ ...config, profiles: config.profiles.filter(p => p.id !== profileId), providerBindings });
             if (owner !== proxyStore.lifetime) return;
             if (profileSession.current.draft?.id === profileId) profileSession.clear();
-            setDeleteConfirmProfile(null);
-            notifyProxy('Profile deleted.');
-        } catch {
-            if (owner === proxyStore.lifetime) notifyProxy('Failed to delete profile', 'error');
+            setRequested(null);
+            if (bindingIds.length) notifyProxy('deleteSuccess', 'success', bindingIds.length);
+        } catch (failure) {
+            if (owner !== proxyStore.lifetime) return;
+            const latest = proxyStore.snapshot;
+            const currentList = !latest.writing && hasCurrentSettings(latest);
+            const removed = currentList && !latest.config.profiles.some(p => p.id === profileId);
+            if (failure instanceof UnconfirmedWriteError || !currentList || removed) {
+                setRequested(null);
+                notifyProxy(removed ? 'deleteUnconfirmed' : 'deleteUnknown', 'error');
+            } else notifyProxy('Failed to delete profile', 'error');
         } finally {
             if (owner === proxyStore.lifetime) profileSession.update({ saving: false });
         }
     }
 
     function requestDeleteProfile(profile: SanitizedProxyProfile) {
-        if (profile.id === state.draft?.id && dirty) return notifyProxy('Save or cancel edits before deleting.', 'warning');
-        const affectedProviders = Object.entries(bindings)
-            .filter(([, id]) => id === profile.id)
-            .flatMap(([id]) => {
-                const linked = snap.providers.filter(p => (p.bindingId ?? p.id) === id);
-                return linked.length ? linked.map(p => p.name) : [id];
-            });
-        if (affectedProviders.length) setDeleteConfirmProfile({ profile, affectedProviders });
-        else void performDeleteProfile(profile.id);
+        const target = deleteConfirmation(snap, profile.id);
+        if (target) void deleteProfile(target, 'request');
     }
 
     async function handleRunTest() {
@@ -131,20 +153,25 @@ export function useProfileActions(snap: ProxyClientSnapshot, surface: 'page' | '
         const field =
             result.failureReason === 'testInvalidUrl' ? 'url' : result.failureReason === 'testInvalidProxyAddress' ? 'host' : null;
         profileSession.update({ testing: false, result, error: field });
-        if (result.ok) notifyProxy('Connection established.');
-        else if (!field) notifyProxy('Connection test failed. See the diagnostics in the editor.', 'error');
     }
 
     return {
         profiles,
+        editorHead,
+        missingProfile,
+        missingSelection: Boolean(missingSelection),
+        deleteBlocked: state.deleteBlocked,
         dirty,
         busy,
         refreshing: !state.saving && snap.writing && !snap.writing.binding && snap.writing.phase === 'refreshing',
         edit,
         save,
         deleteConfirmProfile,
-        setDeleteConfirmProfile,
-        performDeleteProfile,
+        assignmentsChanged: requested?.identity !== deleteConfirmProfile?.identity,
+        cancelDelete: () => setRequested(null),
+        confirmDelete: () => {
+            if (deleteConfirmProfile) void deleteProfile(deleteConfirmProfile, 'confirm');
+        },
         requestDeleteProfile,
         editingDraft: state.draft,
         isNewDraft: state.isNew,
@@ -152,10 +179,10 @@ export function useProfileActions(snap: ProxyClientSnapshot, surface: 'page' | '
         setShowPassword,
         setEditingDraft: (draft: ProfileDraft) => {
             if (!draft.authEnabled) setShowPassword(false);
-            profileSession.update({ draft, result: null, error: null, surface });
+            profileSession.update({ draft, deleteBlocked: false, result: null, error: null, surface });
         },
         testUrl: state.testUrl,
-        setTestUrl: (testUrl: string) => profileSession.update({ testUrl, result: null, error: null, surface }),
+        setTestUrl: (testUrl: string) => profileSession.update({ testUrl, deleteBlocked: false, result: null, error: null, surface }),
         testing: state.testing,
         testResult: state.result,
         formError: state.error,

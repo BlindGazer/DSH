@@ -37,8 +37,14 @@
 }
 .settings {
     container-type: inline-size;
-    gap: 24px;
+    gap: 0;
     padding-bottom: var(--dsh-notice-space, 0px);
+}
+.settings > .section + .section {
+    margin-top: 21px;
+}
+.modal .settings > .section + .section {
+    margin-top: 16px;
 }
 .footerRow {
     position: relative;
@@ -64,6 +70,7 @@
 }
 .sectionTitle {
     font-size: 14px;
+    line-height: 1.45;
 }
 .sectionHead,
 .tools,
@@ -90,6 +97,23 @@
 }
 .tools {
     gap: 6px;
+}
+.profileHead {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    > h3 {
+        margin-inline-end: auto;
+    }
+}
+.transfer {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8px;
+}
+.tools .deleteProfile {
+    color: var(--dsh-ui-danger);
 }
 .list,
 .form,
@@ -118,6 +142,9 @@
 .details code {
     font-size: 12px;
 }
+.details .hostSub {
+    margin-top: 3px;
+}
 .hostSub,
 .count,
 .badge {
@@ -130,6 +157,7 @@
 .count {
     margin-inline-start: 6px;
     font-variant-numeric: tabular-nums;
+    white-space: nowrap;
 }
 .badge {
     padding: 0 8px;
@@ -182,8 +210,30 @@
 .badgeWarn {
     border-color: var(--dsh-ui-warning);
 }
+.confirm,
+.modal {
+    container-type: inline-size;
+}
 .confirm.confirm {
-    width: min(500px, 100%);
+    width: min(485px, 100%);
+}
+.modalHeader.modalHeader,
+.promptActions.promptActions {
+    padding-inline: 20px;
+}
+.modalHeader.modalHeader {
+    min-height: 57px;
+}
+.modalBody.modalBody {
+    min-width: 0;
+    padding: 18px 20px;
+}
+@container (max-width: 520px) {
+    .modalHeader.modalHeader,
+    .modalBody.modalBody,
+    .promptActions.promptActions {
+        padding-inline: 16px;
+    }
 }
 .promptActions.promptActions {
     flex-wrap: wrap;
@@ -193,9 +243,6 @@
         max-width: 100%;
         white-space: normal;
     }
-}
-.modalBody {
-    min-width: 0;
 }
 .form {
     padding: 16px;
@@ -240,6 +287,12 @@
 .providerList {
     max-height: min(360px, 45vh);
     overflow-y: auto;
+    .badge {
+        line-height: 20px;
+    }
+    .tools {
+        gap: 8px;
+    }
     .row {
         padding-block: 8px;
         line-height: 20px;
@@ -276,23 +329,40 @@
     .providerList {
         max-height: min(312px, 45vh);
     }
+}
+@container (max-width: 540px) {
+    .profileHead > button {
+        width: 100%;
+    }
+}
+@container (max-width: 520px) {
+    .settings > .section + .section {
+        margin-top: 18px;
+    }
     .grid {
         grid-template-columns: minmax(0, 1fr);
     }
     .form,
     .row {
-        padding: 10px;
+        padding: 12px;
     }
-    .details {
-        flex-basis: 128px;
+    .row > .details {
+        flex-basis: 100%;
     }
 }
-@container (max-width: 300px) {
+// Ширина формы без двух боковых полей по 16 px.
+@container (max-width: 323px) {
     .providerHead {
         grid-template-columns: minmax(0, 1fr);
     }
     .filter,
     .scopeNote {
-        justify-self: start;
+        justify-self: stretch;
+        justify-content: space-between;
+    }
+}
+@container (max-width: 302px) {
+    .transfer {
+        width: 100%;
     }
 }

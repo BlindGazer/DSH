@@ -432,6 +432,48 @@ describe('NotificationHost (document queue)', () => {
 });
 
 describe('Modal (keyboard and queue)', () => {
+    it('reveals the restored field inside the resized dialog without scrolling the page or the notice', () => {
+        renderHosts(
+            NotificationHost,
+            'ru',
+            'dark',
+            true,
+            <>
+                <button type="button" id="outside">
+                    Page
+                </button>
+                <Modal open initialFocus="dialog" onClose={() => undefined}>
+                    <button type="button" id="route">
+                        Studio EU
+                    </button>
+                </Modal>
+            </>
+        );
+        const dialog = element(card);
+        const field = element('#route');
+        const scroll = vi.fn();
+        field.scrollIntoView = scroll;
+        vi.spyOn(dialog, 'getBoundingClientRect').mockReturnValue(new DOMRect(16, 16, 388, 485));
+        const bounds = vi.spyOn(field, 'getBoundingClientRect').mockReturnValue(new DOMRect(40, 566, 300, 32));
+        act(() => publishNotification(notice));
+        act(() => field.focus());
+        expect(scroll).toHaveBeenCalledExactlyOnceWith({ block: 'center', inline: 'nearest' });
+        bounds.mockReturnValue(new DOMRect(40, 300, 300, 32));
+        window.dispatchEvent(new Event('resize'));
+        expect(scroll).toHaveBeenCalledTimes(1);
+        bounds.mockReturnValue(new DOMRect(40, 480, 300, 32));
+        window.dispatchEvent(new Event('resize'));
+        expect(scroll).toHaveBeenCalledTimes(2);
+        for (const other of [element(copy), element('#outside'), dialog]) {
+            other.scrollIntoView = scroll;
+            act(() => other.focus());
+        }
+        expect(scroll).toHaveBeenCalledTimes(2);
+        act(() => element(dismiss).click());
+        act(() => field.focus());
+        expect(scroll).toHaveBeenCalledTimes(2);
+    });
+
     it('resizes only the active dock and anchors both translated hints above their buttons', () => {
         let resize: () => void = vi.fn();
         const disconnect = vi.fn();

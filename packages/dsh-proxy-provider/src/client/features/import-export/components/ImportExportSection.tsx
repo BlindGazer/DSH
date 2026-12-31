@@ -9,7 +9,7 @@ export interface ImportExportSectionProps extends DshLocalizedSlotProps {
 }
 
 export function ImportExportSection({ t, io, busy }: ImportExportSectionProps) {
-    const { importing, exportOpen, password, withCredentials, error } = io;
+    const { importing, exportOpen, password, withCredentials, error, passwordError } = io;
     const credentialsId = useId();
     const passwordId = useId();
     const title = t(importing ? 'Import settings' : 'Export settings');
@@ -22,6 +22,8 @@ export function ImportExportSection({ t, io, busy }: ImportExportSectionProps) {
             aria-label={title}
             title={<h2 className={proxyClasses('title')}>{title}</h2>}
             cardClassName={proxyClasses('confirm')}
+            headerClassName={proxyClasses('modalHeader')}
+            bodyClassName={proxyClasses('modalBody')}
             footerClassName={proxyClasses('promptActions')}
             footer={
                 <>
@@ -42,8 +44,8 @@ export function ImportExportSection({ t, io, busy }: ImportExportSectionProps) {
             <div className={proxyClasses('section')}>
                 {importing ? (
                     <>
-                        <strong>{t('Encrypted Credentials Detected in Import File')}</strong>
-                        <span>{t('Enter the password used when exporting this file to decrypt and restore login & password:')}</span>
+                        <div className={proxyClasses('alert', 'alertInfo')}>{t('Encrypted Credentials Detected in Import File')}</div>
+                        {error && <div className={proxyClasses('alert', 'alertError')}>{t(error)}</div>}
                     </>
                 ) : (
                     <>
@@ -65,7 +67,7 @@ export function ImportExportSection({ t, io, busy }: ImportExportSectionProps) {
                         {t(importing ? 'File password' : 'Encryption password')}
                         <TextField
                             id={passwordId}
-                            error={error ? t(error) : undefined}
+                            error={passwordError ? t(passwordError) : undefined}
                             value={password}
                             onChange={io.setPassword}
                             type="password"

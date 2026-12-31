@@ -28,7 +28,7 @@ function holdSpace(root: HTMLElement, property: string, pointerId: number) {
 }
 
 // Положение карточки задаёт CSS. Под неё отводим место только на текущей поверхности.
-export function positionNotification(notice: HTMLElement | null) {
+export function positionNotification(notice: HTMLElement | null, dialogCard?: HTMLElement) {
     const view = notice?.ownerDocument.defaultView;
     if (!notice || !view) return;
     const doc = notice.ownerDocument;
@@ -46,14 +46,21 @@ export function positionNotification(notice: HTMLElement | null) {
     const reveal = (event?: Event) => {
         const target = doc.activeElement;
         if (!target || target === doc.body || notice.contains(target)) return;
-        if (target instanceof HTMLElement) pageFocus.set(notice, new WeakRef(target));
+        if (dock && (!dialogCard?.contains(target) || target === dialogCard)) return;
+        if (!dock && target instanceof HTMLElement) pageFocus.set(notice, new WeakRef(target));
         const field = target.getBoundingClientRect();
-        const box = notice.getBoundingClientRect();
-        // После переноса строк поле может оказаться даже ниже окна, а не только под карточкой.
-        const gap = 8;
-        const aboveNotice = field.right > box.left - gap && field.left < box.right + gap;
-        const bottom = aboveNotice ? box.top - gap : view.innerHeight;
-        if (!box.height || (field.bottom <= bottom && Math.ceil(field.top) >= 0)) return;
+        if (dialogCard) {
+            // Место под сообщение уменьшает всё окно, даже если поле находится левее карточки.
+            const bounds = dialogCard.getBoundingClientRect();
+            if (!bounds.height || (field.top >= bounds.top && field.bottom <= bounds.bottom)) return;
+        } else {
+            const box = notice.getBoundingClientRect();
+            // После переноса строк поле может оказаться даже ниже окна, а не только под карточкой.
+            const gap = 8;
+            const aboveNotice = field.right > box.left - gap && field.left < box.right + gap;
+            const bottom = aboveNotice ? box.top - gap : view.innerHeight;
+            if (!box.height || (field.bottom <= bottom && Math.ceil(field.top) >= 0)) return;
+        }
         // Не сдвигаем нажатую кнопку между pointerdown и pointerup: иначе click получит фон.
         if (event?.type !== 'click' && target.matches(':active')) {
             view.addEventListener('click', reveal, { capture: true, once: true });
@@ -65,13 +72,13 @@ export function positionNotification(notice: HTMLElement | null) {
         // CSS не может передать высоту фиксированного узла в сетку родителя и соседние области прокрутки.
         const height = Math.ceil(notice.getBoundingClientRect().height);
         reserve(`${dock ? height : height + 28}px`);
-        if (!dock) reveal();
+        reveal();
     };
 
     const resize = view.ResizeObserver && new view.ResizeObserver(update);
     resize?.observe(notice);
     view.addEventListener('pointerdown', press, true);
-    if (!dock) view.addEventListener('focusin', reveal, true);
+    view.addEventListener('focusin', reveal, true);
     view.addEventListener('resize', update);
     update();
     return () => {

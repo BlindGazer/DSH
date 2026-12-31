@@ -88,5 +88,8 @@ describe('workspace settings', () => {
         expect(guard.getAttribute('data-checked')).toBe('false');
         expect(guard.disabled).toBe(false);
         expect(fetchGlobalConfig).toHaveBeenCalledTimes(2);
+        // Очередь документа переживает размонтирование. Один отказ должен закрываться одним нажатием.
+        fireEvent.click(screen.getByRole('button', { name: 'Закрыть уведомление' }));
+        expect(screen.queryByRole('complementary')).toBeNull();
     });
 });

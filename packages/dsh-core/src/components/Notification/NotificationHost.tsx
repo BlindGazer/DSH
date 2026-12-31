@@ -21,10 +21,10 @@ export function NotificationHost({ locale, theme, writeText }: NotificationHostP
     if (!view || !entry) return null;
     const language = resolveDshLocale('auto', locale);
     const labels = notificationLabels[language];
-    const dock = view.dialogs.at(-1)?.dock;
+    const dialog = view.dialogs.at(-1);
     const notice = (
         <Notification
-            inline={Boolean(dock)}
+            inline={Boolean(dialog)}
             severity={entry.severity}
             title={entry.title[language]}
             message={entry.message[language]}
@@ -33,6 +33,7 @@ export function NotificationHost({ locale, theme, writeText }: NotificationHostP
             onClose={() => advanceNotification(entry, 'dismiss')}
             queue={{
                 id: entry.id,
+                dialogCard: dialog?.card,
                 heading: entry.source[language],
                 severityLabel: labels[entry.severity],
                 closeTooltip: labels.closeTooltip,
@@ -45,7 +46,7 @@ export function NotificationHost({ locale, theme, writeText }: NotificationHostP
         />
     );
     // В окне используем его тему и место в сетке. Само дерево остается у текущего владельца.
-    if (dock) return createPortal(notice, dock);
+    if (dialog) return createPortal(notice, dialog.dock);
     return (
         <div className="dsh-core-root" data-theme={activeTheme}>
             {notice}

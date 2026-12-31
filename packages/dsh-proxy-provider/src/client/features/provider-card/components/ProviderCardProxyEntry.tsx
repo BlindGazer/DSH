@@ -19,6 +19,13 @@ export function ProviderCardProxyEntry({ provider, t }: ProviderCardProxyEntryPr
     const effectiveTheme = useEffectiveTheme();
     const snap = useProxyStore();
     const providerId = provider.provider;
+    const settings = (
+        <div className={proxyClasses('cardRight')} data-proxy-settings-provider={providerId}>
+            <IconButton tooltip={t('Proxy settings')} onClick={() => openModelSettings(providerId)}>
+                <SettingsIcon />
+            </IconButton>
+        </div>
+    );
     if (snap.loading) {
         return (
             <div
@@ -37,11 +44,7 @@ export function ProviderCardProxyEntry({ provider, t }: ProviderCardProxyEntryPr
                 data-theme={effectiveTheme}
                 data-testid={ProxyTestId.providerCard(providerId)}>
                 <span className={proxyClasses('alert', 'alertError')}>{t(snap.error ?? 'Failed to load proxy settings')}</span>
-                {snap.error !== 'proxyOwnerRequired' && (
-                    <IconButton tooltip={t('Proxy settings')} onClick={openModelSettings}>
-                        <SettingsIcon />
-                    </IconButton>
-                )}
+                {snap.error !== 'proxyOwnerRequired' && settings}
             </div>
         );
     }
@@ -87,11 +90,7 @@ export function ProviderCardProxyEntry({ provider, t }: ProviderCardProxyEntryPr
                 ) : undefined}
             </div>
             {bindingProvider(snap, 'card') === providerId && <Spinner size="small" />}
-            <div className={proxyClasses('cardRight')}>
-                <IconButton tooltip={t('Proxy settings')} onClick={openModelSettings}>
-                    <SettingsIcon />
-                </IconButton>
-            </div>
+            {settings}
         </div>
     );
 }

@@ -74,6 +74,41 @@ afterEach(() => {
     vi.unstubAllGlobals();
 });
 
+it('shows the full clipped value on hover and keyboard focus, including a changed or reverted selection', () => {
+    const trigger = render();
+    const label = get(`.${styles['dsh-select-label']}`);
+    const hint = () => host.querySelector(`.${styles['dsh-tooltip-content']}`)?.textContent;
+    const hover = () =>
+        act(() => {
+            trigger.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }));
+        });
+    hover();
+    expect(hint()).toBeUndefined();
+    const width = vi.spyOn(label, 'scrollWidth', 'get').mockReturnValue(350);
+    hover();
+    expect(hint()).toBe('Profile 0');
+    render(false, false, '2');
+    expect(hint()).toBe('Profile 2');
+    render();
+    expect(hint()).toBe('Profile 0');
+    act(() => {
+        trigger.dispatchEvent(new MouseEvent('pointerout', { bubbles: true }));
+    });
+    expect(hint()).toBeUndefined();
+    key(host, 'Tab');
+    act(() => trigger.focus());
+    expect(hint()).toBe('Profile 0');
+    key(trigger, 'ArrowDown');
+    expect(hint()).toBeUndefined();
+    key(trigger, 'Escape');
+    hover();
+    width.mockReturnValue(0);
+    act(() => {
+        window.dispatchEvent(new Event('resize'));
+    });
+    expect(hint()).toBeUndefined();
+});
+
 it.each([true, false])('escapes clipping, inherits theme and tracks both edges (dialog: %s)', dialog => {
     const trigger = render(dialog);
     act(() => trigger.click());

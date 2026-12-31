@@ -1,3 +1,4 @@
+import { useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { TestId } from '../../constants/testId.ts';
 import type { SelectOption } from '../../models/SelectOption.ts';
@@ -5,6 +6,7 @@ import styles from '../../theme/coreStyles.module.scss';
 import { coreStyleScopeClass } from '../../theme/styles.ts';
 import { cx } from '../../utils/classNames.ts';
 import { FieldError } from '../FieldError/FieldError.tsx';
+import { Tooltip } from '../Tooltip/Tooltip.tsx';
 import { useThemedSelect } from './useThemedSelect.ts';
 
 /**
@@ -60,6 +62,12 @@ export function ThemedSelect<TValue extends string = string>(props: ThemedSelect
         choose,
         handleKeyDown
     } = useThemedSelect(props);
+    const labelRef = useRef<HTMLSpanElement>(null);
+    const label = selectedOption?.label ?? '';
+    const truncated = useCallback(() => {
+        const element = labelRef.current;
+        return Boolean(label && !open && !disabled && element && element.scrollWidth > element.clientWidth);
+    }, [label, open, disabled]);
     return (
         <div
             ref={rootRef}
@@ -71,29 +79,34 @@ export function ThemedSelect<TValue extends string = string>(props: ThemedSelect
                 className
             )}
             data-size={size}>
-            <button
-                ref={triggerRef}
-                type="button"
-                id={id}
-                data-invalid={error ? true : undefined}
-                data-testid={TestId.Common.SelectTrigger}
-                className={cx(styles['dsh-select-trigger'], triggerClassName)}
-                disabled={disabled}
-                onKeyDown={handleKeyDown}
-                onClick={toggle}>
-                <span className={styles['dsh-select-label']}>{selectedOption?.label ?? ''}</span>
-                <svg
-                    width={14}
-                    height={14}
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth={2}
-                    strokeLinecap="round"
-                    strokeLinejoin="round">
-                    <path d={open ? 'm6 15 6-6 6 6' : 'm6 9 6 6 6-6'} />
-                </svg>
-            </button>
+            <Tooltip triggerElement="span" side="top" content={label} canShow={truncated}>
+                <button
+                    ref={triggerRef}
+                    type="button"
+                    id={id}
+                    data-invalid={error ? true : undefined}
+                    data-testid={TestId.Common.SelectTrigger}
+                    className={cx(styles['dsh-select-trigger'], triggerClassName)}
+                    disabled={disabled}
+                    onKeyDown={handleKeyDown}
+                    onClick={toggle}>
+                    <span ref={labelRef} className={styles['dsh-select-label']}>
+                        {label}
+                    </span>
+                    <svg
+                        width={14}
+                        height={14}
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth={2}
+                        strokeLinecap="round"
+                        strokeLinejoin="round">
+                        <path d={open ? 'm6 15 6-6 6 6' : 'm6 9 6 6 6-6'} />
+                    </svg>
+                </button>
+                <FieldError error={error} />
+            </Tooltip>
             {target
                 ? createPortal(
                       <div
@@ -137,7 +150,6 @@ export function ThemedSelect<TValue extends string = string>(props: ThemedSelect
                       target
                   )
                 : undefined}
-            <FieldError error={error} />
         </div>
     );
 }

@@ -14,6 +14,7 @@ describe('ImportExportSection (encrypted transfer prompts)', () => {
             fileInputRef: { current: null },
             password: '',
             error: null,
+            passwordError: null,
             withCredentials: true,
             chooseFile: false,
             sampleMode: false,

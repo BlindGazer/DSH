@@ -5,25 +5,47 @@ import { useProfileActions } from '../../profiles/hooks/useProfileActions.ts';
 import { type Destination, profileSession } from '../../profiles/profileSession.ts';
 
 let pageTransition: (() => void) | undefined;
+let openingProvider: string | undefined;
 
 interface SavedTransition {
     readonly destination: Destination;
     readonly owner: number;
 }
 
-export function openModelSettings() {
+export function openModelSettings(providerId?: string) {
+    openingProvider = providerId;
     if (pageTransition) pageTransition();
     else proxyStore.publish({ modalOpen: 'models' });
 }
 
+// При отзыве доступа кнопка исчезает. Запоминаем для одного окна только ключ, а не удалённый узел карточки.
+function takeProviderFocus(bar: HTMLDivElement | null) {
+    const providerId = openingProvider;
+    openingProvider = undefined;
+    return () => {
+        if (!providerId || !bar?.isConnected || bar.ownerDocument.activeElement !== bar.ownerDocument.body) return;
+        const entries = bar.ownerDocument.querySelectorAll<HTMLElement>('[data-proxy-settings-provider]');
+        for (const entry of entries) {
+            if (entry.dataset.proxySettingsProvider !== providerId || entry.closest('[hidden], [inert]')) continue;
+            entry.querySelector('button')?.focus();
+            if (entry.contains(bar.ownerDocument.activeElement)) return;
+        }
+        bar.querySelector('button')?.focus();
+    };
+}
+
 export function useModelsModal(open: boolean) {
+    const footer = useRef<HTMLDivElement>(null);
     useEffect(() => {
         if (!open) return;
+        const restoreFocus = takeProviderFocus(footer.current);
         void proxyStore.refresh();
         return () => {
             if (proxyStore.snapshot.modalOpen === 'models') proxyStore.publish({ modalOpen: false });
+            restoreFocus();
         };
     }, [open]);
+    return footer;
 }
 
 export function useSettingsActions(snap: ProxyClientSnapshot, onClose?: () => void, files?: FileTransfer) {
@@ -114,8 +136,12 @@ export function useSettingsActions(snap: ProxyClientSnapshot, onClose?: () => vo
     }
 
     const cancelTransition = saved ? () => setSaved(null) : undefined;
+    const blocked = Boolean(pending || saved || io.importing || io.exportOpen || actions.deleteConfirmProfile);
+    const focus = useActionFocus(blocked || actions.busy || io.chooseFile || retrying, Boolean(snap.error));
     return {
         actions,
+        blocked,
+        focus,
         io,
         pending,
         retry,
@@ -129,8 +155,8 @@ export function useSettingsActions(snap: ProxyClientSnapshot, onClose?: () => vo
 
 export type SettingsActions = ReturnType<typeof useSettingsActions>;
 
-// После установки фокуса Modal выбираем безопасное действие только при открытии, не при смене языка.
-export function useConfirmationFocus(open: boolean) {
+// После установки фокуса Modal выбираем безопасное действие при открытии или смене назначений, не при смене языка.
+export function useConfirmationFocus(open: boolean | string) {
     const label = useRef<HTMLSpanElement>(null);
     useLayoutEffect(() => {
         if (open) label.current?.closest('button')?.focus();
@@ -138,10 +164,10 @@ export function useConfirmationFocus(open: boolean) {
     return label;
 }
 
-// После записи Modal может закрыться до разблокировки кнопки, а удалённой строки уже нет.
-export function useActionFocus(blocked: boolean) {
+// После записи Modal может закрыться до разблокировки кнопки, а удалённой строки или кнопки повтора уже нет.
+function useActionFocus(blocked: boolean, unavailable: boolean) {
     const opener = useRef<HTMLButtonElement | null>(null);
-    const ref = useRef<HTMLDivElement>(null);
+    const ref = useRef<HTMLElement>(null);
     useEffect(() => {
         const form = ref.current;
         const button = opener.current;
@@ -149,9 +175,18 @@ export function useActionFocus(blocked: boolean) {
         const active = form.ownerDocument.activeElement;
         if (active !== form.ownerDocument.body && !active?.contains(form)) return;
         if (form.contains(button)) button.focus();
-        else form.querySelector<HTMLButtonElement>('section button:enabled')?.focus();
-    }, [blocked]);
-    function onFocusCapture(event: FocusEvent<HTMLDivElement>) {
+        else if (!unavailable)
+            (
+                form.querySelector<HTMLButtonElement>('[data-profile-actions] > button:enabled') ??
+                form.querySelector<HTMLButtonElement>('section button:enabled')
+            )?.focus();
+    }, [blocked, unavailable]);
+    function onFocusCapture(event: FocusEvent<HTMLElement>) {
+        // После сохранения запрос файла может потребовать ещё одного нажатия. Обе временные кнопки исчезнут.
+        if (event.target.closest('[data-import-chooser]')) {
+            opener.current = event.currentTarget.querySelector<HTMLButtonElement>('[data-transfer-actions] button');
+            return;
+        }
         opener.current = event.target instanceof HTMLButtonElement ? event.target : null;
     }
     return { ref, onFocusCapture };

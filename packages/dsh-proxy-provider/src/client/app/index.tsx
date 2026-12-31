@@ -1,14 +1,13 @@
-import { type DshLocalizedClientContext, type DshLocalizedSlotProps, registerNotificationHost, withDshTheme } from '@kalex/dsh-core';
+import { type DshLocalizedClientContext, registerNotificationHost } from '@kalex/dsh-core';
 import { KNOWN_SETTINGS_NS } from '../../shared/constants/endpoints.ts';
 import { proxyDictionaries } from '../../shared/constants/localizations/ProxyLocalization.ts';
 import { ProviderCardProxyEntry } from '../features/provider-card/components/ProviderCardProxyEntry.tsx';
 import { ModelsFooterProxyEntry } from '../features/settings-modal/components/ModelsFooterProxyEntry.tsx';
 import { ProxySettingsModal } from '../features/settings-modal/components/ProxySettingsModal.tsx';
-import { type ProxyPageProps, ProxySettingsPage, proxyPackage } from '../features/settings-modal/components/ProxySettingsPage.tsx';
 import { type ModelDirectories, observeCatalog } from './modelCatalog.ts';
 import { type ProxyClientSnapshot, proxyStore } from './proxyStore.ts';
+import { namespace, registerProxyCard, registerProxySettings } from './registerProxySettings.tsx';
 
-const namespace = 'dsh-proxy-provider';
 const providerEvents = [
     'settings/document-updated',
     'credentials/record-updated',
@@ -66,29 +65,14 @@ export function apply(ctx: ProxyClientContext): void {
         };
     }, 'proxy: provider updates');
 
-    ctx.slots.inject('plugins.bundle.config', () =>
-        ctx.slots.register(
-            { name: 'plugins.bundle.config', key: proxyPackage, locale: namespace },
-            withDshTheme<ProxyPageProps>(props => <ProxySettingsPage {...props} active={ctx.locale.getSnapshot().active} />)
-        )
-    );
-
-    ctx.slots.inject('settings.models.footer', () =>
-        ctx.slots.register(
-            {
-                name: 'settings.models.footer',
-                id: 'dsh-proxy-provider-footer',
-                locale: namespace,
-                order: 50,
-                label: () => tLabel('Proxy settings')
-            },
-            withDshTheme<DshLocalizedSlotProps>(({ t }) => <ModelsFooterProxyEntry t={t} active={ctx.locale.getSnapshot().active} />)
-        )
+    registerProxySettings(
+        ctx.slots,
+        () => ({ active: ctx.locale.getSnapshot().active }),
+        () => tLabel('Proxy settings')
     );
 
     ctx.slots.inject('settings.models.provider-card', () => {
         const entries = new Map<string, () => void>();
-        const Card = withDshTheme(ProviderCardProxyEntry);
         const sync = ({ providers }: ProxyClientSnapshot): void => {
             // Отдельные строки Pi обслуживает общий ключ llm-pi-ai, а не идентификатор маршрута.
             const keys = new Set(KNOWN_SETTINGS_NS);
@@ -103,7 +87,7 @@ export function apply(ctx: ProxyClientContext): void {
             for (const key of keys) {
                 if (entries.has(key)) continue;
                 try {
-                    entries.set(key, ctx.slots.register({ name: 'settings.models.provider-card', locale: namespace, key }, Card));
+                    entries.set(key, registerProxyCard(ctx.slots, key));
                 } catch {
                     // Занятый ключ одного адаптера не должен блокировать остальные карточки.
                     console.warn('Proxy Provider: provider-card slot unavailable', key);

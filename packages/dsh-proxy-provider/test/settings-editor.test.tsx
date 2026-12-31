@@ -10,7 +10,7 @@ import { ModelsFooterProxyEntry } from '../src/client/features/settings-modal/co
 import { ProxySettingsPage } from '../src/client/features/settings-modal/components/ProxySettingsPage.tsx';
 import { proxyDictionaries } from '../src/shared/constants/localizations/ProxyLocalization.ts';
 import { ProxyTestId } from '../src/shared/constants/testId.ts';
-import { demoFiles, demoState, initialConfig } from './fixtures/demoBackend.ts';
+import { demoFiles, demoState, initialConfig, withoutCredentials } from './fixtures/demoBackend.ts';
 import { available } from './fixtures/providers.ts';
 import {
     backend,
@@ -35,6 +35,11 @@ const sample = vi.fn(demoFiles.sample ?? (async () => ''));
 const download = vi.fn(demoFiles.download);
 const files = { sample, download };
 const routes = () => get(byId(ProxyTestId.Routes));
+const transferDialog = () => {
+    const dialog = Array.from(host.querySelectorAll(byId(TestId.Common.ModalCard))).at(-1);
+    if (!dialog) throw new Error('Missing transfer dialog');
+    return dialog;
+};
 const select = (scope: HTMLElement) => get(byId(TestId.Common.SelectTrigger), scope) as HTMLButtonElement;
 function expectProgress(scope: HTMLElement) {
     expect(host.querySelectorAll(byId(TestId.Common.Loading))).toHaveLength(1);
@@ -172,7 +177,7 @@ it.each(['network', 'incomplete'])(
         await act(async () => read.resolve(updatedState()));
         expect(profileSession.current.saving).toBe(false);
         expect(input().value).toBe('Unconfirmed');
-        expect(notifications.notifyProxy).toHaveBeenCalledExactlyOnceWith('Failed to save proxy configuration', 'error');
+        expect(notifications.notifyProxy).toHaveBeenCalledExactlyOnceWith('saveUnconfirmed', 'error');
         expect(report).toHaveBeenCalledExactlyOnceWith('Proxy Provider: request failed', {
             event: 'proxy_request_failed',
             operation: 'config',
@@ -523,9 +528,10 @@ it.each([true, false])(
         if (success) {
             expect(host.querySelector(byId(ProxyTestId.Editor))).toBeNull();
             expect(host.textContent).toContain('Saving draft');
+            expect(notifications.notifyProxy).not.toHaveBeenCalled();
         } else {
             expect(input().value).toBe('Saving draft');
-            expect(notifications.notifyProxy).toHaveBeenCalledExactlyOnceWith('Failed to save proxy configuration', 'error');
+            expect(notifications.notifyProxy).toHaveBeenCalledExactlyOnceWith('saveUnconfirmed', 'error');
             expect(button('Save').disabled).toBe(false);
         }
     }
@@ -577,11 +583,11 @@ it('retains the draft on server errors but never renders a raw response or diagn
     request.mockResolvedValueOnce(Response.json({ ok: false, error: 'private-fragment' }, { status: 400 }));
     await click('Save');
     expect(input().value).toBe('Changed');
-    expect(notifications.notifyProxy).toHaveBeenCalledExactlyOnceWith('Failed to save proxy configuration', 'error');
     request.mockResolvedValueOnce(Response.json({ ok: false, tcpOk: false, httpOk: false, failureReason: 'private-fragment' }));
     await click('Test connection');
     expect(editor().textContent).toContain('Could not run the connection test.');
     expect(host.innerHTML).not.toContain('private-fragment');
+    expect(notifications.notifyProxy).toHaveBeenCalledExactlyOnceWith('Failed to save profile', 'error');
 });
 
 describe('Proxy settings (operations shared with the window)', () => {
@@ -670,6 +676,7 @@ describe('Proxy settings (operations shared with the window)', () => {
         await enter(get('input[placeholder="proxy.corp.local or 127.0.0.1"]'), 'proxy.example');
         await click('Save');
         expect(proxyStore.snapshot.config.profiles).toHaveLength(3);
+        expect(notifications.notifyProxy).not.toHaveBeenCalled();
         await act(() => button('Delete', get('[data-profile=studio]')).focus());
         await click('Delete', get('[data-profile=studio]'));
         expect(host.textContent).toContain('OpenAI Hub');
@@ -683,13 +690,13 @@ describe('Proxy settings (operations shared with the window)', () => {
         expect(proxyStore.snapshot.config.providerBindings['openai-hub']).toBe('build');
         await act(() => button('Export').focus());
         await click('Export');
-        await click('Download Export');
+        await click(t('Download Export'), transferDialog());
         expect(document.activeElement === button('Export')).toBe(true);
         expect(calls('export')[0]?.[1].body).toBe(JSON.stringify({ includeCredentials: false }));
-        sample.mockResolvedValueOnce(JSON.stringify(initialConfig));
+        sample.mockResolvedValueOnce(JSON.stringify(withoutCredentials));
         await click('Import');
         expect(calls('import')).toHaveLength(1);
-        expect(proxyStore.snapshot.config).toEqual(initialConfig);
+        expect(proxyStore.snapshot.config).toEqual(withoutCredentials);
     });
     it.each([
         ['Export', 'Download Export'],
@@ -699,13 +706,13 @@ describe('Proxy settings (operations shared with the window)', () => {
         await click(entry);
         const pending = Promise.withResolvers<Response>();
         request.mockReturnValueOnce(pending.promise);
-        await click(action);
-        expect(button(action).disabled).toBe(true);
+        await click(t(action), transferDialog());
+        expect(button(t(action), transferDialog()).disabled).toBe(true);
         expect(get(byId(TestId.Common.ModalCard)).querySelector(byId(TestId.Common.Loading))).not.toBeNull();
-        await click(action);
+        await click(t(action), transferDialog());
         expect(request).toHaveBeenCalledOnce();
         await act(async () => pending.resolve(new Response(null, { status: 400 })));
-        expect(button(action).disabled).toBe(false);
+        expect(button(t(action), transferDialog()).disabled).toBe(false);
         expect(host.querySelector(byId(TestId.Common.Loading))).toBeNull();
     });
     it('separates password validation from general transfer failures and keeps the dialog open', async () => {
@@ -715,12 +722,12 @@ describe('Proxy settings (operations shared with the window)', () => {
         await enter(password, 'synthetic');
         const error = 'Invalid password for encrypted credentials';
         request.mockResolvedValueOnce(Response.json({ ok: false, error }, { status: 400 }));
-        await click('Decrypt & Import');
+        await click(t('Decrypt & Import'), transferDialog());
         expect(password.closest('label')?.textContent).toContain(error);
         expect(notifications.notifyProxy).not.toHaveBeenCalled();
         await enter(password, 'corrected');
         request.mockResolvedValueOnce(Response.json({ ok: false, error: 'private-fragment' }, { status: 400 }));
-        await click('Decrypt & Import');
+        await click(t('Decrypt & Import'), transferDialog());
         expect(notifications.notifyProxy).toHaveBeenCalledExactlyOnceWith('Failed to import proxy configuration', 'error');
         expect(host.textContent).not.toContain('private-fragment');
         expect(get('input[type=password]') === password).toBe(true);
@@ -731,19 +738,19 @@ describe('Proxy settings (operations shared with the window)', () => {
         await click('Export');
         expect(get('[role="dialog"] h2').textContent).toBe('Export settings');
         await act(() => get('input[type=checkbox]').click());
-        await click('Download Export');
+        await click(t('Download Export'), transferDialog());
         expect(calls('export')).toHaveLength(0);
         expect(get('input[type=password]').closest('label')?.textContent).toContain('Please enter a password');
         expect(notifications.notifyProxy).not.toHaveBeenCalled();
         await enter(get('input[type=password]'), 'synthetic');
-        await click('Download Export');
+        await click(t('Download Export'), transferDialog());
         expect(JSON.parse(String(calls('export')[0]?.[1].body))).toEqual({ includeCredentials: true, password: 'synthetic' });
         expect(download).toHaveBeenCalledOnce();
         for (const skipCredentials of [true, false]) {
             await click('Import');
             expect(get('[role="dialog"] h2').textContent).toBe('Import settings');
             await enter(get('input[type=password]'), 'synthetic');
-            await click(skipCredentials ? 'Import Without Credentials' : 'Decrypt & Import');
+            await click(t(skipCredentials ? 'Import Without Credentials' : 'Decrypt & Import'), transferDialog());
             expect(JSON.parse(String(calls('import').at(-1)?.[1].body))).toMatchObject({
                 skipCredentials,
                 password: skipCredentials ? '' : 'synthetic'
@@ -771,7 +778,7 @@ describe.each(['switch', 'import'])('draft guard before %s', destination => {
             expect(input().value).toBe('Changed');
             expect(sample).not.toHaveBeenCalled();
             if (choice === 'failed save')
-                expect(notifications.notifyProxy).toHaveBeenCalledExactlyOnceWith('Failed to save proxy configuration', 'error');
+                expect(notifications.notifyProxy).toHaveBeenCalledExactlyOnceWith('Failed to save profile', 'error');
         } else if (destination === 'switch') expect(input().value).toBe('Build network');
         else {
             expect(sample).toHaveBeenCalledOnce();
@@ -938,4 +945,5 @@ it('searches all 45 by id, host or display name, retaining the filter and all co
     await act(() => proxyStore.publish({ routableProviders: available }));
     expect(host.textContent).toContain('3 of 45');
     expect(request).not.toHaveBeenCalled();
+    expect(notifications.notifyProxy).not.toHaveBeenCalled();
 });

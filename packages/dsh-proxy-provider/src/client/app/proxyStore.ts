@@ -37,6 +37,9 @@ interface StateReply extends Partial<ProxyStateSnapshot> {
     readonly error?: string;
 }
 
+// Даже успешная сверка не доказывает, кто изменил настройки. Не предлагаем повторить такую запись.
+export class UnconfirmedWriteError extends Error {}
+
 let refreshGeneration = 0;
 let requestId = 0;
 let accessDecision = 0;
@@ -124,6 +127,13 @@ function publishState(
     proxyStore.publish({ loading: false, writing, config, providers, conflicts, routes, error: null });
 }
 
+// Самостоятельный отзыв новее уже начатых запросов. Для ответа сервера важен порядок отправки.
+export function revokeAccess(id = ++requestId): void {
+    if (id <= accessDecision) return;
+    accessDecision = id;
+    if (proxyStore.snapshot.error !== 'proxyOwnerRequired') proxyStore.publish({ error: 'proxyOwnerRequired' });
+}
+
 // undefined: запрос не отправлен или отвергнут. При null неизвестно, успел ли Host применить изменение.
 async function apiFetch<T extends object>(path: string, body?: object, id = ++requestId): Promise<T | null | undefined> {
     const headers = { 'x-kpp-client': 'dsh-web-ui' };
@@ -136,12 +146,7 @@ async function apiFetch<T extends object>(path: string, body?: object, id = ++re
             ...(body && { method: 'POST', body: JSON.stringify(body) })
         });
         if (response.status === 401 || response.status === 403) {
-            // Начало параллельной загрузки не подтверждает, что доступ восстановлен.
-            if (id > accessDecision) {
-                accessDecision = id;
-                if (proxyStore.snapshot.error === 'proxyOwnerRequired') return;
-                proxyStore.publish({ error: 'proxyOwnerRequired' });
-            }
+            revokeAccess(id);
             return;
         }
         if (!response.ok && path !== '/test') {
@@ -229,7 +234,7 @@ export const proxyStore = {
     },
 
     async saveConfig(nextConfig: object): Promise<void> {
-        return writeConfig('config', nextConfig, 'Failed to save proxy configuration');
+        await writeConfig('config', nextConfig, 'Failed to save proxy configuration');
     },
 
     async bindProvider(providerId: string, profileId: string | null, source: PendingBinding['source'] = 'form'): Promise<void> {
@@ -239,10 +244,9 @@ export const proxyStore = {
                 providerId,
                 source
             });
-            if (owner === lifetime) notifyProxy('Route updated.');
         } catch (error) {
             if (owner === lifetime)
-                notifyProxy(safeError(error instanceof Error ? error.message : undefined, 'Failed to bind provider proxy'), 'error');
+                notifyProxy(error instanceof UnconfirmedWriteError ? 'bindUnconfirmed' : 'Failed to bind provider proxy', 'error');
             throw error;
         }
     },
@@ -294,8 +298,8 @@ export const proxyStore = {
             readonly password?: string;
             readonly skipCredentials?: boolean;
         } = {}
-    ): Promise<void> {
-        return writeConfig(
+    ): Promise<number | undefined> {
+        const confirmed = await writeConfig(
             'import',
             {
                 payload,
@@ -304,6 +308,7 @@ export const proxyStore = {
             },
             'Failed to import proxy configuration'
         );
+        return confirmed?.config.profiles.length;
     }
 };
 
@@ -317,7 +322,7 @@ async function writeConfig(
     body: object,
     fallbackError: string,
     binding?: PendingBinding
-): Promise<void> {
+): Promise<ProxyStateSnapshot | undefined> {
     // Один замок для карточек и обеих форм. Отложенный полный /config нельзя ставить в очередь:
     // его providerBindings уже устареют к окончанию предыдущего /bind.
     if (proxyStore.snapshot.writing || !hasCurrentSettings(proxyStore.snapshot)) throw new Error(fallbackError);
@@ -334,9 +339,9 @@ async function writeConfig(
             if (unconfirmed) {
                 // Потерянный ответ не означает откат. Не повторяем запись и не позволяем следующей затереть её.
                 await reconcileWrite(binding);
-            } else {
-                proxyStore.publish({ writing: false });
+                throw new UnconfirmedWriteError(error);
             }
+            proxyStore.publish({ writing: false });
         }
         throw new Error(error);
     }
@@ -345,10 +350,11 @@ async function writeConfig(
         // Host подтвердил запись: черновик уже можно очистить. Следующие изменения блокирует
         // writing до актуального чтения, которое может завершиться раньше этой сверки.
         void reconcileWrite(binding);
-        return;
+    } else {
+        refreshGeneration++;
+        publishState(data, id);
     }
-    refreshGeneration++;
-    publishState(data, id);
+    return data;
 }
 
 function reconcileWrite(binding: PendingBinding | undefined): Promise<void> {

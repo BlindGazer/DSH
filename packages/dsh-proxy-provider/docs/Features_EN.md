@@ -22,7 +22,17 @@ The plugin page and Models dialog share one draft. Before leaving, switching pro
 
 If the profile was saved but the updated settings could not be loaded, select **Retry**. Once the settings load, the requested action resumes without saving again. **Cancel** stops only the next action and leaves the saved profile intact.
 
-Credentials are omitted from exports by default. To transfer them, select the option to include credentials and set an encryption password. When importing that file, enter the password or skip credentials.
+After saving, check the updated profile in the list. After assigning a proxy, check the provider row. Connection test results appear in the editor.
+
+If the server did not confirm a change, it may still have taken effect. Check the profiles and routes after the refresh. Do not repeat an import without checking: it replaces the current settings. The password dialog closes if the reply is lost to prevent accidental resubmission.
+
+Before deleting an assigned profile, review the providers in the confirmation dialog. If the assignments change, check the updated list. A notification shows how many assignments were removed. Another provider's profile may still apply to a shared host. If the server did not confirm deletion, check whether the profile is still in the refreshed list.
+
+Under **Profiles**, select **Export**. The file omits usernames and passwords by default. To transfer them, include encrypted credentials and set a password. Check your browser's downloads to see whether the download started.
+
+[Back up your settings](Examples_EN.md#transfer-settings-between-storage-locations) before importing. Select **Import** and choose a JSON file. If a protected file omits credentials it claims to contain or mixes credential formats, Proxy rejects it before asking for a password. Create a fresh export and select it. For a protected file, enter the password or select **Skip credentials**. A notification shows the number of profiles imported.
+
+**Skip credentials** skips usernames and passwords from the file. If a profile with the same ID already has saved credentials and authentication stays enabled, Proxy continues using those credentials. Check the proxy address before importing. For a new profile marked **Credentials missing**, enter the username and password before connecting.
 
 ## Stack and structure
 

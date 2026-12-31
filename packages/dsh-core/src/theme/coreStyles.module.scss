@@ -182,6 +182,12 @@
     width: 100%;
     flex: 1 1 auto;
 }
+.dsh-select > .dsh-tooltip,
+.dsh-select > .dsh-tooltip > span:first-child {
+    display: block;
+    width: 100%;
+    min-width: 0;
+}
 .dsh-select-trigger {
     display: flex;
     font: inherit;
@@ -220,7 +226,11 @@
 .dsh-select-trigger {
     @include disabled-control;
 }
+.dsh-select-trigger > svg {
+    flex: none;
+}
 .dsh-select-label {
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

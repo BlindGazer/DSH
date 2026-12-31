@@ -15,14 +15,14 @@ export function ModelsFooterProxyEntry({ t, active, files }: ModelsFooterProxyEn
     const effectiveTheme = useEffectiveTheme();
     const format = new Intl.NumberFormat(active);
     const snap = useProxyStore();
-    useModelsModal(snap.modalOpen === 'models');
+    const footer = useModelsModal(snap.modalOpen === 'models');
     const profilesCount = snap.config.profiles.length;
     const activeCount = Object.values(snap.config.providerBindings).filter(Boolean).length;
     const conflictsCount = snap.conflicts.length;
     return (
         <div className="dsh-core-root" data-theme={effectiveTheme}>
-            <div className={proxyClasses('footerRow')} data-testid={ProxyTestId.FooterBar}>
-                <Button onClick={openModelSettings}>{t('Proxy settings')}</Button>
+            <div ref={footer} className={proxyClasses('footerRow')} data-testid={ProxyTestId.FooterBar}>
+                <Button onClick={() => openModelSettings()}>{t('Proxy settings')}</Button>
                 <span className={proxyClasses('hostSub')}>
                     {snap.error === 'proxyOwnerRequired'
                         ? t('proxyOwnerRequired')

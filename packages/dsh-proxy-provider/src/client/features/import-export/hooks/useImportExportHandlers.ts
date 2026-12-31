@@ -1,16 +1,12 @@
 import { useRef, useState } from 'react';
+import { proxyLogger } from '../../../app/proxyLogger.ts';
 import { notifyProxy } from '../../../app/proxyNotifications.ts';
-import { proxyStore, safeError } from '../../../app/proxyStore.ts';
+import { proxyStore, UnconfirmedWriteError } from '../../../app/proxyStore.ts';
 import { profileSession } from '../../profiles/profileSession.ts';
-
-interface ImportedPayloadCandidate {
-    readonly encryptedCredentials?: boolean;
-    readonly profiles?: ReadonlyArray<{ readonly auth?: { readonly exportCipher?: string } }>;
-    readonly config?: { readonly profiles?: ImportedPayloadCandidate['profiles'] };
-}
+import { type ImportedPayload, parseImportFile } from '../parseImportFile.ts';
 
 export interface FileTransfer {
-    readonly sample?: () => Promise<string>;
+    readonly sample?: () => Promise<string | null>;
     readonly download: (data: object) => void;
 }
 
@@ -34,9 +30,10 @@ const localFiles: FileTransfer = {
 export function useImportExportHandlers(files: FileTransfer = localFiles) {
     const [exportOpen, setExportOpen] = useState(false);
     const [withCredentials, setWithCredentials] = useState(false);
-    const [payload, setPayload] = useState<ImportedPayloadCandidate | null>(null);
+    const [payload, setPayload] = useState<ImportedPayload | null>(null);
     const [password, setPassword] = useState('');
     const [error, setError] = useState<string | null>(null);
+    const [passwordError, setPasswordError] = useState<string | null>(null);
     const [chooseFile, setChooseFile] = useState(false);
     const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -47,82 +44,110 @@ export function useImportExportHandlers(files: FileTransfer = localFiles) {
         setPayload(null);
         setPassword('');
         setError(null);
+        setPasswordError(null);
     }
 
-    async function transfer(action: (current: () => boolean) => Promise<void>, fallback: string) {
+    async function transfer(operation: 'import' | 'export', action: (current: () => boolean) => Promise<void>) {
         if (profileSession.current.saving || proxyStore.snapshot.error === 'proxyOwnerRequired') return;
         const owner = proxyStore.lifetime;
         const current = () => owner === proxyStore.lifetime;
         profileSession.update({ saving: 'transfer' });
         setError(null);
+        setPasswordError(null);
         try {
             await action(current);
         } catch (err) {
             if (!current()) return;
-            const message = safeError(err instanceof Error ? err.message : undefined, fallback);
-            if (message === 'Invalid password for encrypted credentials' && payload) setError(message);
-            else notifyProxy(message, 'error');
+            if (
+                operation === 'export' &&
+                withCredentials &&
+                err instanceof Error &&
+                err.message === 'Encryption password is required when exporting credentials'
+            ) {
+                setPasswordError(err.message);
+            } else notifyFailure(operation);
         } finally {
             if (current()) profileSession.update({ saving: false });
         }
     }
 
     function confirmExport() {
-        if (withCredentials && !password) return setError('Please enter a password to encrypt credentials.');
-        void transfer(async current => {
+        if (withCredentials && !password) return setPasswordError('Please enter a password to encrypt credentials.');
+        void transfer('export', async current => {
             const data = await proxyStore.exportConfig(
                 withCredentials ? { includeCredentials: true, password } : { includeCredentials: false }
             );
             if (!current()) return;
-            files.download(data);
+            try {
+                files.download(data);
+            } catch {
+                fileFailure('export');
+                return;
+            }
             reset();
-            notifyProxy(
-                withCredentials
-                    ? 'Settings and password-encrypted credentials exported to dsh-proxy-provider-settings.json'
-                    : 'Proxy settings (without credentials) exported to dsh-proxy-provider-settings.json'
-            );
-        }, 'Failed to export settings');
+        });
     }
 
-    function readFile(text: () => Promise<string>) {
+    async function applyImport(data: ImportedPayload, current: () => boolean, skipCredentials?: boolean) {
+        const options = skipCredentials === undefined ? undefined : { password: skipCredentials ? '' : password, skipCredentials };
+        let count: number | undefined;
+        try {
+            count = await proxyStore.importConfig(data, options);
+        } catch (err) {
+            if (!current()) return;
+            if (err instanceof UnconfirmedWriteError) {
+                // Импорт мог заменить настройки. Убираем файл и пароль, чтобы Enter не отправил их снова.
+                reset();
+                return notifyProxy('importUnconfirmed', 'error');
+            }
+            const message = err instanceof Error ? err.message : '';
+            if (
+                message === 'Invalid password for encrypted credentials' ||
+                message === 'PASSWORD_REQUIRED: This export file contains encrypted credentials. Please enter the decryption password.'
+            ) {
+                setPayload(data);
+                setPasswordError(message);
+                return;
+            }
+            if (
+                message === 'Invalid import file: expected a JSON object' ||
+                message === 'Invalid import file: "profiles" array is required' ||
+                message === 'Invalid encrypted credential format in import file' ||
+                message === 'Request body too large'
+            )
+                return setError(message);
+            throw err;
+        }
+        if (!current() || count === undefined) return;
+        reset();
+        profileSession.clear();
+        if (skipCredentials) notifyProxy('importWithoutCredentials', 'warning', count);
+        else notifyProxy('importSuccess', 'success', count);
+    }
+
+    function readFile(text: () => Promise<string | null>) {
         if (profileSession.dirty) return;
         reset();
-        void transfer(async current => {
-            let parsed: ImportedPayloadCandidate;
+        void transfer('import', async current => {
+            let contents: string | null;
             try {
-                parsed = JSON.parse(await text()) as ImportedPayloadCandidate;
+                contents = await text();
             } catch {
-                // Сообщение JSON.parse может содержать фрагмент файла с учётными данными.
-                if (current()) setError('Invalid JSON file for proxy settings import');
+                if (current()) fileFailure('import');
                 return;
             }
-            if (!current()) return;
-            const profiles = parsed?.profiles ?? parsed?.config?.profiles ?? [];
-            if (
-                parsed?.encryptedCredentials ||
-                (Array.isArray(profiles) && profiles.some(p => typeof p?.auth?.exportCipher === 'string' && p.auth.exportCipher))
-            ) {
-                setPayload(parsed);
-                return;
-            }
-            await proxyStore.importConfig(parsed);
-            if (!current()) return;
-            profileSession.clear();
-            notifyProxy('importSuccess', 'success', profiles.length);
-        }, 'Failed to import proxy configuration');
+            if (!current() || contents === null) return;
+            const parsed = parseImportFile(contents);
+            if (typeof parsed === 'string') return setError(parsed);
+            if (parsed.encrypted) return setPayload(parsed.payload);
+            await applyImport(parsed.payload, current);
+        });
     }
 
     function confirmImport(skipCredentials: boolean) {
         if (!payload || profileSession.dirty) return;
-        if (!skipCredentials && !password) return setError('Please enter the password to decrypt imported credentials.');
-        void transfer(async current => {
-            await proxyStore.importConfig(payload, { password: skipCredentials ? '' : password, skipCredentials });
-            if (!current()) return;
-            const count = (payload.profiles ?? payload.config?.profiles ?? []).length;
-            reset();
-            profileSession.clear();
-            notifyProxy(skipCredentials ? 'importWithoutCredentials' : 'importWithCredentials', 'success', count);
-        }, 'Failed to decrypt and import proxy settings');
+        if (!skipCredentials && !password) return setPasswordError('Please enter the password to decrypt imported credentials.');
+        void transfer('import', current => applyImport(payload, current, skipCredentials));
     }
 
     return {
@@ -130,6 +155,7 @@ export function useImportExportHandlers(files: FileTransfer = localFiles) {
         exportOpen,
         password,
         error,
+        passwordError,
         withCredentials,
         importing: Boolean(payload),
         reset,
@@ -139,12 +165,12 @@ export function useImportExportHandlers(files: FileTransfer = localFiles) {
         sampleMode: Boolean(files.sample),
         setPassword: (value: string) => {
             setPassword(value);
-            setError(null);
+            setPasswordError(null);
         },
         setWithCredentials: (checked: boolean) => {
             setWithCredentials(checked);
             setPassword('');
-            setError(null);
+            setPasswordError(null);
         },
         openExport: () => {
             reset();
@@ -156,9 +182,17 @@ export function useImportExportHandlers(files: FileTransfer = localFiles) {
             else if (
                 !fileInputRef.current ||
                 (afterSave ? !navigator.userActivation?.isActive : navigator.userActivation?.isActive === false)
-            )
+            ) {
+                reset();
                 setChooseFile(true);
-            else fileInputRef.current.click();
+            } else {
+                reset();
+                try {
+                    fileInputRef.current.click();
+                } catch {
+                    fileFailure('import');
+                }
+            }
         },
         handleFile: (input: HTMLInputElement) => {
             const file = input.files?.[0];
@@ -169,3 +203,12 @@ export function useImportExportHandlers(files: FileTransfer = localFiles) {
 }
 
 export type ImportExportHandlersState = ReturnType<typeof useImportExportHandlers>;
+
+function fileFailure(operation: 'import' | 'export') {
+    proxyLogger.error('Proxy Provider: file transfer failed', { event: 'proxy_file_failed', operation });
+    notifyFailure(operation);
+}
+
+function notifyFailure(operation: 'import' | 'export') {
+    notifyProxy(operation === 'import' ? 'Failed to import proxy configuration' : 'Failed to export proxy configuration', 'error');
+}

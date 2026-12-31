@@ -6,7 +6,12 @@ export function useEditorFocus(id: string | undefined, error: string | null, blo
     const last = useRef<string | undefined>(undefined);
     useEffect(() => {
         const root = section.current;
-        if (!root || blocked) return;
+        if (!root) return;
+        if (blocked) {
+            // При переходе из закрытого редактора фокус возвращает инициатор следующего действия.
+            if (!id) last.current = undefined;
+            return;
+        }
         if (id && (id !== last.current || error)) {
             const editor = root.querySelector(`[data-testid="${ProxyTestId.Editor}"]`);
             editor?.querySelector<HTMLInputElement>(error ? 'input[data-invalid]' : 'input')?.focus();
@@ -14,7 +19,7 @@ export function useEditorFocus(id: string | undefined, error: string | null, blo
             const trigger = Array.from(root.querySelectorAll<HTMLElement>('[data-profile]')).find(
                 row => row.dataset.profile === last.current
             );
-            (trigger ?? root).querySelector('button')?.focus();
+            (trigger?.querySelector('button') ?? root.querySelector<HTMLButtonElement>('[data-profile-actions] > button'))?.focus();
         }
         last.current = id;
     }, [id, error, blocked]);

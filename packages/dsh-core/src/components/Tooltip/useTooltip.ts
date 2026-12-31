@@ -8,7 +8,8 @@ export function useTooltip(
     side: TooltipSide | undefined,
     align: 'center' | 'end',
     keepOpenOnClick = false,
-    anchored = false
+    anchored = false,
+    canShow?: () => boolean
 ) {
     const anchor = useRef<HTMLSpanElement>(null);
     const bubble = useRef<HTMLSpanElement>(null);
@@ -20,6 +21,7 @@ export function useTooltip(
         timer.current = undefined;
     };
     const show = (): void => {
+        if (canShow && !canShow()) return;
         if (anchor.current) setPortalTarget(anchor.current.closest('[data-theme]:not(html)') ?? document.body);
     };
     const hide = (): void => {
@@ -43,6 +45,11 @@ export function useTooltip(
         const panel = bubble.current;
         if (!portalTarget || !element || !panel) return;
         const update = (): void => {
+            if (canShow && !canShow()) {
+                setPortalTarget(undefined);
+                setPositioned(undefined);
+                return;
+            }
             const { width, height } = panel.getBoundingClientRect();
             if (!width) return;
             // Одна строка занимает 20 px плюс два поля по 8 px. Длинная подсказка не должна закрывать соседние кнопки ряда.
@@ -70,7 +77,7 @@ export function useTooltip(
             window.removeEventListener('resize', update);
             window.removeEventListener('scroll', update, true);
         };
-    }, [portalTarget, side, align]);
+    }, [portalTarget, side, align, canShow]);
     const hover = (event: PointerEvent) => {
         if (triggerMode === 'hover' && event.pointerType !== 'touch') delayedShow();
     };

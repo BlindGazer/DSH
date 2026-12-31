@@ -2,7 +2,7 @@
 
 ## 1. Initial Command and Goal
 - **User Command:** Recheck missed DSH-13 settings issues, agree on icons and notification behavior, and prevent premature acceptance.
-- **Goal:** Verify settings entry points, actions and feedback across five plugins against the approved [design](design.md). Resume at [5.8, OpenAI Hub](#5-next-step-for-resuming-agent).
+- **Goal:** Verify settings entry points, actions and feedback across five plugins against the approved [design](design.md). Follow the [next step](#5-next-step-for-resuming-agent) through 4.7.
 
 ## 2. Clarifications and Decisions
 - **Q:** Approve [icon groups 01-06](icons-review.png) without changing host commands or order? -> **A:** Yes, all six. Implementation is 4.1.
@@ -23,11 +23,13 @@ Final accepted revisions only. The linked reviews contain paired measurements, c
 | [5.5](review.md#55-положение-и-фокус) | `9d7cb38` / `64124376` | Fixed 16 px offsets, tooltips, modal and page clearance, keyboard and pointer retries across clients | 198 / 1948 | code55r3, design55r3 |
 | [5.6](review.md#56-время-и-очередь) | `38accac` / `d55dc8e4` | Visible deadlines, manual exceptions, v1 queue handoff and clicks during expiry or rotation | 242 / 1972 | code56, design56 |
 | [5.7](review.md#57-workspace-manager) | `24698be` / `c7d6d9d8` | Workspace W1-W4: both forms, permissions, worktree outcomes and VS Code failures. Launch success is still 4.2. | 425 / 2000 | code57r2, design57r2 |
-| [5.8](review.md#58-openai-hub) | `75554641` | Hub H1-H6 in both demo entries. Late catalogs preserve edits. Reset retries survive rollback, not account replacement. Cancellation waits for final state. Last manual dismissal restores page focus. | 581 / 2075 | code58r5, design58r5 |
+| [5.8](review.md#58-openai-hub) | `6b4065a` / `75554641` | Hub H1-H6 in both demo entries. Late catalogs preserve edits. Reset retries survive rollback, not account replacement. Cancellation waits for final state. Last manual dismissal restores page focus. | 581 / 2075 | code58r5, design58r5 |
+| [5.9](review.md#59-proxy-provider) | `f0f80718` | Proxy P1-P4 in all three entries. Validate transfers, refresh deletion confirmation, distinguish unconfirmed writes and restore keyboard focus after access recovery. | 459 / 2221 | code59r5, design59r4 |
 
 ## 4. Current State and Open Tasks
-- **Status:** in-progress. [Tasks](tasks.md): 20/29 complete. Branch `feature/dsh-13-ux`, last completed stage 5.8. Preserve unrelated edits.
-- `[ ] 5.9-5.11`: Proxy P1-P4, Router R1-R2, Logger L1-L2. Verify both required and absent notifications and the approved layout in each demo.
+- **Status:** in-progress. [Tasks](tasks.md): 21/29 complete. Branch `feature/dsh-13-ux`, last completed stage 5.9. Preserve unrelated edits.
+- 5.9 accepted on `6b4065a` + `f0f80718dbec8584bd445ae4415a8a471980456a`, 53 package paths (8 new): Core demo width, dialog visibility, select and tooltip, Proxy registrations, guards, store, focus, layout, translations, synthetic demo, tests, release checks and RU/EN guides. Workspace test dismisses its last notice. No Host or storage changes. [Five reviews and corrections](review.md#59-proxy-provider): C59-1 to C59-8, D59-1 to D59-4. All checks below plus `pnpm --filter @kalex/dsh-proxy-provider verify`, `pnpm test packages/dsh-core packages/dsh-proxy-provider --silent --testTimeout=15000` (459/459), Workspace and Router shared worker 4/4, full 2221/2221 in 164 files. Proxy (5183): R4 and 32 modules matched. Three entries, 780/360 page and 760/360 dialog, both locales and themes. Reviewer confirmed 24 comparisons, 36 lost replies and 51 access revocations. Code reviewer passed 312 tests and 253 synthetic checks.
+- `[ ] 5.10-5.11`: Router R1-R2, Logger L1-L2. Verify both required and absent notifications and the approved layout in each demo.
 - `[ ] 4.1-4.2`: Implement approved icons and verify one VS Code launch per explicit action, silent success, errors and no replay.
 - `[ ] 4.3-4.5`: Ship the Hub page and verify shared state, Hub and Proxy surfaces, and initial account loading, empty and retry states.
 - `[ ] 4.7`: Repeat 3.1 and all three independent reviews from 3.2. Complete the [scenario evidence](review.md#проверки-в-демо). No push, PR or merge authorized.
@@ -38,5 +40,5 @@ Final accepted revisions only. The linked reviews contain paired measurements, c
 - Package fingerprint before staging (PowerShell, excludes OpenSpec notes): `git ls-files -mo --exclude-standard -- packages | Sort-Object -Unique | ForEach-Object { if(Test-Path -LiteralPath $_ -PathType Leaf){"$_ $(git hash-object --no-filters -- $_)"}else{"$_ DELETED"} } | git hash-object --stdin`.
 
 ## 5. Next Step for Resuming Agent
-1. Continue 5.9: verify [P1-P4](notifications.md#proxy-provider) on the plugin page, in Models and from provider cards. Use the cached OpenSpec CLI if not on PATH.
+1. Start 5.10 with the registered Router demo and tests for R1 and R2. Use the cached OpenSpec CLI if not on PATH.
 2. Follow the [per-task review rules](tasks.md#обязательная-проверка-каждой-задачи-разработки): two independent clean code and design verdicts on the same revision after every fix. Record evidence before closing and committing each task. Continue in the order above.

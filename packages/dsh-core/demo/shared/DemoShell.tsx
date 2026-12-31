@@ -21,7 +21,7 @@ export function DemoShell({ title, children }: DemoShellProps) {
                     </div>
                     <div className={styles.controls}>
                         <span>{labels.width}</span>
-                        {[360, 540, 770].map(size => (
+                        {[360, 540, 770, 780].map(size => (
                             <Button key={size} size="small" variant={width === size ? 'primary' : 'secondary'} onClick={() => setWidth(size)}>
                                 {size} px
                             </Button>

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { createPortal } from 'react-dom';
 import styles from '../../theme/coreStyles.module.scss';
 import { coreStyleScopeClass } from '../../theme/styles.ts';
@@ -19,6 +19,7 @@ export interface NotificationProps {
     readonly closeLabel: string;
     readonly queue?: {
         readonly id: number;
+        readonly dialogCard?: HTMLElement | undefined;
         readonly heading: string;
         readonly severityLabel?: string;
         readonly closeTooltip?: string;
@@ -37,9 +38,11 @@ export function Notification({ inline, severity, title, message, onClose, copyLa
     // Заменяем только блок текста. Фокус на кнопке переключения очереди сохраняется.
     const copyKey = `${queue?.id ?? ''}:${title.length}:${title}${message}`;
     const { copy, textRef, status } = useNotificationMessage(copyKey, queue?.id, queue?.writeText);
+    const dialogCard = queue?.dialogCard;
+    const position = useCallback((notice: HTMLElement | null) => positionNotification(notice, dialogCard), [dialogCard]);
     const notice = (
         <aside
-            ref={queue ? positionNotification : undefined}
+            ref={queue ? position : undefined}
             className={`${coreStyleScopeClass} ${styles['dsh-notification']}`}
             aria-label={queue?.severityLabel ? `${queue.heading} / ${queue.severityLabel}` : queue?.heading}
             data-severity={severity}

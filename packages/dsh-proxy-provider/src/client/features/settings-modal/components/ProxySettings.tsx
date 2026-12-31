@@ -20,7 +20,7 @@ export function ProxySettings({ t, active, snap, onClose, files }: ProxySettings
     const { actions, io, cancelTransition } = settings;
     const unavailable = denied || snap.error === 'Failed to load proxy settings';
     const content = unavailable ? (
-        <div className={proxyClasses('alert', 'alertError', 'sectionHead')}>
+        <section className={proxyClasses('alert', 'alertError', 'sectionHead')} {...settings.focus}>
             <span role="alert">{t(snap.error ?? 'Failed to load proxy settings')}</span>
             {cancelTransition && <span>{t('Profile saved. Retry loading settings to continue or cancel the next action.')}</span>}
             <div className={proxyClasses('tools')}>
@@ -30,7 +30,7 @@ export function ProxySettings({ t, active, snap, onClose, files }: ProxySettings
                     {t('Retry')}
                 </Button>
             </div>
-        </div>
+        </section>
     ) : snap.loading || (cancelTransition && actions.busy) ? (
         <div className={proxyClasses('tools')}>
             <Spinner />
@@ -38,7 +38,7 @@ export function ProxySettings({ t, active, snap, onClose, files }: ProxySettings
             {cancelTransition && <Button onClick={cancelTransition}>{t('Cancel')}</Button>}
         </div>
     ) : (
-        <ProxySettingsContent t={t} active={active} snap={snap} settings={settings} inline={!onClose} />
+        <ProxySettingsContent t={t} active={active} snap={snap} settings={settings} />
     );
     return (
         <>
@@ -47,11 +47,12 @@ export function ProxySettings({ t, active, snap, onClose, files }: ProxySettings
                     open
                     onClose={denied ? onClose : () => settings.request('close')}
                     closeDisabled={actions.busy}
-                    aria-label={t('Proxy settings')}
-                    title={<h2 className={proxyClasses('title')}>{t('Proxy settings')}</h2>}
+                    aria-label={t('Proxy')}
+                    title={<h2 className={proxyClasses('title')}>{t('Proxy')}</h2>}
                     closeLabel={t('Close')}
                     initialFocus="dialog"
                     cardClassName={proxyClasses('modal')}
+                    headerClassName={proxyClasses('modalHeader')}
                     bodyClassName={proxyClasses('modalBody')}>
                     {content}
                 </Modal>

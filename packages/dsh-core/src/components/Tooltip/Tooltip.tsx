@@ -10,6 +10,8 @@ export interface TooltipProps {
     readonly content: ReactNode;
     readonly triggerMode?: 'hover' | 'click';
     readonly keepOpenOnClick?: boolean;
+    /** Проверяем обрезание текста у активного элемента, без наблюдения за всеми строками списка. */
+    readonly canShow?: () => boolean;
     readonly delayMs?: number;
     readonly className?: string;
     readonly triggerClassName?: string;
@@ -27,6 +29,7 @@ export function Tooltip({
     content,
     triggerMode = 'hover',
     keepOpenOnClick = false,
+    canShow,
     delayMs = 0,
     className,
     triggerClassName,
@@ -44,7 +47,8 @@ export function Tooltip({
         side,
         align,
         keepOpenOnClick,
-        anchored
+        anchored,
+        canShow
     );
     const trigger =
         triggerElement === 'span' || triggerMode === 'click' ? (

@@ -11,7 +11,11 @@ describe('Proxy Plugin Manager settings page', () => {
         try {
             const markup = renderToString(<ProxySettingsPage view="page" active="en" t={key => key} />);
             expect(markup).not.toContain('Interface language');
-            expect(markup).toContain('Proxy settings');
+            expect(markup).toContain('aria-label="Proxy settings"');
+            expect(markup).not.toContain('<h2');
+            expect(markup).toMatch(
+                /data-profile-actions[^>]*><h3[^>]*>Profiles<span[^>]*>2<\/span><\/h3>.*>Import<\/button>.*>Export<\/button>.*>Add profile<\/button>.*Studio EU/
+            );
             expect(markup).toContain('Studio EU');
             expect(markup).not.toContain('Close');
             expect(

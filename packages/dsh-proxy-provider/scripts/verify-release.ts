@@ -200,7 +200,9 @@ if (registration) {
         assert.equal(render('page', '@other/plugin'), '');
         assert.equal(render('summary'), '');
         const markup = render('page');
-        for (const key of ['Proxy settings', 'Profiles', 'Routes', 'Import', 'Export', 'Add profile']) assert.ok(markup.includes(key), key);
+        for (const key of ['aria-label="Proxy settings"', 'Profiles', 'Routes', 'Import', 'Export', 'Add profile'])
+            assert.ok(markup.includes(key), key);
+        assert.ok(!markup.includes('<h2'));
         assert.ok(!markup.includes('aria-label="Close"'));
     });
     await check('localized slots use the registered dictionaries and active shell locale', () => {

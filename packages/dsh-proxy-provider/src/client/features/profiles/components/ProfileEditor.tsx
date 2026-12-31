@@ -43,10 +43,15 @@ export function ProfileEditor({ t, active, editingDraft, actions }: ProfileEdito
     const urlError = formError === 'url' ? t('testInvalidUrl') : undefined;
     return (
         <div className={proxyClasses('form')} data-testid={ProxyTestId.Editor}>
-            <div className={proxyClasses('sectionHead')}>
+            <div className={proxyClasses('sectionHead')} ref={actions.editorHead}>
                 <h3 className={proxyClasses('sectionTitle')}>{t(isNewDraft ? 'New profile' : 'Edit profile')}</h3>
                 {dirty && <span className={proxyClasses('badge')}>{t('Unsaved')}</span>}
             </div>
+            {(actions.missingProfile || actions.deleteBlocked) && (
+                <div className={proxyClasses('alert', 'alertWarn')}>
+                    {t(actions.missingProfile ? 'This profile no longer exists.' : 'Save or cancel edits before deleting.')}
+                </div>
+            )}
             <div className={proxyClasses('grid')}>
                 <label htmlFor={nameId} className={proxyClasses('field')}>
                     {t('Profile name')}
@@ -179,7 +184,7 @@ export function ProfileEditor({ t, active, editingDraft, actions }: ProfileEdito
                 <Button disabled={busy} onClick={cancelEditProfile}>
                     {t('Cancel')}
                 </Button>
-                <Button variant="primary" disabled={busy || !dirty} onClick={() => void save()}>
+                <Button variant="primary" disabled={busy || !dirty || actions.missingProfile} onClick={() => void save()}>
                     {t(saving ? 'Saving' : 'Save')}
                 </Button>
             </div>

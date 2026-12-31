@@ -1,6 +1,19 @@
 export const demoLabels = {
     ru: {
-        note: 'Используйте только вымышленные данные. Импорт загружает пример, экспорт не скачивает файл.',
+        note: 'Используйте только вымышленные данные. Файлы существуют только в памяти демо.',
+        downloads: 'Начато скачиваний:',
+        removeEdited: 'Убрать открытый профиль (Alt+P)',
+        chooseFile: 'Выбор файла в демо',
+        encrypted: 'Защищённый файл',
+        newId: 'Защищённый файл с новым ID',
+        plain: 'Файл без пароля',
+        emptyList: 'Пустой список профилей',
+        invalidJson: 'Повреждённый JSON',
+        invalidFormat: 'Неверный формат',
+        invalidProfile: 'Неполный профиль',
+        mixedCredentials: 'Смешанные форматы учётных данных',
+        missingCredentials: 'Неполный защищённый файл',
+        unreadable: 'Ошибка чтения',
         models: 'Модели',
         cards: 'Карточки провайдеров',
         page: 'Страница плагина',
@@ -18,20 +31,36 @@ export const demoLabels = {
         error: 'Ошибка каталога',
         restore: 'Обновить каталог',
         failSave: 'Ошибка записи',
+        lostWriteReply: 'Потеря ответа после записи',
         failTest: 'Отказ прокси (407)',
         failTcp: 'Ошибка TCP',
         failTls: 'Ошибка TLS',
         failPassword: 'Неверный пароль импорта',
         failTransfer: 'Ошибка импорта или экспорта',
+        failDownload: 'Ошибка скачивания',
+        revokeReply: 'Отзыв прав до ответа сервера',
         failure: 'Сбой сработает один раз при следующей подходящей операции. Чтобы отменить выбор, нажмите ту же кнопку ещё раз.',
         navigation:
             'Измените профиль и откройте "Карточки провайдеров". Нажмите шестерёнку на карточке или "Настройки прокси" под списком. Проверьте, что черновик доступен из обоих мест.',
         state: 'Состояние примера',
         keyboard:
-            'Измените имя профиля и откройте другой профиль клавишей Enter. Фокус должен быть на кнопке "Остаться", при удалении назначенного профиля - на кнопке "Отмена". Откройте "Модели" и сохраните правки. Не закрывая уведомление, пройдите по Tab до маршрутов. В обеих темах рамка должна быть видна целиком.'
+            'При смене профиля с правками фокус на кнопке "Остаться", при удалении назначенного профиля - на кнопке "Отмена". Alt+P убирает открытый профиль из сохранённых без потери правок. Alt+1 убирает Studio EU, Alt+2 - Build network. Alt+B назначает Studio EU провайдеру DeepSeek Account даже во время подтверждения удаления. Alt+R отзывает права и очищает черновик.'
     },
     en: {
-        note: 'Use fictional data only. Import loads an example and export does not download a file.',
+        note: 'Use fictional data only. Files exist only in demo memory.',
+        downloads: 'Downloads started:',
+        removeEdited: 'Remove open profile (Alt+P)',
+        chooseFile: 'Demo file picker',
+        encrypted: 'Password-protected file',
+        newId: 'Protected file with a new ID',
+        plain: 'File without a password',
+        emptyList: 'Empty profile list',
+        invalidJson: 'Broken JSON',
+        invalidFormat: 'Invalid format',
+        invalidProfile: 'Incomplete profile',
+        mixedCredentials: 'Mixed credential formats',
+        missingCredentials: 'Incomplete protected file',
+        unreadable: 'Read failure',
         models: 'Models',
         cards: 'Provider cards',
         page: 'Plugin page',
@@ -49,16 +78,19 @@ export const demoLabels = {
         error: 'Catalog failure',
         restore: 'Refresh catalog',
         failSave: 'Save failure',
+        lostWriteReply: 'Lost reply after write',
         failTest: 'Proxy refusal (407)',
         failTcp: 'TCP failure',
         failTls: 'TLS failure',
         failPassword: 'Wrong import password',
         failTransfer: 'Import or export failure',
+        failDownload: 'Download failure',
+        revokeReply: 'Revoke access before server reply',
         failure: 'The next matching operation will fail once. Select the same button again to cancel the failure.',
         navigation:
             'Change a profile and open Provider cards. Use a card gear or Proxy settings below the list. Check that both entries can recover your draft.',
         state: 'Example state',
         keyboard:
-            'Change a profile name, then press Enter to edit another profile. Focus should start on Stay, or on Cancel when deleting an assigned profile. Open Models and save your edits. Leave the notification open and tab to the routes. Check that the entire focus ring stays visible in both themes.'
+            'Switch profiles with unsaved edits to focus Stay, or delete an assigned profile to focus Cancel. Alt+P removes the saved profile without losing edits. Alt+1 removes Studio EU and Alt+2 removes Build network. Alt+B assigns Studio EU to DeepSeek Account even during deletion confirmation. Alt+R revokes access and clears your draft.'
     }
 };
