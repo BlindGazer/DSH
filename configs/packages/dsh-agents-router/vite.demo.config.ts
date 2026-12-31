@@ -20,7 +20,8 @@ export default defineConfig({
                     return source.replace('timestamp: Date.now()', 'timestamp: body.metrics.lastUpdated');
                 }
                 if (id.endsWith('/features/router/hooks/useRouterVisibility.ts')) {
-                    return 'export function useRouterVisibility() { return false; }';
+                    // Опрос нужен для проверки переходов во время записи. Остальные сцены остаются статичными.
+                    return source.replace('return visible;', "return visible && new URLSearchParams(location.search).get('poll') === 'on';");
                 }
                 return null;
             }

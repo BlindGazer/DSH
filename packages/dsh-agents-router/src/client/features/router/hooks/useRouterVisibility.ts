@@ -6,8 +6,8 @@ interface RootElementRef {
     current: HTMLElement | null;
 }
 
-export function useRouterVisibility(rootRef: RootElementRef): boolean {
-    const [visible, setVisible] = useState(false);
+export function useRouterVisibility(rootRef: RootElementRef): boolean | undefined {
+    const [visible, setVisible] = useState<boolean>();
     useEffect(() => {
         const lifecycle = new AbortController();
         const syncVisibility = (): void => {

@@ -37,6 +37,7 @@ afterEach(async () => {
     document.documentElement.removeAttribute('data-theme');
     document.documentElement.removeAttribute('lang');
     document.body.removeAttribute('data-ds-dark-theme');
+    vi.restoreAllMocks();
     vi.doUnmock(transport);
     vi.resetModules();
     vi.unstubAllGlobals();
@@ -179,10 +180,15 @@ test.each(['config', 'action', 'router'])('%s: slow settings load leaves the ent
         }
         const editor = container.querySelector(settingsAnchor);
         expect(editor?.querySelector(`[data-testid="${TestId.Common.Loading}"]`)).toBeTruthy();
+        if (mode === 'config') {
+            await openSettings(mode);
+            expect(document.activeElement === editor).toBe(true);
+        }
         await act(async () => {
             await vi.advanceTimersByTimeAsync(2000);
         });
         expect(settingsControls().card).toBe(editor);
+        if (mode === 'config') expect(document.activeElement === settingsControls().theme).toBe(true);
         expect(container.querySelectorAll(settingsAnchor)).toHaveLength(1);
         expect(container.querySelector(queued)).toBeNull();
     } finally {
@@ -228,8 +234,9 @@ function settingsControls() {
     if (!card) throw new Error('Missing settings card');
     const [theme, polling] = card.querySelectorAll<HTMLButtonElement>(`[data-testid="${TestId.Common.SelectTrigger}"]`);
     const logging = card.querySelector<HTMLButtonElement>(`[data-testid="${TestId.Common.Switch}"]`);
-    if (!theme || !polling || !logging) throw new Error('Missing settings controls');
-    return { card, theme, polling, logging };
+    const submit = card.querySelector<HTMLButtonElement>('button[type=submit]');
+    if (!theme || !polling || !logging || !submit) throw new Error('Missing settings controls');
+    return { card, theme, polling, logging, submit };
 }
 
 async function selectByKeyboard(trigger: HTMLButtonElement, direction: 'ArrowDown' | 'ArrowUp') {
@@ -252,11 +259,10 @@ async function selectByKeyboard(trigger: HTMLButtonElement, direction: 'ArrowDow
 
 describe.each(['light', 'dark'] as const)('settings integration in %s mode', theme => {
     test.each(['config', 'action', 'router'])('%s: edit, save and reset the draft', async mode => {
+        const publish = vi.spyOn(await import('@kalex/dsh-core'), 'publishNotification');
         await openDemo(`mode=${mode}&example=logging`, theme === 'dark');
-        if (mode !== 'config') {
-            expect(container.querySelector(settingsAnchor)).toBeNull();
-            await openSettings(mode);
-        }
+        if (mode !== 'config') expect(container.querySelector(settingsAnchor)).toBeNull();
+        const gear = mode === 'config' ? null : await openSettings(mode);
         const controls = settingsControls();
         const { card, polling, logging } = controls;
         expect(card.closest('[data-slot] [data-theme]')?.getAttribute('data-theme')).toBe(theme);
@@ -276,16 +282,28 @@ describe.each(['light', 'dark'] as const)('settings integration in %s mode', the
         expect(document.activeElement).toBe(logging);
         expect(logging.dataset.checked).toBe('false');
         await click(labels.save);
-        expect(container.querySelector(queued)?.textContent).toContain(labels.saved);
-        expect(card.textContent).not.toContain(labels.saved);
-
-        await act(async () => logging.click());
-        expect(logging.dataset.checked).toBe('true');
+        expect(publish).not.toHaveBeenCalled();
+        expect(container.querySelector(queued)).toBeNull();
+        if (gear) {
+            expect(container.querySelector(settingsAnchor)).toBeNull();
+            expect(document.activeElement).toBe(gear);
+            await openSettings(mode);
+        } else {
+            expect(settingsControls().card).toBe(card);
+            expect(controls.submit.textContent).toBe(labels.settingsSaved);
+        }
+        const current = settingsControls();
+        expect(current.theme.textContent).toBe(labels[theme]);
+        expect(current.polling.textContent).toBe(`5 ${labels.seconds}`);
+        expect(current.logging.dataset.checked).toBe('false');
+        await act(async () => current.logging.click());
+        expect(current.submit.textContent).toBe(labels.save);
+        expect(current.logging.dataset.checked).toBe('true');
         await click(labels.resetDefaults);
-        expect(controls.theme.textContent).toBe(labels.autoTheme);
-        expect(polling.textContent).toBe(`3 ${labels.seconds}`);
-        expect(logging.dataset.checked).toBe('false');
-        expect(card.textContent).not.toContain(labels.saved);
+        expect(current.theme.textContent).toBe(labels.autoTheme);
+        expect(current.polling.textContent).toBe(`3 ${labels.seconds}`);
+        expect(current.logging.dataset.checked).toBe('false');
+        expect(publish).not.toHaveBeenCalled();
         if (mode !== 'config') {
             await act(async () => closeControl().click());
             expect(container.querySelector(settingsAnchor)).toBeNull();
@@ -323,7 +341,8 @@ test('bundle gear focuses the existing draft, including all four polling choices
         expect(loggingLabel.textContent).toContain(labels.globalLogging);
         await act(async () => loggingLabel.click());
         await openSettings('config');
-        expect(document.activeElement?.textContent).toBe(labels.globalSettings);
+        expect(document.activeElement === settingsControls().theme).toBe(true);
+        expect(container.querySelector('[data-slot="plugins.bundle.config"] h2')).toBeNull();
         expect(container.querySelectorAll(settingsAnchor)).toHaveLength(1);
         expect(container.querySelector(`[data-testid="${TestId.Common.ModalCard}"]`)).toBeNull();
         expect(settingsControls().card).toBe(card);
@@ -364,13 +383,12 @@ test('the combined entries demo hands the same draft to either gear and back wit
     try {
         await selectByKeyboard(settingsControls().polling, 'ArrowDown');
         for (const mode of ['config', 'router']) {
-            const title = container.querySelector('#agents-router-settings-title');
-            if (!title) throw new Error('Missing page heading');
+            const { theme } = settingsControls();
             const scroll = vi.fn();
-            Object.assign(title, { scrollIntoView: scroll, getBoundingClientRect: () => new DOMRect(20, -640, 300, 24) });
+            Object.assign(theme, { scrollIntoView: scroll, getBoundingClientRect: () => new DOMRect(20, -640, 300, 24) });
             await openSettings(mode);
             expect(scroll).toHaveBeenCalledExactlyOnceWith({ block: 'center' });
-            expect(document.activeElement?.textContent).toBe(labels.globalSettings);
+            expect(document.activeElement === theme).toBe(true);
             await click('Скрыть форму');
             const gear = await openSettings(mode);
             expect(container.querySelectorAll(settingsAnchor)).toHaveLength(1);
@@ -402,7 +420,8 @@ test('three simultaneous entries reuse the page draft and the original Router po
         await openSettings('router');
         await openSettings('config');
         await renderEntries('en', true);
-        expect(document.activeElement?.textContent).toBe(locales.en.globalSettings);
+        expect(document.activeElement === settingsControls().theme).toBe(true);
+        expect(settingsControls().theme.textContent).toBe(locales.en.autoTheme);
         expect(settingsControls().card).toBe(card);
         expect(logging.dataset.checked).toBe('true');
         expect(container.querySelectorAll(settingsAnchor)).toHaveLength(1);
@@ -433,12 +452,16 @@ test('saving an interval on the page replaces the active Router poller without o
     const loadState = vi.spyOn(routerApi, 'loadState');
     const start = polling.startRouterPolling;
     const timeline: string[] = [];
-    const poll = vi.spyOn(polling, 'startRouterPolling').mockImplementation((reload, interval) => {
+    const poll = vi.spyOn(polling, 'startRouterPolling').mockImplementation((reload, getInterval) => {
+        const interval = getInterval();
         timeline.push(`start:${interval}`);
-        const stop = start(reload, interval);
-        return () => {
-            stop();
-            timeline.push(`stop:${interval}`);
+        const active = start(reload, getInterval);
+        return {
+            schedule: active.schedule,
+            stop() {
+                active.stop();
+                timeline.push(`stop:${interval}`);
+            }
         };
     });
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
@@ -475,13 +498,13 @@ test('saving an interval on the page replaces the active Router poller without o
     }
 });
 
-test.each(['close', 'unmount'])('late configuration waits for the active dialog to %s before loading', async exit => {
+test.each(['save', 'close', 'unmount'])('late configuration waits for the active dialog to %s before loading', async exit => {
     history.replaceState(null, '', '/?mode=config');
     const { globalSettingsApi } = await import('../src/client/features/global-settings/globalSettingsApi.ts');
     const load = vi.spyOn(globalSettingsApi, 'load');
     try {
         await renderEntries('ru', false);
-        await openSettings('router');
+        const gear = await openSettings('router');
         const { card, logging } = settingsControls();
         await act(async () => logging.click());
         await renderEntries('ru', true);
@@ -489,13 +512,14 @@ test.each(['close', 'unmount'])('late configuration waits for the active dialog 
         expect(settingsControls().card).toBe(card);
         expect(logging.dataset.checked).toBe('true');
         expect(load).toHaveBeenCalledTimes(1);
-        await click(labels.save);
-        if (exit === 'close') await pressEscape();
+        if (exit === 'save') await click(labels.save);
+        else if (exit === 'close') await pressEscape();
         else await renderEntries('ru', true, false);
+        if (exit !== 'unmount') expect(document.activeElement).toBe(gear);
         expect(load).toHaveBeenCalledTimes(2);
         expect(container.querySelectorAll(settingsAnchor)).toHaveLength(1);
         expect(settingsControls().card.closest('[data-slot="plugins.bundle.config"]')).toBeTruthy();
-        expect(settingsControls().logging.dataset.checked).toBe('true');
+        expect(settingsControls().logging.dataset.checked).toBe(String(exit === 'save'));
     } finally {
         load.mockRestore();
     }
@@ -533,6 +557,68 @@ test.each(['hidden', 'inert'])('%s configuration lends its live draft to the dia
     }
 });
 
+test.each(['config', 'router'])('%s: reopening a saved page in a dialog waits for a new successful write', async mode => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+        const publish = vi.spyOn(await import('@kalex/dsh-core'), 'publishNotification');
+        await openDemo('mode=entries&example=saving');
+        const { globalSettingsApi } = await import('../src/client/features/global-settings/globalSettingsApi.ts');
+        const load = vi.spyOn(globalSettingsApi, 'load');
+        const save = vi.spyOn(globalSettingsApi, 'save');
+        await selectByKeyboard(settingsControls().polling, 'ArrowDown');
+        await click(labels.save);
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(2000);
+        });
+        expect(settingsControls().submit.textContent).toBe(labels.settingsSaved);
+
+        await click('Скрыть форму');
+        const gear = await openSettings(mode);
+        const { submit, polling } = settingsControls();
+        expect(closeControl().disabled).toBe(false);
+        expect(submit.textContent).toBe(labels.save);
+        expect(polling.textContent).toBe(`5 ${labels.seconds}`);
+        await click(labels.save);
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(1999);
+        });
+        expect(closeControl().disabled).toBe(true);
+        expect(submit.textContent).toBe(labels.saving);
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(1);
+        });
+        expect(container.querySelector(`[data-testid="${TestId.Common.ModalCard}"]`)).toBeNull();
+        expect(document.activeElement).toBe(gear);
+        await click('Показать форму');
+        expect(settingsControls().submit.textContent).toBe(labels.settingsSaved);
+        expect(settingsControls().polling.textContent).toBe(`5 ${labels.seconds}`);
+        await click(labels.resetDefaults);
+        expect(settingsControls().submit.textContent).toBe(labels.save);
+        expect(load).not.toHaveBeenCalled();
+        expect(save).toHaveBeenCalledTimes(2);
+        expect(publish).not.toHaveBeenCalled();
+    } finally {
+        vi.useRealTimers();
+    }
+});
+
+test.each(['config', 'router'])('%s gear waits for an active page save without taking focus back from the user', async mode => {
+    await openDemo('mode=entries');
+    const { globalSettingsApi } = await import('../src/client/features/global-settings/globalSettingsApi.ts');
+    const pending = Promise.withResolvers<{ settings: GlobalSettings }>();
+    const save = vi.spyOn(globalSettingsApi, 'save').mockReturnValueOnce(pending.promise);
+    const { card, theme } = settingsControls();
+    await click(labels.save);
+    const gear = await openSettings(mode);
+    expect(document.activeElement === card).toBe(true);
+    expect(container.querySelector(`[data-testid="${TestId.Common.ModalCard}"]`)).toBeNull();
+    if (mode === 'router') await act(() => gear.focus());
+    await act(async () => pending.resolve({ settings: DEFAULT_GLOBAL_SETTINGS }));
+    expect(document.activeElement === (mode === 'router' ? gear : theme)).toBe(true);
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(container.querySelector(queued)).toBeNull();
+});
+
 test.each(['success', 'failure'])('an in-flight page save survives a handoff to the dialog: %s', async result => {
     history.replaceState(null, '', '/?mode=config');
     const { globalSettingsApi } = await import('../src/client/features/global-settings/globalSettingsApi.ts');
@@ -547,7 +633,7 @@ test.each(['success', 'failure'])('an in-flight page save survives a handoff to 
         await click(labels.save);
         const signal = save.mock.calls[0]?.[1];
         page.setAttribute('inert', '');
-        await openSettings('router');
+        const gear = await openSettings('router');
         expect(signal?.aborted).toBe(false);
         expect(settingsControls().polling.disabled).toBe(true);
         expect(closeControl().disabled).toBe(true);
@@ -557,12 +643,19 @@ test.each(['success', 'failure'])('an in-flight page save survives a handoff to 
             if (result === 'success') pending.resolve({ settings: { ...DEFAULT_GLOBAL_SETTINGS, pollingIntervalMs: 5000 } });
             else pending.reject(new Error('synthetic-private-fragment'));
         });
-        expect(closeControl().disabled).toBe(false);
-        await pressEscape();
+        if (result === 'failure') {
+            expect(closeControl().disabled).toBe(false);
+            expect(settingsControls().polling.textContent).toBe(`5 ${labels.seconds}`);
+            await pressEscape();
+        }
+        expect(container.querySelector(`[data-testid="${TestId.Common.ModalCard}"]`)).toBeNull();
+        expect(document.activeElement).toBe(gear);
         page.removeAttribute('inert');
         expect(settingsControls().polling.textContent).toBe(`5 ${labels.seconds}`);
         expect(settingsControls().polling.disabled).toBe(false);
-        expect(container.querySelector(queued)?.textContent).toContain(result === 'success' ? labels.saved : labels.settingsSaveFailed);
+        expect(settingsControls().submit.textContent).toBe(result === 'success' ? labels.settingsSaved : labels.save);
+        if (result === 'success') expect(container.querySelector(queued)).toBeNull();
+        else expect(container.querySelector(queued)?.textContent).toContain(labels.settingsSaveFailed);
         expect(container.textContent).not.toContain('synthetic-private-fragment');
         expect(settingsControls().card.textContent).not.toContain(labels.settingsSaveFailed);
         expect(signal?.aborted).toBe(false);
@@ -606,6 +699,7 @@ test('separate slot roots share a pending load when the page is hidden and the d
 
 test('closing a standalone dialog discards its private draft', async () => {
     await openDemo('mode=action');
+    expect(container.textContent).toContain('Плагины / Установленные');
     await openSettings('action');
     await selectByKeyboard(settingsControls().polling, 'ArrowDown');
     await pressEscape();
@@ -630,7 +724,7 @@ test.each(['page', 'dialog'])('disabling logging from the %s clears the active a
     await act(async () => settingsControls().logging.click());
     expect(log?.textContent).toContain('workset.add');
     await click(labels.save);
-    if (entry === 'dialog') await pressEscape();
+    if (entry === 'dialog') expect(container.querySelector(settingsAnchor)).toBeNull();
     expect(log?.textContent).toBe(labels.emptyLog);
     const copy = [...container.querySelectorAll<HTMLButtonElement>('main button')].find(button => button.textContent === labels.copyLog);
     expect(copy?.disabled).toBe(true);
@@ -651,12 +745,12 @@ test('a late audit response cannot put deleted entries back after a global save'
         await click(labels.save);
         expect(audit.mock.calls[0]?.[1]?.aborted).toBe(true);
         await act(async () => pending.resolve({ text: 'stale audit' }));
-        await pressEscape();
+        expect(container.querySelector(settingsAnchor)).toBeNull();
         expect(container.querySelector('main pre')?.textContent).toBe(labels.emptyLog);
         await openSettings('router');
         await act(async () => settingsControls().logging.click());
         await click(labels.save);
-        await pressEscape();
+        expect(container.querySelector(settingsAnchor)).toBeNull();
         expect(audit).toHaveBeenCalledTimes(2);
         expect(container.querySelector('main pre')?.textContent).toBe(labels.emptyLog);
     } finally {
@@ -683,6 +777,7 @@ test.each(['router', 'action'])('%s: Escape closes the select before the dialog 
 test.each(['config', 'action', 'router'])(
     '%s: retry a failed load in the same editor, without leaking raw errors into notifications',
     async mode => {
+        const publish = vi.spyOn(await import('@kalex/dsh-core'), 'publishNotification');
         await openDemo(`mode=${mode}&example=load-error`);
         if (mode !== 'config') await openSettings(mode);
         const card = container.querySelector(settingsAnchor);
@@ -690,12 +785,19 @@ test.each(['config', 'action', 'router'])(
         expect(card?.textContent).not.toContain('HTTP 503');
         expect(container.querySelector(queued)?.textContent).toContain(labels.settingsLoadFailed);
         expect(container.querySelector(queued)?.textContent).not.toContain('HTTP 503');
-        await act(async () => card?.querySelector('button')?.focus());
+        if (mode === 'config') await openSettings(mode);
+        else await act(async () => card?.querySelector('button')?.focus());
+        expect(document.activeElement === card?.querySelector('button')).toBe(true);
         await click(labels.retry);
         expect(document.activeElement).toBe(settingsControls().theme);
         expect(settingsControls().card).toBe(card);
         expect(card?.textContent).not.toContain('HTTP 503');
         expect(container.querySelectorAll(queued)).toHaveLength(1);
+        expect(publish).toHaveBeenCalledTimes(1);
+        const [notice] = publish.mock.calls[0] ?? [];
+        expect(notice).toMatchObject({ source: 'Agents Router', severity: 'error' });
+        expect(notice).not.toHaveProperty('title');
+        expect(labels.settingsLoadFailed).toMatch(/загрузить настройки.*Повторите/);
     }
 );
 
@@ -767,7 +869,6 @@ test('incomplete HTTP 200 replies allow retry without losing edits or notifying 
         diagnostic.mockClear();
         expect(container.querySelector(queued)?.textContent).toContain(message);
         expect(container.textContent).not.toContain('private-fragment');
-        expect(container.textContent).not.toContain(labels.saved);
         expect(saved).not.toHaveBeenCalled();
         await act(async () => container.querySelector<HTMLButtonElement>(dismiss)?.click());
         expect(container.querySelector(queued)).toBeNull();
@@ -786,13 +887,41 @@ test('incomplete HTTP 200 replies allow retry without losing edits or notifying 
         await click(labels.save);
         expect(saved).toHaveBeenCalledExactlyOnceWith(draft);
         expect(diagnostic).not.toHaveBeenCalled();
-        expect(container.querySelector(queued)?.textContent).toContain(labels.saved);
+        expect(container.querySelector(queued)).toBeNull();
         expect(send).toHaveBeenCalledTimes(4);
         expect(send.mock.calls[3]?.[1]?.body).toBe(JSON.stringify({ settings: draft }));
     } finally {
         diagnostic.mockRestore();
         unsubscribe();
     }
+});
+
+test.each(['config', 'action', 'router'])('%s: save failure retains edits and a successful retry does not publish again', async mode => {
+    const publish = vi.spyOn(await import('@kalex/dsh-core'), 'publishNotification');
+    await openDemo(`mode=${mode}&example=save-error`);
+    const gear = mode === 'config' ? null : await openSettings(mode);
+    const { card, polling, logging, submit } = settingsControls();
+    await selectByKeyboard(polling, 'ArrowDown');
+    await act(async () => logging.click());
+    await click(labels.save);
+    expect(publish).toHaveBeenCalledTimes(1);
+    const [notice] = publish.mock.calls[0] ?? [];
+    expect(notice).toMatchObject({ source: 'Agents Router', severity: 'error' });
+    expect(notice).not.toHaveProperty('title');
+    expect(labels.settingsSaveFailed).toMatch(/сохранить настройки.*повторите/);
+    expect(container.querySelector(queued)?.textContent).toContain(labels.settingsSaveFailed);
+    expect(settingsControls().card).toBe(card);
+    expect(submit.textContent).toBe(labels.save);
+    expect(polling.textContent).toBe(`5 ${labels.seconds}`);
+    expect(logging.dataset.checked).toBe('true');
+    await act(async () => container.querySelector<HTMLButtonElement>(dismiss)?.click());
+    await click(labels.save);
+    if (gear) {
+        expect(container.querySelector(settingsAnchor)).toBeNull();
+        expect(document.activeElement).toBe(gear);
+    } else expect(submit.textContent).toBe(labels.settingsSaved);
+    expect(publish).toHaveBeenCalledTimes(1);
+    expect(container.querySelector(queued)).toBeNull();
 });
 
 test('save error, language, theme and width changes preserve edits and translate the active notification', async () => {
@@ -804,7 +933,7 @@ test('save error, language, theme and width changes preserve edits and translate
     await click(locales.en.save);
     expect(card.textContent).not.toContain(locales.en.settingsSaveFailed);
     expect(container.querySelector(queued)?.textContent).toContain(locales.en.settingsSaveFailed);
-    expect(container.querySelector(queued)?.textContent).toContain(locales.en.retrySave);
+    expect(locales.en.settingsSaveFailed).toMatch(/save settings.*try again/);
     await click('RU');
     await click('360 px');
     await click('Темная тема');
@@ -815,11 +944,11 @@ test('save error, language, theme and width changes preserve edits and translate
     expect(container.querySelector(queued)?.textContent).toContain(labels.settingsSaveFailed);
     expect(logging.dataset.checked).toBe('true');
     expect(polling.textContent).toBe(`2 ${labels.seconds}`);
-    expect(container.querySelector(queued)?.textContent).toContain(labels.retrySave);
     await click(labels.save);
     expect(card.textContent).not.toContain(labels.settingsSaveFailed);
+    expect(container.querySelector(queued)?.textContent).toContain(labels.settingsSaveFailed);
     await act(async () => container.querySelector<HTMLButtonElement>(dismiss)?.click());
-    expect(container.querySelector(queued)?.textContent).toContain(labels.saved);
+    expect(container.querySelector(queued)).toBeNull();
     expect(fetch).not.toHaveBeenCalled();
 });
 
@@ -830,12 +959,12 @@ test('saving blocks another submit, edits, reset, Escape and closing until the s
     const save = vi.spyOn(globalSettingsApi, 'save').mockReturnValueOnce(pending.promise);
     try {
         const gear = await openSettings('action');
-        const { card, logging } = settingsControls();
+        const { card, logging, submit } = settingsControls();
         await act(async () => logging.click());
-        const submit = card.querySelector<HTMLButtonElement>('button[type=submit]');
-        await act(async () => submit?.focus());
+        await act(async () => submit.focus());
         await click(labels.save);
-        await act(async () => submit?.blur());
+        await act(async () => submit.blur());
+        expect(submit.textContent).toBe(labels.saving);
         expect(card.querySelectorAll('form button:disabled')).toHaveLength(5);
         expect(closeControl().disabled).toBe(true);
         await act(async () => {
@@ -846,13 +975,9 @@ test('saving blocks another submit, edits, reset, Escape and closing until the s
         expect(save).toHaveBeenCalledTimes(1);
         expect(settingsControls().card).toBe(card);
         await act(async () => pending.resolve({ settings: { ...DEFAULT_GLOBAL_SETTINGS, globalLogging: true } }));
-        expect(document.activeElement).toBe(submit);
-        expect(closeControl().disabled).toBe(false);
-        expect(logging.disabled).toBe(false);
-        expect(container.querySelector(queued)?.textContent).toContain(labels.saved);
-        await pressEscape();
+        expect(container.querySelector(settingsAnchor)).toBeNull();
         expect(document.activeElement).toBe(gear);
-        expect(container.querySelector(queued)?.textContent).toContain(labels.saved);
+        expect(container.querySelector(queued)).toBeNull();
     } finally {
         save.mockRestore();
     }

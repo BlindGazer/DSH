@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { NotificationHost } from '@kalex/dsh-core';
+import { NotificationHost, TestId } from '@kalex/dsh-core';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, expect, test, vi } from 'vitest';
@@ -62,6 +62,12 @@ test('Router demo integration: all four tabs and settings work without a DSH ses
         const file = container.querySelector<HTMLAnchorElement>('details[open] a');
         if (!file) throw new Error('Missing file link');
         await act(async () => file.click());
+        const preview = `[data-testid="${TestId.Common.ModalCard}"]`;
+        expect(container.querySelector(`${preview} code`)?.textContent).toBe('/demo/atlas/agents/front/rules/keyboard.md');
+        await act(async () => {
+            document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
+        });
+        expect(container.querySelector(preview)).toBeNull();
         await clickButton(container, labels.diagnostics);
         expect(container.textContent).toContain(labels.inspect);
         await clickButton(container, labels.auditProject);
@@ -70,16 +76,16 @@ test('Router demo integration: all four tabs and settings work without a DSH ses
         await clickButton(container, labels.memory);
         const gear = container.querySelector<HTMLButtonElement>(`.${styles.settingsAction}`);
         if (!gear) throw new Error('Missing Router settings gear');
+        await act(async () => gear.focus());
         await act(async () => gear.click());
         const card = container.querySelector<HTMLElement>('#agents-router-global-settings');
         if (!card) throw new Error('Missing settings');
         expect(card.textContent).toContain(labels.theme);
         await clickButton(card, labels.resetDefaults);
         await clickButton(card, labels.save);
-        const notice = container.querySelector('aside[data-queued="true"]');
-        expect(notice?.textContent).toContain(labels.saved);
-        await act(async () => notice?.querySelector<HTMLButtonElement>('button[aria-label="Закрыть уведомление"]')?.click());
-        expect(notice?.isConnected).toBe(false);
+        expect(container.querySelector(preview)).toBeNull();
+        expect(document.activeElement).toBe(gear);
+        expect(container.querySelector('aside[data-queued]')).toBeNull();
         expect(network).not.toHaveBeenCalled();
     } finally {
         await act(async () => root.unmount());

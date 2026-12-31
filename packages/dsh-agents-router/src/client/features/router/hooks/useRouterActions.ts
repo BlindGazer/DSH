@@ -1,51 +1,54 @@
 import type React from 'react';
 import { useState } from 'react';
 import type { DiagnosisData, ProjectSettings, RouterPostBody } from '../../../../shared/models/RouterModels.ts';
-import { cleanNameList } from '../../../utils/name-list.ts';
+import { InvalidRouterResponse, reportProjectFailure } from '../../../app/routerLogger.ts';
+import { confirmedProjectSettings, type ProjectSettingsReply } from '../services/projectSettings.ts';
+
+export type ProjectNotice = 'saved' | 'saveProjectFailed';
+export type LogNotice = 'copied' | 'deleted' | 'copyLogFailed' | 'deleteLogFailed';
 
 interface RouterActionOptions {
     settings: ProjectSettings | undefined;
-    setSettings: React.Dispatch<React.SetStateAction<ProjectSettings | undefined>>;
+    setDraft(update: (draft: ProjectSettings) => ProjectSettings): void;
+    confirmProject(saved: ProjectSettings): void;
     post<T = void>(route: string, body?: RouterPostBody): Promise<T>;
-    run(action: () => Promise<void>): Promise<void>;
+    run(action: () => Promise<void>, onFailure?: (error?: Error) => void): Promise<void>;
     auditText: string;
-    setAuditText(value: string): void;
-    setError(value: string): void;
-    setNotice(value: string): void;
+    discardAudit(): void;
 }
 
-export function useRouterActions({ settings, setSettings, post, run, auditText, setAuditText, setError, setNotice }: RouterActionOptions) {
+export function useRouterActions({ settings, setDraft, confirmProject, post, run, auditText, discardAudit }: RouterActionOptions) {
     const [path, setPath] = useState('');
     const [inspectPath, setInspectPath] = useState('');
     const [diagnosis, setDiagnosis] = useState<DiagnosisData>();
+    const [projectNotice, setProjectNotice] = useState<ProjectNotice | 'saving'>();
+    const [logNotice, setLogNotice] = useState<LogNotice | symbol>();
 
+    function editProject(update: (draft: ProjectSettings) => ProjectSettings) {
+        setProjectNotice(current => (current === 'saveProjectFailed' ? current : undefined));
+        setDraft(update);
+    }
     const updateProject = <K extends keyof ProjectSettings>(key: K, value: ProjectSettings[K]): void => {
-        setSettings(current => (current ? { ...current, [key]: value } : current));
+        editProject(current => ({ ...current, [key]: value }));
     };
     const updateCategory = (category: keyof ProjectSettings['logCategories'], checked: boolean): void => {
-        setSettings(current =>
-            current
-                ? {
-                      ...current,
-                      logCategories: { ...current.logCategories, [category]: checked }
-                  }
-                : current
-        );
+        editProject(current => ({ ...current, logCategories: { ...current.logCategories, [category]: checked } }));
     };
-    const saveProject = (event: React.FormEvent, savedMessage: string): Promise<void> => {
-        event.preventDefault();
-        if (!settings) return Promise.resolve();
-        return run(async () => {
-            await post('settings', {
-                settings: {
-                    ...settings,
-                    tokenBudget: Number(settings.tokenBudget),
-                    rootInstructionFileNames: cleanNameList(settings.rootInstructionFileNames),
-                    instructionDirectoryNames: cleanNameList(settings.instructionDirectoryNames)
-                }
-            });
-            setNotice(savedMessage);
-        });
+    const saveProject = (input: ProjectSettings): Promise<void> => {
+        if (!settings || projectNotice === 'saving') return Promise.resolve();
+        setProjectNotice('saving');
+        return run(
+            async () => {
+                const reply = await post<ProjectSettingsReply | null>('settings', { settings: input });
+                confirmProject(confirmedProjectSettings(reply));
+                // Новая правка отменяет только подтверждение успеха, но не сообщение об отказе.
+                setProjectNotice(current => (current === 'saving' ? 'saved' : current));
+            },
+            cause => {
+                reportProjectFailure('save_project', cause);
+                setProjectNotice('saveProjectFailed');
+            }
+        );
     };
     const addPath = (event: React.FormEvent): void => {
         event.preventDefault();
@@ -64,27 +67,31 @@ export function useRouterActions({ settings, setSettings, post, run, auditText, 
             setDiagnosis(result);
         });
     };
-    const clearLog = (deletedMessage: string): void => {
-        void run(async () => {
-            await post('audit/delete');
-            setAuditText('');
-            setNotice(deletedMessage);
-        });
+    const clearLog = (): void => {
+        setLogNotice(undefined);
+        void run(
+            async () => {
+                const reply = await post<{ ok?: boolean } | null>('audit/delete');
+                if (reply?.ok !== true) throw new InvalidRouterResponse('Invalid log deletion response');
+                discardAudit();
+                setLogNotice('deleted');
+            },
+            cause => {
+                reportProjectFailure('delete_log', cause);
+                setLogNotice('deleteLogFailed');
+            }
+        );
     };
-    const openFile = async (filePath: string): Promise<void> => {
-        try {
-            await post('open-file', { path: filePath });
-        } catch (cause) {
-            setError(cause instanceof Error ? cause.message : String(cause));
-        }
-    };
-
-    const copyLog = async (copiedMessage: string): Promise<void> => {
+    const copyLog = async (): Promise<void> => {
+        const pending = Symbol('copy');
+        setLogNotice(pending);
+        const finish = (result: LogNotice) => setLogNotice(current => (current === pending ? result : current));
         try {
             await navigator.clipboard.writeText(auditText);
-            setNotice(copiedMessage);
-        } catch (cause) {
-            setError(cause instanceof Error ? cause.message : String(cause));
+            finish('copied');
+        } catch {
+            reportProjectFailure('copy_log');
+            finish('copyLogFailed');
         }
     };
 
@@ -94,13 +101,14 @@ export function useRouterActions({ settings, setSettings, post, run, auditText, 
         inspectPath,
         setInspectPath,
         diagnosis,
+        projectNotice: projectNotice === 'saving' ? undefined : projectNotice,
+        logNotice: typeof logNotice === 'string' ? logNotice : undefined,
         updateProject,
         updateCategory,
         saveProject,
         addPath,
         inspect,
         clearLog,
-        copyLog,
-        openFile
+        copyLog
     };
 }

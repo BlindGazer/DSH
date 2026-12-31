@@ -174,6 +174,10 @@ test('released stylesheet matches Router markup without adding selectors on Core
         expect(modal?.querySelector(`[data-testid="${TestId.Common.ModalClose}"]`)).toBeTruthy();
         expect(modal?.querySelectorAll(`form [data-testid="${TestId.Common.Button}"]`)).toHaveLength(2);
         expect(declarations(`.${settings.fields}`).borderRadius).toBe('9px');
+        const retry = list.find(rule => rule.selectorText === `.${settings.card} .${settings.retry}`);
+        expect(retry?.style.width).toBe('100%');
+        expect(declarations(`.${settings.form}`).gap).toBe('12px');
+        expect(declarations(`.${settings.dialog} .${settings.form}`).gap).toBe('16px');
         expect(declarations(`.${settings.row}`).padding).toBe('13px 15px');
         expect(declarations(`.${settings.row} .${settings.select}`).width).toBe('clamp(148px, 38%, 310px)');
     } finally {

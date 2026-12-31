@@ -8,15 +8,33 @@ const defaultTimers: PollingTimers = {
     clearTimeout: timer => clearTimeout(timer)
 };
 
+export interface RouterPoller {
+    schedule(succeeded: boolean): void;
+    stop(): void;
+}
+
 export function startRouterPolling(
     reload: (signal: AbortSignal) => Promise<boolean>,
-    interval: number,
+    getInterval: () => number,
     timers: PollingTimers = defaultTimers
-): () => void {
+): RouterPoller {
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let requestController: AbortController | undefined;
-    const poll = async (): Promise<void> => {
+    function cancel() {
+        if (timer !== undefined) timers.clearTimeout(timer);
+        timer = undefined;
+        requestController?.abort();
+        requestController = undefined;
+    }
+    // Ручное чтение заменяет прежний срок, даже если тот истёк до получения ответа.
+    function schedule(succeeded: boolean) {
+        if (stopped) return;
+        cancel();
+        timer = timers.setTimeout(() => void poll(), succeeded ? getInterval() : 10000);
+    }
+    async function poll(): Promise<void> {
+        timer = undefined;
         const controller = new AbortController();
         requestController = controller;
         let succeeded = false;
@@ -25,13 +43,16 @@ export function startRouterPolling(
         } catch {
             succeeded = false;
         }
-        if (requestController === controller) requestController = undefined;
-        if (!stopped) timer = timers.setTimeout(() => void poll(), succeeded ? interval : 10000);
-    };
+        if (requestController !== controller) return;
+        requestController = undefined;
+        schedule(succeeded);
+    }
     void poll();
-    return () => {
-        stopped = true;
-        requestController?.abort();
-        if (timer !== undefined) timers.clearTimeout(timer);
+    return {
+        schedule,
+        stop() {
+            stopped = true;
+            cancel();
+        }
     };
 }

@@ -215,9 +215,8 @@ test('client bundle registers under the package name expected by the host', asyn
     assert.equal(view.tag, 'div');
     assert.equal(view.props['data-theme'], 'dark', 'Router preference overrides the light shell');
     assert.match(String(view.props.className), /\bar-settings-root\b/);
-    const [heading, content] = view.props.children as RenderedElement[];
-    assert.equal(heading?.props.tabIndex, -1);
-    const card = asElement(content);
+    const card = asElement(view.props.children);
+    assert.equal(card.props.tabIndex, -1);
     assert.isUndefined(card.props['data-theme']);
     assert.equal(card.tag, 'section');
     assert.equal(card.props.id, 'agents-router-global-settings');

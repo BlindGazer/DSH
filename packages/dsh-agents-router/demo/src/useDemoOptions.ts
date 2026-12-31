@@ -12,7 +12,7 @@ export function useDemoOptions() {
     };
     const toggleWidth = () => {
         setNarrow(!narrow);
-        replaceOption('width', narrow ? '770' : '360');
+        replaceOption('width', narrow ? '780' : '360');
     };
     useEffect(() => {
         document.documentElement.lang = locale;

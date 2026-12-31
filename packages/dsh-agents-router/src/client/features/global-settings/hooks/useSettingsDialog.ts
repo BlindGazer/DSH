@@ -1,8 +1,7 @@
 import { useLayoutEffect, useState, useSyncExternalStore } from 'react';
 import { createSettingsEditor, pageEditor, type SettingsEditor } from '../settingsEditor.ts';
 import { useGlobalSettings } from './useGlobalSettings.ts';
-
-export const settingsTitleId = 'agents-router-settings-title';
+import { focusSettings, settingsFormId } from './useSettingsFocus.ts';
 
 // DSH может смонтировать конфигурацию, пока ещё открыт диалог другого слота.
 // Храним только признак занятости, без черновиков и ссылок на React-деревья.
@@ -27,10 +26,18 @@ export function useSettingsPageDeferred() {
     );
 }
 
+interface DialogSession {
+    readonly editor: SettingsEditor;
+    readonly savedAtOpen: symbol | undefined;
+}
+
 export function useSettingsDialog() {
-    const [session, setSession] = useState<SettingsEditor | null>(null);
+    const [session, setSession] = useState<DialogSession | null>(null);
     const open = session !== null;
-    const editor = useGlobalSettings(session);
+    const editor = useGlobalSettings(session?.editor ?? null);
+
+    // Учитываем и запись, начатую на скрытой странице, но не её прошлый успех при повторном открытии.
+    if (editor?.saved && editor.saved !== session?.savedAtOpen) setSession(null);
 
     useLayoutEffect(() => {
         if (!open) return undefined;
@@ -40,20 +47,16 @@ export function useSettingsDialog() {
 
     function show() {
         // Входы находятся в разных слотах. Уже открытая форма владеет черновиком.
-        const title = document.getElementById(settingsTitleId);
-        if (title && !title.closest('[hidden], [inert]') && title.checkVisibility?.() !== false) {
-            title.focus({ preventScroll: true });
-            if (document.activeElement === title) {
-                title.scrollIntoView?.({ block: 'center' });
-                return;
-            }
-        }
+        const form = document.getElementById(settingsFormId);
+        if (form && focusSettings(form)) return;
         // Скрытая страница отдаёт окну тот же редактор. Без страницы окно владеет отдельным черновиком.
-        if (!dialogVisible) setSession(title ? pageEditor : createSettingsEditor());
+        if (dialogVisible) return;
+        const target = form ? pageEditor : createSettingsEditor();
+        setSession({ editor: target, savedAtOpen: target.snapshot().saved });
     }
 
     function close() {
-        if (!session?.snapshot().busy) setSession(null);
+        if (!session?.editor.snapshot().busy) setSession(null);
     }
 
     return { open, show, close, editor };

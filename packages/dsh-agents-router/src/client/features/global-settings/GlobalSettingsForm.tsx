@@ -1,21 +1,22 @@
 import { Button, type DshLocalizedSlotProps, Spinner, SwitchControl, ThemedSelect } from '@kalex/dsh-core';
 import { useId } from 'react';
 import type { useGlobalSettings } from './hooks/useGlobalSettings.ts';
-import { useSettingsFocus } from './hooks/useSettingsFocus.ts';
+import { settingsFormId, useSettingsFocus } from './hooks/useSettingsFocus.ts';
 import styles from './settingsStyles.module.scss';
 
 const intervals = [2000, 3000, 5000, 10000] as const;
 
 interface GlobalSettingsFormProps extends DshLocalizedSlotProps {
     editor: NonNullable<ReturnType<typeof useGlobalSettings>>;
+    showSaved?: boolean;
 }
 
-export function GlobalSettingsForm({ editor, t }: GlobalSettingsFormProps) {
+export function GlobalSettingsForm({ editor, t, showSaved }: GlobalSettingsFormProps) {
     const loggingId = useId();
     const { settings, loadFailed, busy, reload, update, resetDefaults, save } = editor;
     const focus = useSettingsFocus(busy || (!settings && !loadFailed));
     return (
-        <section ref={focus.section} id="agents-router-global-settings" className={styles.card}>
+        <section ref={focus.section} id={settingsFormId} tabIndex={-1} className={styles.card}>
             {settings ? (
                 <form
                     className={styles.form}
@@ -80,20 +81,19 @@ export function GlobalSettingsForm({ editor, t }: GlobalSettingsFormProps) {
                             {t('resetDefaults')}
                         </Button>
                         <Button variant="primary" type="submit" disabled={busy}>
-                            {t(busy ? 'saving' : 'save')}
+                            {t(busy ? 'saving' : showSaved && editor.saved ? 'settingsSaved' : 'save')}
                         </Button>
                     </div>
                 </form>
             ) : loadFailed ? (
-                <div className={styles.retry}>
-                    <Button
-                        onClick={() => {
-                            focus.remember('retry');
-                            void reload();
-                        }}>
-                        {t('retry')}
-                    </Button>
-                </div>
+                <Button
+                    className={styles.retry ?? ''}
+                    onClick={() => {
+                        focus.remember('retry');
+                        void reload();
+                    }}>
+                    {t('retry')}
+                </Button>
             ) : (
                 <Spinner />
             )}

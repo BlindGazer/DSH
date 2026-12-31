@@ -34,14 +34,15 @@ test('shows discovery mode and detected project sources for verification', () =>
         <AuditProjectTab
             data={data}
             t={key => key}
-            auditText=""
+            audit={{ status: 'ready', text: '' }}
             copyLog={async () => {}}
             clearLog={() => {}}
             settings={DEFAULT_PROJECT_SETTINGS}
             updateCategory={() => {}}
             updateProject={() => {}}
-            saveProject={async event => event.preventDefault()}
-            notice=""
+            saveProject={async () => {}}
+            logNotice={undefined}
+            projectNotice={undefined}
             busy={false}
         />
     );

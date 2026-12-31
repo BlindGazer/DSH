@@ -1,11 +1,12 @@
-import { cx, type DshActiveLocale, type DshLocalizedSlotProps, Spinner } from '@kalex/dsh-core';
+import { Button, cx, type DshActiveLocale, type DshLocalizedSlotProps, Spinner } from '@kalex/dsh-core';
 import type React from 'react';
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { AuditProjectTab } from '../features/audit-project/AuditProjectTab.tsx';
 import { CatalogTab } from '../features/catalog/CatalogTab.tsx';
 import { DiagnosticsTab } from '../features/diagnostics/DiagnosticsTab.tsx';
 import { GlobalSettingsDialog } from '../features/global-settings/GlobalSettingsDialog.tsx';
 import { useSettingsDialog } from '../features/global-settings/hooks/useSettingsDialog.ts';
+import { useSettingsFocus } from '../features/global-settings/hooks/useSettingsFocus.ts';
 import { RouterHeader } from '../features/header/RouterHeader.tsx';
 import { KpiStrip } from '../features/memory-workset/KpiStrip.tsx';
 import { MemoryWorksetTab } from '../features/memory-workset/MemoryWorksetTab.tsx';
@@ -25,46 +26,67 @@ export interface RouterViewProps extends DshLocalizedSlotProps {
 }
 
 export function RouterView({ sessionId, t, locale }: RouterViewProps): React.JSX.Element {
-    const rootRef = useRef<HTMLElement | null>(null);
     const [tab, setTab] = useState<'memory' | 'catalog' | 'diagnostics' | 'auditProject'>('memory');
     const [filter, setFilter] = useState<'all' | 'active' | 'skipped'>('all');
-    const { data, settings, setSettings, error, setError, busy, notice, setNotice, slowPoll, points, reload, post, run } =
-        useRouterData(sessionId);
+    const {
+        data,
+        settings,
+        setDraft,
+        confirmProject,
+        readError,
+        actionError,
+        openFile,
+        busy,
+        slowPoll,
+        points,
+        startPolling,
+        reload,
+        post,
+        run,
+        retry,
+        retrying
+    } = useRouterData(sessionId);
+    const { section: rootRef, remember, retryRef } = useSettingsFocus(retrying || busy, data ? 'panel' : 'retry');
     const dialog = useSettingsDialog();
     const hostVisible = useRouterVisibility(rootRef);
-    const { auditText, setAuditText } = useRouterAuditLog(
-        sessionId,
-        tab === 'auditProject' && Boolean(data?.globalSettings?.globalLogging),
-        setError
-    );
-    const actions = useRouterActions({ settings, setSettings, post, run, auditText, setAuditText, setError, setNotice });
+    const { audit, discardAudit } = useRouterAuditLog(sessionId, tab === 'auditProject' && Boolean(data?.globalSettings?.globalLogging));
+    const actions = useRouterActions({
+        settings,
+        setDraft,
+        confirmProject,
+        post,
+        run,
+        auditText: audit.status === 'ready' ? audit.text : '',
+        discardAudit
+    });
     const pollInterval = data?.globalSettings?.pollingIntervalMs ?? 3000;
     const pollActive = tab === 'memory' && hostVisible;
     const effectiveTheme = useEffectiveTheme(dialog.editor?.settings?.theme ?? data?.globalSettings?.theme, rootRef);
-    useRouterPolling(pollActive, pollInterval, reload);
+    useRouterPolling(pollActive, startPolling, reload);
 
+    const message = (key: string) => (key.startsWith('HTTP ') ? key : t(key));
+    const actionFailure = actionError && actionError !== readError ? <p className={styles.error}>{message(actionError)}</p> : null;
     if (!data || !settings) {
-        const inactiveSession = error.includes('session is not active in this DSH process');
+        const inactiveSession = readError === 'inactiveSession';
         return (
             <main ref={rootRef} className={cx('ar-root', styles.root)} data-theme={effectiveTheme}>
                 <h2>{t('router')}</h2>
-                {error ? (
-                    <>
-                        <p>{inactiveSession ? t('inactiveSession') : `${t('routerLoadFailed')}: ${error}`}</p>
-                        {inactiveSession ? (
-                            <button
-                                type="button"
-                                className={styles.button}
-                                disabled={busy}
-                                onClick={() =>
-                                    void run(async () => {
-                                        await post('reinitialize');
-                                    })
-                                }>
-                                {busy ? t('loading') : t('reloadRouter')}
-                            </button>
-                        ) : null}
-                    </>
+                {retrying ? (
+                    <Button disabled>
+                        <Spinner size="small" /> {t('loading')}
+                    </Button>
+                ) : readError ? (
+                    <div ref={retryRef}>
+                        <p>{readError.startsWith('HTTP ') ? `${t('routerLoadFailed')}: ${readError}` : message(readError)}</p>
+                        {actionFailure}
+                        <Button
+                            onClick={() => {
+                                remember('retry');
+                                retry();
+                            }}>
+                            {t(inactiveSession ? 'reloadRouter' : 'retry')}
+                        </Button>
+                    </div>
                 ) : (
                     <Spinner />
                 )}
@@ -84,7 +106,7 @@ export function RouterView({ sessionId, t, locale }: RouterViewProps): React.JSX
                 <RouterHeader
                     data={data}
                     t={t}
-                    pollActive={pollActive}
+                    pollActive={pollActive === true}
                     slowPoll={slowPoll}
                     pollInterval={pollInterval}
                     busy={busy}
@@ -92,7 +114,8 @@ export function RouterView({ sessionId, t, locale }: RouterViewProps): React.JSX
                     post={post}
                     onSettings={dialog.show}
                 />
-                {error ? <p className={styles.error}>{error}</p> : null}
+                {readError ? <p className={styles.error}>{message(readError)}</p> : null}
+                {actionFailure}
                 {data.auditWarning ? <p className={styles.warning}>{data.auditWarning}</p> : null}
                 <KpiStrip data={data} t={t} lastPoint={lastPoint} percent={percent} locale={locale} />
                 <div className={styles.tabs}>
@@ -120,7 +143,7 @@ export function RouterView({ sessionId, t, locale }: RouterViewProps): React.JSX
                         locale={locale}
                         path={actions.path}
                         setPath={actions.setPath}
-                        openFile={actions.openFile}
+                        openFile={openFile}
                         addPath={actions.addPath}
                         busy={busy}
                         run={run}
@@ -132,7 +155,7 @@ export function RouterView({ sessionId, t, locale }: RouterViewProps): React.JSX
                 ) : null}
 
                 {tab === 'catalog' ? (
-                    <CatalogTab data={data} t={t} locale={locale} filter={filter} setFilter={setFilter} openFile={actions.openFile} />
+                    <CatalogTab data={data} t={t} locale={locale} filter={filter} setFilter={setFilter} openFile={openFile} />
                 ) : null}
 
                 {tab === 'diagnostics' ? (
@@ -151,14 +174,15 @@ export function RouterView({ sessionId, t, locale }: RouterViewProps): React.JSX
                     <AuditProjectTab
                         data={data}
                         t={t}
-                        auditText={auditText}
-                        copyLog={() => actions.copyLog(t('copied'))}
-                        clearLog={() => actions.clearLog(t('deleted'))}
+                        audit={audit}
+                        copyLog={actions.copyLog}
+                        clearLog={actions.clearLog}
                         settings={settings}
                         updateCategory={actions.updateCategory}
                         updateProject={actions.updateProject}
-                        saveProject={event => actions.saveProject(event, t('saved'))}
-                        notice={notice}
+                        saveProject={actions.saveProject}
+                        projectNotice={actions.projectNotice}
+                        logNotice={actions.logNotice}
                         busy={busy}
                     />
                 ) : null}

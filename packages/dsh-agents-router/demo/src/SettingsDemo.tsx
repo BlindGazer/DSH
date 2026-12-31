@@ -1,13 +1,14 @@
 import { Button, type DshLocaleCode } from '@kalex/dsh-core';
 import { useState } from 'react';
-import { PluginSettingsAction, PluginSettingsView } from '../../src/client/features/global-settings/PluginSettings.tsx';
 import { PACKAGE_ID } from '../../src/shared/constants/constants.ts';
 import styles from './demo.module.scss';
+import { RegisteredAction, RegisteredSettings, useDemoThemeProps } from './demoSlots.tsx';
 import { mode } from './options.ts';
 import { demoLabels, translate } from './translate.ts';
 
 export function SettingsDemo({ locale }: { locale: DshLocaleCode }) {
     const t = translate(locale);
+    const theme = useDemoThemeProps();
     const labels = demoLabels[locale];
     const bundle = mode !== 'action';
     const [hidden, setHidden] = useState(false);
@@ -15,7 +16,7 @@ export function SettingsDemo({ locale }: { locale: DshLocaleCode }) {
         <div className={styles.settings}>
             <div className={styles.frame}>
                 <div className={styles.crumb}>
-                    {labels.plugins} / <strong>{bundle ? labels.installed : 'Agents Router'}</strong>
+                    {labels.plugins} / <strong>{labels.installed}</strong>
                 </div>
                 <div className={styles.content}>
                     <div className={styles.identity}>
@@ -25,7 +26,7 @@ export function SettingsDemo({ locale }: { locale: DshLocaleCode }) {
                             <code className={styles.packageName}>{PACKAGE_ID}</code>
                         </div>
                         <div data-slot="plugins.detail.actions">
-                            <PluginSettingsAction t={t} subject={{ kind: bundle ? 'bundle' : 'row', pkg: { name: PACKAGE_ID } }} />
+                            <RegisteredAction t={t} {...theme} subject={{ kind: bundle ? 'bundle' : 'row', pkg: { name: PACKAGE_ID } }} />
                         </div>
                     </div>
                     {bundle ? (
@@ -45,7 +46,7 @@ export function SettingsDemo({ locale }: { locale: DshLocaleCode }) {
                                 </div>
                             )}
                             <section data-slot="plugins.bundle.config" hidden={hidden}>
-                                <PluginSettingsView t={t} />
+                                <RegisteredSettings view="page" t={t} {...theme} />
                             </section>
                             <div className={styles.components}>
                                 <strong>{labels.components}</strong>

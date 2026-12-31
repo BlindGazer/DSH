@@ -779,6 +779,11 @@
 .form .grid label {
     min-width: 0;
 }
+.form .projectStatus {
+    min-height: 2lh;
+    margin: 0;
+    overflow-wrap: anywhere;
+}
 .form .check,
 .categories label {
     display: flex;
@@ -829,6 +834,15 @@
     border: 1px solid var(--ar-border);
     border-radius: 7px;
     padding: 10px;
+}
+.logLoading {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    margin: 1em 0;
+    font-family: inherit;
+    color: var(--ar-muted);
 }
 .root button.dangerButton {
     color: var(--ar-red);
