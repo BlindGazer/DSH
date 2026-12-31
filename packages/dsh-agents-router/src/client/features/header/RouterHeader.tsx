@@ -1,7 +1,8 @@
-import { cx, IconButton, SettingsIcon, Tooltip } from '@kalex/dsh-core';
+import { cx, IconButton, OutlineSettingsIcon, Tooltip } from '@kalex/dsh-core';
 import type React from 'react';
 import type { RouterPostBody, RouterStateResponse } from '../../../shared/models/RouterModels.ts';
 import styles from '../../app/routerStyles.module.scss';
+import settings from '../global-settings/settingsStyles.module.scss';
 
 export interface RouterHeaderProps {
     data: RouterStateResponse;
@@ -57,8 +58,8 @@ export function RouterHeader({
                     onClick={() => void run(() => post('reset'))}>
                     {t('reset')}
                 </button>
-                <IconButton className={styles.settingsAction ?? ''} tooltip={t('pluginSettings')} onClick={onSettings}>
-                    <SettingsIcon />
+                <IconButton className={cx(settings.gear, settings.navigationGear)} tooltip={t('pluginSettings')} onClick={onSettings}>
+                    <OutlineSettingsIcon />
                 </IconButton>
             </div>
         </header>

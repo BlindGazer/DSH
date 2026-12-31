@@ -73,8 +73,8 @@ export function startDemo() {
 
     return {
         api,
-        menus: [...menus].toSorted((a, b) => a.order - b.order),
-        slots: [...slots].filter(slot => slot.name !== 'contextMenu.icon' && !slot.id?.endsWith('.notifications')),
+        menus: [...menus],
+        slots: [...slots].filter(slot => !slot.id?.endsWith('.notifications')),
         syncWorkspace(title: string) {
             const target = api.target(title);
             list.set({ items: [{ ...item, title: target.displayTitle, path: target.path }] });

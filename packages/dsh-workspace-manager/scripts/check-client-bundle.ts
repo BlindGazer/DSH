@@ -167,6 +167,9 @@ assert.deepEqual(
     [`${id}.directories`]
 );
 assert.equal([...slots].filter(slot => slot.name === 'shell.overlay' && slot.id === `${id}.notifications`).length, 1);
+const icons = [...slots].filter(slot => slot.name === 'contextMenu.icon');
+assert.deepEqual(icons.map(icon => icon.key).toSorted(), [`${id}.branch`, `${id}.permissions`, `${id}.vscode`]);
+for (const icon of icons) assert.ok(!('id' in icon));
 const target = { workspaceId: 'demo', path: '/demo', displayTitle: 'Demo' };
 assert.deepEqual(
     [...menus].flatMap(menu => menu.resolve(target).map(action => action.id)),

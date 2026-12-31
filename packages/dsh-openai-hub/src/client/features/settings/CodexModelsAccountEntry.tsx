@@ -5,7 +5,7 @@ import {
     type DshTranslate,
     IconButton,
     Modal,
-    SettingsIcon,
+    OutlineSettingsIcon,
     SwitchControl,
     Tooltip
 } from '@kalex/dsh-core';
@@ -108,7 +108,7 @@ export function CodexModelsAccountEntry({
                         <span data-settings>
                             <Button className={styles.settings ?? ''} tooltip={settings} disabled={quota.busy} onClick={onOpen}>
                                 <span className={styles.icon} role="img" aria-label={settings}>
-                                    <SettingsIcon />
+                                    <OutlineSettingsIcon />
                                 </span>
                             </Button>
                         </span>

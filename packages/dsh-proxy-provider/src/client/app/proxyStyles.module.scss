@@ -185,6 +185,9 @@
 }
 .cardRight {
     flex: none;
+    button {
+        background: transparent;
+    }
 }
 .alert {
     padding: 12px;
@@ -193,6 +196,19 @@
 }
 .alertInfo {
     background: var(--dsh-ui-info-soft);
+}
+.hint {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    gap: 8px;
+    > svg {
+        margin-top: 2px;
+        color: var(--dsh-ui-info);
+    }
+    &.alertWarn > svg {
+        color: var(--dsh-ui-warning);
+    }
 }
 .alertError {
     color: var(--dsh-ui-danger);

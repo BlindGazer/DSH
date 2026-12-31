@@ -5,7 +5,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { focusWhilePressed, mockNoticeOverlap } from '../../dsh-core/test/utils/tests/mocks/noticeOverlap.ts';
-import routerStyles from '../src/client/app/routerStyles.module.scss';
+import settingsStyles from '../src/client/features/global-settings/settingsStyles.module.scss';
 import { DEFAULT_GLOBAL_SETTINGS } from '../src/shared/constants/constants.ts';
 import { locales } from '../src/shared/constants/localizations/RouterUiLocalization.ts';
 import type { GlobalSettings } from '../src/shared/models/RouterModels.ts';
@@ -149,11 +149,13 @@ test('reloading the same example restores the initial working set', async () => 
 const settingsAnchor = '#agents-router-global-settings';
 
 async function openSettings(mode: string) {
-    const selector = mode === 'router' ? `.${routerStyles.settingsAction}` : '[data-slot="plugins.detail.actions"] button';
+    const selector = mode === 'router' ? `main .${settingsStyles.gear}` : '[data-slot="plugins.detail.actions"] button';
     const button = container.querySelector<HTMLButtonElement>(selector);
     if (!button) throw new Error('Missing plugin settings action');
     expect(button.textContent).toBe('');
-    expect(button.querySelector('svg')).toBeTruthy();
+    expect(
+        button.querySelector('svg[aria-hidden="true"][fill="none"][stroke="currentColor"][stroke-width="1.7"] path')?.getAttribute('d')
+    ).toContain('M10 3l.5-2h3');
     expect(button.getAttribute('aria-label')).toBe(mode === 'router' ? labels.pluginSettings : labels.settingsAction);
     await act(async () => button.blur());
     await act(async () => button.focus());
@@ -377,7 +379,7 @@ test('the combined entries demo hands the same draft to either gear and back wit
     await openDemo('mode=entries');
     const link = container.querySelector<HTMLAnchorElement>('a[href="#router-panel"]');
     expect(link?.textContent).toBe('К панели Router');
-    expect(container.querySelector(`${link?.hash} .${routerStyles.settingsAction}`)).toBeTruthy();
+    expect(container.querySelector(`${link?.hash} .${settingsStyles.gear}`)).toBeTruthy();
     const { globalSettingsApi } = await import('../src/client/features/global-settings/globalSettingsApi.ts');
     const load = vi.spyOn(globalSettingsApi, 'load');
     try {

@@ -16,6 +16,7 @@ import { VscodeOverlay } from './features/vscode/VscodeOverlay.tsx';
 import { WorkspaceFeaturesSettings } from './features/vscode/WorkspaceFeaturesSettings.tsx';
 import { DeleteWorktreeModal, type DeleteWorktreeModalProps } from './features/worktree/DeleteWorktreeModal.tsx';
 import { reportWorktreeDeletion } from './features/worktree/reportWorktreeDeletion.ts';
+import { WorktreeMenuIcon } from './features/worktree/WorktreeMenuIcon.tsx';
 import { WorktreeOverlay, type WorktreeRequest } from './features/worktree/WorktreeOverlay.tsx';
 import { createWorktreeMenuSource } from './features/worktree/worktreeMenuSource.ts';
 import type { WorkspaceManagerClientContext } from './models/WorkspaceManagerClientContext.ts';
@@ -24,6 +25,8 @@ export * from './features/manage-workspaces/components/SettingsSection.tsx';
 export * from './features/manage-workspaces/services/addirApi.ts';
 
 const vscodeIconKey = '@kalex/dsh-workspace-manager.vscode';
+const branchIconKey = '@kalex/dsh-workspace-manager.branch';
+const menuIcons = { [permissionsId]: PermissionsMenuIcon, [branchIconKey]: WorktreeMenuIcon, [vscodeIconKey]: VscodeMenuIcon };
 
 export const inject = ['slots', 'locale', 'theme', 'workspaces', 'uiWorkspace', 'sessions', 'contextMenus', 'remoteAccess'];
 
@@ -71,7 +74,7 @@ export function apply(context: WorkspaceManagerClientContext): void {
                               {
                                   id: 'worktree',
                                   label: translateLabel('worktreeTitle'),
-                                  icon: { key: 'workspace.fork' },
+                                  icon: { key: branchIconKey },
                                   run: () => {
                                       if (worktreeRequest.getSnapshot() || !canCreate(target.workspaceId).getSnapshot()) return;
                                       let workspaceId: string | undefined;
@@ -123,12 +126,9 @@ export function apply(context: WorkspaceManagerClientContext): void {
         'workspace-manager: delete worktree menu action'
     );
 
-    context.slots.inject('contextMenu.icon', () =>
-        context.slots.register({ name: 'contextMenu.icon', key: vscodeIconKey, id: vscodeIconKey }, VscodeMenuIcon)
-    );
-    context.slots.inject('contextMenu.icon', () =>
-        context.slots.register({ name: 'contextMenu.icon', key: permissionsId, id: permissionsId }, PermissionsMenuIcon)
-    );
+    for (const [key, Icon] of Object.entries(menuIcons)) {
+        context.slots.inject('contextMenu.icon', () => context.slots.register({ name: 'contextMenu.icon', key }, Icon));
+    }
 
     function deleteMenuActions(target: WorkspaceEditTarget) {
         const repository = worktreeSource(target).getRepository();
@@ -137,7 +137,7 @@ export function apply(context: WorkspaceManagerClientContext): void {
             {
                 id: 'delete-worktree',
                 label: translateLabel('worktreeDelete'),
-                icon: { key: 'workspace.delete' },
+                icon: { key: branchIconKey },
                 danger: true,
                 run: () => {
                     if (deleteRequest.getSnapshot() || !canCreate(target.workspaceId).getSnapshot()) return;

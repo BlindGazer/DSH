@@ -133,7 +133,7 @@ test('released stylesheet matches Router markup without adding selectors on Core
         await show('dark');
         expect(container.querySelector('main.ar-root')).toBe(mounted);
         expect(mounted?.getAttribute('data-theme')).toBe('dark');
-        const gear = container.querySelector<HTMLButtonElement>(`.${router.settingsAction}`);
+        const gear = container.querySelector<HTMLButtonElement>(`.${settings.gear}`);
         if (!gear) throw new Error('Missing router settings gear');
         await act(async () => gear.click());
         await show('dark', true);
@@ -169,6 +169,8 @@ test('released stylesheet matches Router markup without adding selectors on Core
         expect(tabs.padding).toBe('5px 6px');
         expect(declarations(`.${router.tabs} button.${router.selected}`).borderColor).toBe('var(--ar-border)');
         expect(declarations(`.${router.root}`).getPropertyValue('--ar-bg')).toContain('--dsh-ui-');
+        expect(declarations(`button.${settings.gear}`).backgroundColor).toMatch(/^(transparent|rgba\(0, 0, 0, 0\))$/);
+        expect(declarations(`button.${settings.navigationGear} svg`).width).toBe('14px');
         const modal = main.querySelector(`[data-testid="${TestId.Common.ModalCard}"]`);
         expect(modal?.classList.contains(settings.dialog ?? '')).toBe(true);
         expect(modal?.querySelector(`[data-testid="${TestId.Common.ModalClose}"]`)).toBeTruthy();

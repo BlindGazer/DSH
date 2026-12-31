@@ -155,8 +155,12 @@
             }
         }
 
-        &[data-command^="delete"] {
-            color: var(--dsh-ui-danger);
+        &[data-danger="true"] {
+            color: color-mix(in srgb, var(--dsh-ui-danger) 80%, var(--dsh-ui-text));
+
+            svg {
+                color: var(--dsh-ui-danger);
+            }
 
             &:hover {
                 background: var(--dsh-ui-danger-soft);

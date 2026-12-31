@@ -11,7 +11,16 @@ export {
     CodeDisclosure,
     type CodeDisclosureProps
 } from './CodeDisclosure/index.ts';
-export { CloseIcon, InfoIcon, RefreshIcon, SettingsIcon, TrashIcon } from './icons/index.ts';
+export {
+    CloseIcon,
+    InfoIcon,
+    OutlineIcon,
+    type OutlineIconProps,
+    OutlineSettingsIcon,
+    RefreshIcon,
+    SettingsIcon,
+    TrashIcon
+} from './icons/index.ts';
 export {
     ChildrenLazy,
     type ChildrenLazyProps,

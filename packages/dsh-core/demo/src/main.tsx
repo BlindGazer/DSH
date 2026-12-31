@@ -15,6 +15,7 @@ import {
     LinearProgress,
     listDshThemes,
     Modal,
+    OutlineSettingsIcon,
     Popover,
     ProgressBar,
     RadioCardGroup,
@@ -110,10 +111,13 @@ export function ComponentGallery() {
                                 <IconButton size="standard" tooltip={labels.settings}>
                                     <SettingsIcon />
                                 </IconButton>
+                                <IconButton size="standard" tooltip={labels.outlineSettings}>
+                                    <OutlineSettingsIcon />
+                                </IconButton>
                             </div>
                             <CodeDisclosure
                                 label={labels.code}
-                                code={`<IconButton size="standard" tooltip="${labels.info}"><InfoIcon /></IconButton>\n<IconButton size="small" tooltip="${labels.info}"><InfoIcon /></IconButton>`}
+                                code={`<IconButton size="standard" tooltip="${labels.info}"><InfoIcon /></IconButton>\n<IconButton size="small" tooltip="${labels.info}"><InfoIcon /></IconButton>\n<IconButton tooltip="${labels.settings}"><SettingsIcon /></IconButton>\n<IconButton tooltip="${labels.outlineSettings}"><OutlineSettingsIcon /></IconButton>`}
                             />
                         </article>
                         <article className="sample">

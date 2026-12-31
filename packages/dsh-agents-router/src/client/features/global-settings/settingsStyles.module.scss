@@ -37,9 +37,26 @@
 }
 
 .card:focus-visible,
-.card button:focus-visible,
-.action .gear:focus-visible {
+.card button:focus-visible {
     outline: 2px solid var(--dsh-ui-accent);
+    outline-offset: 2px;
+}
+
+button.gear {
+    background-color: transparent;
+}
+
+// В строке маршрутизатора значок наследует размер и цвет навигации.
+button.navigationGear:not(:hover) {
+    color: var(--dsh-ui-muted);
+}
+
+button.navigationGear svg {
+    width: 14px;
+}
+
+button.gear:focus-visible {
+    outline: 2px solid var(--dsh-ui-info);
     outline-offset: 2px;
 }
 

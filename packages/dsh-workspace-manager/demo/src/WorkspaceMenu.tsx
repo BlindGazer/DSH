@@ -1,6 +1,4 @@
 import { type DshLocaleCode, IconButton, Tooltip, TrashIcon } from '@kalex/dsh-core';
-import { PermissionsMenuIcon } from '../../src/client/features/manage-workspaces/components/PermissionsMenuIcon.tsx';
-import { VscodeMenuIcon } from '../../src/client/features/vscode/VscodeMenuIcon.tsx';
 import { WorkspaceFolderIcon } from '../../src/client/features/WorkspaceFolderIcon.tsx';
 import { demoLabels, type NativeCommand } from './constants/localizations/demo.ts';
 import type { useWorkspaceDemo } from './hooks/useWorkspaceDemo.ts';
@@ -9,45 +7,39 @@ import styles from './WorkspaceDemo.module.scss';
 interface WorkspaceMenuProps {
     readonly locale: DshLocaleCode;
     readonly demo: ReturnType<typeof useWorkspaceDemo>;
+    readonly renderIcon: (key: string) => React.ReactNode;
 }
 
-export function WorkspaceMenu({ demo, locale }: WorkspaceMenuProps) {
+export function WorkspaceMenu({ demo, locale, renderIcon }: WorkspaceMenuProps) {
     const labels = demoLabels[locale];
-    const native = (id: NativeCommand) => ({ id, label: labels[id], run: () => demo.runNative(id) });
+    const native = (id: NativeCommand, order: number, icon: React.ReactNode, danger = false) => ({
+        id,
+        order,
+        icon,
+        danger,
+        label: labels[id],
+        run: () => demo.runNative(id)
+    });
     // DSH 0.4: разделитель и удаление пространства (300) идут перед удалением worktree (1000).
     const items = [
-        native('edit'),
-        ...demo.actions.filter(action => action.id !== 'delete-worktree'),
-        native('reveal'),
-        native('archive'),
-        native('delete'),
-        ...demo.actions.filter(action => action.id === 'delete-worktree')
-    ];
-    const icons: Record<string, React.ReactNode> = {
-        permissions: <PermissionsMenuIcon />,
-        vscode: <VscodeMenuIcon />,
-        reveal: <WorkspaceFolderIcon />,
-        edit: (
+        native(
+            'edit',
+            100,
             <svg viewBox="0 0 16 16">
                 <path d="M2 14l1-4 9-9 3 3-9 9zM10 3l3 3" />
             </svg>
         ),
-        archive: (
+        native('reveal', 200, <WorkspaceFolderIcon />),
+        native(
+            'archive',
+            250,
             <svg viewBox="0 0 16 16">
                 <path d="M1 2h14v3H1zM2 5v9h12V5M6 8h4" />
             </svg>
         ),
-        worktree: (
-            <svg viewBox="0 0 16 16">
-                <circle cx="4" cy="3" r="2" />
-                <circle cx="4" cy="13" r="2" />
-                <circle cx="12" cy="3" r="2" />
-                <path d="M4 5v6M12 5c0 4-8 2-8 6" />
-            </svg>
-        ),
-        delete: <TrashIcon size={16} />,
-        'delete-worktree': <TrashIcon size={16} />
-    };
+        native('delete', 300, <TrashIcon size={16} />, true),
+        ...demo.actions.map(action => ({ ...action, icon: renderIcon(action.icon.key) }))
+    ].toSorted((a, b) => a.order - b.order);
     return (
         <div className={styles.workspace}>
             <div className={styles.header}>
@@ -93,11 +85,12 @@ export function WorkspaceMenu({ demo, locale }: WorkspaceMenuProps) {
                             key={item.id}
                             onKeyDown={demo.navigate}
                             data-command={item.id}
+                            data-danger={item.danger}
                             onClick={() => {
                                 demo.toggle(false);
                                 item.run();
                             }}>
-                            {icons[item.id]}
+                            {item.icon}
                             {item.label}
                         </button>
                     ))}

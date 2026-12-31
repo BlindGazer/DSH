@@ -1,6 +1,7 @@
 import { Button, type DshLocalizedSlotProps, IconButton, Spinner, TrashIcon } from '@kalex/dsh-core';
 import type { ReactNode } from 'react';
 import { proxyClasses } from '../../../app/proxyStyles.ts';
+import { ProxyHint } from '../../../components/common/ProxyHint.tsx';
 import { useEditorFocus } from '../hooks/useEditorFocus.ts';
 import type { ProfileActionsState } from '../hooks/useProfileActions.ts';
 import { ProfileEditor } from './ProfileEditor.tsx';
@@ -42,9 +43,7 @@ export function ProfilesSection({ t, active, actions, onEdit, blocked, transferA
                 </div>
             )}
             {!profiles.length && !editingDraft && (
-                <div className={proxyClasses('alert', 'alertInfo')}>
-                    {t('Create an HTTP, HTTPS or SOCKS5 profile. All connections are currently direct.')}
-                </div>
+                <ProxyHint>{t('Create an HTTP, HTTPS or SOCKS5 profile. All connections are currently direct.')}</ProxyHint>
             )}
             {profiles.length > 0 && (
                 <div className={proxyClasses('list')}>

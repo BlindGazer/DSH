@@ -40,6 +40,10 @@ export function WorkspaceDemo({ locale, theme, runtime }: WorkspaceDemoProps) {
     };
     const render = (name: string, revision = 0) =>
         runtime.slots.filter(slot => slot.name === name).map(({ id, Component }) => <Component key={`${id}:${revision}`} {...slotProps} />);
+    const renderIcon = (key: string) => {
+        const Icon = runtime.slots.find(slot => slot.name === 'contextMenu.icon' && slot.key === key)?.Component;
+        return Icon ? <Icon {...slotProps} /> : null;
+    };
     const editing = demo.command === 'edit';
     return (
         <div className={styles.demo} data-tab={demo.tab}>
@@ -76,7 +80,7 @@ export function WorkspaceDemo({ locale, theme, runtime }: WorkspaceDemoProps) {
                     {render('settings.section', demo.loadKey)}
                 </div>
             ) : (
-                <WorkspaceMenu demo={demo} locale={locale} />
+                <WorkspaceMenu demo={demo} locale={locale} renderIcon={renderIcon} />
             )}
             {render('shell.overlay')}
             {demo.command && (

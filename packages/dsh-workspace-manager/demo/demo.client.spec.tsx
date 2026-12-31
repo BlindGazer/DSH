@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { TestId } from '@kalex/dsh-core';
+import { TestId, TrashIcon } from '@kalex/dsh-core';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { focusWhilePressed, mockNoticeOverlap } from '../../dsh-core/test/utils/tests/mocks/noticeOverlap.ts';
@@ -90,6 +90,71 @@ it('validates synthetic POSIX, drive and UNC paths without creating trees for in
 });
 
 describe('Workspace Manager demo using client registrations', () => {
+    it('renders the approved outlines and keeps the native trash before the destructive branch', async () => {
+        const { runtime, page } = await setup();
+        const branch = 'M6 3v13m2 3a2 2 0 1 1-4 0 2 2 0 1 1 4 0M6 16c0-7 12-1 12-9m2-2a2 2 0 1 1-4 0 2 2 0 1 1 4 0';
+        const trash = render(<TrashIcon size={16} />).container.firstElementChild;
+        await screen.findByRole('button', { name: en.worktreeDelete });
+        for (const locale of ['en', 'ru'] as const) {
+            const copy = locale === 'en' ? en : ru;
+            const native = demoLabels[locale];
+            page.rerender(<WorkspaceDemo runtime={runtime} locale={locale} theme={locale === 'en' ? 'light' : 'dark'} />);
+            const commands = [...page.container.querySelectorAll<HTMLButtonElement>('[data-command]')];
+            expect(commands.map(button => button.textContent)).toEqual([
+                native.edit,
+                copy.permissions,
+                copy.worktreeTitle,
+                copy.vscodeTitle,
+                native.reveal,
+                native.archive,
+                native.delete,
+                copy.worktreeDelete
+            ]);
+            expect(commands.filter(button => button.dataset.danger === 'true').map(button => button.textContent)).toEqual([
+                native.delete,
+                copy.worktreeDelete
+            ]);
+            expect(screen.getByRole('button', { name: native.delete }).querySelector('svg')?.isEqualNode(trash)).toBe(true);
+            for (const [name, path] of [
+                [copy.permissions, 'M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 14v3'],
+                [copy.worktreeTitle, branch],
+                [copy.vscodeTitle, 'M3 7l2-2 11 9V9L5 19l-2-2L16 3l5 2v14l-5 2zM16 3v18'],
+                [copy.worktreeDelete, branch]
+            ] as const) {
+                const button = screen.getByRole('button', { name });
+                const svg = button.querySelector('svg[aria-hidden="true"][focusable="false"][stroke="currentColor"][fill="none"]');
+                expect(svg?.querySelector('path')?.getAttribute('d')).toBe(path);
+            }
+        }
+    });
+
+    it('uses each command icon key and danger flag, not the command id or a fallback drawing', async () => {
+        const { runtime, page } = await setup();
+        const button = (name: string) => page.getByRole('button', { name });
+        const lock = button(en.permissions).querySelector('svg');
+        const slots = runtime.slots.map(slot =>
+            slot.name === 'contextMenu.icon' && slot.key === '@kalex/dsh-workspace-manager.permissions'
+                ? { ...slot, key: 'alternate-lock' }
+                : slot
+        );
+        const menus = runtime.menus.map(menu => ({
+            ...menu,
+            resolve: (target: Parameters<typeof menu.resolve>[0]) =>
+                menu.resolve(target).map(action => ({
+                    ...action,
+                    icon: { key: action.id === 'worktree' ? 'alternate-lock' : 'missing' },
+                    danger: action.id === 'worktree'
+                }))
+        }));
+        page.rerender(<WorkspaceDemo runtime={{ ...runtime, menus, slots }} locale="en" theme="light" />);
+        await screen.findByRole('button', { name: en.worktreeDelete });
+        expect(button(en.worktreeTitle).querySelector('svg')?.isEqualNode(lock)).toBe(true);
+        expect(button(en.worktreeTitle).dataset.danger).toBe('true');
+        expect(button(en.worktreeDelete).dataset.danger).toBe('false');
+        for (const name of [en.permissions, en.vscodeTitle, en.worktreeDelete]) expect(button(name).querySelector('svg')).toBeNull();
+        expect(button(labels.delete).querySelector('svg')).not.toBeNull();
+    });
+
     it('keeps one permissions editor across language and theme changes, restores focus and persists changes only in memory', async () => {
         const { runtime, page, publish } = await setup();
         expect(runtime.slots.filter(slot => slot.name === 'plugins.bundle.config')).toMatchObject([

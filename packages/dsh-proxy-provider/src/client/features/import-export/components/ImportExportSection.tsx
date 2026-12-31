@@ -1,6 +1,7 @@
 import { Button, Checkbox, type DshLocalizedSlotProps, Modal, Spinner, TextField } from '@kalex/dsh-core';
 import { useId } from 'react';
 import { proxyClasses } from '../../../app/proxyStyles.ts';
+import { ProxyHint } from '../../../components/common/ProxyHint.tsx';
 import type { ImportExportHandlersState } from '../hooks/useImportExportHandlers.ts';
 
 export interface ImportExportSectionProps extends DshLocalizedSlotProps {
@@ -44,7 +45,7 @@ export function ImportExportSection({ t, io, busy }: ImportExportSectionProps) {
             <div className={proxyClasses('section')}>
                 {importing ? (
                     <>
-                        <div className={proxyClasses('alert', 'alertInfo')}>{t('Encrypted Credentials Detected in Import File')}</div>
+                        <ProxyHint>{t('Encrypted Credentials Detected in Import File')}</ProxyHint>
                         {error && <div className={proxyClasses('alert', 'alertError')}>{t(error)}</div>}
                     </>
                 ) : (

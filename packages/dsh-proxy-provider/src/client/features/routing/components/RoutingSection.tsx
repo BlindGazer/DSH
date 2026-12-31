@@ -13,6 +13,7 @@ import { ProxyTestId } from '../../../../shared/constants/testId.ts';
 import type { DiscoveredProvider, HostConflict, SanitizedProxyProfile } from '../../../../shared/models/ProxyModels.ts';
 import { proxyStore } from '../../../app/proxyStore.ts';
 import { proxyClasses } from '../../../app/proxyStyles.ts';
+import { ProxyHint } from '../../../components/common/ProxyHint.tsx';
 import { getRoutingRows } from '../getRoutingRows.ts';
 import { useRouteListFocus } from '../hooks/useRouteListFocus.ts';
 
@@ -97,10 +98,10 @@ export function RoutingSection({
                 </div>
             </div>
             {routableProviders === null && !searching && (
-                <div className={proxyClasses('alert', 'alertWarn')}>{t('Model catalog unavailable. Showing all providers.')}</div>
+                <ProxyHint warning>{t('Model catalog unavailable. Showing all providers.')}</ProxyHint>
             )}
             {conflicts.length > 0 && (
-                <div className={proxyClasses('alert', 'alertWarn')}>
+                <ProxyHint warning>
                     <strong>{t('Domain / Host Routing Conflict Detected')}</strong>
                     {conflicts.map(c => (
                         <div key={c.host}>
@@ -113,22 +114,18 @@ export function RoutingSection({
                             })}
                         </div>
                     ))}
-                </div>
+                </ProxyHint>
             )}
             {loading ? (
                 <div className={proxyClasses('tools')}>
                     <Spinner />
                     {t('Loading models')}
                 </div>
+            ) : !rows.length && !searching && providers.length > 0 && usedOnly ? (
+                <ProxyHint>{t('No selectable models. Turn off the filter to show all providers.')}</ProxyHint>
             ) : !rows.length ? (
                 <div className={proxyClasses('hostSub')}>
-                    {searching
-                        ? t('noMatchingProviders', { query: providerSearch.trim() })
-                        : t(
-                              providers.length && usedOnly
-                                  ? 'No selectable models. Turn off the filter to show all providers.'
-                                  : 'No providers found.'
-                          )}
+                    {searching ? t('noMatchingProviders', { query: providerSearch.trim() }) : t('No providers found.')}
                 </div>
             ) : (
                 <div

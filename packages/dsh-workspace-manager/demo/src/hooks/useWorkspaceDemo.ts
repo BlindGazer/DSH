@@ -26,7 +26,7 @@ export function useWorkspaceDemo(runtime: DemoRuntime, locale: DshLocaleCode) {
     const list = useRef<HTMLDivElement>(null);
     useLayoutEffect(() => runtime.setLocale(locale), [locale, runtime]);
     const menuStore = useMemo(() => {
-        const resolve = () => runtime.menus.flatMap(menu => menu.resolve(target));
+        const resolve = () => runtime.menus.flatMap(menu => menu.resolve(target).map(action => ({ ...action, order: menu.order })));
         const store = createSnapshotStore<ReturnType<typeof resolve>>([]);
         return {
             getSnapshot: store.getSnapshot,

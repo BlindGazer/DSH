@@ -1,5 +1,5 @@
 import type { DshLocalizedSlotProps } from '@kalex/dsh-core';
-import { IconButton, SettingsIcon, Spinner, ThemedSelect, Tooltip, useEffectiveTheme } from '@kalex/dsh-core';
+import { IconButton, OutlineSettingsIcon, Spinner, ThemedSelect, Tooltip, useEffectiveTheme } from '@kalex/dsh-core';
 
 import { ProxyTestId } from '../../../../shared/constants/testId.ts';
 import { bindingProvider, hasCurrentSettings, proxyStore, useProxyStore } from '../../../app/proxyStore.ts';
@@ -22,7 +22,7 @@ export function ProviderCardProxyEntry({ provider, t }: ProviderCardProxyEntryPr
     const settings = (
         <div className={proxyClasses('cardRight')} data-proxy-settings-provider={providerId}>
             <IconButton tooltip={t('Proxy settings')} onClick={() => openModelSettings(providerId)}>
-                <SettingsIcon />
+                <OutlineSettingsIcon />
             </IconButton>
         </div>
     );

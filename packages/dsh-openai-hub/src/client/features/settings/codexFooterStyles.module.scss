@@ -104,11 +104,10 @@
     border: 1px solid var(--dsh-ui-border-strong);
     border-radius: 6px;
     background: transparent;
-    color: var(--dsh-ui-muted);
+    color: var(--dsh-ui-text);
 }
 
 .modelsUsageActions .settings:hover {
-    color: var(--dsh-ui-text);
     background: var(--dsh-ui-hover);
 }
 

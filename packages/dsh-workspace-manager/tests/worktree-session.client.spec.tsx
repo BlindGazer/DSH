@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import type { DshResponsiveProps, DshThemeProps } from '@kalex/dsh-core';
+import type { DshResponsiveProps, DshSlotRegistrationOptions, DshThemeProps } from '@kalex/dsh-core';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { type ComponentType, createElement } from 'react';
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
@@ -116,7 +116,10 @@ it.each([true, false])('shows server warnings without deleting a registration on
                 dispose.push(release);
                 return release;
             },
-            register: ({ id }: { id: string }, component: ComponentType<DshThemeProps & DshResponsiveProps & { t: (key: keyof typeof en) => string }>) => { if (id.endsWith('.delete-worktree')) overlay = component; return () => undefined; }
+            register: ({ name, id }: DshSlotRegistrationOptions, component: ComponentType<DshThemeProps & DshResponsiveProps & { t: (key: keyof typeof en) => string }>) => {
+                if (name === 'shell.overlay' && id === '@kalex/dsh-workspace-manager.delete-worktree') overlay = component;
+                return () => undefined;
+            }
         },
         locale: {
             register: () => () => undefined,
@@ -132,11 +135,11 @@ it.each([true, false])('shows server warnings without deleting a registration on
     apply(context as Parameters<typeof apply>[0]);
     const menu = menus.find(item => item.id.endsWith('.delete-worktree'));
     if (!menu || !overlay) throw new Error('Expected a delete contribution and shell overlay');
-    expect(menu.order).toBeGreaterThan(300);
+    expect(menu.order).toBe(1000);
     const unsubscribe = menu.observe(target).map(source => source.subscribe(() => undefined));
     await waitFor(() => expect(menu.resolve(target)).toHaveLength(1));
     const [action] = menu.resolve(target);
-    expect(action).toBeDefined();
+    expect(action).toMatchObject({ icon: { key: '@kalex/dsh-workspace-manager.branch' }, danger: true });
     expect(action).not.toHaveProperty('separatorBefore');
     expect(action).not.toHaveProperty('afterContent');
     for (const release of unsubscribe) release();
@@ -191,8 +194,8 @@ it('opens an explicitly new session in the selected worktree via the native work
                 dispose.push(release);
                 return release;
             },
-            register: ({ id }: { id: string }, component: ComponentType<DshThemeProps & DshResponsiveProps & { t: (key: keyof typeof en) => string }>) => {
-                if (id.endsWith('.worktree')) overlay = component;
+            register: ({ name, id }: DshSlotRegistrationOptions, component: ComponentType<DshThemeProps & DshResponsiveProps & { t: (key: keyof typeof en) => string }>) => {
+                if (name === 'shell.overlay' && id === '@kalex/dsh-workspace-manager.worktree') overlay = component;
                 return () => undefined;
             }
         },

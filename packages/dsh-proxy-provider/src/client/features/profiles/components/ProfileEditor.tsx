@@ -5,6 +5,7 @@ import { ProxyTestId } from '../../../../shared/constants/testId.ts';
 import type { ProfileDraft, ProxyProtocol } from '../../../../shared/models/ProxyModels.ts';
 import { sanitizeHostInput } from '../../../../shared/utils/hostUtils.ts';
 import { proxyClasses } from '../../../app/proxyStyles.ts';
+import { ProxyHint } from '../../../components/common/ProxyHint.tsx';
 import type { ProfileActionsState } from '../hooks/useProfileActions.ts';
 import { ProfileCredentialsFields } from './ProfileCredentialsFields.tsx';
 
@@ -160,25 +161,29 @@ export function ProfileEditor({ t, active, editingDraft, actions }: ProfileEdito
                     </Button>
                     <span className={proxyClasses('hostSub')}>{t('Shared by all profiles. Testing does not change routes.')}</span>
                 </div>
-                {testResult && !formError && (
-                    <div className={proxyClasses('alert', testResult.ok ? 'alertOk' : 'alertError')}>
-                        {testResult.ok
-                            ? t('testSuccess', {
-                                  tcp: numberFormat.format(testResult.tcpLatencyMs ?? 0),
-                                  status: testResult.status ?? 'OK',
-                                  http: numberFormat.format(testResult.latencyMs ?? 0)
-                              })
-                            : t(testResult.tcpOk ? 'testHttpFailure' : 'testFailure', {
-                                  error: t(testResult.failureReason ?? 'testRequestFailed', {
-                                      ...(testResult.status === undefined ? {} : { status: testResult.status }),
-                                      ...(testResult.tcpTimeoutMs === undefined
-                                          ? {}
-                                          : { timeout: numberFormat.format(testResult.tcpTimeoutMs) })
-                                  }),
-                                  tcp: numberFormat.format(testResult.tcpLatencyMs ?? 0)
-                              })}
-                    </div>
-                )}
+                {testResult &&
+                    !formError &&
+                    (testResult.ok ? (
+                        <div className={proxyClasses('alert', 'alertOk')}>
+                            {t('testSuccess', {
+                                tcp: numberFormat.format(testResult.tcpLatencyMs ?? 0),
+                                status: testResult.status ?? 'OK',
+                                http: numberFormat.format(testResult.latencyMs ?? 0)
+                            })}
+                        </div>
+                    ) : (
+                        <ProxyHint warning>
+                            {t(testResult.tcpOk ? 'testHttpFailure' : 'testFailure', {
+                                error: t(testResult.failureReason ?? 'testRequestFailed', {
+                                    ...(testResult.status === undefined ? {} : { status: testResult.status }),
+                                    ...(testResult.tcpTimeoutMs === undefined
+                                        ? {}
+                                        : { timeout: numberFormat.format(testResult.tcpTimeoutMs) })
+                                }),
+                                tcp: numberFormat.format(testResult.tcpLatencyMs ?? 0)
+                            })}
+                        </ProxyHint>
+                    ))}
             </div>
             <div className={proxyClasses('toolsEnd')}>
                 <Button disabled={busy} onClick={cancelEditProfile}>

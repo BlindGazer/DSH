@@ -8,8 +8,11 @@ import {
     IconButton,
     LinearProgress,
     Modal,
+    OutlineIcon,
+    OutlineSettingsIcon,
     ProgressBar,
     RadioCardGroup,
+    SettingsIcon,
     Skeleton,
     Spinner,
     SwitchControl,
@@ -117,6 +120,30 @@ describe('@kalex/dsh-core UI Components', () => {
         expect(html).toContain('type="button"');
         expect(html).not.toContain('title="Delete account"');
         expect(html).toContain('disabled=""');
+    });
+
+    it('uses a decorative 16px outline without changing the existing filled settings icon', () => {
+        const outline = renderToString(<OutlineSettingsIcon />);
+        for (const attribute of [
+            'aria-hidden="true"',
+            'focusable="false"',
+            'width="16"',
+            'height="16"',
+            'viewBox="0 0 24 24"',
+            'fill="none"',
+            'stroke="currentColor"',
+            'stroke-width="1.7"',
+            'stroke-linecap="round"',
+            'stroke-linejoin="round"'
+        ]) {
+            expect(outline).toContain(attribute);
+        }
+        expect(outline).toContain('M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0');
+        expect(renderToString(<OutlineIcon path="M2 12h20" />)).toContain('<path d="M2 12h20"');
+        const filled = renderToString(<SettingsIcon width={18} height={18} />);
+        expect(filled).toContain('fill="currentColor"');
+        expect(filled).toContain('width="18" height="18"');
+        expect(filled).not.toContain('stroke=');
     });
 
     it.each([undefined, 18])('renders the outlined TrashIcon at size %s', size => {

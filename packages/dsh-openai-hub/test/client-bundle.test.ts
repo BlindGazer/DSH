@@ -370,6 +370,9 @@ it('relocalizes the built, open OpenAI Hub footer, quota and settings without fe
         expect(style(narrow, metrics)?.justifyContent).toBe('space-between');
         expect(style(narrow, metrics.parentElement)?.gridTemplateAreas).toBe('"name actions" "usage usage"');
         const gear = within(row).getByTestId('dsh-button');
+        expect(
+            gear.querySelector('svg[aria-hidden="true"][fill="none"][stroke="currentColor"][stroke-width="1.7"] path')?.getAttribute('d')
+        ).toContain('M10 3l.5-2h3');
         const gearRule = [...gear.classList]
             .map(name => css.split(` .${name}{`)[1]?.split('}')[0])
             .find(rule => rule?.includes('width:32px'));

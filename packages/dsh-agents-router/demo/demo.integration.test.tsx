@@ -4,7 +4,7 @@ import { NotificationHost, TestId } from '@kalex/dsh-core';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, expect, test, vi } from 'vitest';
-import styles from '../src/client/app/routerStyles.module.scss';
+import styles from '../src/client/features/global-settings/settingsStyles.module.scss';
 import { locales } from '../src/shared/constants/localizations/RouterUiLocalization.ts';
 
 const labels = locales.ru;
@@ -74,7 +74,7 @@ test('Router demo integration: all four tabs and settings work without a DSH ses
         expect(container.textContent).toContain(labels.projectSettings);
         expect(container.querySelector('pre')?.textContent).toContain('workset.add src/ui/Dialog.tsx');
         await clickButton(container, labels.memory);
-        const gear = container.querySelector<HTMLButtonElement>(`.${styles.settingsAction}`);
+        const gear = container.querySelector<HTMLButtonElement>(`.${styles.gear}`);
         if (!gear) throw new Error('Missing Router settings gear');
         await act(async () => gear.focus());
         await act(async () => gear.click());

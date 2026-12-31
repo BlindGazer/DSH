@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
-import { TestId } from '@kalex/dsh-core';
+import { OutlineSettingsIcon, TestId } from '@kalex/dsh-core';
 import { act } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
 import { DemoShell } from '../../dsh-core/demo/shared/DemoShell.tsx';
 import * as notifications from '../src/client/app/proxyNotifications.ts';
+import { proxyClasses } from '../src/client/app/proxyStyles.ts';
 import { ProxyTestId } from '../src/shared/constants/testId.ts';
 import { demoState } from '../test/fixtures/demoBackend.ts';
 import {
@@ -38,6 +40,16 @@ async function renderDemo() {
 
 // Интеграция: настоящая оболочка демо, форма, диалоги, очередь. Запросы и файлы только в памяти.
 const entries = ['page', ProxyTestId.FooterBar, ProxyTestId.providerCard('openai-hub')];
+const hintPath = 'svg > path[d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M12 11v6M12 7v.5"]';
+
+function expectHint(scope: HTMLElement, tone: 'alertInfo' | 'alertWarn', text: string) {
+    const paths = scope.querySelectorAll(hintPath);
+    expect(paths).toHaveLength(1);
+    const icon = paths.item(0).closest('svg');
+    expect(icon?.getAttribute('aria-hidden')).toBe('true');
+    expect(icon?.parentElement?.classList.contains(proxyClasses(tone))).toBe(true);
+    expect(icon?.nextElementSibling?.textContent).toContain(text);
+}
 
 async function openEntry(entry: string) {
     if (entry === 'page') return;
@@ -66,6 +78,25 @@ async function alt(code: string) {
         document.dispatchEvent(new KeyboardEvent('keydown', { altKey: true, code }));
     });
 }
+
+it('shows the first-profile hint only before editing', async () => {
+    await renderDemo();
+    await click('Обычный вид');
+    await click('Без профилей', document);
+    const form = get(byId(ProxyTestId.Form));
+    expectHint(form, 'alertInfo', 'Создайте первый профиль HTTP, HTTPS или SOCKS5.');
+    await click('Добавить профиль');
+    expect(form.querySelector(hintPath)).toBeNull();
+});
+
+it('keeps a single route conflict hint outside the filtered list', async () => {
+    await renderDemo();
+    await click('Обычный вид');
+    await click('Конфликт', document);
+    await enter(get('input[type=search]'), 'qwen');
+    expectHint(get(byId(ProxyTestId.Form)), 'alertWarn', 'Прокси "Build network" применяется ко всему узлу.');
+    expect(get(byId(ProxyTestId.Routes)).querySelector(hintPath)).toBeNull();
+});
 
 it('does not recreate a profile lost during a pending switch or deletion in the provider dialog', async () => {
     const notice = vi.spyOn(notifications, 'notifyProxy');
@@ -547,13 +578,15 @@ it.each([
     await enter(input(), 'Draft');
     await click(failure);
     await click('Test connection');
-    expect(editor().textContent).toContain(message);
+    expectHint(editor(), 'alertWarn', message);
     await click('Test connection');
     expect(editor().textContent).toContain('HTTP response: 200');
+    expect(editor().querySelector(hintPath)).toBeNull();
     expect(input().value).toBe('Draft');
     await enter(input('input[type=url]'), 'invalid');
     await click('Test connection');
     expect(input('input[type=url]').closest('label')?.textContent).toContain('Enter a valid HTTP or HTTPS test URL.');
+    expect(editor().querySelector(hintPath)).toBeNull();
 });
 
 it('shows the demo password error inline and the transfer failure in the queue without closing the dialog', async () => {
@@ -565,10 +598,12 @@ it('shows the demo password error inline and the transfer failure in the queue w
     await enter(get('input[type=password]'), 'synthetic');
     await click('Import', dialog());
     expect(get('input[type=password]').closest('label')?.textContent).toContain('Invalid password');
+    expectHint(dialog(), 'alertInfo', 'Encrypted credentials found. You can import just profiles and routes.');
     expect(host.querySelector('aside')).toBeNull();
     await click('Cancel');
     await click('Import or export failure');
     await click('Export');
+    expect(dialog().querySelector(hintPath)).toBeNull();
     await click('Export', dialog());
     expect(get('aside').textContent).toContain('Could not export settings. Try again.');
     expect(host.textContent).toContain('Downloads started: 0');
@@ -596,10 +631,16 @@ it('runs the real demo with synthetic state, one localized notification, width, 
     const report = vi.spyOn(console, 'error').mockImplementation(() => {});
     await click('No available models');
     expect(host.textContent).toContain('0 of 45');
+    expectHint(host, 'alertInfo', 'No selectable models. Turn off the filter to show all providers.');
+    await enter(get('input[type=search]'), 'no-such-provider');
+    expect(host.textContent).toContain('No providers matching "no-such-provider".');
+    expect(host.querySelector(hintPath)).toBeNull();
+    await click('Clear search');
     await click('Catalog failure');
-    expect(host.textContent).toContain('Model catalog unavailable');
+    expectHint(host, 'alertWarn', 'Model catalog unavailable. Showing all providers.');
     expect(host.textContent).toContain('45 of 45');
     await click('Refresh catalog');
+    expect(host.querySelector(hintPath)).toBeNull();
     expect(host.textContent).toContain('3 of 45');
     expect(host.textContent).not.toContain('Model catalog unavailable');
     expect(input().value).toBe('Example edit');
@@ -636,7 +677,9 @@ it('runs the real demo with synthetic state, one localized notification, width, 
     await click('Закрыть уведомление', get('aside'));
     expect(host.querySelector('aside')).toBeNull();
     await act(() => get(byId(TestId.Common.ModalClose)).click());
-    await click('Настройки прокси', get(byId(ProxyTestId.providerCard('openai-hub'))));
+    const gear = button('Настройки прокси', get(byId(ProxyTestId.providerCard('openai-hub'))));
+    expect(gear.innerHTML).toBe(renderToStaticMarkup(<OutlineSettingsIcon />));
+    await act(() => gear.click());
     expect(get(byId(ProxyTestId.Form)).textContent).toContain('Example edit');
     await act(() => get(byId(TestId.Common.ModalClose)).click());
     await click('Страница плагина');
